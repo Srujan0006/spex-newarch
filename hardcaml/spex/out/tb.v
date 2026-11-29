@@ -154,7 +154,7 @@ module tb;
       if (r == 1) begin
         if (flag == 1) begin
           for (k = 0; k < 256; k = k + 1) dut._2092[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._4461[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._4467[k] = 0;
           clear = 1; tick; clear = 0;
         end
         r = $fscanf(fd, "%h", pins_in);

@@ -55,6 +55,11 @@ MUTANTS = [
     # AMBIGUOUS (test_ambiguous.ml, formal P7)
     ("AMBIGUOUS: suppression dropped", "fire_of e a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire)",
      "fire_of e a &: may_fire)"),
+    # WO-1.1 log write stage (test_drops.ml "violation log write stage")
+    ("staged log entry dropped by stop", "  vlog_push <== reg spec viol_now;",
+     "  vlog_push <== (reg spec viol_now &: ~:(h.stop));"),
+    ("staged log data taken a cycle late", "  vlog_d <== reg spec (concat_msb",
+     "  vlog_d <== reg spec @@ reg spec (concat_msb"),
     ("AMBIGUOUS only when no edge fires", "  let viol_now = timeout_now |: unexp_now |: amb_now in",
      "  let viol_now = timeout_now |: unexp_now |: (amb_now &: ~:any_fire) in"),
     ("AMBIGUOUS: chg_mask left out of the relevant mask",

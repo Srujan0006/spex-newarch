@@ -160,6 +160,8 @@ type t =
   ; tx_fifo : int Queue.t
   ; rx_fifo : int Queue.t
   ; vlog_fifo : int Queue.t
+  ; mutable vlog_stage : int option
+      (** the entry of last cycle's violation, written into the log this cycle *)
   ; mutable taken : bool
   ; mutable taken_edge : int
   ; mutable viol : bool
@@ -230,6 +232,7 @@ let create () =
     ; tx_fifo = Queue.create ()
     ; rx_fifo = Queue.create ()
     ; vlog_fifo = Queue.create ()
+    ; vlog_stage = None
     ; taken = false
     ; taken_edge = 0
     ; viol = false
@@ -707,7 +710,8 @@ let step t (i : inputs) =
   let dest_full = if bridged then tx_full_now else rx_full_now in
   Option.iter accepted ~f:(fun (_, w) -> if dest_full then drop_ev.(w + 1) <- true);
   Array.iteri lane_steps ~f:(fun l s -> if s.Lane_model.lost then drop_ev.(l) <- true);
-  drop_ev.(3) <- viol_now && vlog_full_now;
+  let vlog_push = Option.is_some t.vlog_stage in
+  drop_ev.(3) <- vlog_push && vlog_full_now;
   drop_ev.(4) <- drop_now;
   Array.iteri drop_ev ~f:(fun k ev ->
     if i.drop_clear then t.drops.(k) <- 0 else if ev then t.drops.(k) <- min 255 (t.drops.(k) + 1));
@@ -715,10 +719,13 @@ let step t (i : inputs) =
   Option.iter accepted ~f:(fun (b, _) ->
     if not dest_full then Queue.enqueue (if bridged then t.tx_fifo else t.rx_fifo) b);
   if vlog_pop_now then ignore (Queue.dequeue_exn t.vlog_fifo : int);
-  if viol_now && not vlog_full_now then Queue.enqueue t.vlog_fifo vlog_word;
+  (* the staged entry is always written, whatever stop or start do this cycle *)
+  Option.iter t.vlog_stage ~f:(fun w ->
+    if not vlog_full_now then Queue.enqueue t.vlog_fifo w);
+  t.vlog_stage <- (if viol_now then Some vlog_word else None);
   ignore push;
   if (rx_push && dest_full) || !buf_drop then t.rx_ovf <- true;
-  if viol_now && vlog_full_now then t.vlog_ovf <- true;
+  if vlog_push && vlog_full_now then t.vlog_ovf <- true;
   if drop_now then t.cov_ovr <- true;
   (* ---- registers ---- *)
   let fb = (t.lfsr lsr 15) lxor (t.lfsr lsr 13) lxor (t.lfsr lsr 12) lxor (t.lfsr lsr 10) in

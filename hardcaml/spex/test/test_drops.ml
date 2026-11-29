@@ -3,7 +3,7 @@
    watermark IRQs. In lockstep with the model (harness).
    Mutants (mutation/mutate.py): a drop counter wraps instead of saturating; a partial
    RX byte lost at stop is not counted; the RX watermark is compared with > instead of
-   >=. *)
+   >=; the staged log entry is dropped by stop; the staged log data is a cycle late. *)
 
 open! Base
 open! Stdio
@@ -102,6 +102,45 @@ let%expect_test "violation log drops: a TIMEOUT every visit, nobody pops the log
   H.cycles t 200;
   printf "%s (log overflow %d)\n" (drops t) (H.get t.o.status.vlog_overflow);
   [%expect {| rx lane0 0, rx lane1 0, rx engine 0, log 25, coverage 0 (log overflow 1) |}]
+;;
+
+(* WO-1.1: a violation in cycle t pulses viol in t+1 and is written into the log at the
+   end of t+1 (ENGINE.md, Violations). The staged entry is written even when the host
+   stops or restarts the engine in t+1. *)
+let%expect_test "violation log write stage: timing, and stop / start in the cycle after" =
+  let open Spec in
+  let spec = { name = "timeout"; locs = [ loc "a" ~policy:Policy.continue ~inv:(0, 3) [] ] } in
+  List.iter [ "none"; "stop"; "start" ] ~f:(fun host ->
+    let t = H.create () in
+    H.load t spec;
+    H.start t ();
+    let s = t.H.o.status in
+    let ts_viol = ref 0 in
+    let line = Buffer.create 64 in
+    let n = ref 0 in
+    (* run to the viol pulse (cycle t+1) *)
+    while not (H.getb s.viol) do
+      ts_viol := H.get s.timestamp;
+      H.cycle t;
+      Int.incr n
+    done;
+    Buffer.add_string line (Printf.sprintf "t+1: viol 1 empty %d" (H.get s.vlog_empty));
+    (match host with
+     | "stop" -> H.pulse t t.i.host.stop 1
+     | "start" -> H.start t ()
+     | _ -> H.cycle t);
+    Buffer.add_string line
+      (Printf.sprintf "; t+2: viol %d empty %d irq %d" (H.get s.viol) (H.get s.vlog_empty)
+         (H.get s.irq));
+    let e = List.hd_exn (H.drain_vlog t) in
+    printf "host %-5s %s; entry %s at t%+d\n" host (Buffer.contents line) (H.kind_name e.kind)
+      (e.ts - !ts_viol))
+  [@nontail];
+  [%expect {|
+    host none  t+1: viol 1 empty 1; t+2: viol 0 empty 0 irq 1; entry TIMEOUT at t+0
+    host stop  t+1: viol 1 empty 1; t+2: viol 0 empty 0 irq 1; entry TIMEOUT at t+0
+    host start t+1: viol 1 empty 1; t+2: viol 0 empty 0 irq 1; entry TIMEOUT at t+0
+    |}]
 ;;
 
 let%expect_test "watermarks: IRQ while RX holds >= rx_wm bytes, or TX holds <= tx_wm" =

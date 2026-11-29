@@ -411,7 +411,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let viol_kind_now = mux2 amb_now (zero 2) (concat_msb [ timeout_now; unexp_now ]) in
   ignore (viol_now -- "f_viol_now" : Signal.t);
   ignore (hdr.policy -- "f_policy" : Signal.t);
-  vlog_push <== viol_now;
+  (* WO-1.1: the log is written one cycle after the violation, from a stage register,
+     so the guards -> viol_now -> timestamp path ends at 49 flops, not at the 8 log
+     slots; the staged entry is always written (stop / start do not touch it) *)
+  vlog_push <== reg spec viol_now;
   (* A change latched during entry is logged with the cycle it was seen, not the
      cycle EVAL got to it. *)
   let watched_age =
@@ -442,7 +445,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     concat_msb
       [ mux2 (ts_lo <: age) ts_hi_m1 (select timestamp 31 3); ts_lo -: age ]
   in
-  vlog_d <== concat_msb [ log_ts; cur_loc.value; viol_kind_now; pins_s ];
+  vlog_d <== reg spec (concat_msb [ log_ts; cur_loc.value; viol_kind_now; pins_s ]);
   (* ---- the action: entry actions (last fetch beat) or the winning edge ---- *)
   let entry_now = in_fetch &: (beat.value ==:. beats) in
   let act_en = entry_now |: any_fire in
