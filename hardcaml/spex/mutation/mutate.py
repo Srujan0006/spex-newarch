@@ -60,6 +60,13 @@ MUTANTS = [
      "  vlog_push <== (reg spec viol_now &: ~:(h.stop));"),
     ("staged log data taken a cycle late", "  vlog_d <== reg spec (concat_msb",
      "  vlog_d <== reg spec @@ reg spec (concat_msb"),
+    # WO-1.2 engine RX push stage (test_drops.ml "engine RX push stage")
+    ("staged engine RX push dropped by stop",
+     "  let eng_push = reg spec (act_en &: (a_rx_op ==:. Rx_op.push)) -- \"f_eng_push\" in",
+     "  let eng_push = (reg spec (act_en &: (a_rx_op ==:. Rx_op.push)) &: ~:(h.stop)) -- \"f_eng_push\" in"),
+    ("staged RX byte from the cycle before the action",
+     "    List.map [ lane_push 1; eng_push, rx_sr.value ] ~f:(fun (n, nd) ->",
+     "    List.map [ lane_push 1; eng_push, reg spec (reg spec rx_sr.value) ] ~f:(fun (n, nd) ->"),
     ("AMBIGUOUS only when no edge fires", "  let viol_now = timeout_now |: unexp_now |: amb_now in",
      "  let viol_now = timeout_now |: unexp_now |: (amb_now &: ~:any_fire) in"),
     ("AMBIGUOUS: chg_mask left out of the relevant mask",
