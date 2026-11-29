@@ -3,14 +3,10 @@
 # stream-out and the Tiny Tapeout precheck run too (2026-10-24). Jobs as in the Tiny Tapeout template: gds builds and
 # uploads tt_submission, precheck checks it (the repo is public since 2026-11-14, so artifact storage is not capped).
 name: newarch_harden
+# Manual only since 2026-11-29 (WO-0.2): the template's gds workflow now builds the same design from the root
+# (hardcaml/spex/harden/sync_root.py), so a push would start two hardens. Kept until gds repeats run 8's result.
 on:
   workflow_dispatch:
-  push:
-    branches: [new-arch]
-    paths:
-      - "hardcaml/spex/harden/**"
-      - "!hardcaml/spex/harden/magic_overlaps.py"
-      - ".github/workflows/newarch_harden.yaml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

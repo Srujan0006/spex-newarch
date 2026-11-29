@@ -3,7 +3,7 @@
 #   - "Render PNG from GDS" and its upload, and the apt packages only the render and VHDL need;
 #   - the GDS_logs upload (the workflows upload runs/ themselves).
 # The tt_submission artifact is kept, so the stock precheck action still runs after it.
-# Used by the floorplan and spike workflows only; .github/workflows/gds.yaml keeps the stock action.
+# Used by newarch_harden.yaml only (manual since 2026-11-29); .github/workflows/gds.yaml uses the stock action, pinned.
 name: 'SPEX experiment harden (no render)'
 description: 'tt-gds-action steps for ihp-sg13cmos5l without the PNG render'
 

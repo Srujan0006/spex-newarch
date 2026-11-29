@@ -1,13 +1,13 @@
 # Tiny Tapeout project information
 project:
-  title:        "SPEX new_arch harden (8x4)"      # Project title
+  title:        "SPEX: protocol spec engine"      # Project title
   author:       "Srujan0006"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "SPEX protocol engine (Hardcaml new_arch v0.1) with its host SPI port"      # One line description of what your project does
+  description:  "Runs timed-automaton protocol specs in Drive, Check, Stress and Cover roles"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     48000000       # Clock frequency in Hz (or 0 if not applicable)
 
-  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  # How many tiles your design occupies? On ihp-sg13cmos5l a 1x1 tile is 202 x 155 um; 8x4 is 1724.16 x 710.64 um.
   tiles: "8x4"
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
@@ -24,9 +24,9 @@ project:
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "CS_n"
-  ui[1]: "SCK"
-  ui[2]: "MOSI"
+  ui[0]: "HOST_CS_N (host SPI, active low)"
+  ui[1]: "HOST_SCK (host SPI clock, mode 0, up to clk/6)"
+  ui[2]: "HOST_MOSI (host SPI data in)"
   ui[3]: ""
   ui[4]: ""
   ui[5]: ""
@@ -34,24 +34,24 @@ pinout:
   ui[7]: ""
 
   # Outputs
-  uo[0]: "MISO"
-  uo[1]: "IRQ"
-  uo[2]: "VIOL pulse"
-  uo[3]: "ENTRY"
-  uo[4]: "debug 0"
-  uo[5]: "debug 1"
-  uo[6]: "debug 2"
-  uo[7]: "debug 3"
+  uo[0]: "HOST_MISO (host SPI data out)"
+  uo[1]: "IRQ (log not empty, FIFO watermark, halt or flagged entry)"
+  uo[2]: "VIOL (1-cycle pulse per violation)"
+  uo[3]: "ENTRY (high while a location is fetched)"
+  uo[4]: "DBG0 (debug nibble, CONFIG dbg_sel)"
+  uo[5]: "DBG1"
+  uo[6]: "DBG2"
+  uo[7]: "DBG3"
 
   # Bidirectional pins
-  uio[0]: "protocol pin 0"
-  uio[1]: "protocol pin 1"
-  uio[2]: "protocol pin 2"
-  uio[3]: "protocol pin 3"
-  uio[4]: "protocol pin 4"
-  uio[5]: "protocol pin 5"
-  uio[6]: "protocol pin 6"
-  uio[7]: "protocol pin 7"
+  uio[0]: "PIN0 (protocol pin, bidirectional)"
+  uio[1]: "PIN1 (protocol pin, bidirectional)"
+  uio[2]: "PIN2 (protocol pin, bidirectional)"
+  uio[3]: "PIN3 (protocol pin, bidirectional)"
+  uio[4]: "PIN4 (protocol pin, bidirectional)"
+  uio[5]: "PIN5 (protocol pin, bidirectional)"
+  uio[6]: "PIN6 (protocol pin, bidirectional)"
+  uio[7]: "PIN7 (protocol pin, bidirectional)"
 
 # Do not change!
 yaml_version: 6

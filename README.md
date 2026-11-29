@@ -13,29 +13,49 @@ SPEX does not run a program. It runs a **timed-automaton specification** of the 
 
 The engine is checked against an independent reference model on every cycle of every test, and formal proofs on the RTL hold for every spec that could be loaded (the SRAM contents are free in the proofs). The v1 specs were model-checked with TChecker; the new_arch specs are not yet.
 
-**Status (2026-11-14):** the new_arch engine (Hardcaml, `hardcaml/spex/`) hardens at 8x4: LVS clean, 0 DRC, Tiny Tapeout precheck 9/9, 56.0 MHz at the slow corner, and the routed netlist matches the Hardcaml simulation through the chip's pins. Details and evidence: `hardcaml/spex/PROGRESS.md`; the submission draft is `hardcaml/spex/docs/submission-draft.md`.
-
-## Start here
-
-- `hardcaml/spex/README.md`: the new_arch engine (build, tests, proofs, harden).
-- `hardcaml/spex/ENGINE.md`: its cycle-by-cycle semantics.
-- `docs/SEMANTICS.md`, `docs/DECISIONS.md`: the v1 semantics and decision log.
+**Status (2026-11-29):** the engine (Hardcaml, `hardcaml/spex/`) hardens at 8x4: LVS clean, 0 DRC, Tiny Tapeout
+precheck 9/9, 56.0 MHz at the slow corner, and the routed netlist matches the Hardcaml simulation through the chip's
+pins. This repository holds the code; the design documents are kept separately.
 
 ## Layout
 
-This repo lives at `~/JaneStreet/SPEX`, next to the earlier PIO-style entry (DTC) in `~/JaneStreet/PIO`.
+```
+hardcaml/spex/src/       the engine (Hardcaml): engine.ml, lane.ml, host_spi.ml, chip.ml; the reference model
+                         model.ml / lane_model.ml; the spec DSL and compiler spec.ml, layout.ml (record format),
+                         loader.ml (image file and SPI load), protocols.ml (the specs)
+hardcaml/spex/test/      expect tests in lockstep with the model, protocol tests against software devices,
+                         random specs; test/vectors/ records the replay vectors
+hardcaml/spex/formal/    formal properties (Yosys, ABC PDR, k-induction) and their vacuity mutants
+hardcaml/spex/mutation/  the RTL and compiler mutants
+hardcaml/spex/synth/     synthesis, gate-level and delay-annotated replay scripts
+hardcaml/spex/harden/    the harden configuration; sync_root.py writes the Tiny Tapeout project at the root
+src/ test/ info.yaml     the Tiny Tapeout project (generated from hardcaml/spex/harden/)
+docs/info.md             the datasheet page (generated, same script)
+v1/                      SPEX v1 Python model, specs and TChecker exporter (earlier work)
+experiments/             area probes and floorplan experiments (earlier work)
+.github/                 CI: Tiny Tapeout gds (+ precheck, gl_test, viewer), test, docs; model and tchecker (v1/);
+                         newarch_harden (manual)
+```
+
+## Build and check
+
+From `hardcaml/spex`, with OCaml 5.2, Hardcaml v0.17, Icarus Verilog 12 and Yosys:
 
 ```
-hardcaml/spex/           new_arch engine (Hardcaml): RTL, model, tests, formal, harden (current design)
-v1/                      SPEX v1 Python work: spex/ (dsl, compiler, decoder, refsim, tchecker, host),
-                         spec/, tests/ (model/, oracles/), scripts/, tb/, formal/, pyproject.toml
-docs/                    SEMANTICS, DECISIONS, CLAIMS, BUGS, HELDOUT, notes/
-experiments/             area_probe/ (Yosys sketches), macro_floorplan/, rtl_spike/
-src/ test/ info.yaml     Tiny Tapeout harness (ttihp-verilog-template@cmos5l)
-.github/                 CI: newarch_harden (hardcaml/spex/harden), model and tchecker (v1/)
+dune build && dune test                      # expect tests, all in lockstep with the reference model
+dune exec bin/gen.exe -- out                 # generated Verilog
+./_build/default/test/vectors/vectors.exe $PWD/out && (cd out && iverilog -g2012 -o simv tb.v spex_sim_top.v && vvp -n simv)
+formal/prove.sh && formal/prove_lanes.sh     # formal proofs
+python3 formal/vacuity.py                    # each property must fail on a planted mutant
+python3 mutation/mutate.py                   # mutation run
 ```
 
-v1 tests: `cd v1 && python3 -B -m pytest -q`. new_arch: `hardcaml/spex/README.md`.
+The root is a standard Tiny Tapeout project: `cd test && make` replays 101,252 cycles recorded from the Hardcaml
+simulation through the chip's pins (cocotb, Icarus; `GATES=yes` for the gate-level netlist), and the `gds` workflow
+hardens it. After an RTL change, copy `out/spex_chip.v` to `hardcaml/spex/harden/src/`, regenerate the vectors and
+run `python3 hardcaml/spex/harden/sync_root.py` (`--check` reports a stale root).
+
+v1: `cd v1 && python3 -B -m pytest -q`.
 
 ## Licence
 

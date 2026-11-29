@@ -45,3 +45,17 @@ test/sim_build
 test/__pycache__/
 test/results.xml
 test/gate_level_netlist.v
+
+# ---- test/: generated at gate-level test time ----
+test/cells_functional.v
+test/gate_level_netlist.v
+test/results.xml
+test/sim_build/
+
+# ---- documents are local only (owner, 2026-11-29): only code is pushed, plus the repo front page and the
+# Tiny Tapeout datasheet the docs workflow needs ----
+*.md
+*.log
+!/README.md
+!/docs/info.md
+!/hardcaml/spex/harden/info.md
