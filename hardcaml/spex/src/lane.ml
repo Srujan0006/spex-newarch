@@ -209,8 +209,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let bitpos_after =
     mux2 (rx_byte |: (tx_bit &: ~:stuff_due &: data_avail)) (bitpos.value +:. 1) bitpos.value
   in
-  let byte_after = mux2 rx_byte byte_rx byte.value in
   let end_push = i.end_ &: is_rx &: (bitpos_after <>:. 0) &: ~:push in
+  (* WO-1.2 round 2: END's partial byte is pushed one cycle later, from a stage (the lane
+     is Idle then, so it meets no push of its own), so the engine's lane command does not
+     reach the RX FIFO slots in the cycle it is decided; always delivered. The byte needs
+     no stage: nothing writes [byte] while the lane is Idle, so it still holds END's byte *)
+  let end_push_r = reg spec end_push in
   let lost =
     i.reset &: ~:(i.end_) &: is_rx &: (in_run |: in_done) &: (bitpos_after <>:. 0) &: ~:push
   in
@@ -359,8 +363,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   { out = out.value
   ; pop
   ; lost
-  ; push = push |: end_push
-  ; push_data = mux2 push byte_rx byte_after
+  ; push = push |: end_push_r
+  ; push_data = mux2 push byte_rx byte.value
   ; done_ = in_done
   ; crc_ok = crc_ok.value
   ; sync_hit = sync_hit.value

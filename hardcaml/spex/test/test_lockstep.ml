@@ -249,5 +249,5 @@ let%expect_test "lanes and the engine push into the RX FIFO together: RTL and mo
   printf "40 runs x 4000 cycles in lockstep; runs where a push waited %d, cycles with a push waiting %d\n"
     !runs_with_wait !waits;
   ignore !pushed;
-  [%expect {| 40 runs x 4000 cycles in lockstep; runs where a push waited 28, cycles with a push waiting 167 |}]
+  [%expect {| 40 runs x 4000 cycles in lockstep; runs where a push waited 32, cycles with a push waiting 219 |}]
 ;;

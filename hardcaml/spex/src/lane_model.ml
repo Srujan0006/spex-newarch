@@ -37,6 +37,7 @@ type t =
   ; mutable len_known : bool
   ; mutable lim : int (* the data length the field gave, once known and below frame_bits *)
   ; mutable resid_chk : bool (* CRC residual: a byte was pushed in the previous step *)
+  ; mutable end_stage : int option (* END's partial byte, pushed in the next step *)
   }
 
 let create () =
@@ -64,6 +65,7 @@ let create () =
   ; len_known = false
   ; lim = 0
   ; resid_chk = false
+  ; end_stage = None
   }
 ;;
 
@@ -163,7 +165,10 @@ let step t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
   let crc_bit () = bit t.crc 31 lxor c.crc_inv in
   let limit = if t.len_known then t.lim else c.frame_bits in
   let pop = ref false in
-  let push = ref None in
+  (* END's partial byte of the previous step goes out now (the lane is Idle, so no byte
+     of its own can meet it), whatever this step's commands are *)
+  let push = ref t.end_stage in
+  t.end_stage <- None;
   let became_done = ref false in
   let len_now = ref false in
   let pushed = ref false in
@@ -295,7 +300,7 @@ let step t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
   in
   if k.end_
   then (
-    if rx && t.bitpos <> 0 && not !pushed then push := Some t.byte;
+    if rx && t.bitpos <> 0 && not !pushed then t.end_stage <- Some t.byte;
     t.mode <- Idle;
     t.out <- 1);
   if k.crc
