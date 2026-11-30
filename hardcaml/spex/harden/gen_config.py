@@ -27,6 +27,11 @@ SIZE = {M64: (784.48, 118.78), M32: (416.64, 118.78)}            # LEF, IHP-Open
 # 8x4 track A: run 2 (2026-11-11) moved the record macros inward (y 113.40 / 434.70): global routing failed with
 # congestion (2494 overflow; two 784 um macro walls across the die). Run 3 is back on the edges, as run 1.
 TILES = [("u_rec0", M64, 486.68, 3.78, "FS"), ("u_rec1", M64, 486.68, 544.32, "N"), ("u_cov", M32, 3.36, 3.78, "FS")]
+# PROBE WO-1b.1 placement A (branch probe/8x4-area, never merged): a fourth macro in the strip right of the fence, on
+# its bottom edge, pins up, at the first stripe-grid x right of the fence (3.36 + 11.24 x 113). The fence stays where
+# it is: the stub flops that drive u_pkt are placed in the logic region, so its nets cross the fence edge as a packet
+# buffer driven by the engine would, and no row is cut into a sliver beside a stripe (run 3's 372 DRC errors)
+TILES.append(("u_pkt", M32, 3.36 + 11.24 * 113, 3.78, "FS"))
 # run 3: a placement fence, the core logic kept to about the 6x4 core width; the 8x4 die right of it holds no
 # standard cells. Run 3 put it at x 1286.40 (the 6x4 core edge): 56.3 MHz slow, but precheck DRC failed (372, all at
 # x 1279.7): the obstruction also drops the tile stripes, and pdngen's repair stripes for the rows between the last

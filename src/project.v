@@ -50,6 +50,28 @@ module tt_um_srujan0006_newarch (
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
         .A_BIST_ADDR(8'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0));
 
-    assign uo_out = {dbg, entry, viol, irq, miso};
-    wire _unused = &{ena, ui_in[7:3], 1'b0};
+    // PROBE (WO-1b.1, branch probe/8x4-area, never merged): a fourth macro, u_pkt (256 x 32), in the strip right of
+    // the placement fence, to measure what it costs in timing, routing, hold, PDN and precheck. Its pins carry
+    // toggling nets from a free-running counter (write all 256 words for 512 cycles, then read for 512); the read
+    // word is XOR-reduced into one flop that reaches uo_out[4] only while ui_in[7] (unused, 0 in every test) is
+    // high, so synthesis keeps the macro and its nets but no test output changes.
+    reg  [9:0]  pkt_cnt;
+    reg         pkt_x;
+    wire [31:0] pkt_dout;
+    always @(posedge clk or negedge rst_n)
+        if (!rst_n) begin
+            pkt_cnt <= 10'd0;
+            pkt_x   <= 1'b0;
+        end else begin
+            pkt_cnt <= pkt_cnt + 10'd1;
+            pkt_x   <= pkt_cnt[9] & (^pkt_dout);
+        end
+    RM_IHPSG13_1P_256x32_c2_bm_bist u_pkt (
+        .A_CLK(clk), .A_MEN(1'b1), .A_WEN(~pkt_cnt[9]), .A_REN(pkt_cnt[9]), .A_ADDR(pkt_cnt[7:0]),
+        .A_DIN({4{pkt_cnt[7:0]}} ^ {32{pkt_cnt[8]}}), .A_DLY(1'b1), .A_DOUT(pkt_dout), .A_BM({32{1'b1}}),
+        .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
+        .A_BIST_ADDR(8'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0));
+
+    assign uo_out = {dbg[3:1], dbg[0] ^ (pkt_x & ui_in[7]), entry, viol, irq, miso};
+    wire _unused = &{ena, ui_in[6:3], 1'b0};
 endmodule

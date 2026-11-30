@@ -66,6 +66,13 @@
             3.78
           ],
           "orientation": "FS"
+        },
+        "u_pkt": {
+          "location": [
+            1273.48,
+            3.78
+          ],
+          "orientation": "FS"
         }
       },
       "gds": [
@@ -99,7 +106,9 @@
     "u_rec1 VPWR VGND VDD! VSS!",
     "u_rec1 VPWR VGND VDDARRAY! VSS!",
     "u_cov VPWR VGND VDD! VSS!",
-    "u_cov VPWR VGND VDDARRAY! VSS!"
+    "u_cov VPWR VGND VDDARRAY! VSS!",
+    "u_pkt VPWR VGND VDD! VSS!",
+    "u_pkt VPWR VGND VDDARRAY! VSS!"
   ],
   "PDN_CFG": "dir::pdn_cfg.tcl",
   "EXTEND_STRIPES_SRAM_ALL_COLUMNS": false,
@@ -115,7 +124,10 @@
     "Metal4 486.68 546.92 1271.16 663.10",
     "Metal2 3.36 3.78 420.00 119.96",
     "Metal3 3.36 3.78 420.00 119.96",
-    "Metal4 3.36 3.78 420.00 119.96"
+    "Metal4 3.36 3.78 420.00 119.96",
+    "Metal2 1273.48 3.78 1690.12 119.96",
+    "Metal3 1273.48 3.78 1690.12 119.96",
+    "Metal4 1273.48 3.78 1690.12 119.96"
   ],
   "MAGIC_MACRO_STD_CELL_SOURCE": "PDK",
   "MAGIC_EXT_ABSTRACT_CELLS": [
