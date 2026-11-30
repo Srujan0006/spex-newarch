@@ -84,8 +84,18 @@ def main():
     d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
+    # PROBE WO-1b.1 run A2: run A (fence closed over the whole strip) failed global routing: u_pkt's 185 nets
+    # (111 of them tie cells) came from about 800 um away. Open a band of rows at u_pkt's pin face instead, joined
+    # to the logic region at the fence edge: y 124.74-158.76 (9 rows, the first row clear of the macro's top at
+    # 122.56), x up to 1675.80 = the fence edge + 9 stripe pitches, so the band ends 1.15 um right of a VPWR stripe
+    # exactly as the fence does (run 3b; run 3's DRC came from rows running past a stripe). The rest of the strip
+    # stays blocked
+    BAND_Y0, BAND_Y1, BAND_X1 = 3.78 + 3.78 * 32, 3.78 + 3.78 * 41, FENCE_X + 9 * 44.96
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
-                            [FENCE_X, CORE[1], CORE[2], CORE[3]]]                      # run 3 fence
+                            [FENCE_X, BAND_Y1, CORE[2], CORE[3]],                      # fence, above the band
+                            [BAND_X1, CORE[1], CORE[2], BAND_Y1],                      # fence, right of the band
+                            [FENCE_X, CORE[1], BAND_X1, BAND_Y0]]                      # u_pkt and the sliver left of it
+    d["FP_OBSTRUCTIONS"] = [[round(v, 2) for v in o] for o in d["FP_OBSTRUCTIONS"]]
     os.makedirs(os.path.join(HERE, "src"), exist_ok=True)
     with open(os.path.join(HERE, "src", "config.json"), "w") as f:
         json.dump(d, f, indent=2)
