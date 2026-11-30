@@ -254,6 +254,79 @@ let loopback ~code ~stuff ~stuff_len ~div_int ~div_frac bytes =
     !n
 ;;
 
+(* ---- WO-3.0: TX -> RX loopback through a jittered line ----
+
+   10BASE-T rate: Manchester at divider 4 (10 Mb/s at 40 MHz). The TX lane's output is a
+   level per cycle; each of its edges is placed in continuous time at its cycle, plus a
+   random clock phase [phi] per frame (TX and RX clocks are not aligned), plus a random
+   offset in [-j, +j] per edge, all in tenths of a cycle (2.5 ns at 40 MHz). The RX lane's
+   pin register samples that line once per cycle, 2 cycles later (the wire delay of
+   [loopback]). Both lanes run RTL against the model every cycle. A frame passes if the
+   RX lane ends with [crc_ok], no error and exactly the bytes sent.
+   Planted bug (2026-11-30): an edge offset that is never applied ([d = 0]) makes every
+   point 10/10 and fails the expect block. *)
+let jitter_pass ~j ~frames ~seed =
+  let rs = Random.State.make [| seed |] in
+  let pass = ref 0 in
+  for _ = 1 to frames do
+    let bytes = 0x55 :: List.init 20 ~f:(fun _ -> Random.State.int rs 256) in
+    let crc_width = 15 in
+    let base : int Lane_cfg.t =
+      { dir = 0; div_int = 4; div_frac = 0; clk_pin_en = 0; clk_pin = 0; clk_edge = 0
+      ; code = Code.manchester; stuff = 0; stuff_len = 5
+      ; poly = 0x4599 lsl (32 - crc_width); init = 0; crc_width; crc_inv = 0
+      ; sync = 0; sync_mask = 0; data_pin = 0; lsb_first = 1; readback = 0
+      ; frame_bits = 8 * List.length bytes; skip = 0; len_en = 0; len_pos = 0; len_max = 0
+      ; crc_resid = 0 }
+    in
+    let tx = create base in
+    let rx = create { base with dir = 1; data_pin = 1 } in
+    List.iter bytes ~f:(Queue.enqueue tx.fifo);
+    let phi = Random.State.int rs 10 in
+    (* edges as (time in tenths, new level); the line idles high *)
+    let edges = ref [ Int.min_value, 1 ] in
+    let last = ref 1 in
+    let k = ref 0 in
+    let line_at t =
+      List.fold !edges ~init:(Int.min_value, 1) ~f:(fun (bt, bl) (et, el) ->
+        if et <= t && et >= bt then et, el else bt, bl)
+      |> snd
+    in
+    let step ktx krx =
+      (* a TX level set in step i holds from cycle i + 1; [loopback] gives the RX in step
+         k the level of cycle k - 1, here the line at the end of that cycle. With j = 0
+         every edge sits at integer + phi, so the RX sees exactly [loopback]'s wire for
+         any phi. An edge moves by at most j <= 10 tenths, so every edge that can reach
+         this sample comes from an earlier step *)
+      let p = 0xFC lor (line_at ((10 * (!k - 1)) + 9) lsl 1) lor tx.model.out in
+      cycle tx ~pins:p ktx;
+      cycle rx ~pins:p krx;
+      if tx.model.out <> !last
+      then begin
+        let d = Random.State.int rs ((2 * j) + 1) - j in
+        edges := ((10 * (!k + 1)) + phi + d, tx.model.out) :: !edges;
+        last := tx.model.out
+      end;
+      Int.incr k
+    in
+    let go = { Lane_model.no_cmd with go = true }
+    and crc = { Lane_model.no_cmd with crc = true } in
+    for _ = 1 to 3 do step Lane_model.no_cmd Lane_model.no_cmd done;
+    step Lane_model.no_cmd go;
+    for _ = 1 to 3 do step Lane_model.no_cmd Lane_model.no_cmd done;
+    step go crc;
+    step crc Lane_model.no_cmd;
+    let n = ref 0 in
+    while (not (Lane_model.equal_mode rx.model.mode Done)) && !n < 5_000 && not rx.model.error do
+      step Lane_model.no_cmd Lane_model.no_cmd;
+      Int.incr n
+    done;
+    if rx.model.crc_ok && (not rx.model.error) && List.equal Int.equal (Queue.to_list rx.rx) bytes
+    then Int.incr pass
+  done;
+  !pass
+;;
+
 let%expect_test "TX -> RX loopback: every line code and stuffing mode" =
   let bytes = [ 0x00; 0xFF; 0xA5; 0x3C; 0x80; 0x01; 0xFE; 0x7F ] in
   loopback ~code:Code.nrz ~stuff:0 ~stuff_len:5 ~div_int:16 ~div_frac:0 bytes;
@@ -270,5 +343,22 @@ let%expect_test "TX -> RX loopback: every line code and stuffing mode" =
     code 1 stuff 2/6 div 16+0/256: bytes match, rx crc_ok true, error false, 1307 cycles
     code 2 stuff 0/5 div 16+0/256: bytes match, rx crc_ok true, error false, 1391 cycles
     code 2 stuff 0/5 div 20+100/256: bytes match, rx crc_ok true, error false, 1771 cycles
+    |}]
+;;
+
+let%expect_test "WO-3.0: Manchester at divider 4 through a jittered line" =
+  (* 10 frames per point here; the 1,000-frame measurement (PROGRESS) is the same test
+     with SPEX_JITTER_FRAMES=1000, whose output then differs from this expect block *)
+  let frames =
+    Option.value_map (Sys.getenv "SPEX_JITTER_FRAMES") ~default:10 ~f:Int.of_string
+  in
+  List.iter [ 0; 1; 2; 4 ] ~f:(fun j ->
+    printf "jitter +-%d.%d ns: %d/%d frames pass\n" (j * 25 / 10) (j * 25 % 10)
+      (jitter_pass ~j ~frames ~seed:j) frames);
+  [%expect {|
+    jitter +-0.0 ns: 10/10 frames pass
+    jitter +-2.5 ns: 8/10 frames pass
+    jitter +-5.0 ns: 7/10 frames pass
+    jitter +-10.0 ns: 0/10 frames pass
     |}]
 ;;
