@@ -34,7 +34,7 @@ The protocols tested so far: UART TX and RX, SPI controller and target (modes 0 
 (clock stretching), 1-Wire, CAN 2.0A transmit and receive, a CAN to UART bridge, and USB low-speed transmit and
 receive (NRZI, stuffing, CRC-16). A new protocol is a new spec loaded over SPI.
 
-Signed off in the 8x4 harden at 56.0 MHz (slow corner), 88.4 MHz (typical), 134.1 MHz (fast). The specs assume a
+Signed off in the 8x4 harden at 61.2 MHz (slow corner), 97.0 MHz (typical), 130.7 MHz (fast). The specs assume a
 40 MHz clock.
 
 ## How to test
