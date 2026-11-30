@@ -486,12 +486,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ]
   in
   (* RX FIFO: lane 0, lane 1, engine; a push that loses waits in a one-entry buffer *)
-  (* WO-1.2: the engine's push enters the arbitration one cycle after its action, from a
-     one-flop stage, so the guards -> action path ends at one flop, not at the 32 RX FIFO
-     slots; a staged push is always delivered. The byte needs no stage: a push action
-     leaves rx_sr as it is, so rx_sr in the next cycle is the byte of the action cycle.
-     f_eng_push (formal P12) is the staged request, the push the arbitration sees. *)
-  let eng_push = reg spec (act_en &: (a_rx_op ==:. Rx_op.push)) -- "f_eng_push" in
+  let eng_push = act_en &: (a_rx_op ==:. Rx_op.push) -- "f_eng_push" in
   let lane_push l =
     match List.nth lanes l with
     | Some (o : _ Lane.O.t) -> o.push, o.push_data

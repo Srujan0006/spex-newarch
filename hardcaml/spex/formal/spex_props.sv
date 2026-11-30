@@ -208,8 +208,7 @@ module spex_props (
 `endif
     // P12: with rx_to_tx (bridge) set, lane RX bytes never reach the RX FIFO: from the
     // cycle the bit is set, the RX FIFO takes at most one push more than the engine made
-    // (an engine byte already waiting in its buffer). f_eng_push is the engine's push as the
-    // arbitration sees it (one cycle after the action since WO-1.2).
+    // (an engine byte already waiting in its buffer).
 `ifdef P12
     reg [2:0] p12_d = 3'd0;  // RX FIFO pushes minus engine pushes, saturating
     always @(posedge clock)

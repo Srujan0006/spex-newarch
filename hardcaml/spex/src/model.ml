@@ -168,8 +168,6 @@ type t =
   ; mutable viol_kind : int
   ; lanes : Lane_model.t array
   ; rx_wait : int option array (* lane 1, engine: one-entry wait buffers *)
-  ; mutable rx_stage : int option
-      (** the engine's push of last cycle (rx_sr then), entering the arbitration now *)
   ; mutable pre : int
   ; mutable recover_lat : int
   ; mutable host_err : bool
@@ -241,7 +239,6 @@ let create () =
     ; viol_kind = 0
     ; lanes = Array.init num_lanes ~f:(fun _ -> Lane_model.create ())
     ; rx_wait = Array.create ~len:2 None
-    ; rx_stage = None
     ; pre = 0
     ; recover_lat = 0
     ; host_err = false
@@ -684,9 +681,7 @@ let step t (i : inputs) =
   if rx_pop_now then ignore (Queue.dequeue_exn t.rx_fifo : int);
   (* RX FIFO: lane 0, then lane 1, then the engine; a push that loses waits in its
      one-entry buffer, a push into a full buffer is dropped *)
-  (* the engine's push enters one cycle late, whatever stop or start do this cycle *)
-  let news = [| lane_push 1; t.rx_stage |] in
-  t.rx_stage <- (if rx_push then Some t.rx_sr else None);
+  let news = [| lane_push 1; (if rx_push then Some t.rx_sr else None) |] in
   let reqs = Array.mapi news ~f:(fun s n -> if Option.is_some t.rx_wait.(s) then t.rx_wait.(s) else n) in
   let accepted =
     match lane_push 0 with

@@ -3,8 +3,7 @@
    watermark IRQs. In lockstep with the model (harness).
    Mutants (mutation/mutate.py): a drop counter wraps instead of saturating; a partial
    RX byte lost at stop is not counted; the RX watermark is compared with > instead of
-   >=; the staged log entry is dropped by stop; the staged log data is a cycle late; the staged
-   engine RX push is dropped by stop; the staged RX byte is rx_sr after the action. *)
+   >=; the staged log entry is dropped by stop; the staged log data is a cycle late. *)
 
 open! Base
 open! Stdio
@@ -46,7 +45,7 @@ let%expect_test "engine RX drops: counted per push, saturate at 255, cleared by 
   H.pulse t t.i.host.drop_clear 1;
   printf "after drop_clear:  %s\n" (drops t);
   [%expect {|
-    after 120 cycles:  rx lane0 0, rx lane1 0, rx engine 6, log 0, coverage 0 (rx_overflow 1)
+    after 120 cycles:  rx lane0 0, rx lane1 0, rx engine 7, log 0, coverage 0 (rx_overflow 1)
     after 1120 cycles: rx lane0 0, rx lane1 0, rx engine 255, log 0, coverage 0
     after a restart:   rx lane0 0, rx lane1 0, rx engine 255, log 0, coverage 0 (rx_overflow 0)
     after drop_clear:  rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 0
@@ -144,52 +143,6 @@ let%expect_test "violation log write stage: timing, and stop / start in the cycl
     |}]
 ;;
 
-(* WO-1.2: an engine RX push in cycle t enters the arbitration in t+1 and is readable in
-   t+2 (ENGINE.md, RX FIFO arbitration); it is delivered even when the host stops or
-   restarts the engine in t+1. The spec shifts 1s into rx_sr (self-loop) and pushes when
-   bit 0 is 1, so the byte is FF; the byte of the cycle before the action would be FE. *)
-let%expect_test "engine RX push stage: timing, and stop / start in the cycle after" =
-  let open Spec in
-  let spec =
-    { name = "one_push"
-    ; locs =
-        [ loc
-            "b"
-            [ edge ~goto:"c" (always |> flag Flag.tx_bit) nop
-            ; edge ~goto:"b" (always |> flag Flag.rx_bit0) (nop |> rx Rx_op.push |> tx Tx_op.load)
-            ; edge ~goto:"b" always (nop |> rx Rx_op.shift_lsb ~pin:0)
-            ]
-        ; loc "c" ~accepting:true []
-        ]
-    }
-  in
-  List.iter [ "none"; "stop"; "start" ] ~f:(fun host ->
-    let t = H.create () in
-    H.load t spec;
-    t.device <- (fun ~out:_ ~oe:_ -> 0xFF);
-    H.start t ();
-    let s = t.H.o.status in
-    let line = Buffer.create 64 in
-    (* run to the cycle after the push: the model's stage is set *)
-    while Option.is_none t.model.rx_stage do
-      H.cycle t
-    done;
-    Buffer.add_string line (Printf.sprintf "t+1: empty %d" (H.get s.rx_empty));
-    (match host with
-     | "stop" -> H.pulse t t.i.host.stop 1
-     | "start" -> H.start t ()
-     | _ -> H.cycle t);
-    Buffer.add_string line (Printf.sprintf "; t+2: empty %d" (H.get s.rx_empty));
-    printf "host %-5s %s; bytes %s\n" host (Buffer.contents line)
-      (String.concat ~sep:" " (List.map (H.drain_rx t) ~f:(Printf.sprintf "%02x"))))
-  [@nontail];
-  [%expect {|
-    host none  t+1: empty 1; t+2: empty 0; bytes ff
-    host stop  t+1: empty 1; t+2: empty 0; bytes ff
-    host start t+1: empty 1; t+2: empty 0; bytes ff
-    |}]
-;;
-
 let%expect_test "watermarks: IRQ while RX holds >= rx_wm bytes, or TX holds <= tx_wm" =
   let t = H.create () in
   H.load t pusher;
@@ -229,9 +182,9 @@ let%expect_test "watermarks: IRQ while RX holds >= rx_wm bytes, or TX holds <= t
   H.cycle t;
   printf "tx_wm_en 0, tx_wm 7, %d bytes: irq %d\n" (Queue.length t.model.tx_fifo) (H.get t.o.status.irq);
   [%expect {|
-    rx_wm 0: (bytes, irq) (0,0) (1,1) (2,1) (3,1) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1)
-    rx_wm 4: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1)
-    rx_wm 20: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,0) (5,0) (6,0) (7,0) (8,0) (9,0) (10,0) (11,0) (12,0) (13,0) (14,0) (15,0) (16,0) (17,0) (18,0) (19,0) (20,1) (21,1) (22,1) (23,1)
+    rx_wm 0: (bytes, irq) (0,0) (1,1) (2,1) (3,1) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1) (24,1)
+    rx_wm 4: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1) (24,1)
+    rx_wm 20: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,0) (5,0) (6,0) (7,0) (8,0) (9,0) (10,0) (11,0) (12,0) (13,0) (14,0) (15,0) (16,0) (17,0) (18,0) (19,0) (20,1) (21,1) (22,1) (23,1) (24,1)
     tx_wm 2: 0 bytes, irq 1
     tx_wm 2: 1 bytes, irq 1
     tx_wm 2: 2 bytes, irq 1
