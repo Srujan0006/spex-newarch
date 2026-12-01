@@ -36,6 +36,7 @@ TARGETS = {
     "RX region check ignores pkt_len": "P14 (a lane write lands at its accepted, in-region address)",
     "lane byte written one address on": "P14 (a lane write lands at its accepted, in-region address)",
     "packet writes enable every byte": "P14 (a lane write lands at its accepted, in-region address)",
+    "spec_locs write keeps a waiting lane byte": "P8 (nothing written inside the spec region while running)",
     "lane write register overwritten while full": "P15 (each accepted lane byte is written once)",
 }
 # bit-lane mutants (src/lane.ml) -> property

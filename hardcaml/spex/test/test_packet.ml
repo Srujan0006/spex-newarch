@@ -248,3 +248,31 @@ let%expect_test "packet TX lane: bytes from the region, start after the head fil
     busy true: GO to Run 7 cycles, 32 bits, bytes c3 5a 01 80, pkt_cnt 4, TX FIFO untouched true, engine halted false
     |}]
 ;;
+
+(* a spec_locs write discards a host request taken in the same cycle (its address was
+   checked against the old spec region). Planted bug (mutation/mutate.py): the host
+   request register kept on a spec_locs write; the RTL then writes 0x22, the model not *)
+let%expect_test "a spec_locs write discards a waiting host request" =
+  let d = create () in
+  load d ~spec_locs:3 idle_spec;
+  ignore (host d ~we:true ~addr:0x200 ~data:0x11 : int);
+  let h = d.i.host in
+  H.set h.pkt_we 1;
+  H.set h.pkt_addr 0x201;
+  H.set h.pkt_wdata 0x22;
+  H.set h.pkt_req 1;
+  H.set h.spec_locs 3;
+  H.set h.spec_locs_we 1;
+  H.cycle d;
+  H.set h.pkt_req 0;
+  H.set h.spec_locs_we 0;
+  steps d 5;
+  let rd a =
+    ignore (host d ~we:false ~addr:a ~data:0 : int);
+    M.pkt_rdata d.model
+  in
+  let a = rd 0x200 in
+  let b = rd 0x201 in
+  printf "0x200 %02x, 0x201 %02x, image_valid %b, %s\n" a b d.model.image_valid (err d);
+  [%expect {| 0x200 11, 0x201 00, image_valid false, host_err false cause 0 |}]
+;;

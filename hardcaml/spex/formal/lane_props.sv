@@ -3,7 +3,9 @@
 // sequence, TX FIFO byte and pin input is free, except as assumed below. The header skip
 // and length field (skip, len_en, len_pos, len_max) are free on every TX lane (ENGINE.md:
 // TX lanes ignore them), off on the RX lane of L2, and free on the RX lane of L5 / L6. So is
-// crc_resid (CRC residual mode). One group per
+// crc_resid (CRC residual mode). Packet TX (pkt_tx, pkt_ready) is off on every lane here:
+// it only changes when a TX lane leaves Armed (test_packet.ml, formal P13-P15 on the core).
+// One group per
 // run (prove_lanes.sh), each guarded by `ifdef L<n>`.
 //   L1  stuffing: the line never shows more than stuff_len equal bits (mode 1, CAN) or
 //       stuff_len ones (mode 2, USB) in a row
@@ -59,7 +61,7 @@ module lane_tx_props (
     wire out, pop, push, done_, crc_ok, sync_hit, error, active, lost, g_tx_bit, g_data_left;
     wire [7:0] push_data; wire [2:0] err_kind;
     wire [15:0] g_cnt; wire [31:0] g_crc; wire [2:0] g_run; wire g_last; wire [1:0] g_len;  // lemma only
-    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, readback, 1'b1),
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
         .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
         .tx_head(tx_head), .tx_empty(tx_empty), .out(out), .pop(pop), .push(push),
         .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
@@ -159,7 +161,7 @@ module lane_loop_props (
     reg [7:0] pins_s = 8'hFF, pins_q = 8'hFF;
     always @(posedge clock) begin pins_s <= sync1; pins_q <= pins_s; end
 
-    spex_lane tx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, 1'b0, 1'b1),
+    spex_lane tx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
         .tx_head(tx_head), .tx_empty(1'b0), .out(t_out), .pop(t_pop), .push(t_push),
         .push_data(t_pd), .done_(t_done), .crc_ok(t_crc_ok), .sync_hit(t_sync), .error(t_err),
@@ -167,7 +169,7 @@ module lane_loop_props (
         .g_cnt(t_cnt), .g_crc(t_crc), .g_run(t_run), .g_last(t_last), .g_bitpos(t_bitpos),
         .g_byte(t_byte), .g_left(t_cleft), .g_crc_bad(t_crc_bad), .g_prev(t_prev), .g_mode(t_mode),
         .g_len_cap(t_len[1]), .g_len_known(t_len[0]));
-    spex_lane rx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, !clk_edge, 1'b0, 1'b0),
+    spex_lane rx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, !clk_edge, 1'b0, 1'b0), .pkt_tx(1'b0), .pkt_ready(1'b0),
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(r_out), .pop(r_pop), .push(r_push),
         .push_data(r_pd), .done_(r_done), .crc_ok(r_crc_ok), .sync_hit(r_sync), .error(r_err),
@@ -333,7 +335,7 @@ module lane_len_props (
     wire [7:0] push_data; wire [2:0] err_kind;
     wire [15:0] g_cnt; wire [2:0] g_bitpos; wire [7:0] g_byte, g_lim; wire [15:0] g_sr; wire [1:0] g_mode, g_len;
     wire [31:0] g_crc; wire g_resid_chk; wire [5:0] g_left; wire [2:0] g_run; wire g_last, g_prev;
-    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, readback, 1'b1),
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(out), .pop(pop), .push(push),
         .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),

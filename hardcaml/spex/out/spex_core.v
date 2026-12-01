@@ -60,9 +60,9 @@ module spex_core (
     host_lane1_poly,
     host_lane1_stuff,
     host_spec_locs,
-    host_spec_locs_we,
     host_pkt0_start,
     host_pkt0_len,
+    host_spec_locs_we,
     host_rec_we,
     host_pkt1_en,
     host_lane1_code,
@@ -202,9 +202,9 @@ module spex_core (
     input [31:0] host_lane1_poly;
     input [1:0] host_lane1_stuff;
     input [6:0] host_spec_locs;
-    input host_spec_locs_we;
     input [11:0] host_pkt0_start;
     input [11:0] host_pkt0_len;
+    input host_spec_locs_we;
     input host_rec_we;
     input host_pkt1_en;
     input [1:0] host_lane1_code;
@@ -635,15 +635,16 @@ module spex_core (
     wire _1504;
     wire _1507;
     wire f_pkt_gh;
-    wire _2407;
+    wire _2408;
     wire _1981;
     wire _1979;
     wire _1980;
     wire _1982;
-    wire _2409;
+    wire _2410;
+    wire _2412;
     wire _63;
     reg _1510;
-    wire _2410;
+    wire _2413;
     wire _64;
     wire _1977;
     wire _1978;
@@ -686,9 +687,9 @@ module spex_core (
     wire _2390;
     wire _2391;
     wire _2396;
-    wire _2412;
+    wire _2415;
     wire _75;
-    wire _2414;
+    wire _2417;
     wire _76;
     reg _2394;
     wire [7:0] _78;
@@ -696,725 +697,728 @@ module spex_core (
     wire [7:0] _1325;
     wire _2266;
     wire _2267;
-    wire _2415;
-    wire _2416;
+    wire _2418;
+    wire _2419;
     wire _79;
     reg _1320;
     wire _81;
     wire _1317;
     wire _2265;
     wire _2268;
-    wire _2423;
-    wire _2425;
+    wire _2426;
+    wire _2428;
     wire _82;
-    reg _2421;
+    reg _2424;
     wire _2252;
-    wire _2430;
-    wire _2432;
-    wire _84;
-    reg _2428;
     wire _2433;
+    wire _2435;
+    wire _84;
+    reg _2431;
+    wire _2436;
     wire f_pkt_drop1;
     wire _86;
-    wire _2435;
+    wire _2438;
     wire f_pkt_drop0;
     wire _87;
-    wire _2442;
-    wire _2440;
+    wire _2445;
+    wire _2443;
     wire _2234;
     wire _2227;
     wire _2235;
     wire _2178;
     wire _2174;
     wire _2179;
-    wire _2437;
+    wire _2440;
     wire _88;
-    wire _2438;
-    wire _2439;
     wire _2441;
-    wire _2443;
-    wire _2448;
-    wire _2450;
+    wire _2442;
+    wire _2444;
+    wire _2446;
+    wire _2451;
+    wire _2453;
     wire _89;
-    reg _2446;
-    wire _2454;
-    wire _2455;
-    wire _2460;
+    reg _2449;
+    wire _2457;
+    wire _2458;
+    wire _2463;
     wire _93;
-    wire _2462;
-    wire _2464;
+    wire _2465;
+    wire _2467;
     wire _94;
-    reg _2458;
-    wire _2493;
-    wire _2495;
-    wire _2491;
-    wire _2497;
+    reg _2461;
+    wire _2496;
     wire _2498;
-    wire _2499;
-    wire _2466;
+    wire _2494;
     wire _2500;
+    wire _2501;
     wire _2502;
+    wire _2469;
+    wire _2503;
+    wire _2505;
     wire _95;
-    reg _2453;
-    wire _2517;
+    reg _2456;
+    wire _2520;
     wire [4:0] _97;
+    wire [5:0] _2513;
+    wire _2514;
+    wire _2515;
+    wire _99;
+    wire _2516;
+    wire [4:0] _2508;
+    wire [4:0] _2506;
+    wire [4:0] _101;
+    wire _2507;
+    wire [4:0] _2509;
     wire [5:0] _2510;
     wire _2511;
     wire _2512;
-    wire _99;
-    wire _2513;
-    wire [4:0] _2505;
-    wire [4:0] _2503;
-    wire [4:0] _101;
-    wire _2504;
-    wire [4:0] _2506;
-    wire [5:0] _2507;
-    wire _2508;
-    wire _2509;
-    wire _2514;
-    wire _2518;
-    wire _2519;
-    wire _2520;
-    wire [31:0] _104;
-    wire [31:0] _2523;
+    wire _2517;
     wire _2521;
     wire _2522;
-    wire [31:0] _2524;
-    wire _2898;
-    wire _2899;
-    wire [47:0] _2896;
-    reg [47:0] _2900;
-    wire _2892;
-    wire _2893;
-    reg [47:0] _2894;
-    wire _2886;
-    wire _2887;
-    reg [47:0] _2888;
-    wire _2880;
-    wire _2881;
-    reg [47:0] _2882;
-    wire _2874;
-    wire _2875;
-    reg [47:0] _2876;
-    wire _2868;
-    wire _2869;
-    reg [47:0] _2870;
-    wire _2862;
-    wire _2863;
-    reg [47:0] _2864;
-    wire [2:0] _2531;
-    wire [2:0] _2532;
+    wire _2523;
+    wire [31:0] _104;
+    wire [31:0] _2526;
+    wire _2524;
+    wire _2525;
+    wire [31:0] _2527;
+    wire _2901;
+    wire _2902;
+    wire [47:0] _2899;
+    reg [47:0] _2903;
+    wire _2895;
+    wire _2896;
+    reg [47:0] _2897;
+    wire _2889;
+    wire _2890;
+    reg [47:0] _2891;
+    wire _2883;
+    wire _2884;
+    reg [47:0] _2885;
+    wire _2877;
+    wire _2878;
+    reg [47:0] _2879;
+    wire _2871;
+    wire _2872;
+    reg [47:0] _2873;
+    wire _2865;
+    wire _2866;
+    reg [47:0] _2867;
+    wire [2:0] _2534;
+    wire [2:0] _2535;
     wire [2:0] _107;
-    reg [2:0] _2529;
-    wire _2856;
-    wire _2857;
-    wire [2:0] _2823;
-    wire [28:0] _2540;
-    wire [28:0] _2539;
-    wire [28:0] _2542;
+    reg [2:0] _2532;
+    wire _2859;
+    wire _2860;
+    wire [2:0] _2826;
     wire [28:0] _2543;
-    wire [2:0] _2536;
-    wire _2538;
-    wire [28:0] _2544;
+    wire [28:0] _2542;
+    wire [28:0] _2545;
+    wire [28:0] _2546;
+    wire [2:0] _2539;
+    wire _2541;
+    wire [28:0] _2547;
     wire [28:0] _108;
     reg [28:0] ts_hi_m1;
-    wire [28:0] _2821;
-    wire [2:0] _2562;
-    wire _2558;
-    wire _2559;
-    wire _2556;
-    wire _2560;
-    wire [2:0] _2563;
-    wire _2553;
-    wire _2554;
-    wire _2551;
-    wire _2550;
-    wire _2552;
-    wire _2555;
+    wire [28:0] _2824;
     wire [2:0] _2565;
-    wire _2546;
+    wire _2561;
+    wire _2562;
+    wire _2559;
+    wire _2563;
     wire [2:0] _2566;
+    wire _2556;
+    wire _2557;
+    wire _2554;
+    wire _2553;
+    wire _2555;
+    wire _2558;
+    wire [2:0] _2568;
+    wire _2549;
+    wire [2:0] _2569;
     wire [2:0] _109;
-    reg [2:0] _2549;
+    reg [2:0] _2552;
+    wire _2815;
+    wire [2:0] _2817;
+    wire [2:0] _2586;
+    wire _2582;
+    wire _2583;
+    wire _2580;
+    wire _2584;
+    wire [2:0] _2587;
+    wire _2577;
+    wire _2578;
+    wire _2575;
+    wire _2574;
+    wire _2576;
+    wire _2579;
+    wire [2:0] _2589;
+    wire _2570;
+    wire [2:0] _2590;
+    wire [2:0] _110;
+    reg [2:0] _2573;
     wire _2812;
     wire [2:0] _2814;
-    wire [2:0] _2583;
-    wire _2579;
-    wire _2580;
-    wire _2577;
-    wire _2581;
-    wire [2:0] _2584;
-    wire _2574;
-    wire _2575;
-    wire _2572;
-    wire _2571;
-    wire _2573;
-    wire _2576;
-    wire [2:0] _2586;
-    wire _2567;
-    wire [2:0] _2587;
-    wire [2:0] _110;
-    reg [2:0] _2570;
-    wire _2809;
-    wire [2:0] _2811;
-    wire [2:0] _2815;
-    wire [2:0] _2604;
-    wire _2600;
-    wire _2601;
-    wire _2598;
-    wire _2602;
-    wire [2:0] _2605;
-    wire _2595;
-    wire _2596;
-    wire _2593;
-    wire _2592;
-    wire _2594;
-    wire _2597;
+    wire [2:0] _2818;
     wire [2:0] _2607;
-    wire _2588;
+    wire _2603;
+    wire _2604;
+    wire _2601;
+    wire _2605;
     wire [2:0] _2608;
+    wire _2598;
+    wire _2599;
+    wire _2596;
+    wire _2595;
+    wire _2597;
+    wire _2600;
+    wire [2:0] _2610;
+    wire _2591;
+    wire [2:0] _2611;
     wire [2:0] _111;
-    reg [2:0] _2591;
+    reg [2:0] _2594;
+    wire _2808;
+    wire [2:0] _2810;
+    wire [2:0] _2628;
+    wire _2624;
+    wire _2625;
+    wire _2622;
+    wire _2626;
+    wire [2:0] _2629;
+    wire _2619;
+    wire _2620;
+    wire _2617;
+    wire _2616;
+    wire _2618;
+    wire _2621;
+    wire [2:0] _2631;
+    wire _2612;
+    wire [2:0] _2632;
+    wire [2:0] _112;
+    reg [2:0] _2615;
     wire _2805;
     wire [2:0] _2807;
-    wire [2:0] _2625;
-    wire _2621;
-    wire _2622;
-    wire _2619;
-    wire _2623;
-    wire [2:0] _2626;
-    wire _2616;
-    wire _2617;
-    wire _2614;
-    wire _2613;
-    wire _2615;
-    wire _2618;
-    wire [2:0] _2628;
-    wire _2609;
-    wire [2:0] _2629;
-    wire [2:0] _112;
-    reg [2:0] _2612;
-    wire _2802;
-    wire [2:0] _2804;
-    wire [2:0] _2808;
-    wire [2:0] _2816;
-    wire [2:0] _2646;
-    wire _2642;
-    wire _2643;
-    wire _2640;
-    wire _2644;
-    wire [2:0] _2647;
-    wire _2637;
-    wire _2638;
-    wire _2635;
-    wire _2634;
-    wire _2636;
-    wire _2639;
+    wire [2:0] _2811;
+    wire [2:0] _2819;
     wire [2:0] _2649;
-    wire _2630;
+    wire _2645;
+    wire _2646;
+    wire _2643;
+    wire _2647;
     wire [2:0] _2650;
+    wire _2640;
+    wire _2641;
+    wire _2638;
+    wire _2637;
+    wire _2639;
+    wire _2642;
+    wire [2:0] _2652;
+    wire _2633;
+    wire [2:0] _2653;
     wire [2:0] _113;
-    reg [2:0] _2633;
+    reg [2:0] _2636;
+    wire _2800;
+    wire [2:0] _2802;
+    wire [2:0] _2670;
+    wire _2666;
+    wire _2667;
+    wire _2664;
+    wire _2668;
+    wire [2:0] _2671;
+    wire _2661;
+    wire _2662;
+    wire _2659;
+    wire _2658;
+    wire _2660;
+    wire _2663;
+    wire [2:0] _2673;
+    wire _2654;
+    wire [2:0] _2674;
+    wire [2:0] _114;
+    reg [2:0] _2657;
     wire _2797;
     wire [2:0] _2799;
-    wire [2:0] _2667;
-    wire _2663;
-    wire _2664;
-    wire _2661;
-    wire _2665;
-    wire [2:0] _2668;
-    wire _2658;
-    wire _2659;
-    wire _2656;
-    wire _2655;
-    wire _2657;
-    wire _2660;
-    wire [2:0] _2670;
-    wire _2651;
-    wire [2:0] _2671;
-    wire [2:0] _114;
-    reg [2:0] _2654;
-    wire _2794;
-    wire [2:0] _2796;
-    wire [2:0] _2800;
-    wire [2:0] _2688;
-    wire _2684;
-    wire _2685;
-    wire _2682;
-    wire _2686;
-    wire [2:0] _2689;
-    wire _2679;
-    wire _2680;
-    wire _2677;
-    wire _2676;
-    wire _2678;
-    wire _2681;
+    wire [2:0] _2803;
     wire [2:0] _2691;
-    wire _2672;
+    wire _2687;
+    wire _2688;
+    wire _2685;
+    wire _2689;
     wire [2:0] _2692;
+    wire _2682;
+    wire _2683;
+    wire _2680;
+    wire _2679;
+    wire _2681;
+    wire _2684;
+    wire [2:0] _2694;
+    wire _2675;
+    wire [2:0] _2695;
     wire [2:0] _115;
-    reg [2:0] _2675;
+    reg [2:0] _2678;
+    wire _2793;
+    wire [2:0] _2795;
+    wire [2:0] _2712;
+    wire _2708;
+    wire _2709;
+    wire _2706;
+    wire _2710;
+    wire [2:0] _2713;
+    wire _2703;
+    wire _2704;
+    wire _2701;
+    wire _2700;
+    wire _2702;
+    wire _2705;
+    wire [2:0] _2715;
+    wire _2696;
+    wire [2:0] _2716;
+    wire [2:0] _116;
+    reg [2:0] _2699;
     wire _2790;
     wire [2:0] _2792;
-    wire [2:0] _2709;
-    wire _2705;
-    wire _2706;
-    wire _2703;
-    wire _2707;
-    wire [2:0] _2710;
-    wire _2700;
-    wire _2701;
-    wire _2698;
-    wire _2697;
-    wire _2699;
-    wire _2702;
-    wire [2:0] _2712;
-    wire _2693;
-    wire [2:0] _2713;
-    wire [2:0] _116;
-    reg [2:0] _2696;
-    wire _2787;
-    wire [2:0] _2789;
-    wire [2:0] _2793;
-    wire [2:0] _2801;
-    wire [2:0] _2817;
+    wire [2:0] _2796;
+    wire [2:0] _2804;
+    wire [2:0] _2820;
+    wire _2785;
+    wire _2784;
+    wire _2786;
     wire _2782;
     wire _2781;
     wire _2783;
-    wire _2779;
+    wire _2787;
     wire _2778;
-    wire _2780;
-    wire _2784;
+    wire _2777;
+    wire _2779;
     wire _2775;
     wire _2774;
     wire _2776;
-    wire _2772;
-    wire _2771;
-    wire _2773;
-    wire _2777;
-    wire _2785;
-    wire [2:0] _2818;
-    wire _2760;
-    wire _2759;
-    wire _2761;
-    wire [2:0] _2763;
-    wire _2755;
-    wire _2754;
-    wire _2756;
-    wire [2:0] _2758;
+    wire _2780;
+    wire _2788;
+    wire [2:0] _2821;
+    wire _2763;
+    wire _2762;
     wire _2764;
-    wire [2:0] _2765;
-    wire _2748;
-    wire _2747;
-    wire _2749;
-    wire [2:0] _2751;
-    wire _2743;
-    wire _2742;
-    wire _2744;
-    wire [2:0] _2746;
+    wire [2:0] _2766;
+    wire _2758;
+    wire _2757;
+    wire _2759;
+    wire [2:0] _2761;
+    wire _2767;
+    wire [2:0] _2768;
+    wire _2751;
+    wire _2750;
     wire _2752;
-    wire [2:0] _2753;
-    wire _2766;
-    wire [2:0] _2767;
-    wire _2734;
-    wire _2733;
-    wire _2735;
-    wire [2:0] _2737;
-    wire _2729;
-    wire _2728;
-    wire _2730;
-    wire [2:0] _2732;
-    wire _2738;
-    wire [2:0] _2739;
-    wire _2722;
-    wire _2721;
-    wire _2723;
-    wire [2:0] _2725;
-    wire _2717;
-    wire _2716;
-    wire _2718;
-    wire [2:0] _2720;
-    wire _2726;
-    wire [2:0] _2727;
-    wire _2740;
-    wire [2:0] _2741;
-    wire _2768;
-    wire [2:0] _2769;
+    wire [2:0] _2754;
+    wire _2746;
+    wire _2745;
+    wire _2747;
+    wire [2:0] _2749;
+    wire _2755;
+    wire [2:0] _2756;
+    wire _2769;
     wire [2:0] _2770;
-    wire [2:0] _2819;
-    wire [2:0] _2714;
-    wire _2820;
-    wire [28:0] _2822;
-    wire [31:0] _2824;
-    wire [47:0] _2828;
-    reg [47:0] _2831;
+    wire _2737;
+    wire _2736;
+    wire _2738;
+    wire [2:0] _2740;
+    wire _2732;
+    wire _2731;
+    wire _2733;
+    wire [2:0] _2735;
+    wire _2741;
+    wire [2:0] _2742;
+    wire _2725;
+    wire _2724;
+    wire _2726;
+    wire [2:0] _2728;
+    wire _2720;
+    wire _2719;
+    wire _2721;
+    wire [2:0] _2723;
+    wire _2729;
+    wire [2:0] _2730;
+    wire _2743;
+    wire [2:0] _2744;
+    wire _2771;
+    wire [2:0] _2772;
+    wire [2:0] _2773;
+    wire [2:0] _2822;
+    wire [2:0] _2717;
+    wire _2823;
+    wire [28:0] _2825;
+    wire [31:0] _2827;
+    wire [47:0] _2831;
+    reg [47:0] _2834;
     wire [47:0] _117;
-    reg [47:0] _2858;
-    wire [2:0] _2851;
-    wire [3:0] _2840;
-    wire [3:0] _2841;
-    wire [3:0] _2839;
+    reg [47:0] _2861;
+    wire [2:0] _2854;
+    wire [3:0] _2843;
+    wire [3:0] _2844;
     wire [3:0] _2842;
+    wire [3:0] _2845;
     wire [3:0] _2250;
     wire _2251;
-    wire _2525;
-    reg _2834;
+    wire _2528;
+    reg _2837;
     wire _118;
-    wire _2526;
-    wire _2837;
-    wire [3:0] _2843;
-    reg [3:0] _2846;
+    wire _2529;
+    wire _2840;
+    wire [3:0] _2846;
+    reg [3:0] _2849;
     wire [3:0] _119;
-    wire _2516;
-    wire _2835;
+    wire _2519;
+    wire _2838;
     wire _121;
-    wire _2836;
-    wire [2:0] _2852;
+    wire _2839;
+    wire [2:0] _2855;
     wire [2:0] _122;
-    reg [2:0] _2849;
-    reg [47:0] _2901;
-    wire [4:0] _3108;
-    wire _3109;
-    wire _3110;
-    reg [7:0] _3111;
-    wire [4:0] _3102;
-    wire _3103;
-    wire _3104;
-    reg [7:0] _3105;
-    wire [4:0] _3096;
-    wire _3097;
-    wire _3098;
-    reg [7:0] _3099;
-    wire [4:0] _3090;
-    wire _3091;
-    wire _3092;
-    reg [7:0] _3093;
-    wire [4:0] _3084;
-    wire _3085;
-    wire _3086;
-    reg [7:0] _3087;
-    wire [4:0] _3078;
-    wire _3079;
-    wire _3080;
-    reg [7:0] _3081;
-    wire [4:0] _3072;
-    wire _3073;
-    wire _3074;
-    reg [7:0] _3075;
-    wire [4:0] _3066;
-    wire _3067;
-    wire _3068;
-    reg [7:0] _3069;
-    wire [4:0] _3060;
-    wire _3061;
-    wire _3062;
-    reg [7:0] _3063;
-    wire [4:0] _3054;
-    wire _3055;
-    wire _3056;
-    reg [7:0] _3057;
-    wire [4:0] _3048;
-    wire _3049;
-    wire _3050;
-    reg [7:0] _3051;
-    wire [4:0] _3042;
-    wire _3043;
-    wire _3044;
-    reg [7:0] _3045;
-    wire [4:0] _3036;
-    wire _3037;
-    wire _3038;
-    reg [7:0] _3039;
-    wire [4:0] _3030;
-    wire _3031;
-    wire _3032;
-    reg [7:0] _3033;
-    wire [4:0] _3024;
-    wire _3025;
-    wire _3026;
-    reg [7:0] _3027;
-    wire [4:0] _3018;
-    wire _3019;
-    wire _3020;
-    reg [7:0] _3021;
-    wire [4:0] _3012;
-    wire _3013;
-    wire _3014;
-    reg [7:0] _3015;
-    wire [4:0] _3006;
-    wire _3007;
-    wire _3008;
-    reg [7:0] _3009;
-    wire [4:0] _3000;
-    wire _3001;
-    wire _3002;
-    reg [7:0] _3003;
-    wire [4:0] _2994;
-    wire _2995;
-    wire _2996;
-    reg [7:0] _2997;
-    wire [4:0] _2988;
-    wire _2989;
-    wire _2990;
-    reg [7:0] _2991;
-    wire [4:0] _2982;
-    wire _2983;
-    wire _2984;
-    reg [7:0] _2985;
-    wire [4:0] _2976;
-    wire _2977;
-    wire _2978;
-    reg [7:0] _2979;
-    wire [4:0] _2970;
-    wire _2971;
-    wire _2972;
-    reg [7:0] _2973;
-    wire [4:0] _2964;
-    wire _2965;
-    wire _2966;
-    reg [7:0] _2967;
-    wire [4:0] _2958;
-    wire _2959;
-    wire _2960;
-    reg [7:0] _2961;
-    wire [4:0] _2952;
-    wire _2953;
-    wire _2954;
-    reg [7:0] _2955;
-    wire [4:0] _2946;
-    wire _2947;
-    wire _2948;
-    reg [7:0] _2949;
-    wire [4:0] _2940;
-    wire _2941;
-    wire _2942;
-    reg [7:0] _2943;
-    wire [4:0] _2934;
-    wire _2935;
-    wire _2936;
-    reg [7:0] _2937;
-    wire _2929;
-    wire _2930;
-    reg [7:0] _2931;
-    wire [4:0] _2910;
-    wire [4:0] _2911;
+    reg [2:0] _2852;
+    reg [47:0] _2904;
+    wire [4:0] _3111;
+    wire _3112;
+    wire _3113;
+    reg [7:0] _3114;
+    wire [4:0] _3105;
+    wire _3106;
+    wire _3107;
+    reg [7:0] _3108;
+    wire [4:0] _3099;
+    wire _3100;
+    wire _3101;
+    reg [7:0] _3102;
+    wire [4:0] _3093;
+    wire _3094;
+    wire _3095;
+    reg [7:0] _3096;
+    wire [4:0] _3087;
+    wire _3088;
+    wire _3089;
+    reg [7:0] _3090;
+    wire [4:0] _3081;
+    wire _3082;
+    wire _3083;
+    reg [7:0] _3084;
+    wire [4:0] _3075;
+    wire _3076;
+    wire _3077;
+    reg [7:0] _3078;
+    wire [4:0] _3069;
+    wire _3070;
+    wire _3071;
+    reg [7:0] _3072;
+    wire [4:0] _3063;
+    wire _3064;
+    wire _3065;
+    reg [7:0] _3066;
+    wire [4:0] _3057;
+    wire _3058;
+    wire _3059;
+    reg [7:0] _3060;
+    wire [4:0] _3051;
+    wire _3052;
+    wire _3053;
+    reg [7:0] _3054;
+    wire [4:0] _3045;
+    wire _3046;
+    wire _3047;
+    reg [7:0] _3048;
+    wire [4:0] _3039;
+    wire _3040;
+    wire _3041;
+    reg [7:0] _3042;
+    wire [4:0] _3033;
+    wire _3034;
+    wire _3035;
+    reg [7:0] _3036;
+    wire [4:0] _3027;
+    wire _3028;
+    wire _3029;
+    reg [7:0] _3030;
+    wire [4:0] _3021;
+    wire _3022;
+    wire _3023;
+    reg [7:0] _3024;
+    wire [4:0] _3015;
+    wire _3016;
+    wire _3017;
+    reg [7:0] _3018;
+    wire [4:0] _3009;
+    wire _3010;
+    wire _3011;
+    reg [7:0] _3012;
+    wire [4:0] _3003;
+    wire _3004;
+    wire _3005;
+    reg [7:0] _3006;
+    wire [4:0] _2997;
+    wire _2998;
+    wire _2999;
+    reg [7:0] _3000;
+    wire [4:0] _2991;
+    wire _2992;
+    wire _2993;
+    reg [7:0] _2994;
+    wire [4:0] _2985;
+    wire _2986;
+    wire _2987;
+    reg [7:0] _2988;
+    wire [4:0] _2979;
+    wire _2980;
+    wire _2981;
+    reg [7:0] _2982;
+    wire [4:0] _2973;
+    wire _2974;
+    wire _2975;
+    reg [7:0] _2976;
+    wire [4:0] _2967;
+    wire _2968;
+    wire _2969;
+    reg [7:0] _2970;
+    wire [4:0] _2961;
+    wire _2962;
+    wire _2963;
+    reg [7:0] _2964;
+    wire [4:0] _2955;
+    wire _2956;
+    wire _2957;
+    reg [7:0] _2958;
+    wire [4:0] _2949;
+    wire _2950;
+    wire _2951;
+    reg [7:0] _2952;
+    wire [4:0] _2943;
+    wire _2944;
+    wire _2945;
+    reg [7:0] _2946;
+    wire [4:0] _2937;
+    wire _2938;
+    wire _2939;
+    reg [7:0] _2940;
+    wire _2932;
+    wire _2933;
+    reg [7:0] _2934;
+    wire [4:0] _2913;
+    wire [4:0] _2914;
     wire [4:0] _125;
-    reg [4:0] _2908;
-    wire _2923;
-    wire _2924;
-    reg [7:0] _2925;
-    wire [4:0] _2918;
-    wire [4:0] _2919;
+    reg [4:0] _2911;
+    wire _2926;
+    wire _2927;
+    reg [7:0] _2928;
+    wire [4:0] _2921;
+    wire [4:0] _2922;
     wire [4:0] _126;
-    reg [4:0] _2916;
-    reg [7:0] _3112;
-    wire [31:0] _3113;
-    wire [31:0] _3114;
+    reg [4:0] _2919;
+    reg [7:0] _3115;
+    wire [31:0] _3116;
+    wire [31:0] _3117;
     wire [31:0] _130;
     reg [31:0] ts_reg;
-    wire [1:0] _3116;
-    wire [1:0] _2825;
-    wire [1:0] _2827;
-    reg [1:0] _3117;
-    reg _3120;
-    reg [1:0] _3123;
-    reg _3126;
-    wire _3127;
-    wire _3128;
-    wire _3129;
-    wire [7:0] _3270;
-    wire [7:0] _3271;
-    wire [7:0] _3151;
-    wire [7:0] _3149;
-    wire [7:0] _3148;
-    wire [7:0] _3147;
-    wire [7:0] _3146;
-    reg [7:0] _3150;
-    wire [7:0] _3152;
-    wire [7:0] _3153;
-    wire [7:0] _3144;
-    wire [7:0] _3145;
+    wire [1:0] _3119;
+    wire [1:0] _2828;
+    wire [1:0] _2830;
+    reg [1:0] _3120;
+    reg _3123;
+    reg [1:0] _3126;
+    reg _3129;
+    wire _3130;
+    wire _3131;
+    wire _3132;
+    wire [7:0] _3273;
+    wire [7:0] _3274;
     wire [7:0] _3154;
-    wire [7:0] _3188;
-    wire [7:0] _3189;
+    wire [7:0] _3152;
+    wire [7:0] _3151;
+    wire [7:0] _3150;
+    wire [7:0] _3149;
+    reg [7:0] _3153;
+    wire [7:0] _3155;
+    wire [7:0] _3156;
+    wire [7:0] _3147;
+    wire [7:0] _3148;
+    wire [7:0] _3157;
     wire [7:0] _3191;
-    wire [7:0] _3193;
+    wire [7:0] _3192;
+    wire [7:0] _3194;
+    wire [7:0] _3196;
     wire [7:0] _140;
     reg [7:0] f_poe;
-    wire [7:0] _3272;
+    wire [7:0] _3275;
     wire [7:0] _143;
-    wire [7:0] _5179;
+    wire [7:0] _5185;
+    wire _3270;
+    wire _3269;
     wire _3267;
+    wire _3268;
     wire _3266;
-    wire _3264;
     wire _3265;
-    wire _3263;
-    wire _3262;
+    wire _3264;
+    wire [2:0] _3263;
+    reg _3271;
     wire _3261;
-    wire [2:0] _3260;
-    reg _3268;
+    wire _3260;
     wire _3258;
+    wire _3259;
     wire _3257;
-    wire _3255;
     wire _3256;
-    wire _3254;
-    wire _3253;
+    wire _3255;
+    wire [2:0] _3254;
+    reg _3262;
     wire _3252;
-    wire [2:0] _3251;
-    reg _3259;
+    wire _3251;
     wire _3249;
+    wire _3250;
     wire _3248;
-    wire _3246;
     wire _3247;
-    wire _3245;
-    wire _3244;
+    wire _3246;
+    wire [2:0] _3245;
+    reg _3253;
     wire _3243;
-    wire [2:0] _3242;
-    reg _3250;
+    wire _3242;
     wire _3240;
+    wire _3241;
     wire _3239;
-    wire _3237;
     wire _3238;
-    wire _3236;
-    wire _3235;
+    wire _3237;
+    wire [2:0] _3236;
+    reg _3244;
     wire _3234;
-    wire [2:0] _3233;
-    reg _3241;
+    wire _3233;
     wire _3231;
+    wire _3232;
     wire _3230;
-    wire _3228;
     wire _3229;
-    wire _3227;
-    wire _3226;
+    wire _3228;
+    wire [2:0] _3227;
+    reg _3235;
     wire _3225;
-    wire [2:0] _3224;
-    reg _3232;
+    wire _3224;
     wire _3222;
+    wire _3223;
     wire _3221;
-    wire _3219;
     wire _3220;
-    wire _3218;
-    wire _3217;
+    wire _3219;
+    wire [2:0] _3218;
+    reg _3226;
     wire _3216;
-    wire [2:0] _3215;
-    reg _3223;
+    wire _3215;
     wire _3213;
+    wire _3214;
     wire _3212;
-    wire _3210;
     wire _3211;
-    wire _3209;
-    wire _3208;
+    wire _3210;
+    wire [2:0] _3209;
+    reg _3217;
     wire _3207;
-    wire [2:0] _3206;
-    reg _3214;
+    wire _3206;
     wire _3204;
+    wire _3205;
     wire _3203;
-    wire _3201;
     wire _3202;
-    wire _3200;
-    wire _3199;
-    wire [2:0] _5171;
-    wire _5168;
-    wire [1:0] _5169;
-    wire [3:0] _5170;
-    wire [6:0] _5172;
-    wire [7:0] _5173;
-    wire [7:0] _5174;
-    wire _3185;
+    wire [2:0] _5177;
+    wire _5174;
+    wire [1:0] _5175;
+    wire [3:0] _5176;
+    wire [6:0] _5178;
+    wire [7:0] _5179;
+    wire [7:0] _5180;
+    wire _3188;
+    wire _3187;
+    wire _3186;
     wire _3184;
-    wire _3183;
-    wire _3181;
+    wire _3185;
     wire _3182;
+    wire _3183;
     wire _3179;
     wire _3180;
+    wire _3181;
     wire _3176;
     wire _3177;
     wire _3178;
     wire _3173;
-    wire _3174;
-    wire _3175;
-    wire _3170;
-    wire _3169;
-    wire _3171;
-    wire _3168;
     wire _3172;
-    wire [7:0] _3186;
-    wire _3155;
-    wire _3161;
-    wire [7:0] _3187;
+    wire _3174;
+    wire _3171;
+    wire _3175;
+    wire [7:0] _3189;
+    wire _3158;
+    wire _3164;
+    wire [7:0] _3190;
+    wire [7:0] _5172;
+    wire [7:0] _5168;
     wire [7:0] _5166;
-    wire [7:0] _5162;
-    wire [7:0] _5160;
-    wire [7:0] _5159;
-    wire [7:0] _5158;
-    wire [7:0] _5157;
-    reg [7:0] _5161;
-    wire [7:0] _5163;
-    wire [7:0] _5164;
-    wire [7:0] _3142;
-    wire [7:0] _3140;
-    wire [7:0] _3139;
-    wire [7:0] _3138;
-    wire [7:0] _3137;
-    reg [7:0] _3141;
-    wire [7:0] _3143;
-    wire [7:0] _5155;
-    wire [7:0] _5156;
     wire [7:0] _5165;
-    wire [7:0] _5167;
-    wire [7:0] _5175;
-    wire _3131;
-    wire _3132;
-    wire _3133;
-    wire [7:0] _5176;
+    wire [7:0] _5164;
+    wire [7:0] _5163;
+    reg [7:0] _5167;
+    wire [7:0] _5169;
+    wire [7:0] _5170;
+    wire [7:0] _3145;
+    wire [7:0] _3143;
+    wire [7:0] _3142;
+    wire [7:0] _3141;
+    wire [7:0] _3140;
+    reg [7:0] _3144;
+    wire [7:0] _3146;
+    wire [7:0] _5161;
+    wire [7:0] _5162;
+    wire [7:0] _5171;
+    wire [7:0] _5173;
+    wire [7:0] _5181;
+    wire _3134;
+    wire _3135;
+    wire _3136;
+    wire [7:0] _5182;
     wire [6:0] _2358;
     wire _2359;
     wire [6:0] _2356;
     wire _2357;
     wire _2360;
     wire [31:0] _145;
-    wire [31:0] _5148;
-    wire [31:0] _3384;
+    wire [31:0] _5154;
+    wire [31:0] _3387;
+    wire [30:0] _3385;
+    wire [31:0] _3386;
+    wire [31:0] _3388;
     wire [30:0] _3382;
     wire [31:0] _3383;
-    wire [31:0] _3385;
-    wire [30:0] _3379;
-    wire [31:0] _3380;
+    wire [30:0] _3375;
+    wire [31:0] _3376;
+    wire [31:0] _3378;
     wire [30:0] _3372;
     wire [31:0] _3373;
-    wire [31:0] _3375;
-    wire [30:0] _3369;
-    wire [31:0] _3370;
+    wire [30:0] _3365;
+    wire [31:0] _3366;
+    wire [31:0] _3368;
     wire [30:0] _3362;
     wire [31:0] _3363;
-    wire [31:0] _3365;
-    wire [30:0] _3359;
-    wire [31:0] _3360;
+    wire [30:0] _3355;
+    wire [31:0] _3356;
+    wire [31:0] _3358;
     wire [30:0] _3352;
     wire [31:0] _3353;
-    wire [31:0] _3355;
-    wire [30:0] _3349;
-    wire [31:0] _3350;
+    wire [30:0] _3345;
+    wire [31:0] _3346;
+    wire [31:0] _3348;
     wire [30:0] _3342;
     wire [31:0] _3343;
-    wire [31:0] _3345;
-    wire [30:0] _3339;
-    wire [31:0] _3340;
+    wire [30:0] _3335;
+    wire [31:0] _3336;
+    wire [31:0] _3338;
     wire [30:0] _3332;
     wire [31:0] _3333;
-    wire [31:0] _3335;
-    wire [30:0] _3329;
-    wire [31:0] _3330;
+    wire [30:0] _3325;
+    wire [31:0] _3326;
+    wire [31:0] _3328;
     wire [30:0] _3322;
     wire [31:0] _3323;
-    wire [31:0] _3325;
-    wire [30:0] _3319;
-    wire [31:0] _3320;
+    wire [30:0] _3315;
+    wire [31:0] _3316;
+    wire [31:0] _3318;
     wire [30:0] _3312;
     wire [31:0] _3313;
-    wire [31:0] _3315;
-    wire [30:0] _3309;
-    wire [31:0] _3310;
+    wire [7:0] _3306;
+    wire [7:0] _3305;
+    wire [7:0] _3304;
     wire [7:0] _3303;
     wire [7:0] _3302;
     wire [7:0] _3301;
@@ -1428,71 +1432,68 @@ module spex_core (
     wire [7:0] _3293;
     wire [7:0] _3292;
     wire [7:0] _3291;
-    wire [7:0] _3290;
-    wire [7:0] _3289;
-    wire [7:0] _3288;
-    wire [12:0] _3285;
-    wire [12:0] _3286;
-    wire [3:0] _3287;
-    reg [7:0] _3304;
-    wire [23:0] _3284;
-    wire [31:0] _3305;
-    wire _3282;
-    wire _3283;
-    wire [31:0] _3387;
-    wire [31:0] _3280;
-    wire [31:0] _3388;
+    wire [12:0] _3288;
+    wire [12:0] _3289;
+    wire [3:0] _3290;
+    reg [7:0] _3307;
+    wire [23:0] _3287;
+    wire [31:0] _3308;
+    wire _3285;
+    wire _3286;
+    wire [31:0] _3390;
+    wire [31:0] _3283;
+    wire [31:0] _3391;
     wire [31:0] _146;
-    reg [31:0] _3278;
-    wire [31:0] _3306;
-    wire _3307;
-    wire [31:0] _3316;
-    wire _3317;
-    wire [31:0] _3326;
-    wire _3327;
-    wire [31:0] _3336;
-    wire _3337;
-    wire [31:0] _3346;
-    wire _3347;
-    wire [31:0] _3356;
-    wire _3357;
-    wire [31:0] _3366;
-    wire _3367;
-    wire [31:0] _3376;
-    wire _3377;
-    wire [31:0] _3386;
-    wire [31:0] _5149;
+    reg [31:0] _3281;
+    wire [31:0] _3309;
+    wire _3310;
+    wire [31:0] _3319;
+    wire _3320;
+    wire [31:0] _3329;
+    wire _3330;
+    wire [31:0] _3339;
+    wire _3340;
+    wire [31:0] _3349;
+    wire _3350;
+    wire [31:0] _3359;
+    wire _3360;
+    wire [31:0] _3369;
+    wire _3370;
+    wire [31:0] _3379;
+    wire _3380;
+    wire [31:0] _3389;
+    wire [31:0] _5155;
     wire f_sw_match;
+    wire _5157;
+    wire _5159;
+    wire _5148;
+    wire _5149;
     wire _5151;
     wire _5153;
-    wire _5142;
-    wire _5143;
-    wire _5145;
-    wire _5147;
-    wire [12:0] _3392;
-    wire [12:0] _3390;
+    wire [12:0] _3395;
     wire [12:0] _3393;
+    wire [12:0] _3396;
     wire [12:0] _147;
     reg [12:0] f_sw_cnt;
     wire f_sw_last;
-    wire _5138;
+    wire _5144;
     wire _149;
-    wire _5132;
-    wire _5133;
-    wire _5134;
-    wire _5135;
+    wire _5138;
+    wire _5139;
     wire _5140;
-    wire _3274;
+    wire _5141;
+    wire _5146;
+    wire _3277;
+    wire [1:0] _5130;
+    wire [1:0] _5126;
+    wire [1:0] _2495;
+    wire _5117;
+    wire [1:0] _5119;
+    wire _5116;
+    wire [1:0] _5121;
+    wire _5115;
+    wire [1:0] _5123;
     wire [1:0] _5124;
-    wire [1:0] _5120;
-    wire [1:0] _2492;
-    wire _5111;
-    wire [1:0] _5113;
-    wire _5110;
-    wire [1:0] _5115;
-    wire _5109;
-    wire [1:0] _5117;
-    wire [1:0] _5118;
     wire [7:0] _1311;
     wire _1313;
     wire _1304;
@@ -1705,60 +1706,60 @@ module spex_core (
     wire [7:0] _439;
     wire _441;
     wire [127:0] _416;
-    wire [2:0] _5094;
+    wire [2:0] _5100;
     wire [5:0] _1323;
     wire [5:0] _151;
-    wire [5:0] _3410;
-    wire [5:0] _153;
-    wire [5:0] _3397;
-    wire [5:0] _154;
-    reg [5:0] _3396;
-    wire _3400;
-    wire [5:0] _3401;
-    wire [5:0] _3402;
-    wire [5:0] _3411;
-    wire _3398;
-    wire [5:0] _3412;
     wire [5:0] _3413;
+    wire [5:0] _153;
+    wire [5:0] _3400;
+    wire [5:0] _154;
+    reg [5:0] _3399;
+    wire _3403;
+    wire [5:0] _3404;
+    wire [5:0] _3405;
+    wire [5:0] _3414;
+    wire _3401;
+    wire [5:0] _3415;
+    wire [5:0] _3416;
     wire [5:0] _155;
     reg [5:0] _1324;
+    wire [5:0] _3409;
+    wire [5:0] _3408;
+    wire [5:0] _3407;
     wire [5:0] _3406;
-    wire [5:0] _3405;
-    wire [5:0] _3404;
-    wire [5:0] _3403;
-    reg [5:0] _3407;
-    wire _3408;
-    wire _3409;
-    wire [2:0] _5090;
-    wire _5085;
-    wire [2:0] _5087;
-    wire [7:0] _2483;
+    reg [5:0] _3410;
+    wire _3411;
+    wire _3412;
+    wire [2:0] _5096;
+    wire _5091;
+    wire [2:0] _5093;
+    wire [7:0] _2486;
+    wire _2488;
+    wire _2489;
+    wire _2484;
     wire _2485;
-    wire _2486;
-    wire _2481;
-    wire _2482;
     wire f_unexp_now;
-    wire _3417;
-    wire _3418;
     wire _3420;
     wire _3421;
-    wire _3416;
-    wire _3414;
-    wire _3422;
+    wire _3423;
+    wire _3424;
+    wire _3419;
+    wire _3417;
+    wire _3425;
     wire _156;
-    reg _2478;
-    wire _2479;
-    wire [15:0] _5076;
-    wire [15:0] _5077;
-    wire _5073;
-    wire _5074;
-    wire _5075;
-    wire [15:0] _5078;
-    wire [2:0] _5018;
-    wire [2:0] _5016;
-    wire [2:0] _5015;
-    wire [2:0] _5014;
-    wire [2:0] _5013;
+    reg _2481;
+    wire _2482;
+    wire [15:0] _5082;
+    wire [15:0] _5083;
+    wire _5079;
+    wire _5080;
+    wire _5081;
+    wire [15:0] _5084;
+    wire [2:0] _5024;
+    wire [2:0] _5022;
+    wire [2:0] _5021;
+    wire [2:0] _5020;
+    wire [2:0] _5019;
     wire [7:0] _1125;
     wire _1127;
     wire _1118;
@@ -1891,13 +1892,13 @@ module spex_core (
     wire _848;
     wire _852;
     wire [7:0] _814;
-    wire [7:0] _3427;
-    wire [7:0] _3428;
-    wire _3424;
-    wire [7:0] _3426;
-    wire _3423;
-    wire [7:0] _3429;
+    wire [7:0] _3430;
     wire [7:0] _3431;
+    wire _3427;
+    wire [7:0] _3429;
+    wire _3426;
+    wire [7:0] _3432;
+    wire [7:0] _3434;
     wire [7:0] _157;
     reg [7:0] _813;
     wire [7:0] f_multi_eff;
@@ -1930,122 +1931,122 @@ module spex_core (
     wire [1:0] _948;
     reg _983;
     wire [1:0] _159;
-    wire [1:0] _3432;
+    wire [1:0] _3435;
     wire [1:0] _160;
     reg [1:0] _768;
     wire _770;
     wire _947;
     wire _984;
     wire _944;
-    wire _3436;
-    wire _3434;
-    wire _3437;
     wire _3439;
-    wire _3441;
+    wire _3437;
+    wire _3440;
+    wire _3442;
+    wire _3444;
     wire _161;
     reg _761;
-    wire [15:0] _3448;
-    wire [15:0] _3449;
-    wire _3451;
-    wire _3442;
-    wire _3452;
+    wire [15:0] _3451;
+    wire [15:0] _3452;
     wire _3454;
+    wire _3445;
     wire _3455;
-    wire _3456;
     wire _3457;
+    wire _3458;
     wire _3459;
-    wire _3461;
+    wire _3460;
+    wire _3462;
+    wire _3464;
     wire _162;
     reg _758;
     wire [15:0] _164;
     wire [15:0] _166;
-    wire [15:0] _3499;
-    wire [15:0] _3500;
-    wire [15:0] _3501;
-    wire _3503;
-    wire _3474;
-    wire _3475;
+    wire [15:0] _3502;
+    wire [15:0] _3503;
+    wire [15:0] _3504;
+    wire _3506;
     wire _3477;
     wire _3478;
-    wire _3479;
     wire _3480;
+    wire _3481;
     wire _3482;
-    wire _167;
-    reg g_crc_bad;
-    wire _3476;
-    wire _3493;
-    wire [5:0] _3491;
-    wire _3492;
-    wire _3494;
-    wire _3495;
-    wire _3496;
-    wire _3497;
-    wire _3498;
-    wire _3486;
-    wire _3484;
     wire _3483;
     wire _3485;
+    wire _167;
+    reg g_crc_bad;
+    wire _3479;
+    wire _3496;
+    wire [5:0] _3494;
+    wire _3495;
+    wire _3497;
+    wire _3498;
+    wire _3499;
+    wire _3500;
+    wire _3501;
+    wire _3489;
     wire _3487;
+    wire _3486;
+    wire _3488;
+    wire _3490;
     wire _168;
     reg g_resid_chk;
-    wire _3504;
-    wire _3506;
-    wire _3508;
+    wire _3507;
+    wire _3509;
+    wire _3511;
     wire _169;
     reg _755;
-    wire _3512;
-    wire _3510;
-    wire _3513;
     wire _3515;
-    wire _3517;
+    wire _3513;
+    wire _3516;
+    wire _3518;
+    wire _3520;
     wire _170;
     reg _747;
-    wire [15:0] _3524;
-    wire [15:0] _3525;
-    wire _3527;
-    wire _3518;
-    wire _3528;
+    wire [15:0] _3527;
+    wire [15:0] _3528;
     wire _3530;
+    wire _3521;
     wire _3531;
-    wire _3532;
     wire _3533;
+    wire _3534;
     wire _3535;
-    wire _3537;
+    wire _3536;
+    wire _3538;
+    wire _3540;
     wire _171;
     reg _744;
     wire [15:0] _173;
     wire [15:0] _175;
-    wire [15:0] _3575;
-    wire [15:0] _3576;
-    wire [15:0] _3577;
-    wire _3579;
-    wire _3550;
-    wire _3551;
+    wire [15:0] _3578;
+    wire [15:0] _3579;
+    wire [15:0] _3580;
+    wire _3582;
     wire _3553;
     wire _3554;
-    wire _3555;
     wire _3556;
+    wire _3557;
     wire _3558;
-    wire _176;
-    reg g_crc_bad_0;
-    wire _3552;
-    wire _3569;
-    wire _3568;
-    wire _3570;
-    wire _3571;
-    wire _3572;
-    wire _3573;
-    wire _3574;
-    wire _3562;
-    wire _3560;
     wire _3559;
     wire _3561;
+    wire _176;
+    reg g_crc_bad_0;
+    wire _3555;
+    wire _3572;
+    wire _3571;
+    wire _3573;
+    wire _3574;
+    wire _3575;
+    wire _3576;
+    wire _3577;
+    wire _3565;
     wire _3563;
+    wire _3562;
+    wire _3564;
+    wire _3566;
     wire _177;
     reg g_resid_chk_0;
-    wire _3580;
-    wire _3582;
-    wire _3584;
+    wire _3583;
+    wire _3585;
+    wire _3587;
     wire _178;
     reg _741;
     wire [7:0] _180;
@@ -2053,60 +2054,60 @@ module spex_core (
     wire [6:0] _731;
     wire _733;
     wire [15:0] _728;
-    wire _3589;
-    wire _3588;
-    wire _3590;
-    wire _3587;
-    wire _3591;
-    wire _3586;
     wire _3592;
-    wire [14:0] _3585;
-    wire [15:0] _3593;
+    wire _3591;
+    wire _3593;
+    wire _3590;
+    wire _3594;
+    wire _3589;
+    wire _3595;
+    wire [14:0] _3588;
+    wire [15:0] _3596;
     wire [15:0] _181;
     reg [15:0] _729;
     wire _730;
     wire [5:0] _725;
-    wire [5:0] _3606;
-    wire [5:0] _3604;
+    wire [5:0] _3609;
     wire [5:0] _3607;
-    wire _2903;
-    wire _2912;
+    wire [5:0] _3610;
+    wire _2906;
+    wire _2915;
     wire _183;
-    wire _2913;
-    wire _2904;
-    wire _3600;
-    wire _3596;
-    wire _3594;
-    wire _3595;
+    wire _2916;
+    wire _2907;
+    wire _3603;
+    wire _3599;
     wire _3597;
-    wire _3601;
+    wire _3598;
+    wire _3600;
+    wire _3604;
     wire f_rx_push;
-    wire _2905;
-    wire _3602;
-    wire [5:0] _3608;
-    reg [5:0] _3611;
+    wire _2908;
+    wire _3605;
+    wire [5:0] _3611;
+    reg [5:0] _3614;
     wire [5:0] _185;
     wire _726;
     wire _722;
-    wire [6:0] _4829;
-    wire [7:0] _4830;
+    wire [6:0] _4835;
+    wire [7:0] _4836;
+    wire _4833;
+    wire _4832;
+    wire _4831;
+    wire _4830;
+    wire _4829;
+    wire _4828;
     wire _4827;
     wire _4826;
-    wire _4825;
-    wire _4824;
-    wire _4823;
-    wire _4822;
-    wire _4821;
-    wire _4820;
-    wire [7:0] _4828;
-    wire [5:0] _4812;
-    wire [5:0] _4810;
-    wire [5:0] _4813;
+    wire [7:0] _4834;
+    wire [5:0] _4818;
+    wire [5:0] _4816;
+    wire [5:0] _4819;
     wire _2140;
+    wire _3629;
     wire _3626;
-    wire _3623;
     wire _187;
-    wire _3624;
+    wire _3627;
     wire _2136;
     wire _2137;
     wire _1742;
@@ -2131,78 +2132,78 @@ module spex_core (
     wire _1691;
     wire _1692;
     wire _1696;
+    wire _4805;
+    wire _4806;
+    wire _4807;
+    wire [1:0] _4810;
+    wire _4798;
     wire _4799;
     wire _4800;
     wire _4801;
-    wire [1:0] _4804;
-    wire _4792;
-    wire _4793;
-    wire _4794;
-    wire _4795;
-    wire [1:0] _4797;
-    wire [2:0] _4778;
-    wire [2:0] _4775;
+    wire [1:0] _4803;
+    wire [2:0] _4784;
+    wire [2:0] _4781;
+    wire _4777;
+    wire _4775;
+    wire _4776;
+    wire _4778;
+    wire [2:0] _4782;
+    wire _4773;
+    wire [2:0] _4785;
+    wire _4786;
+    wire [2:0] _4767;
+    wire _4763;
+    wire _4761;
+    wire _4762;
+    wire _4764;
+    wire [2:0] _4768;
+    wire _4759;
+    wire [2:0] _4770;
     wire _4771;
-    wire _4769;
-    wire _4770;
-    wire _4772;
-    wire [2:0] _4776;
-    wire _4767;
-    wire [2:0] _4779;
-    wire _4780;
-    wire [2:0] _4761;
-    wire _4757;
+    wire _4787;
+    wire _4788;
+    wire _4789;
     wire _4755;
-    wire _4756;
-    wire _4758;
-    wire [2:0] _4762;
     wire _4753;
-    wire [2:0] _4764;
-    wire _4765;
-    wire _4781;
-    wire _4782;
-    wire _4783;
+    wire _4756;
+    wire [15:0] _4748;
     wire _4749;
-    wire _4747;
+    wire _4746;
     wire _4750;
-    wire [15:0] _4742;
-    wire _4743;
-    wire _4740;
     wire _4744;
-    wire _4738;
-    wire _4739;
     wire _4745;
     wire _4751;
-    wire _4784;
-    wire [1:0] _4786;
-    wire [1:0] _4788;
-    wire [1:0] _4734;
-    wire _4728;
-    wire [1:0] _4730;
-    wire [1:0] _4732;
-    wire [1:0] _4735;
-    wire _3847;
-    wire _3848;
+    wire _4757;
+    wire _4790;
+    wire [1:0] _4792;
+    wire [1:0] _4794;
+    wire [1:0] _4740;
+    wire _4734;
+    wire [1:0] _4736;
+    wire [1:0] _4738;
+    wire [1:0] _4741;
+    wire _3850;
+    wire _3851;
     wire _188;
-    reg _3614;
-    wire _3860;
-    wire _3858;
-    wire _3859;
-    reg _3861;
-    wire _3862;
+    reg _3617;
     wire _3863;
+    wire _3861;
+    wire _3862;
+    reg _3864;
+    wire _3865;
+    wire _3866;
+    wire _3858;
     wire _3855;
     wire _3852;
-    wire _3849;
-    wire _3850;
     wire _3853;
-    wire _3854;
     wire _3856;
-    wire _3864;
-    wire _3866;
-    wire _3868;
-    wire _3870;
-    wire _3872;
+    wire _3857;
+    wire _3859;
+    wire _3867;
+    wire _3869;
+    wire _3871;
+    wire _3873;
+    wire _3875;
     wire _189;
     reg f_lane0_out;
     wire _2064;
@@ -2225,137 +2226,140 @@ module spex_core (
     wire [13:0] _1604;
     wire [15:0] _1605;
     reg [15:0] _1608;
-    wire _4712;
-    wire _4713;
-    wire [15:0] _4714;
-    wire [15:0] _4716;
-    wire [15:0] _4718;
+    wire _4718;
+    wire _4719;
+    wire [15:0] _4720;
+    wire [15:0] _4722;
+    wire [15:0] _4724;
+    wire _3906;
+    wire [16:0] _3902;
     wire _3903;
-    wire [16:0] _3899;
-    wire _3900;
-    wire [16:0] _3893;
-    reg [16:0] _3896;
-    wire [16:0] _3888;
-    wire [16:0] _3887;
-    wire [16:0] _3889;
-    reg [16:0] _3892;
+    wire [16:0] _3896;
+    reg [16:0] _3899;
+    wire [16:0] _3891;
+    wire [16:0] _3890;
+    wire [16:0] _3892;
+    reg [16:0] _3895;
     wire [7:0] _191;
-    wire [8:0] _3907;
-    wire [7:0] _3909;
-    wire [7:0] _3910;
-    wire [7:0] _3911;
+    wire [8:0] _3910;
+    wire [7:0] _3912;
     wire [7:0] _3913;
+    wire [7:0] _3914;
+    wire [7:0] _3916;
     wire [7:0] _192;
-    reg [7:0] _3881;
-    wire [8:0] _3906;
-    wire [8:0] _3908;
-    wire _3914;
-    wire _3915;
-    wire _3916;
+    reg [7:0] _3884;
+    wire [8:0] _3909;
+    wire [8:0] _3911;
+    wire _3917;
     wire _3918;
+    wire _3919;
+    wire _3921;
     wire _193;
-    reg _3886;
-    wire [16:0] _3897;
-    wire [16:0] _3883;
-    wire _3898;
+    reg _3889;
+    wire [16:0] _3900;
+    wire [16:0] _3886;
     wire _3901;
     wire _3904;
-    wire _3882;
-    wire _3905;
-    wire [15:0] _4720;
-    wire _3877;
-    wire _4710;
-    wire _4703;
+    wire _3907;
+    wire _3885;
+    wire _3908;
+    wire [15:0] _4726;
+    wire _3880;
+    wire _4716;
+    wire _4709;
     wire _2305;
     wire _2298;
     wire [2:0] _195;
-    wire [2:0] _4692;
-    wire [2:0] _4693;
-    wire [2:0] _4688;
-    wire _4684;
-    wire _4682;
-    wire _4683;
-    wire _4685;
-    wire [2:0] _4689;
-    wire _4680;
+    wire [2:0] _4698;
+    wire [2:0] _4699;
     wire [2:0] _4694;
+    wire _4690;
+    wire _4688;
+    wire _4689;
+    wire _4691;
     wire [2:0] _4695;
-    wire [2:0] _4674;
-    wire [2:0] _4675;
-    wire [2:0] _4670;
-    wire _4666;
-    wire _4664;
-    wire _4665;
-    wire _4667;
-    wire [2:0] _4671;
-    wire _4662;
+    wire _4686;
+    wire [2:0] _4700;
+    wire [2:0] _4701;
+    wire [2:0] _4680;
+    wire [2:0] _4681;
     wire [2:0] _4676;
-    wire [7:0] _3934;
-    wire [7:0] _3935;
+    wire _4672;
+    wire _4670;
+    wire _4671;
+    wire _4673;
+    wire [2:0] _4677;
+    wire _4668;
+    wire [2:0] _4682;
+    wire [7:0] _3937;
+    wire [7:0] _3938;
     wire [7:0] _196;
     reg [7:0] g_lim;
     wire [15:0] _1685;
     wire [15:0] _198;
-    wire [14:0] _3522;
-    wire [15:0] _3523;
-    wire [15:0] _3936;
-    wire [15:0] _3937;
-    wire [15:0] _3938;
+    wire [14:0] _3525;
+    wire [15:0] _3526;
+    wire [15:0] _3939;
     wire [15:0] _3940;
+    wire [15:0] _3941;
+    wire [15:0] _3943;
     wire [15:0] _199;
     reg [15:0] g_sr;
-    wire [3:0] _3926;
+    wire [3:0] _3929;
     wire [3:0] _201;
-    wire _3927;
-    wire [3:0] _3928;
-    wire [7:0] _3930;
+    wire _3930;
+    wire [3:0] _3931;
+    wire [7:0] _3933;
     wire [5:0] _203;
-    wire [7:0] _3924;
-    wire [7:0] _3931;
-    wire [15:0] _3932;
-    wire _3933;
-    wire _3961;
-    wire [5:0] _3947;
-    wire _3948;
-    wire [9:0] _3943;
-    wire _3945;
-    wire _3941;
-    wire _205;
-    wire _3942;
-    wire _3946;
-    wire _3949;
+    wire [7:0] _3927;
+    wire [7:0] _3934;
+    wire [15:0] _3935;
+    wire _3936;
+    wire _3964;
+    wire [5:0] _3950;
     wire _3951;
+    wire [9:0] _3946;
+    wire _3948;
+    wire _3944;
+    wire _205;
+    wire _3945;
+    wire _3949;
     wire _3952;
-    wire _3953;
     wire _3954;
     wire _3955;
+    wire _3956;
     wire _3957;
-    wire _3959;
+    wire _3958;
+    wire _3960;
+    wire _3962;
     wire _206;
     reg g_len_cap;
-    wire _3962;
-    wire _3964;
+    wire _3965;
+    wire _3967;
     wire _207;
     reg g_len_known;
     wire [15:0] _1686;
-    wire [15:0] _4654;
-    wire [15:0] _4655;
-    wire [15:0] _4656;
-    wire _4637;
+    wire [15:0] _4660;
+    wire [15:0] _4661;
+    wire [15:0] _4662;
+    wire _4643;
+    wire _3846;
+    wire _3845;
+    wire _3844;
     wire _3843;
     wire _3842;
     wire _3841;
     wire _3840;
-    wire _3839;
-    wire _3838;
-    wire _3837;
+    wire _3836;
+    wire _3835;
+    wire _3834;
     wire _3833;
     wire _3832;
     wire _3831;
     wire _3830;
-    wire _3829;
-    wire _3828;
-    wire _3827;
+    wire [7:0] _3990;
+    wire [7:0] _3989;
+    wire [7:0] _3988;
     wire [7:0] _3987;
     wire [7:0] _3986;
     wire [7:0] _3985;
@@ -2369,156 +2373,153 @@ module spex_core (
     wire [7:0] _3977;
     wire [7:0] _3976;
     wire [7:0] _3975;
-    wire [7:0] _3974;
-    wire [7:0] _3973;
-    wire [7:0] _3972;
-    wire [3:0] _3965;
+    wire [3:0] _3968;
     wire [3:0] _208;
-    reg [3:0] _3971;
-    reg [7:0] _3988;
-    wire [7:0] _3989;
+    reg [3:0] _3974;
+    reg [7:0] _3991;
+    wire [7:0] _3992;
     wire [7:0] _209;
-    reg [7:0] _3968;
+    reg [7:0] _3971;
     wire [7:0] _210;
-    wire _3818;
-    wire _3819;
-    reg [7:0] _3820;
-    wire _3812;
-    wire _3813;
-    reg [7:0] _3814;
-    wire _3806;
-    wire _3807;
-    reg [7:0] _3808;
-    wire _3800;
-    wire _3801;
-    reg [7:0] _3802;
-    wire _3794;
-    wire _3795;
-    reg [7:0] _3796;
-    wire _3788;
-    wire _3789;
-    reg [7:0] _3790;
-    wire _3782;
-    wire _3783;
-    reg [7:0] _3784;
-    wire _3776;
-    wire _3777;
-    reg [7:0] _3778;
-    wire _3770;
-    wire _3771;
-    reg [7:0] _3772;
-    wire _3764;
-    wire _3765;
-    reg [7:0] _3766;
-    wire _3758;
-    wire _3759;
-    reg [7:0] _3760;
-    wire _3752;
-    wire _3753;
-    reg [7:0] _3754;
-    wire _3746;
-    wire _3747;
-    reg [7:0] _3748;
-    wire _3740;
-    wire _3741;
-    reg [7:0] _3742;
-    wire _3734;
-    wire _3735;
-    reg [7:0] _3736;
-    wire _3728;
-    wire _3729;
-    reg [7:0] _3730;
-    wire _3722;
-    wire _3723;
-    reg [7:0] _3724;
-    wire _3716;
-    wire _3717;
-    reg [7:0] _3718;
-    wire _3710;
-    wire _3711;
-    reg [7:0] _3712;
-    wire _3704;
-    wire _3705;
-    reg [7:0] _3706;
-    wire _3698;
-    wire _3699;
-    reg [7:0] _3700;
-    wire _3692;
-    wire _3693;
-    reg [7:0] _3694;
-    wire _3686;
-    wire _3687;
-    reg [7:0] _3688;
-    wire _3680;
-    wire _3681;
-    reg [7:0] _3682;
-    wire _3674;
-    wire _3675;
-    reg [7:0] _3676;
-    wire _3668;
-    wire _3669;
-    reg [7:0] _3670;
-    wire _3662;
-    wire _3663;
-    reg [7:0] _3664;
-    wire _3656;
-    wire _3657;
-    reg [7:0] _3658;
-    wire _3650;
-    wire _3651;
-    reg [7:0] _3652;
-    wire _3644;
-    wire _3645;
-    reg [7:0] _3646;
-    wire _3638;
-    wire _3639;
-    reg [7:0] _3640;
-    wire [4:0] _3991;
-    wire [4:0] _3992;
+    wire _3821;
+    wire _3822;
+    reg [7:0] _3823;
+    wire _3815;
+    wire _3816;
+    reg [7:0] _3817;
+    wire _3809;
+    wire _3810;
+    reg [7:0] _3811;
+    wire _3803;
+    wire _3804;
+    reg [7:0] _3805;
+    wire _3797;
+    wire _3798;
+    reg [7:0] _3799;
+    wire _3791;
+    wire _3792;
+    reg [7:0] _3793;
+    wire _3785;
+    wire _3786;
+    reg [7:0] _3787;
+    wire _3779;
+    wire _3780;
+    reg [7:0] _3781;
+    wire _3773;
+    wire _3774;
+    reg [7:0] _3775;
+    wire _3767;
+    wire _3768;
+    reg [7:0] _3769;
+    wire _3761;
+    wire _3762;
+    reg [7:0] _3763;
+    wire _3755;
+    wire _3756;
+    reg [7:0] _3757;
+    wire _3749;
+    wire _3750;
+    reg [7:0] _3751;
+    wire _3743;
+    wire _3744;
+    reg [7:0] _3745;
+    wire _3737;
+    wire _3738;
+    reg [7:0] _3739;
+    wire _3731;
+    wire _3732;
+    reg [7:0] _3733;
+    wire _3725;
+    wire _3726;
+    reg [7:0] _3727;
+    wire _3719;
+    wire _3720;
+    reg [7:0] _3721;
+    wire _3713;
+    wire _3714;
+    reg [7:0] _3715;
+    wire _3707;
+    wire _3708;
+    reg [7:0] _3709;
+    wire _3701;
+    wire _3702;
+    reg [7:0] _3703;
+    wire _3695;
+    wire _3696;
+    reg [7:0] _3697;
+    wire _3689;
+    wire _3690;
+    reg [7:0] _3691;
+    wire _3683;
+    wire _3684;
+    reg [7:0] _3685;
+    wire _3677;
+    wire _3678;
+    reg [7:0] _3679;
+    wire _3671;
+    wire _3672;
+    reg [7:0] _3673;
+    wire _3665;
+    wire _3666;
+    reg [7:0] _3667;
+    wire _3659;
+    wire _3660;
+    reg [7:0] _3661;
+    wire _3653;
+    wire _3654;
+    reg [7:0] _3655;
+    wire _3647;
+    wire _3648;
+    reg [7:0] _3649;
+    wire _3641;
+    wire _3642;
+    reg [7:0] _3643;
+    wire [4:0] _3994;
+    wire [4:0] _3995;
     wire [4:0] _211;
-    reg [4:0] _3630;
-    wire _3632;
-    wire _3633;
+    reg [4:0] _3633;
+    wire _3635;
+    wire _3636;
     wire [7:0] f_pkt_pd0;
-    wire [7:0] _4000;
-    wire [7:0] _3998;
+    wire [7:0] _4003;
     wire [7:0] _4001;
+    wire [7:0] _4004;
     wire [7:0] _212;
-    reg [7:0] _3997;
+    reg [7:0] _4000;
     wire [7:0] f_pkt_pd1;
-    wire [7:0] _4042;
-    wire [7:0] _4009;
-    wire [7:0] _4007;
+    wire [7:0] _4045;
+    wire [7:0] _4012;
     wire [7:0] _4010;
+    wire [7:0] _4013;
     wire [7:0] _213;
-    reg [7:0] _4006;
-    wire [6:0] _4027;
-    wire [7:0] _4028;
-    wire [6:0] _4025;
+    reg [7:0] _4009;
+    wire [6:0] _4030;
+    wire [7:0] _4031;
+    wire [6:0] _4028;
+    wire _4026;
+    wire _4025;
+    wire _4024;
     wire _4023;
     wire _4022;
     wire _4021;
     wire _4020;
     wire _4019;
-    wire _4018;
-    wire _4017;
-    wire _4016;
+    wire [2:0] _4017;
+    wire [2:0] _4016;
+    wire [2:0] _4015;
     wire [2:0] _4014;
-    wire [2:0] _4013;
-    wire [2:0] _4012;
-    wire [2:0] _4011;
-    reg [2:0] _4015;
-    reg _4024;
-    wire [7:0] _4026;
-    reg [7:0] _4029;
-    wire [7:0] _4030;
+    reg [2:0] _4018;
+    reg _4027;
+    wire [7:0] _4029;
+    reg [7:0] _4032;
+    wire [7:0] _4033;
     wire [7:0] _214;
     reg [7:0] _721;
-    wire _4008;
-    wire _4034;
-    wire _4002;
-    wire _4003;
-    wire _4032;
+    wire _4011;
+    wire _4037;
+    wire _4005;
+    wire _4006;
+    wire _4035;
     wire [1:0] _2217;
     wire [1:0] _2216;
     wire [1:0] _2215;
@@ -2534,115 +2535,115 @@ module spex_core (
     wire _2228;
     wire _2231;
     wire _2233;
-    wire _4035;
+    wire _4038;
     wire _215;
     reg _2209;
-    wire [7:0] _4041;
-    wire _3999;
-    wire _4039;
+    wire [7:0] _4044;
+    wire _4002;
+    wire _4042;
     wire _2171;
     wire _2172;
     wire _2173;
-    wire _3993;
-    wire _3994;
-    wire _4037;
+    wire _3996;
+    wire _3997;
     wire _4040;
+    wire _4043;
     wire _216;
     reg _2170;
     wire _2176;
     wire _2175;
     wire _2177;
-    wire [7:0] _4043;
-    wire [7:0] _4044;
+    wire [7:0] _4046;
+    wire [7:0] _4047;
     wire [7:0] _217;
     wire [7:0] _218;
     wire [7:0] _220;
-    wire [7:0] _3620;
-    reg [7:0] _3634;
-    wire [4:0] _4547;
-    wire _4544;
+    wire [7:0] _3623;
+    reg [7:0] _3637;
+    wire [4:0] _4553;
+    wire _4550;
     wire _2323;
     wire _2324;
     wire _2325;
     wire _2321;
     wire _1912;
+    wire _4539;
+    wire _4540;
+    wire _4541;
+    wire [1:0] _4544;
+    wire _4532;
     wire _4533;
     wire _4534;
     wire _4535;
-    wire [1:0] _4538;
-    wire _4526;
-    wire _4527;
-    wire _4528;
-    wire _4529;
-    wire [1:0] _4531;
-    wire [2:0] _4512;
-    wire [2:0] _4509;
+    wire [1:0] _4537;
+    wire [2:0] _4518;
+    wire [2:0] _4515;
+    wire _4511;
+    wire _4509;
+    wire _4510;
+    wire _4512;
+    wire [2:0] _4516;
+    wire _4507;
+    wire [2:0] _4519;
+    wire _4520;
+    wire [2:0] _4501;
+    wire _4497;
+    wire _4495;
+    wire _4496;
+    wire _4498;
+    wire [2:0] _4502;
+    wire _4493;
+    wire [2:0] _4504;
     wire _4505;
-    wire _4503;
-    wire _4504;
-    wire _4506;
-    wire [2:0] _4510;
-    wire _4501;
-    wire [2:0] _4513;
-    wire _4514;
-    wire [2:0] _4495;
-    wire _4491;
+    wire _4521;
+    wire _4522;
+    wire _4523;
     wire _4489;
-    wire _4490;
-    wire _4492;
-    wire [2:0] _4496;
     wire _4487;
-    wire [2:0] _4498;
-    wire _4499;
-    wire _4515;
-    wire _4516;
-    wire _4517;
+    wire _4490;
+    wire [15:0] _4482;
     wire _4483;
-    wire _4481;
+    wire _4480;
     wire _4484;
-    wire [15:0] _4476;
-    wire _4477;
-    wire _4474;
     wire _4478;
-    wire _4472;
-    wire _4473;
     wire _4479;
     wire _4485;
-    wire _4518;
-    wire [1:0] _4520;
-    wire [1:0] _4522;
-    wire [1:0] _4468;
-    wire _4462;
-    wire [1:0] _4464;
-    wire [1:0] _4466;
-    wire [1:0] _4469;
-    wire _4075;
-    wire _4076;
+    wire _4491;
+    wire _4524;
+    wire [1:0] _4526;
+    wire [1:0] _4528;
+    wire [1:0] _4474;
+    wire _4468;
+    wire [1:0] _4470;
+    wire [1:0] _4472;
+    wire [1:0] _4475;
+    wire _4078;
+    wire _4079;
     wire _221;
-    reg _4047;
-    wire _4088;
-    wire _4086;
-    wire _4087;
-    reg _4089;
-    wire _4090;
+    reg _4050;
     wire _4091;
+    wire _4089;
+    wire _4090;
+    reg _4092;
+    wire _4093;
+    wire _4094;
     wire _1917;
     wire _1915;
     wire _1918;
     wire _1919;
     wire _1920;
+    wire _4086;
     wire _4083;
     wire _4080;
-    wire _4077;
-    wire _4078;
     wire _4081;
-    wire _4082;
     wire _4084;
-    wire _4092;
-    wire _4094;
-    wire _4096;
-    wire _4098;
-    wire _4100;
+    wire _4085;
+    wire _4087;
+    wire _4095;
+    wire _4097;
+    wire _4099;
+    wire _4101;
+    wire _4103;
     wire _222;
     reg f_lane1_out;
     wire _2107;
@@ -2658,7 +2659,7 @@ module spex_core (
     wire _2103;
     wire _2104;
     wire _2109;
-    wire [1:0] _4471;
+    wire [1:0] _4477;
     wire _1860;
     wire _1861;
     reg _1857;
@@ -2695,64 +2696,65 @@ module spex_core (
     wire [13:0] _1804;
     wire [15:0] _1805;
     reg [15:0] _1808;
-    wire _4450;
-    wire _4451;
-    wire [15:0] _4452;
-    wire [15:0] _4454;
-    wire [15:0] _4456;
-    wire _4131;
+    wire _4456;
+    wire _4457;
+    wire [15:0] _4458;
+    wire [15:0] _4460;
+    wire [15:0] _4462;
+    wire _4134;
     wire [14:0] _1833;
     wire [15:0] _1834;
     reg [15:0] _1837;
-    wire [16:0] _4127;
-    wire _4128;
-    wire [16:0] _4121;
-    reg [16:0] _4124;
+    wire [16:0] _4130;
+    wire _4131;
+    wire [16:0] _4124;
+    reg [16:0] _4127;
     wire [15:0] _230;
-    wire [16:0] _4115;
-    wire [16:0] _4117;
-    reg [16:0] _4120;
+    wire [16:0] _4118;
+    wire [16:0] _4120;
+    reg [16:0] _4123;
     wire [7:0] _232;
-    wire [8:0] _4135;
-    wire [7:0] _4137;
-    wire [7:0] _4138;
-    wire [7:0] _4139;
+    wire [8:0] _4138;
+    wire [7:0] _4140;
     wire [7:0] _4141;
+    wire [7:0] _4142;
+    wire [7:0] _4144;
     wire [7:0] _233;
-    reg [7:0] _4109;
-    wire [8:0] _4134;
-    wire [8:0] _4136;
-    wire _4142;
-    wire _4143;
-    wire _4144;
+    reg [7:0] _4112;
+    wire [8:0] _4137;
+    wire [8:0] _4139;
+    wire _4145;
     wire _4146;
+    wire _4147;
+    wire _4149;
     wire _234;
-    reg _4114;
-    wire [16:0] _4125;
-    wire [16:0] _4111;
-    wire _4126;
+    reg _4117;
+    wire [16:0] _4128;
+    wire [16:0] _4114;
     wire _4129;
     wire _4132;
-    wire _4110;
-    wire _4133;
-    wire [15:0] _4458;
-    wire _4105;
-    wire _4448;
+    wire _4135;
+    wire _4113;
+    wire _4136;
+    wire [15:0] _4464;
+    wire _4108;
+    wire _4454;
     wire _1488;
     wire _1489;
     wire _1485;
     wire _1486;
     wire [11:0] _236;
-    wire [11:0] _4378;
-    wire [11:0] _4379;
-    wire [11:0] _4376;
-    wire _4374;
-    wire [11:0] _4377;
+    wire [11:0] _4383;
+    wire [11:0] _4384;
+    wire [11:0] _4381;
+    wire _4379;
+    wire [11:0] _4382;
     wire _1492;
     wire _1496;
     wire _1951;
-    wire _4148;
-    wire _4150;
+    wire _4151;
+    wire _4153;
+    wire _4155;
     wire _237;
     reg f_pkt_wv1;
     wire _1950;
@@ -2781,93 +2783,98 @@ module spex_core (
     wire _1892;
     wire _1896;
     wire [2:0] _239;
-    wire [2:0] _4365;
+    wire [2:0] _4370;
+    wire [2:0] _4371;
     wire [2:0] _4366;
-    wire [2:0] _4361;
-    wire _4357;
-    wire _4355;
-    wire _4356;
-    wire _4358;
-    wire [2:0] _4362;
-    wire _4353;
+    wire _4362;
+    wire _4360;
+    wire _4361;
+    wire _4363;
     wire [2:0] _4367;
-    wire [2:0] _4368;
-    wire [2:0] _4347;
+    wire _4358;
+    wire [2:0] _4372;
+    wire [2:0] _4373;
+    wire [2:0] _4352;
+    wire [2:0] _4353;
     wire [2:0] _4348;
-    wire [2:0] _4343;
-    wire _4339;
-    wire _4337;
-    wire _4338;
-    wire _4340;
-    wire [2:0] _4344;
-    wire _4335;
+    wire _4344;
+    wire _4342;
+    wire _4343;
+    wire _4345;
     wire [2:0] _4349;
-    wire [7:0] _4166;
-    wire [7:0] _4167;
+    wire _4340;
+    wire [2:0] _4354;
+    wire [7:0] _4171;
+    wire [7:0] _4172;
     wire [7:0] _240;
     reg [7:0] g_lim_0;
     wire [15:0] _1885;
     wire [15:0] _242;
-    wire [14:0] _3446;
-    wire [15:0] _3447;
-    wire [15:0] _4168;
-    wire [15:0] _4169;
-    wire [15:0] _4170;
-    wire [15:0] _4172;
+    wire [14:0] _3449;
+    wire [15:0] _3450;
+    wire [15:0] _4173;
+    wire [15:0] _4174;
+    wire [15:0] _4175;
+    wire [15:0] _4177;
     wire [15:0] _243;
     reg [15:0] g_sr_0;
-    wire [3:0] _4158;
+    wire [3:0] _4163;
     wire [3:0] _245;
-    wire _4159;
-    wire [3:0] _4160;
-    wire [7:0] _4162;
+    wire _4164;
+    wire [3:0] _4165;
+    wire [7:0] _4167;
     wire [5:0] _247;
-    wire [7:0] _4156;
-    wire [7:0] _4163;
-    wire [15:0] _4164;
-    wire _4165;
-    wire _4193;
-    wire [5:0] _4179;
-    wire _4180;
-    wire [9:0] _4175;
-    wire _4177;
-    wire _4173;
-    wire _249;
-    wire _4174;
-    wire _4178;
-    wire _4181;
-    wire _4183;
-    wire _4184;
+    wire [7:0] _4161;
+    wire [7:0] _4168;
+    wire [15:0] _4169;
+    wire _4170;
+    wire _4198;
+    wire [5:0] _4184;
     wire _4185;
+    wire [9:0] _4180;
+    wire _4182;
+    wire _4178;
+    wire _249;
+    wire _4179;
+    wire _4183;
     wire _4186;
-    wire _4187;
+    wire _4188;
     wire _4189;
+    wire _4190;
     wire _4191;
-    wire _250;
-    reg g_len_cap_0;
+    wire _4192;
     wire _4194;
     wire _4196;
+    wire _250;
+    reg g_len_cap_0;
+    wire _4199;
+    wire _4201;
     wire _251;
     reg g_len_known_0;
     wire [15:0] _1886;
-    wire [15:0] _4327;
-    wire [15:0] _4328;
-    wire [15:0] _4329;
-    wire _4310;
+    wire [15:0] _4332;
+    wire [15:0] _4333;
+    wire [15:0] _4334;
+    wire _4315;
+    wire _4074;
+    wire _4073;
+    wire _4072;
     wire _4071;
     wire _4070;
     wire _4069;
     wire _4068;
-    wire _4067;
-    wire _4066;
-    wire _4065;
+    wire _4064;
+    wire _4063;
+    wire _4062;
     wire _4061;
     wire _4060;
     wire _4059;
     wire _4058;
-    wire _4057;
-    wire _4056;
-    wire _4055;
+    wire [7:0] _4224;
+    wire [7:0] _4223;
+    wire [7:0] _4222;
+    wire [7:0] _4221;
+    wire [7:0] _4220;
     wire [7:0] _4219;
     wire [7:0] _4218;
     wire [7:0] _4217;
@@ -2879,155 +2886,150 @@ module spex_core (
     wire [7:0] _4211;
     wire [7:0] _4210;
     wire [7:0] _4209;
-    wire [7:0] _4208;
-    wire [7:0] _4207;
-    wire [7:0] _4206;
-    wire [7:0] _4205;
-    wire [7:0] _4204;
     wire [12:0] _1483;
     wire [11:0] _253;
     wire [12:0] _1482;
     wire [12:0] f_pkt_addr1;
-    wire [3:0] _4197;
+    wire [3:0] _4202;
     wire [3:0] _254;
-    reg [3:0] _4203;
-    reg [7:0] _4220;
-    wire [7:0] _4221;
+    reg [3:0] _4208;
+    reg [7:0] _4225;
+    wire [7:0] _4226;
     wire [7:0] _255;
-    reg [7:0] _4200;
+    reg [7:0] _4205;
     wire [7:0] _256;
-    wire _4048;
-    wire _4049;
-    wire [7:0] _4050;
+    wire _4051;
+    wire _4052;
+    wire [7:0] _4053;
     wire _257;
     wire _2319;
     wire _2317;
     wire _2318;
     wire _2320;
-    wire [7:0] _4052;
+    wire [7:0] _4055;
     wire [6:0] _1969;
     wire [7:0] _1970;
     wire [6:0] _1961;
     wire [7:0] _1968;
     wire [7:0] _1971;
-    wire [7:0] _4226;
+    wire [7:0] _4231;
+    wire [7:0] _4232;
+    wire [7:0] _4233;
+    wire [7:0] _4234;
     wire [7:0] _4227;
     wire [7:0] _4228;
     wire [7:0] _4229;
-    wire [7:0] _4222;
-    wire [7:0] _4223;
-    wire [7:0] _4224;
-    wire [7:0] _4225;
     wire [7:0] _4230;
+    wire [7:0] _4235;
     wire [7:0] _258;
     reg [7:0] g_byte;
     wire _2314;
     wire _2311;
     wire _2312;
     wire _2315;
-    wire [7:0] _4053;
-    wire _4054;
-    wire [7:0] _4062;
+    wire [7:0] _4056;
+    wire _4057;
+    wire [7:0] _4065;
     wire _260;
-    wire [7:0] _4063;
-    wire _4064;
+    wire [7:0] _4066;
+    wire _4067;
+    wire [2:0] _4243;
+    wire [2:0] _4244;
+    wire [2:0] _4245;
+    wire [2:0] _4246;
+    wire [2:0] _4247;
+    wire [2:0] _4237;
     wire [2:0] _4238;
     wire [2:0] _4239;
     wire [2:0] _4240;
     wire [2:0] _4241;
-    wire [2:0] _4242;
-    wire [2:0] _4232;
-    wire [2:0] _4233;
-    wire [2:0] _4234;
-    wire [2:0] _4235;
-    wire [2:0] _4236;
-    wire [2:0] _4243;
-    wire [2:0] _4245;
+    wire [2:0] _4248;
+    wire [2:0] _4250;
     wire [2:0] _261;
     reg [2:0] g_bitpos;
-    reg _4072;
+    reg _4075;
     wire _263;
     wire [31:0] _265;
-    wire [30:0] _4298;
-    wire [31:0] _4300;
-    wire _4291;
-    wire _4292;
-    wire [31:0] _4294;
-    wire [30:0] _4288;
-    wire [31:0] _4290;
+    wire [30:0] _4303;
+    wire [31:0] _4305;
+    wire _4296;
+    wire _4297;
+    wire [31:0] _4299;
+    wire [30:0] _4293;
     wire [31:0] _4295;
+    wire [31:0] _4300;
     wire [5:0] _267;
-    wire [5:0] _4284;
-    wire _4285;
+    wire [5:0] _4289;
+    wire _4290;
+    wire _4291;
+    wire [9:0] _4284;
     wire _4286;
-    wire [9:0] _4279;
-    wire _4281;
-    wire _4282;
-    wire _269;
-    wire _4278;
-    wire _4283;
     wire _4287;
-    wire [31:0] _4296;
-    wire [31:0] _4297;
+    wire _269;
+    wire _4283;
+    wire _4288;
+    wire _4292;
+    wire [31:0] _4301;
+    wire [31:0] _4302;
     wire [5:0] _271;
+    wire [5:0] _4260;
+    wire [5:0] _4261;
+    wire [5:0] _4262;
+    wire [5:0] _4263;
+    wire [5:0] _4254;
     wire [5:0] _4255;
     wire [5:0] _4256;
     wire [5:0] _4257;
     wire [5:0] _4258;
-    wire [5:0] _4249;
-    wire [5:0] _4250;
-    wire [5:0] _4251;
-    wire [5:0] _4252;
-    wire [5:0] _4253;
-    wire [5:0] _4259;
-    wire [5:0] _4260;
-    wire [5:0] _4262;
+    wire [5:0] _4264;
+    wire [5:0] _4265;
+    wire [5:0] _4267;
     wire [5:0] _272;
     reg [5:0] g_left;
     wire _1927;
     wire _1928;
-    wire _3466;
-    wire _3465;
-    wire _3467;
+    wire _3469;
     wire _3468;
-    wire [31:0] _4301;
-    wire [31:0] _4302;
-    wire [31:0] _4303;
-    wire [31:0] _274;
-    wire _4269;
-    wire _4270;
-    wire [31:0] _4272;
-    wire [30:0] _4266;
-    wire [31:0] _4268;
-    wire [31:0] _4273;
-    wire [30:0] _4263;
-    wire [31:0] _4265;
-    wire [31:0] _4274;
-    wire [31:0] _4275;
-    wire [31:0] _4276;
-    wire [31:0] _4277;
-    wire [31:0] _4304;
-    wire [31:0] _4305;
+    wire _3470;
+    wire _3471;
+    wire [31:0] _4306;
     wire [31:0] _4307;
+    wire [31:0] _4308;
+    wire [31:0] _274;
+    wire _4274;
+    wire _4275;
+    wire [31:0] _4277;
+    wire [30:0] _4271;
+    wire [31:0] _4273;
+    wire [31:0] _4278;
+    wire [30:0] _4268;
+    wire [31:0] _4270;
+    wire [31:0] _4279;
+    wire [31:0] _4280;
+    wire [31:0] _4281;
+    wire [31:0] _4282;
+    wire [31:0] _4309;
+    wire [31:0] _4310;
+    wire [31:0] _4312;
     wire [31:0] _275;
     reg [31:0] g_crc;
-    wire _3472;
-    wire _3473;
-    wire _4073;
-    wire _4074;
-    wire _4308;
-    wire _4309;
-    wire _4311;
+    wire _3475;
+    wire _3476;
+    wire _4076;
+    wire _4077;
     wire _4313;
+    wire _4314;
+    wire _4316;
+    wire _4318;
     wire _276;
     reg g_last;
     wire _2121;
     wire _2118;
     wire _2122;
-    wire _4315;
-    wire _4316;
-    wire _4317;
-    wire _4319;
+    wire _4320;
+    wire _4321;
+    wire _4322;
+    wire _4324;
     wire _277;
     reg g_prev;
     wire _1966;
@@ -3036,23 +3038,23 @@ module spex_core (
     wire _2123;
     wire _2124;
     wire _2125;
+    wire [15:0] _4335;
+    wire [15:0] _4326;
+    wire [15:0] _4327;
+    wire [15:0] _4328;
+    wire [15:0] _4329;
     wire [15:0] _4330;
-    wire [15:0] _4321;
-    wire [15:0] _4322;
-    wire [15:0] _4323;
-    wire [15:0] _4324;
-    wire [15:0] _4325;
-    wire [15:0] _4331;
-    wire [15:0] _4333;
+    wire [15:0] _4336;
+    wire [15:0] _4338;
     wire [15:0] _278;
     reg [15:0] g_cnt;
     wire g_data_left;
     wire _1922;
     wire _1929;
-    wire [2:0] _4350;
-    wire [2:0] _4351;
-    wire [2:0] _4369;
-    wire [2:0] _4371;
+    wire [2:0] _4355;
+    wire [2:0] _4356;
+    wire [2:0] _4374;
+    wire [2:0] _4376;
     wire [2:0] _279;
     reg [2:0] g_run;
     wire _1871;
@@ -3069,8 +3071,8 @@ module spex_core (
     wire f_pkt_push1;
     wire _1953;
     wire f_pkt_acc1;
-    wire [11:0] _4380;
-    wire [11:0] _4382;
+    wire [11:0] _4385;
+    wire [11:0] _4387;
     wire [11:0] _282;
     reg [11:0] _1480;
     wire _1481;
@@ -3079,8 +3081,8 @@ module spex_core (
     wire _1476;
     wire _1471;
     wire _1466;
-    wire _4390;
-    wire _4392;
+    wire _4395;
+    wire _4397;
     wire _283;
     reg _1460;
     wire _1456;
@@ -3091,35 +3093,33 @@ module spex_core (
     wire _1477;
     wire f_pkt_tx_req1;
     wire _1497;
-    wire _4414;
+    wire _4418;
     wire [6:0] _1436;
-    wire _4397;
+    wire _4401;
     wire [6:0] _285;
-    wire _4395;
-    wire _4398;
-    wire [6:0] _4400;
-    wire _287;
-    wire _4393;
-    wire [6:0] _4401;
-    wire [6:0] _288;
+    wire _4399;
+    wire _4402;
+    wire [6:0] _4404;
+    wire [6:0] _4405;
+    wire [6:0] _286;
     reg [6:0] _1437;
     wire [12:0] _1439;
     wire _1440;
     wire _1441;
     wire [12:0] _1430;
-    wire [11:0] _290;
+    wire [11:0] _288;
     wire [12:0] _1429;
     wire [12:0] f_pkt_addr0;
     wire _1432;
     wire _1433;
-    wire [11:0] _292;
-    wire [11:0] _4409;
-    wire [11:0] _4406;
-    wire _4404;
-    wire [11:0] _4407;
+    wire [11:0] _290;
+    wire [11:0] _4413;
     wire [11:0] _4410;
-    wire [11:0] _4412;
-    wire [11:0] _293;
+    wire _4408;
+    wire [11:0] _4411;
+    wire [11:0] _4414;
+    wire [11:0] _4416;
+    wire [11:0] _291;
     reg [11:0] _1427;
     wire _1428;
     wire _1434;
@@ -3131,7 +3131,10 @@ module spex_core (
     wire f_pkt_push0;
     wire _1753;
     wire f_pkt_acc0;
-    wire _4416;
+    wire _4420;
+    wire _293;
+    wire f_spec_we;
+    wire _4422;
     wire _294;
     reg f_pkt_wv0;
     wire _1444;
@@ -3139,16 +3142,16 @@ module spex_core (
     wire _1449;
     wire _1402;
     wire f_pkt_g0;
-    wire _4423;
-    wire _4425;
-    wire _4427;
+    wire _4429;
+    wire _4431;
+    wire _4433;
     wire _295;
     reg _1422;
     wire _1423;
     wire _1418;
     wire _1413;
-    wire _4429;
-    wire _4431;
+    wire _4435;
+    wire _4437;
     wire _296;
     reg _1407;
     wire _1403;
@@ -3171,40 +3174,40 @@ module spex_core (
     wire _1452;
     wire _1455;
     wire f_pkt_g1;
-    wire _4432;
-    wire _4434;
-    wire _4436;
+    wire _4438;
+    wire _4440;
+    wire _4442;
     wire _299;
     reg _1475;
-    wire _4441;
-    wire _4437;
-    wire _4438;
-    wire _4439;
-    wire _4443;
-    wire _4373;
-    wire _4445;
-    wire _4386;
-    wire _4384;
-    wire _4387;
-    wire _4388;
     wire _4447;
+    wire _4443;
+    wire _4444;
+    wire _4445;
+    wire _4449;
+    wire _4378;
+    wire _4451;
+    wire _4391;
+    wire _4389;
+    wire _4392;
+    wire _4393;
+    wire _4453;
     wire _300;
     reg _1470;
-    wire _4449;
+    wire _4455;
     wire _301;
     wire _1907;
     wire _303;
     wire _1908;
     wire _1909;
     wire _1910;
-    wire _4102;
+    wire _4105;
     wire _752;
-    wire _4101;
-    wire _4103;
     wire _4104;
     wire _4106;
-    wire [15:0] _4459;
-    wire [15:0] _4461;
+    wire _4107;
+    wire _4109;
+    wire [15:0] _4465;
+    wire [15:0] _4467;
     wire [15:0] _304;
     reg [15:0] _1802;
     wire _1809;
@@ -3242,16 +3245,16 @@ module spex_core (
     wire _312;
     wire _1774;
     wire _1864;
-    wire [1:0] _4523;
+    wire [1:0] _4529;
     wire _1905;
-    wire [1:0] _4525;
-    wire _4247;
-    wire [1:0] _4532;
+    wire [1:0] _4531;
+    wire _4252;
+    wire [1:0] _4538;
     wire _2094;
-    wire [1:0] _4539;
+    wire [1:0] _4545;
     wire _2091;
     wire _2092;
-    wire [1:0] _4541;
+    wire [1:0] _4547;
     wire [1:0] _313;
     reg [1:0] g_mode;
     wire _1465;
@@ -3269,143 +3272,143 @@ module spex_core (
     wire _2292;
     wire _2290;
     wire _2293;
-    wire _4542;
-    wire _4543;
+    wire _4548;
+    wire _4549;
     wire _314;
-    wire _4545;
-    wire [4:0] _4548;
+    wire _4551;
+    wire [4:0] _4554;
     wire [4:0] _315;
-    reg [4:0] _3619;
-    reg [7:0] _3821;
-    wire _3615;
-    wire _3616;
-    wire [7:0] _3822;
+    reg [4:0] _3622;
+    reg [7:0] _3824;
+    wire _3618;
+    wire _3619;
+    wire [7:0] _3825;
     wire _316;
     wire _2303;
     wire _2301;
     wire _2302;
     wire _2304;
-    wire [7:0] _3824;
+    wire [7:0] _3827;
     wire [6:0] _1769;
     wire [7:0] _1770;
     wire [6:0] _1761;
     wire [7:0] _1768;
     wire [7:0] _1771;
-    wire [7:0] _4553;
-    wire [7:0] _4554;
+    wire [7:0] _4559;
+    wire [7:0] _4560;
+    wire [7:0] _4561;
+    wire [7:0] _4562;
     wire [7:0] _4555;
     wire [7:0] _4556;
-    wire [7:0] _4549;
-    wire [7:0] _4550;
-    wire [7:0] _4551;
-    wire [7:0] _4552;
     wire [7:0] _4557;
+    wire [7:0] _4558;
+    wire [7:0] _4563;
     wire [7:0] _317;
     reg [7:0] g_byte_0;
-    wire [7:0] _3825;
-    wire _3826;
-    wire [7:0] _3834;
+    wire [7:0] _3828;
+    wire _3829;
+    wire [7:0] _3837;
     wire _319;
-    wire [7:0] _3835;
-    wire _3836;
+    wire [7:0] _3838;
+    wire _3839;
+    wire [2:0] _4571;
+    wire [2:0] _4572;
+    wire [2:0] _4573;
+    wire [2:0] _4574;
+    wire [2:0] _4575;
     wire [2:0] _4565;
     wire [2:0] _4566;
     wire [2:0] _4567;
     wire [2:0] _4568;
     wire [2:0] _4569;
-    wire [2:0] _4559;
-    wire [2:0] _4560;
-    wire [2:0] _4561;
-    wire [2:0] _4562;
-    wire [2:0] _4563;
-    wire [2:0] _4570;
-    wire [2:0] _4572;
+    wire [2:0] _4576;
+    wire [2:0] _4578;
     wire [2:0] _320;
     reg [2:0] g_bitpos_0;
-    reg _3844;
+    reg _3847;
     wire _322;
     wire [31:0] _324;
-    wire [30:0] _4625;
+    wire [30:0] _4631;
+    wire [31:0] _4633;
+    wire _4624;
+    wire _4625;
     wire [31:0] _4627;
+    wire [30:0] _4621;
+    wire [31:0] _4623;
+    wire [31:0] _4628;
+    wire [5:0] _326;
+    wire [5:0] _4617;
     wire _4618;
     wire _4619;
-    wire [31:0] _4621;
-    wire [30:0] _4615;
-    wire [31:0] _4617;
-    wire [31:0] _4622;
-    wire [5:0] _326;
-    wire [5:0] _4611;
-    wire _4612;
-    wire _4613;
-    wire [9:0] _4606;
-    wire _4608;
-    wire _4609;
-    wire _328;
-    wire _4605;
-    wire _4610;
+    wire [9:0] _4612;
     wire _4614;
-    wire [31:0] _4623;
-    wire [31:0] _4624;
+    wire _4615;
+    wire _328;
+    wire _4611;
+    wire _4616;
+    wire _4620;
+    wire [31:0] _4629;
+    wire [31:0] _4630;
     wire [5:0] _330;
+    wire [5:0] _4588;
+    wire [5:0] _4589;
+    wire [5:0] _4590;
+    wire [5:0] _4591;
     wire [5:0] _4582;
     wire [5:0] _4583;
     wire [5:0] _4584;
     wire [5:0] _4585;
-    wire [5:0] _4576;
-    wire [5:0] _4577;
-    wire [5:0] _4578;
-    wire [5:0] _4579;
-    wire [5:0] _4580;
     wire [5:0] _4586;
-    wire [5:0] _4587;
-    wire [5:0] _4589;
+    wire [5:0] _4592;
+    wire [5:0] _4593;
+    wire [5:0] _4595;
     wire [5:0] _331;
     reg [5:0] g_left_0;
     wire _1727;
     wire _1728;
-    wire _3542;
-    wire _3541;
-    wire _3543;
+    wire _3545;
     wire _3544;
-    wire [31:0] _4628;
-    wire _1673;
-    wire [31:0] _4629;
-    wire [31:0] _4630;
-    wire [31:0] _333;
-    wire _4596;
-    wire _4597;
-    wire [31:0] _4599;
-    wire [30:0] _4593;
-    wire [31:0] _4595;
-    wire [31:0] _4600;
-    wire [30:0] _4590;
-    wire [31:0] _4592;
-    wire [31:0] _4601;
-    wire [31:0] _4602;
-    wire [31:0] _4603;
-    wire [31:0] _4604;
-    wire [31:0] _4631;
-    wire [31:0] _4632;
+    wire _3546;
+    wire _3547;
     wire [31:0] _4634;
+    wire _1673;
+    wire [31:0] _4635;
+    wire [31:0] _4636;
+    wire [31:0] _333;
+    wire _4602;
+    wire _4603;
+    wire [31:0] _4605;
+    wire [30:0] _4599;
+    wire [31:0] _4601;
+    wire [31:0] _4606;
+    wire [30:0] _4596;
+    wire [31:0] _4598;
+    wire [31:0] _4607;
+    wire [31:0] _4608;
+    wire [31:0] _4609;
+    wire [31:0] _4610;
+    wire [31:0] _4637;
+    wire [31:0] _4638;
+    wire [31:0] _4640;
     wire [31:0] _334;
     reg [31:0] g_crc_0;
-    wire _3548;
-    wire _3549;
-    wire _3845;
-    wire _3846;
-    wire _4635;
-    wire _4636;
-    wire _4638;
-    wire _4640;
+    wire _3551;
+    wire _3552;
+    wire _3848;
+    wire _3849;
+    wire _4641;
+    wire _4642;
+    wire _4644;
+    wire _4646;
     wire _335;
     reg g_last_0;
     wire _2078;
     wire _2075;
     wire _2079;
-    wire _4642;
-    wire _4643;
-    wire _4644;
-    wire _4646;
+    wire _4648;
+    wire _4649;
+    wire _4650;
+    wire _4652;
     wire _336;
     reg g_prev_0;
     wire _1766;
@@ -3414,23 +3417,23 @@ module spex_core (
     wire _2080;
     wire _2081;
     wire _2082;
+    wire [15:0] _4663;
+    wire [15:0] _4654;
+    wire [15:0] _4655;
+    wire [15:0] _4656;
     wire [15:0] _4657;
-    wire [15:0] _4648;
-    wire [15:0] _4649;
-    wire [15:0] _4650;
-    wire [15:0] _4651;
-    wire [15:0] _4652;
     wire [15:0] _4658;
-    wire [15:0] _4660;
+    wire [15:0] _4664;
+    wire [15:0] _4666;
     wire [15:0] _337;
     reg [15:0] g_cnt_0;
     wire g_data_left_0;
     wire _1722;
     wire _1729;
-    wire [2:0] _4677;
-    wire [2:0] _4678;
-    wire [2:0] _4696;
-    wire [2:0] _4698;
+    wire [2:0] _4683;
+    wire [2:0] _4684;
+    wire [2:0] _4702;
+    wire [2:0] _4704;
     wire [2:0] _338;
     reg [2:0] g_run_0;
     wire _1671;
@@ -3474,34 +3477,34 @@ module spex_core (
     wire _1721;
     wire _2300;
     wire _2306;
-    wire _4699;
-    wire _4700;
-    wire _4701;
     wire _4705;
-    wire _4403;
+    wire _4706;
     wire _4707;
-    wire _4420;
-    wire _4418;
-    wire _4421;
-    wire _4422;
-    wire _4709;
+    wire _4711;
+    wire _4407;
+    wire _4713;
+    wire _4426;
+    wire _4424;
+    wire _4427;
+    wire _4428;
+    wire _4715;
     wire _347;
     reg _1417;
-    wire _4711;
+    wire _4717;
     wire _348;
     wire _1707;
     wire _350;
     wire _1708;
     wire _1709;
     wire _1710;
-    wire _3874;
+    wire _3877;
     wire _738;
-    wire _3873;
-    wire _3875;
     wire _3876;
     wire _3878;
-    wire [15:0] _4721;
-    wire [15:0] _4723;
+    wire _3879;
+    wire _3881;
+    wire [15:0] _4727;
+    wire [15:0] _4729;
     wire [15:0] _351;
     reg [15:0] _1602;
     wire _1609;
@@ -3548,31 +3551,31 @@ module spex_core (
     wire _2060;
     wire _2061;
     wire _2066;
-    wire [1:0] _4737;
-    wire [1:0] _4789;
+    wire [1:0] _4743;
+    wire [1:0] _4795;
     wire _1705;
-    wire [1:0] _4791;
-    wire _4574;
-    wire [1:0] _4798;
+    wire [1:0] _4797;
+    wire _4580;
+    wire [1:0] _4804;
     wire _2051;
-    wire [1:0] _4805;
+    wire [1:0] _4811;
+    wire [2:0] _3169;
+    wire [2:0] _3168;
+    wire [2:0] _3167;
     wire [2:0] _3166;
-    wire [2:0] _3165;
-    wire [2:0] _3164;
-    wire [2:0] _3163;
-    reg [2:0] _3167;
+    reg [2:0] _3170;
+    wire _3162;
+    wire _3161;
+    wire _3160;
     wire _3159;
-    wire _3158;
-    wire _3157;
-    wire _3156;
-    reg _3160;
-    wire _4724;
-    wire _4725;
-    wire [2:0] _4727;
+    reg _3163;
+    wire _4730;
+    wire _4731;
+    wire [2:0] _4733;
     wire [2:0] _362;
     wire _2048;
     wire _2049;
-    wire [1:0] _4807;
+    wire [1:0] _4813;
     wire [1:0] _363;
     reg [1:0] g_mode_0;
     wire _1412;
@@ -3584,18 +3587,18 @@ module spex_core (
     wire _1703;
     wire _1747;
     wire _2138;
-    wire _3598;
+    wire _3601;
     wire _365;
-    wire _3599;
+    wire _3602;
     wire _366;
-    wire _3625;
-    wire _3627;
-    wire _4808;
-    wire [5:0] _4814;
-    reg [5:0] _4817;
+    wire _3628;
+    wire _3630;
+    wire _4814;
+    wire [5:0] _4820;
+    reg [5:0] _4823;
     wire [5:0] _367;
     wire _724;
-    wire [7:0] _4819;
+    wire [7:0] _4825;
     wire [1:0] _2287;
     wire [1:0] _2285;
     wire [1:0] _2284;
@@ -3603,25 +3606,25 @@ module spex_core (
     wire [1:0] _2282;
     reg [1:0] _2286;
     wire [1:0] _2288;
-    reg [7:0] _4831;
-    wire [7:0] _4832;
+    reg [7:0] _4837;
+    wire [7:0] _4838;
     wire [7:0] _368;
     reg [7:0] _717;
     wire _718;
-    wire [7:0] _4843;
-    wire [7:0] _4842;
-    wire [7:0] _4841;
-    wire [1:0] _4838;
+    wire [7:0] _4849;
+    wire [7:0] _4848;
+    wire [7:0] _4847;
+    wire [1:0] _4844;
     wire [111:0] _837;
-    wire [1:0] _4836;
+    wire [1:0] _4842;
     wire [111:0] _831;
-    wire [1:0] _4835;
-    wire [1:0] _4834;
-    wire [1:0] _4833;
-    reg [1:0] _4837;
+    wire [1:0] _4841;
+    wire [1:0] _4840;
     wire [1:0] _4839;
-    reg [7:0] _4844;
-    wire [7:0] _4845;
+    reg [1:0] _4843;
+    wire [1:0] _4845;
+    reg [7:0] _4850;
+    wire [7:0] _4851;
     wire [7:0] _369;
     reg [7:0] _712;
     wire _714;
@@ -3639,21 +3642,21 @@ module spex_core (
     wire [15:0] _924;
     wire _926;
     wire [2:0] _672;
-    wire [2:0] _4860;
-    wire _4856;
+    wire [2:0] _4866;
+    wire _4862;
+    wire _4863;
+    wire _4860;
+    wire _4864;
+    wire [2:0] _4867;
     wire _4857;
-    wire _4854;
     wire _4858;
-    wire [2:0] _4861;
-    wire _4851;
-    wire _4852;
-    wire _4850;
+    wire _4856;
+    wire _4859;
+    wire [2:0] _4869;
     wire _4853;
-    wire [2:0] _4863;
-    wire _4847;
-    wire [2:0] _4849;
-    wire _4846;
-    wire [2:0] _4864;
+    wire [2:0] _4855;
+    wire _4852;
+    wire [2:0] _4870;
     wire [2:0] _370;
     reg [2:0] _668;
     wire _670;
@@ -3669,21 +3672,21 @@ module spex_core (
     wire _908;
     wire [2:0] _910;
     wire [2:0] _651;
-    wire [2:0] _4879;
-    wire _4875;
+    wire [2:0] _4885;
+    wire _4881;
+    wire _4882;
+    wire _4879;
+    wire _4883;
+    wire [2:0] _4886;
     wire _4876;
-    wire _4873;
     wire _4877;
-    wire [2:0] _4880;
-    wire _4870;
-    wire _4871;
-    wire _4869;
+    wire _4875;
+    wire _4878;
+    wire [2:0] _4888;
     wire _4872;
-    wire [2:0] _4882;
-    wire _4866;
-    wire [2:0] _4868;
-    wire _4865;
-    wire [2:0] _4883;
+    wire [2:0] _4874;
+    wire _4871;
+    wire [2:0] _4889;
     wire [2:0] _371;
     reg [2:0] _647;
     wire _649;
@@ -3701,21 +3704,21 @@ module spex_core (
     wire _911;
     wire [2:0] _912;
     wire [2:0] _628;
-    wire [2:0] _4898;
-    wire _4894;
+    wire [2:0] _4904;
+    wire _4900;
+    wire _4901;
+    wire _4898;
+    wire _4902;
+    wire [2:0] _4905;
     wire _4895;
-    wire _4892;
     wire _4896;
-    wire [2:0] _4899;
-    wire _4889;
-    wire _4890;
-    wire _4888;
+    wire _4894;
+    wire _4897;
+    wire [2:0] _4907;
     wire _4891;
-    wire [2:0] _4901;
-    wire _4885;
-    wire [2:0] _4887;
-    wire _4884;
-    wire [2:0] _4902;
+    wire [2:0] _4893;
+    wire _4890;
+    wire [2:0] _4908;
     wire [2:0] _372;
     reg [2:0] _624;
     wire _626;
@@ -3731,21 +3734,21 @@ module spex_core (
     wire _900;
     wire [2:0] _902;
     wire [2:0] _607;
-    wire [2:0] _4917;
-    wire _4913;
+    wire [2:0] _4923;
+    wire _4919;
+    wire _4920;
+    wire _4917;
+    wire _4921;
+    wire [2:0] _4924;
     wire _4914;
-    wire _4911;
     wire _4915;
-    wire [2:0] _4918;
-    wire _4908;
-    wire _4909;
-    wire _4907;
+    wire _4913;
+    wire _4916;
+    wire [2:0] _4926;
     wire _4910;
-    wire [2:0] _4920;
-    wire _4904;
-    wire [2:0] _4906;
-    wire _4903;
-    wire [2:0] _4921;
+    wire [2:0] _4912;
+    wire _4909;
+    wire [2:0] _4927;
     wire [2:0] _373;
     reg [2:0] _603;
     wire _605;
@@ -3765,21 +3768,21 @@ module spex_core (
     wire _913;
     wire [2:0] _914;
     wire [2:0] _582;
-    wire [2:0] _4936;
-    wire _4932;
+    wire [2:0] _4942;
+    wire _4938;
+    wire _4939;
+    wire _4936;
+    wire _4940;
+    wire [2:0] _4943;
     wire _4933;
-    wire _4930;
     wire _4934;
-    wire [2:0] _4937;
-    wire _4927;
-    wire _4928;
-    wire _4926;
+    wire _4932;
+    wire _4935;
+    wire [2:0] _4945;
     wire _4929;
-    wire [2:0] _4939;
-    wire _4923;
-    wire [2:0] _4925;
-    wire _4922;
-    wire [2:0] _4940;
+    wire [2:0] _4931;
+    wire _4928;
+    wire [2:0] _4946;
     wire [2:0] _374;
     reg [2:0] _578;
     wire _580;
@@ -3795,21 +3798,21 @@ module spex_core (
     wire _890;
     wire [2:0] _892;
     wire [2:0] _561;
-    wire [2:0] _4955;
-    wire _4951;
+    wire [2:0] _4961;
+    wire _4957;
+    wire _4958;
+    wire _4955;
+    wire _4959;
+    wire [2:0] _4962;
     wire _4952;
-    wire _4949;
     wire _4953;
-    wire [2:0] _4956;
-    wire _4946;
-    wire _4947;
-    wire _4945;
+    wire _4951;
+    wire _4954;
+    wire [2:0] _4964;
     wire _4948;
-    wire [2:0] _4958;
-    wire _4942;
-    wire [2:0] _4944;
-    wire _4941;
-    wire [2:0] _4959;
+    wire [2:0] _4950;
+    wire _4947;
+    wire [2:0] _4965;
     wire [2:0] _375;
     reg [2:0] _557;
     wire _559;
@@ -3827,21 +3830,21 @@ module spex_core (
     wire _893;
     wire [2:0] _894;
     wire [2:0] _538;
-    wire [2:0] _4974;
-    wire _4970;
+    wire [2:0] _4980;
+    wire _4976;
+    wire _4977;
+    wire _4974;
+    wire _4978;
+    wire [2:0] _4981;
     wire _4971;
-    wire _4968;
     wire _4972;
-    wire [2:0] _4975;
-    wire _4965;
-    wire _4966;
-    wire _4964;
+    wire _4970;
+    wire _4973;
+    wire [2:0] _4983;
     wire _4967;
-    wire [2:0] _4977;
-    wire _4961;
-    wire [2:0] _4963;
-    wire _4960;
-    wire [2:0] _4978;
+    wire [2:0] _4969;
+    wire _4966;
+    wire [2:0] _4984;
     wire [2:0] _376;
     reg [2:0] _534;
     wire _536;
@@ -3857,21 +3860,21 @@ module spex_core (
     wire _882;
     wire [2:0] _884;
     wire [2:0] _517;
-    wire [2:0] _4993;
-    wire _4989;
+    wire [2:0] _4999;
+    wire _4995;
+    wire _4996;
+    wire _4993;
+    wire _4997;
+    wire [2:0] _5000;
     wire _4990;
-    wire _4987;
     wire _4991;
-    wire [2:0] _4994;
-    wire _4984;
-    wire _4985;
-    wire _4983;
+    wire _4989;
+    wire _4992;
+    wire [2:0] _5002;
     wire _4986;
-    wire [2:0] _4996;
-    wire _4980;
-    wire [2:0] _4982;
-    wire _4979;
-    wire [2:0] _4997;
+    wire [2:0] _4988;
+    wire _4985;
+    wire [2:0] _5003;
     wire [2:0] _377;
     reg [2:0] _513;
     wire _515;
@@ -3894,28 +3897,28 @@ module spex_core (
     wire _915;
     wire [2:0] _916;
     wire [16:0] _917;
-    wire _5000;
-    wire [127:0] _5001;
-    wire _4998;
-    wire [127:0] _5002;
+    wire _5006;
+    wire [127:0] _5007;
+    wire _5004;
+    wire [127:0] _5008;
     wire [127:0] _378;
     reg [127:0] _426;
     wire _493;
     wire _494;
     wire [127:0] _495;
-    wire _5005;
-    wire [127:0] _5006;
-    wire _5003;
-    wire [127:0] _5007;
+    wire _5011;
+    wire [127:0] _5012;
+    wire _5009;
+    wire [127:0] _5013;
     wire [127:0] _379;
     reg [127:0] _423;
     wire _489;
     wire _490;
     wire [127:0] _491;
-    wire _5010;
-    wire [127:0] _5011;
-    wire _5008;
-    wire [127:0] _5012;
+    wire _5016;
+    wire [127:0] _5017;
+    wire _5014;
+    wire [127:0] _5018;
     wire [127:0] _380;
     reg [127:0] _420;
     wire _485;
@@ -3937,41 +3940,41 @@ module spex_core (
     wire _923;
     wire _927;
     wire _936;
-    wire [15:0] _5040;
-    wire _5036;
-    wire _5037;
-    wire _5038;
-    wire [15:0] _5041;
-    wire _5020;
-    wire _5021;
-    wire [15:0] _5043;
-    wire [15:0] _5045;
+    wire [15:0] _5046;
+    wire _5042;
+    wire _5043;
+    wire _5044;
+    wire [15:0] _5047;
+    wire _5026;
+    wire _5027;
+    wire [15:0] _5049;
+    wire [15:0] _5051;
     wire [15:0] _383;
     reg [15:0] _469;
-    wire [15:0] _5057;
-    wire _5053;
-    wire _5054;
-    wire [8:0] _5032;
-    wire _5033;
-    wire [5:0] _5030;
-    wire [5:0] _5029;
-    wire _5031;
-    wire [8:0] _5024;
-    wire [8:0] _5046;
-    wire [8:0] _5047;
-    wire [8:0] _5049;
+    wire [15:0] _5063;
+    wire _5059;
+    wire _5060;
+    wire [8:0] _5038;
+    wire _5039;
+    wire [5:0] _5036;
+    wire [5:0] _5035;
+    wire _5037;
+    wire [8:0] _5030;
+    wire [8:0] _5052;
+    wire [8:0] _5053;
+    wire [8:0] _5055;
     wire [8:0] _384;
-    reg [8:0] _5025;
-    wire [2:0] _5026;
-    wire _5028;
-    wire [1:0] _5022;
-    reg _5034;
-    wire _5055;
-    wire [15:0] _5058;
-    wire _5050;
-    wire _5051;
-    wire [15:0] _5060;
-    wire [15:0] _5062;
+    reg [8:0] _5031;
+    wire [2:0] _5032;
+    wire _5034;
+    wire [1:0] _5028;
+    reg _5040;
+    wire _5061;
+    wire [15:0] _5064;
+    wire _5056;
+    wire _5057;
+    wire [15:0] _5066;
+    wire [15:0] _5068;
     wire [15:0] _385;
     reg [15:0] _466;
     wire [1:0] _869;
@@ -3980,11 +3983,11 @@ module spex_core (
     wire _940;
     reg [7:0] _451;
     wire [7:0] f_chg_now;
-    wire _5064;
-    wire [7:0] _5066;
-    wire _5063;
-    wire [7:0] _5067;
-    wire [7:0] _5069;
+    wire _5070;
+    wire [7:0] _5072;
+    wire _5069;
+    wire [7:0] _5073;
+    wire [7:0] _5075;
     wire [7:0] _386;
     reg [7:0] _448;
     wire [7:0] f_changed_all;
@@ -4017,44 +4020,44 @@ module spex_core (
     wire f_fire1;
     wire [1:0] _1134;
     wire [1:0] f_winner;
-    reg [2:0] _5017;
-    wire [2:0] _5019;
-    wire _5070;
+    reg [2:0] _5023;
+    wire [2:0] _5025;
+    wire _5076;
     wire _2211;
     wire f_in_fetch;
     wire _2212;
     wire _2213;
-    wire _5071;
-    wire [15:0] _5080;
-    wire [15:0] _5082;
+    wire _5077;
+    wire [15:0] _5086;
+    wire [15:0] _5088;
     wire [15:0] _393;
     reg [15:0] _463;
-    wire [1:0] _2472;
-    reg [15:0] _2473;
-    wire [15:0] _2471;
-    wire _2474;
+    wire [1:0] _2475;
+    reg [15:0] _2476;
+    wire [15:0] _2474;
+    wire _2477;
     wire [63:0] _820;
-    wire _2469;
-    wire _2467;
-    wire _2468;
+    wire _2472;
     wire _2470;
-    wire _2475;
-    wire _2480;
-    wire _2488;
+    wire _2471;
+    wire _2473;
+    wire _2478;
+    wire _2483;
+    wire _2491;
     wire f_viol_now;
-    wire [2:0] _5088;
-    wire [2:0] _5091;
-    wire _5084;
-    wire [2:0] _5092;
-    wire _5083;
-    wire [2:0] _5095;
+    wire [2:0] _5094;
     wire [2:0] _5097;
+    wire _5090;
+    wire [2:0] _5098;
+    wire _5089;
+    wire [2:0] _5101;
+    wire [2:0] _5103;
     wire [2:0] _394;
     reg [2:0] f_beat;
-    wire _5100;
-    wire [127:0] _5101;
-    wire _5098;
-    wire [127:0] _5102;
+    wire _5106;
+    wire [127:0] _5107;
+    wire _5104;
+    wire [127:0] _5108;
     wire [127:0] _395;
     reg [127:0] _417;
     wire [511:0] _427;
@@ -4072,41 +4075,41 @@ module spex_core (
     wire _1220;
     wire _1221;
     wire _1316;
-    wire [1:0] _5121;
-    wire _5106;
-    wire [1:0] _5108;
-    wire _5104;
-    wire [1:0] _5122;
-    wire _5103;
-    wire [1:0] _5125;
-    wire _397;
     wire [1:0] _5127;
-    wire [1:0] _5129;
+    wire _5112;
+    wire [1:0] _5114;
+    wire _5110;
+    wire [1:0] _5128;
+    wire _5109;
+    wire [1:0] _5131;
+    wire _397;
+    wire [1:0] _5133;
+    wire [1:0] _5135;
     wire [1:0] _398;
     reg [1:0] _412;
     wire _1374;
     wire _400;
-    wire _3273;
-    wire _3275;
-    wire _5131;
-    wire _5141;
+    wire _3276;
+    wire _3278;
+    wire _5137;
+    wire _5147;
     wire _401;
     reg f_sweeping;
-    wire _5154;
+    wire _5160;
     wire _402;
     reg f_image_valid;
     wire _404;
-    wire _2417;
-    wire _2418;
-    wire [7:0] _5178;
+    wire _2420;
+    wire _2421;
+    wire [7:0] _5184;
     wire [7:0] _405;
     reg [7:0] f_pout;
-    wire _3198;
+    wire _3201;
     wire [23:0] _407;
-    wire [2:0] _3194;
-    reg _3205;
-    wire [7:0] _3269;
-    wire [7:0] _5180;
+    wire [2:0] _3197;
+    reg _3208;
+    wire [7:0] _3272;
+    wire [7:0] _5186;
     assign _1367 = _104[11:0];
     assign _1364 = _1357 < _1354;
     assign _1365 = _1339 & _1364;
@@ -4702,21 +4705,22 @@ module spex_core (
     assign _1504 = _1501 & _1503;
     assign _1507 = _1504 & _1506;
     assign f_pkt_gh = _1507 & _1510;
-    assign _2407 = f_pkt_gh ? _1192 : _1510;
+    assign _2408 = f_pkt_gh ? _1192 : _1510;
     assign _1981 = ~ f_sweeping;
     assign _1979 = ~ _1978;
     assign _1980 = _66 & _1979;
     assign _1982 = _1980 & _1981;
-    assign _2409 = _1982 ? _2332 : _2407;
-    assign _63 = _2409;
+    assign _2410 = _1982 ? _2332 : _2408;
+    assign _2412 = f_spec_we ? _1192 : _2410;
+    assign _63 = _2412;
     always @(posedge _390) begin
         if (_388)
             _1510 <= _1192;
         else
             _1510 <= _63;
     end
-    assign _2410 = _1510 | _2022;
-    assign _64 = _2410;
+    assign _2413 = _1510 | _2022;
+    assign _64 = _2413;
     assign _1977 = _64 | _1976;
     assign _1978 = _66 & _1977;
     assign _2370 = _187 & _365;
@@ -4754,7 +4758,7 @@ module spex_core (
     assign _2345 = _2343 & _2344;
     assign _2349 = _2345 | _2348;
     assign _2341 = ~ _1374;
-    assign _2340 = _298 | _287;
+    assign _2340 = _298 | _293;
     assign _2342 = _2340 & _2341;
     assign _2350 = _2342 | _2349;
     assign _2365 = _2350 | _2364;
@@ -4763,10 +4767,10 @@ module spex_core (
     assign _2390 = _2388 == _1200;
     assign _2391 = ~ _2390;
     assign _2396 = _2391 & _2395;
-    assign _2412 = _2396 ? _2332 : _2394;
+    assign _2415 = _2396 ? _2332 : _2394;
     assign _75 = host_err_clear;
-    assign _2414 = _75 ? _1192 : _2412;
-    assign _76 = _2414;
+    assign _2417 = _75 ? _1192 : _2415;
+    assign _76 = _2417;
     always @(posedge _390) begin
         if (_388)
             _2394 <= _1192;
@@ -4784,9 +4788,9 @@ module spex_core (
                      f_winner };
     assign _2266 = _1325 == _1328;
     assign _2267 = ~ _2266;
-    assign _2415 = ~ _1320;
-    assign _2416 = _1317 & _2415;
-    assign _79 = _2416;
+    assign _2418 = ~ _1320;
+    assign _2419 = _1317 & _2418;
+    assign _79 = _2419;
     always @(posedge _390) begin
         if (_388)
             _1320 <= _1192;
@@ -4797,1315 +4801,1315 @@ module spex_core (
     assign _1317 = _1316 & _81;
     assign _2265 = _1317 & _1320;
     assign _2268 = _2265 & _2267;
-    assign _2423 = _2268 ? _2332 : _2421;
-    assign _2425 = _2418 ? _1192 : _2423;
-    assign _82 = _2425;
+    assign _2426 = _2268 ? _2332 : _2424;
+    assign _2428 = _2421 ? _1192 : _2426;
+    assign _82 = _2428;
     always @(posedge _390) begin
         if (_388)
-            _2421 <= _1192;
+            _2424 <= _1192;
         else
-            _2421 <= _82;
+            _2424 <= _82;
     end
     assign _2252 = _118 & _2251;
-    assign _2430 = _2252 ? _2332 : _2428;
-    assign _2432 = _2418 ? _1192 : _2430;
-    assign _84 = _2432;
+    assign _2433 = _2252 ? _2332 : _2431;
+    assign _2435 = _2421 ? _1192 : _2433;
+    assign _84 = _2435;
     always @(posedge _390) begin
         if (_388)
-            _2428 <= _1192;
+            _2431 <= _1192;
         else
-            _2428 <= _84;
+            _2431 <= _84;
     end
-    assign _2433 = ~ f_pkt_acc1;
-    assign f_pkt_drop1 = f_pkt_push1 & _2433;
+    assign _2436 = ~ f_pkt_acc1;
+    assign f_pkt_drop1 = f_pkt_push1 & _2436;
     assign _86 = f_pkt_drop1;
-    assign _2435 = ~ f_pkt_acc0;
-    assign f_pkt_drop0 = f_pkt_push0 & _2435;
+    assign _2438 = ~ f_pkt_acc0;
+    assign f_pkt_drop0 = f_pkt_push0 & _2438;
     assign _87 = f_pkt_drop0;
-    assign _2442 = _87 | _86;
-    assign _2440 = _366 & _2140;
+    assign _2445 = _87 | _86;
+    assign _2443 = _366 & _2140;
     assign _2234 = ~ _2233;
     assign _2227 = _2209 & f_eng_push;
     assign _2235 = _2227 & _2234;
     assign _2178 = ~ _2177;
     assign _2174 = _2170 & _2173;
     assign _2179 = _2174 & _2178;
-    assign _2437 = _2179 | _2235;
-    assign _88 = _2437;
-    assign _2438 = f_rx_push & _726;
-    assign _2439 = _2438 | _88;
-    assign _2441 = _2439 | _2440;
-    assign _2443 = _2441 | _2442;
-    assign _2448 = _2443 ? _2332 : _2446;
-    assign _2450 = _2418 ? _1192 : _2448;
-    assign _89 = _2450;
+    assign _2440 = _2179 | _2235;
+    assign _88 = _2440;
+    assign _2441 = f_rx_push & _726;
+    assign _2442 = _2441 | _88;
+    assign _2444 = _2442 | _2443;
+    assign _2446 = _2444 | _2445;
+    assign _2451 = _2446 ? _2332 : _2449;
+    assign _2453 = _2421 ? _1192 : _2451;
+    assign _89 = _2453;
     always @(posedge _390) begin
         if (_388)
-            _2446 <= _1192;
+            _2449 <= _1192;
         else
-            _2446 <= _89;
+            _2449 <= _89;
     end
-    assign _2454 = _820[61:61];
-    assign _2455 = _2212 & _2454;
-    assign _2460 = _2455 ? _2332 : _2458;
+    assign _2457 = _820[61:61];
+    assign _2458 = _2212 & _2457;
+    assign _2463 = _2458 ? _2332 : _2461;
     assign _93 = host_irq_ack;
-    assign _2462 = _93 ? _1192 : _2460;
-    assign _2464 = _2418 ? _1192 : _2462;
-    assign _94 = _2464;
+    assign _2465 = _93 ? _1192 : _2463;
+    assign _2467 = _2421 ? _1192 : _2465;
+    assign _94 = _2467;
     always @(posedge _390) begin
         if (_388)
-            _2458 <= _1192;
+            _2461 <= _1192;
         else
-            _2458 <= _94;
+            _2461 <= _94;
     end
-    assign _2493 = f_policy == _2492;
-    assign _2495 = _2493 ? _2332 : _2453;
-    assign _2491 = f_policy == _3116;
-    assign _2497 = _2491 ? _2332 : _2495;
-    assign _2498 = f_viol_now ? _2497 : _2453;
-    assign _2499 = _1316 ? _2453 : _2498;
-    assign _2466 = _412 == _1341;
-    assign _2500 = _2466 ? _2499 : _2453;
-    assign _2502 = _2418 ? _1192 : _2500;
-    assign _95 = _2502;
+    assign _2496 = f_policy == _2495;
+    assign _2498 = _2496 ? _2332 : _2456;
+    assign _2494 = f_policy == _3119;
+    assign _2500 = _2494 ? _2332 : _2498;
+    assign _2501 = f_viol_now ? _2500 : _2456;
+    assign _2502 = _1316 ? _2456 : _2501;
+    assign _2469 = _412 == _1341;
+    assign _2503 = _2469 ? _2502 : _2456;
+    assign _2505 = _2421 ? _1192 : _2503;
+    assign _95 = _2505;
     always @(posedge _390) begin
         if (_388)
-            _2453 <= _1192;
+            _2456 <= _1192;
         else
-            _2453 <= _95;
+            _2456 <= _95;
     end
-    assign _2517 = ~ _2516;
+    assign _2520 = ~ _2519;
     assign _97 = host_tx_wm;
-    assign _2510 = { gnd,
+    assign _2513 = { gnd,
                      _97 };
-    assign _2511 = _2510 < _367;
-    assign _2512 = ~ _2511;
+    assign _2514 = _2513 < _367;
+    assign _2515 = ~ _2514;
     assign _99 = host_tx_wm_en;
-    assign _2513 = _99 & _2512;
-    assign _2505 = 5'b00001;
-    assign _2503 = 5'b00000;
+    assign _2516 = _99 & _2515;
+    assign _2508 = 5'b00001;
+    assign _2506 = 5'b00000;
     assign _101 = host_rx_wm;
-    assign _2504 = _101 == _2503;
-    assign _2506 = _2504 ? _2505 : _101;
-    assign _2507 = { gnd,
-                     _2506 };
-    assign _2508 = _185 < _2507;
-    assign _2509 = ~ _2508;
-    assign _2514 = _2509 | _2513;
-    assign _2518 = _2514 | _2517;
-    assign _2519 = _2518 | _2453;
-    assign _2520 = _2519 | _2458;
+    assign _2507 = _101 == _2506;
+    assign _2509 = _2507 ? _2508 : _101;
+    assign _2510 = { gnd,
+                     _2509 };
+    assign _2511 = _185 < _2510;
+    assign _2512 = ~ _2511;
+    assign _2517 = _2512 | _2516;
+    assign _2521 = _2517 | _2520;
+    assign _2522 = _2521 | _2456;
+    assign _2523 = _2522 | _2461;
     assign _104 = ram_cov_rdata;
-    assign _2523 = 32'b00000000000000000000000000000000;
-    assign _2521 = ~ f_sweeping;
-    assign _2522 = _1374 & _2521;
-    assign _2524 = _2522 ? _104 : _2523;
-    assign _2898 = _2529 == _2375;
-    assign _2899 = _2526 & _2898;
-    assign _2896 = 48'b000000000000000000000000000000000000000000000000;
+    assign _2526 = 32'b00000000000000000000000000000000;
+    assign _2524 = ~ f_sweeping;
+    assign _2525 = _1374 & _2524;
+    assign _2527 = _2525 ? _104 : _2526;
+    assign _2901 = _2532 == _2375;
+    assign _2902 = _2529 & _2901;
+    assign _2899 = 48'b000000000000000000000000000000000000000000000000;
     always @(posedge _390) begin
         if (_388)
-            _2900 <= _2896;
+            _2903 <= _2899;
         else
-            if (_2899)
-                _2900 <= _117;
+            if (_2902)
+                _2903 <= _117;
     end
-    assign _2892 = _2529 == _2376;
-    assign _2893 = _2526 & _2892;
+    assign _2895 = _2532 == _2376;
+    assign _2896 = _2529 & _2895;
     always @(posedge _390) begin
         if (_388)
-            _2894 <= _2896;
+            _2897 <= _2899;
         else
-            if (_2893)
-                _2894 <= _117;
+            if (_2896)
+                _2897 <= _117;
     end
-    assign _2886 = _2529 == _2377;
-    assign _2887 = _2526 & _2886;
+    assign _2889 = _2532 == _2377;
+    assign _2890 = _2529 & _2889;
     always @(posedge _390) begin
         if (_388)
-            _2888 <= _2896;
+            _2891 <= _2899;
         else
-            if (_2887)
-                _2888 <= _117;
+            if (_2890)
+                _2891 <= _117;
     end
-    assign _2880 = _2529 == _2071;
-    assign _2881 = _2526 & _2880;
+    assign _2883 = _2532 == _2071;
+    assign _2884 = _2529 & _2883;
     always @(posedge _390) begin
         if (_388)
-            _2882 <= _2896;
+            _2885 <= _2899;
         else
-            if (_2881)
-                _2882 <= _117;
+            if (_2884)
+                _2885 <= _117;
     end
-    assign _2874 = _2529 == _2381;
-    assign _2875 = _2526 & _2874;
+    assign _2877 = _2532 == _2381;
+    assign _2878 = _2529 & _2877;
     always @(posedge _390) begin
         if (_388)
-            _2876 <= _2896;
+            _2879 <= _2899;
         else
-            if (_2875)
-                _2876 <= _117;
+            if (_2878)
+                _2879 <= _117;
     end
-    assign _2868 = _2529 == _2070;
-    assign _2869 = _2526 & _2868;
+    assign _2871 = _2532 == _2070;
+    assign _2872 = _2529 & _2871;
     always @(posedge _390) begin
         if (_388)
-            _2870 <= _2896;
+            _2873 <= _2899;
         else
-            if (_2869)
-                _2870 <= _117;
+            if (_2872)
+                _2873 <= _117;
     end
-    assign _2862 = _2529 == _2083;
-    assign _2863 = _2526 & _2862;
+    assign _2865 = _2532 == _2083;
+    assign _2866 = _2529 & _2865;
     always @(posedge _390) begin
         if (_388)
-            _2864 <= _2896;
+            _2867 <= _2899;
         else
-            if (_2863)
-                _2864 <= _117;
+            if (_2866)
+                _2867 <= _117;
     end
-    assign _2531 = _2529 + _2083;
-    assign _2532 = _2526 ? _2531 : _2529;
-    assign _107 = _2532;
+    assign _2534 = _2532 + _2083;
+    assign _2535 = _2529 ? _2534 : _2532;
+    assign _107 = _2535;
     always @(posedge _390) begin
         if (_388)
-            _2529 <= _1200;
+            _2532 <= _1200;
         else
-            _2529 <= _107;
+            _2532 <= _107;
     end
-    assign _2856 = _2529 == _1200;
-    assign _2857 = _2526 & _2856;
-    assign _2823 = _2714 - _2819;
-    assign _2540 = 29'b11111111111111111111111111111;
-    assign _2539 = 29'b00000000000000000000000000000;
-    assign _2542 = 29'b00000000000000000000000000001;
-    assign _2543 = ts_hi_m1 + _2542;
-    assign _2536 = ts_reg[2:0];
-    assign _2538 = _2536 == _2375;
-    assign _2544 = _2538 ? _2543 : ts_hi_m1;
-    assign _108 = _2544;
+    assign _2859 = _2532 == _1200;
+    assign _2860 = _2529 & _2859;
+    assign _2826 = _2717 - _2822;
+    assign _2543 = 29'b11111111111111111111111111111;
+    assign _2542 = 29'b00000000000000000000000000000;
+    assign _2545 = 29'b00000000000000000000000000001;
+    assign _2546 = ts_hi_m1 + _2545;
+    assign _2539 = ts_reg[2:0];
+    assign _2541 = _2539 == _2375;
+    assign _2547 = _2541 ? _2546 : ts_hi_m1;
+    assign _108 = _2547;
     always @(posedge _390) begin
         if (_388)
-            ts_hi_m1 <= _2540;
+            ts_hi_m1 <= _2543;
         else
             ts_hi_m1 <= _108;
     end
-    assign _2821 = ts_reg[31:3];
-    assign _2562 = _2549 + _2083;
-    assign _2558 = _2549 == _2375;
-    assign _2559 = ~ _2558;
+    assign _2824 = ts_reg[31:3];
+    assign _2565 = _2552 + _2083;
+    assign _2561 = _2552 == _2375;
+    assign _2562 = ~ _2561;
+    assign _2559 = _813[0:0];
+    assign _2563 = _2559 & _2562;
+    assign _2566 = _2563 ? _2565 : _2552;
     assign _2556 = _813[0:0];
-    assign _2560 = _2556 & _2559;
-    assign _2563 = _2560 ? _2562 : _2549;
-    assign _2553 = _813[0:0];
-    assign _2554 = ~ _2553;
-    assign _2551 = _448[0:0];
-    assign _2550 = f_chg_now[0:0];
-    assign _2552 = _2550 & _2551;
-    assign _2555 = _2552 & _2554;
-    assign _2565 = _2555 ? _2083 : _2563;
-    assign _2546 = _412 == _1340;
-    assign _2566 = _2546 ? _2565 : _2549;
-    assign _109 = _2566;
+    assign _2557 = ~ _2556;
+    assign _2554 = _448[0:0];
+    assign _2553 = f_chg_now[0:0];
+    assign _2555 = _2553 & _2554;
+    assign _2558 = _2555 & _2557;
+    assign _2568 = _2558 ? _2083 : _2566;
+    assign _2549 = _412 == _1340;
+    assign _2569 = _2549 ? _2568 : _2552;
+    assign _109 = _2569;
     always @(posedge _390) begin
         if (_388)
-            _2549 <= _1200;
+            _2552 <= _1200;
         else
-            _2549 <= _109;
+            _2552 <= _109;
     end
-    assign _2812 = _813[0:0];
-    assign _2814 = _2812 ? _2549 : _1200;
-    assign _2583 = _2570 + _2083;
-    assign _2579 = _2570 == _2375;
-    assign _2580 = ~ _2579;
+    assign _2815 = _813[0:0];
+    assign _2817 = _2815 ? _2552 : _1200;
+    assign _2586 = _2573 + _2083;
+    assign _2582 = _2573 == _2375;
+    assign _2583 = ~ _2582;
+    assign _2580 = _813[1:1];
+    assign _2584 = _2580 & _2583;
+    assign _2587 = _2584 ? _2586 : _2573;
     assign _2577 = _813[1:1];
-    assign _2581 = _2577 & _2580;
-    assign _2584 = _2581 ? _2583 : _2570;
-    assign _2574 = _813[1:1];
-    assign _2575 = ~ _2574;
-    assign _2572 = _448[1:1];
-    assign _2571 = f_chg_now[1:1];
-    assign _2573 = _2571 & _2572;
-    assign _2576 = _2573 & _2575;
-    assign _2586 = _2576 ? _2083 : _2584;
-    assign _2567 = _412 == _1340;
-    assign _2587 = _2567 ? _2586 : _2570;
-    assign _110 = _2587;
+    assign _2578 = ~ _2577;
+    assign _2575 = _448[1:1];
+    assign _2574 = f_chg_now[1:1];
+    assign _2576 = _2574 & _2575;
+    assign _2579 = _2576 & _2578;
+    assign _2589 = _2579 ? _2083 : _2587;
+    assign _2570 = _412 == _1340;
+    assign _2590 = _2570 ? _2589 : _2573;
+    assign _110 = _2590;
     always @(posedge _390) begin
         if (_388)
-            _2570 <= _1200;
+            _2573 <= _1200;
         else
-            _2570 <= _110;
+            _2573 <= _110;
     end
-    assign _2809 = _813[1:1];
-    assign _2811 = _2809 ? _2570 : _1200;
-    assign _2815 = _2771 ? _2814 : _2811;
-    assign _2604 = _2591 + _2083;
-    assign _2600 = _2591 == _2375;
-    assign _2601 = ~ _2600;
+    assign _2812 = _813[1:1];
+    assign _2814 = _2812 ? _2573 : _1200;
+    assign _2818 = _2774 ? _2817 : _2814;
+    assign _2607 = _2594 + _2083;
+    assign _2603 = _2594 == _2375;
+    assign _2604 = ~ _2603;
+    assign _2601 = _813[2:2];
+    assign _2605 = _2601 & _2604;
+    assign _2608 = _2605 ? _2607 : _2594;
     assign _2598 = _813[2:2];
-    assign _2602 = _2598 & _2601;
-    assign _2605 = _2602 ? _2604 : _2591;
-    assign _2595 = _813[2:2];
-    assign _2596 = ~ _2595;
-    assign _2593 = _448[2:2];
-    assign _2592 = f_chg_now[2:2];
-    assign _2594 = _2592 & _2593;
-    assign _2597 = _2594 & _2596;
-    assign _2607 = _2597 ? _2083 : _2605;
-    assign _2588 = _412 == _1340;
-    assign _2608 = _2588 ? _2607 : _2591;
-    assign _111 = _2608;
+    assign _2599 = ~ _2598;
+    assign _2596 = _448[2:2];
+    assign _2595 = f_chg_now[2:2];
+    assign _2597 = _2595 & _2596;
+    assign _2600 = _2597 & _2599;
+    assign _2610 = _2600 ? _2083 : _2608;
+    assign _2591 = _412 == _1340;
+    assign _2611 = _2591 ? _2610 : _2594;
+    assign _111 = _2611;
     always @(posedge _390) begin
         if (_388)
-            _2591 <= _1200;
+            _2594 <= _1200;
         else
-            _2591 <= _111;
+            _2594 <= _111;
     end
-    assign _2805 = _813[2:2];
-    assign _2807 = _2805 ? _2591 : _1200;
-    assign _2625 = _2612 + _2083;
-    assign _2621 = _2612 == _2375;
-    assign _2622 = ~ _2621;
+    assign _2808 = _813[2:2];
+    assign _2810 = _2808 ? _2594 : _1200;
+    assign _2628 = _2615 + _2083;
+    assign _2624 = _2615 == _2375;
+    assign _2625 = ~ _2624;
+    assign _2622 = _813[3:3];
+    assign _2626 = _2622 & _2625;
+    assign _2629 = _2626 ? _2628 : _2615;
     assign _2619 = _813[3:3];
-    assign _2623 = _2619 & _2622;
-    assign _2626 = _2623 ? _2625 : _2612;
-    assign _2616 = _813[3:3];
-    assign _2617 = ~ _2616;
-    assign _2614 = _448[3:3];
-    assign _2613 = f_chg_now[3:3];
-    assign _2615 = _2613 & _2614;
-    assign _2618 = _2615 & _2617;
-    assign _2628 = _2618 ? _2083 : _2626;
-    assign _2609 = _412 == _1340;
-    assign _2629 = _2609 ? _2628 : _2612;
-    assign _112 = _2629;
+    assign _2620 = ~ _2619;
+    assign _2617 = _448[3:3];
+    assign _2616 = f_chg_now[3:3];
+    assign _2618 = _2616 & _2617;
+    assign _2621 = _2618 & _2620;
+    assign _2631 = _2621 ? _2083 : _2629;
+    assign _2612 = _412 == _1340;
+    assign _2632 = _2612 ? _2631 : _2615;
+    assign _112 = _2632;
     always @(posedge _390) begin
         if (_388)
-            _2612 <= _1200;
+            _2615 <= _1200;
         else
-            _2612 <= _112;
+            _2615 <= _112;
     end
-    assign _2802 = _813[3:3];
-    assign _2804 = _2802 ? _2612 : _1200;
-    assign _2808 = _2774 ? _2807 : _2804;
-    assign _2816 = _2773 ? _2815 : _2808;
-    assign _2646 = _2633 + _2083;
-    assign _2642 = _2633 == _2375;
-    assign _2643 = ~ _2642;
+    assign _2805 = _813[3:3];
+    assign _2807 = _2805 ? _2615 : _1200;
+    assign _2811 = _2777 ? _2810 : _2807;
+    assign _2819 = _2776 ? _2818 : _2811;
+    assign _2649 = _2636 + _2083;
+    assign _2645 = _2636 == _2375;
+    assign _2646 = ~ _2645;
+    assign _2643 = _813[4:4];
+    assign _2647 = _2643 & _2646;
+    assign _2650 = _2647 ? _2649 : _2636;
     assign _2640 = _813[4:4];
-    assign _2644 = _2640 & _2643;
-    assign _2647 = _2644 ? _2646 : _2633;
-    assign _2637 = _813[4:4];
-    assign _2638 = ~ _2637;
-    assign _2635 = _448[4:4];
-    assign _2634 = f_chg_now[4:4];
-    assign _2636 = _2634 & _2635;
-    assign _2639 = _2636 & _2638;
-    assign _2649 = _2639 ? _2083 : _2647;
-    assign _2630 = _412 == _1340;
-    assign _2650 = _2630 ? _2649 : _2633;
-    assign _113 = _2650;
+    assign _2641 = ~ _2640;
+    assign _2638 = _448[4:4];
+    assign _2637 = f_chg_now[4:4];
+    assign _2639 = _2637 & _2638;
+    assign _2642 = _2639 & _2641;
+    assign _2652 = _2642 ? _2083 : _2650;
+    assign _2633 = _412 == _1340;
+    assign _2653 = _2633 ? _2652 : _2636;
+    assign _113 = _2653;
     always @(posedge _390) begin
         if (_388)
-            _2633 <= _1200;
+            _2636 <= _1200;
         else
-            _2633 <= _113;
+            _2636 <= _113;
     end
-    assign _2797 = _813[4:4];
-    assign _2799 = _2797 ? _2633 : _1200;
-    assign _2667 = _2654 + _2083;
-    assign _2663 = _2654 == _2375;
-    assign _2664 = ~ _2663;
+    assign _2800 = _813[4:4];
+    assign _2802 = _2800 ? _2636 : _1200;
+    assign _2670 = _2657 + _2083;
+    assign _2666 = _2657 == _2375;
+    assign _2667 = ~ _2666;
+    assign _2664 = _813[5:5];
+    assign _2668 = _2664 & _2667;
+    assign _2671 = _2668 ? _2670 : _2657;
     assign _2661 = _813[5:5];
-    assign _2665 = _2661 & _2664;
-    assign _2668 = _2665 ? _2667 : _2654;
-    assign _2658 = _813[5:5];
-    assign _2659 = ~ _2658;
-    assign _2656 = _448[5:5];
-    assign _2655 = f_chg_now[5:5];
-    assign _2657 = _2655 & _2656;
-    assign _2660 = _2657 & _2659;
-    assign _2670 = _2660 ? _2083 : _2668;
-    assign _2651 = _412 == _1340;
-    assign _2671 = _2651 ? _2670 : _2654;
-    assign _114 = _2671;
+    assign _2662 = ~ _2661;
+    assign _2659 = _448[5:5];
+    assign _2658 = f_chg_now[5:5];
+    assign _2660 = _2658 & _2659;
+    assign _2663 = _2660 & _2662;
+    assign _2673 = _2663 ? _2083 : _2671;
+    assign _2654 = _412 == _1340;
+    assign _2674 = _2654 ? _2673 : _2657;
+    assign _114 = _2674;
     always @(posedge _390) begin
         if (_388)
-            _2654 <= _1200;
+            _2657 <= _1200;
         else
-            _2654 <= _114;
+            _2657 <= _114;
     end
-    assign _2794 = _813[5:5];
-    assign _2796 = _2794 ? _2654 : _1200;
-    assign _2800 = _2778 ? _2799 : _2796;
-    assign _2688 = _2675 + _2083;
-    assign _2684 = _2675 == _2375;
-    assign _2685 = ~ _2684;
+    assign _2797 = _813[5:5];
+    assign _2799 = _2797 ? _2657 : _1200;
+    assign _2803 = _2781 ? _2802 : _2799;
+    assign _2691 = _2678 + _2083;
+    assign _2687 = _2678 == _2375;
+    assign _2688 = ~ _2687;
+    assign _2685 = _813[6:6];
+    assign _2689 = _2685 & _2688;
+    assign _2692 = _2689 ? _2691 : _2678;
     assign _2682 = _813[6:6];
-    assign _2686 = _2682 & _2685;
-    assign _2689 = _2686 ? _2688 : _2675;
-    assign _2679 = _813[6:6];
-    assign _2680 = ~ _2679;
-    assign _2677 = _448[6:6];
-    assign _2676 = f_chg_now[6:6];
-    assign _2678 = _2676 & _2677;
-    assign _2681 = _2678 & _2680;
-    assign _2691 = _2681 ? _2083 : _2689;
-    assign _2672 = _412 == _1340;
-    assign _2692 = _2672 ? _2691 : _2675;
-    assign _115 = _2692;
+    assign _2683 = ~ _2682;
+    assign _2680 = _448[6:6];
+    assign _2679 = f_chg_now[6:6];
+    assign _2681 = _2679 & _2680;
+    assign _2684 = _2681 & _2683;
+    assign _2694 = _2684 ? _2083 : _2692;
+    assign _2675 = _412 == _1340;
+    assign _2695 = _2675 ? _2694 : _2678;
+    assign _115 = _2695;
     always @(posedge _390) begin
         if (_388)
-            _2675 <= _1200;
+            _2678 <= _1200;
         else
-            _2675 <= _115;
+            _2678 <= _115;
     end
-    assign _2790 = _813[6:6];
-    assign _2792 = _2790 ? _2675 : _1200;
-    assign _2709 = _2696 + _2083;
-    assign _2705 = _2696 == _2375;
-    assign _2706 = ~ _2705;
+    assign _2793 = _813[6:6];
+    assign _2795 = _2793 ? _2678 : _1200;
+    assign _2712 = _2699 + _2083;
+    assign _2708 = _2699 == _2375;
+    assign _2709 = ~ _2708;
+    assign _2706 = _813[7:7];
+    assign _2710 = _2706 & _2709;
+    assign _2713 = _2710 ? _2712 : _2699;
     assign _2703 = _813[7:7];
-    assign _2707 = _2703 & _2706;
-    assign _2710 = _2707 ? _2709 : _2696;
-    assign _2700 = _813[7:7];
-    assign _2701 = ~ _2700;
-    assign _2698 = _448[7:7];
-    assign _2697 = f_chg_now[7:7];
-    assign _2699 = _2697 & _2698;
-    assign _2702 = _2699 & _2701;
-    assign _2712 = _2702 ? _2083 : _2710;
-    assign _2693 = _412 == _1340;
-    assign _2713 = _2693 ? _2712 : _2696;
-    assign _116 = _2713;
+    assign _2704 = ~ _2703;
+    assign _2701 = _448[7:7];
+    assign _2700 = f_chg_now[7:7];
+    assign _2702 = _2700 & _2701;
+    assign _2705 = _2702 & _2704;
+    assign _2715 = _2705 ? _2083 : _2713;
+    assign _2696 = _412 == _1340;
+    assign _2716 = _2696 ? _2715 : _2699;
+    assign _116 = _2716;
     always @(posedge _390) begin
         if (_388)
-            _2696 <= _1200;
+            _2699 <= _1200;
         else
-            _2696 <= _116;
+            _2699 <= _116;
     end
-    assign _2787 = _813[7:7];
-    assign _2789 = _2787 ? _2696 : _1200;
-    assign _2793 = _2781 ? _2792 : _2789;
-    assign _2801 = _2780 ? _2800 : _2793;
-    assign _2817 = _2777 ? _2816 : _2801;
-    assign _2782 = _843[7:7];
-    assign _2781 = _843[6:6];
+    assign _2790 = _813[7:7];
+    assign _2792 = _2790 ? _2699 : _1200;
+    assign _2796 = _2784 ? _2795 : _2792;
+    assign _2804 = _2783 ? _2803 : _2796;
+    assign _2820 = _2780 ? _2819 : _2804;
+    assign _2785 = _843[7:7];
+    assign _2784 = _843[6:6];
+    assign _2786 = _2784 | _2785;
+    assign _2782 = _843[5:5];
+    assign _2781 = _843[4:4];
     assign _2783 = _2781 | _2782;
-    assign _2779 = _843[5:5];
-    assign _2778 = _843[4:4];
-    assign _2780 = _2778 | _2779;
-    assign _2784 = _2780 | _2783;
-    assign _2775 = _843[3:3];
-    assign _2774 = _843[2:2];
+    assign _2787 = _2783 | _2786;
+    assign _2778 = _843[3:3];
+    assign _2777 = _843[2:2];
+    assign _2779 = _2777 | _2778;
+    assign _2775 = _843[1:1];
+    assign _2774 = _843[0:0];
     assign _2776 = _2774 | _2775;
-    assign _2772 = _843[1:1];
-    assign _2771 = _843[0:0];
-    assign _2773 = _2771 | _2772;
-    assign _2777 = _2773 | _2776;
-    assign _2785 = _2777 | _2784;
-    assign _2818 = _2785 ? _2817 : _1200;
-    assign _2760 = f_watch[0:0];
-    assign _2759 = _448[0:0];
-    assign _2761 = _2759 & _2760;
-    assign _2763 = _2761 ? _668 : _1200;
-    assign _2755 = f_watch[1:1];
-    assign _2754 = _448[1:1];
-    assign _2756 = _2754 & _2755;
-    assign _2758 = _2756 ? _647 : _1200;
-    assign _2764 = _2758 < _2763;
-    assign _2765 = _2764 ? _2763 : _2758;
-    assign _2748 = f_watch[2:2];
-    assign _2747 = _448[2:2];
-    assign _2749 = _2747 & _2748;
-    assign _2751 = _2749 ? _624 : _1200;
-    assign _2743 = f_watch[3:3];
-    assign _2742 = _448[3:3];
-    assign _2744 = _2742 & _2743;
-    assign _2746 = _2744 ? _603 : _1200;
-    assign _2752 = _2746 < _2751;
-    assign _2753 = _2752 ? _2751 : _2746;
-    assign _2766 = _2753 < _2765;
-    assign _2767 = _2766 ? _2765 : _2753;
-    assign _2734 = f_watch[4:4];
-    assign _2733 = _448[4:4];
-    assign _2735 = _2733 & _2734;
-    assign _2737 = _2735 ? _578 : _1200;
-    assign _2729 = f_watch[5:5];
-    assign _2728 = _448[5:5];
-    assign _2730 = _2728 & _2729;
-    assign _2732 = _2730 ? _557 : _1200;
-    assign _2738 = _2732 < _2737;
-    assign _2739 = _2738 ? _2737 : _2732;
-    assign _2722 = f_watch[6:6];
-    assign _2721 = _448[6:6];
-    assign _2723 = _2721 & _2722;
-    assign _2725 = _2723 ? _534 : _1200;
-    assign _2717 = f_watch[7:7];
-    assign _2716 = _448[7:7];
-    assign _2718 = _2716 & _2717;
-    assign _2720 = _2718 ? _513 : _1200;
-    assign _2726 = _2720 < _2725;
-    assign _2727 = _2726 ? _2725 : _2720;
-    assign _2740 = _2727 < _2739;
-    assign _2741 = _2740 ? _2739 : _2727;
-    assign _2768 = _2741 < _2767;
-    assign _2769 = _2768 ? _2767 : _2741;
-    assign _2770 = f_unexp_now ? _2769 : _1200;
-    assign _2819 = f_amb_now ? _2818 : _2770;
-    assign _2714 = ts_reg[2:0];
-    assign _2820 = _2714 < _2819;
-    assign _2822 = _2820 ? ts_hi_m1 : _2821;
-    assign _2824 = { _2822,
-                     _2823 };
-    assign _2828 = { _2824,
+    assign _2780 = _2776 | _2779;
+    assign _2788 = _2780 | _2787;
+    assign _2821 = _2788 ? _2820 : _1200;
+    assign _2763 = f_watch[0:0];
+    assign _2762 = _448[0:0];
+    assign _2764 = _2762 & _2763;
+    assign _2766 = _2764 ? _668 : _1200;
+    assign _2758 = f_watch[1:1];
+    assign _2757 = _448[1:1];
+    assign _2759 = _2757 & _2758;
+    assign _2761 = _2759 ? _647 : _1200;
+    assign _2767 = _2761 < _2766;
+    assign _2768 = _2767 ? _2766 : _2761;
+    assign _2751 = f_watch[2:2];
+    assign _2750 = _448[2:2];
+    assign _2752 = _2750 & _2751;
+    assign _2754 = _2752 ? _624 : _1200;
+    assign _2746 = f_watch[3:3];
+    assign _2745 = _448[3:3];
+    assign _2747 = _2745 & _2746;
+    assign _2749 = _2747 ? _603 : _1200;
+    assign _2755 = _2749 < _2754;
+    assign _2756 = _2755 ? _2754 : _2749;
+    assign _2769 = _2756 < _2768;
+    assign _2770 = _2769 ? _2768 : _2756;
+    assign _2737 = f_watch[4:4];
+    assign _2736 = _448[4:4];
+    assign _2738 = _2736 & _2737;
+    assign _2740 = _2738 ? _578 : _1200;
+    assign _2732 = f_watch[5:5];
+    assign _2731 = _448[5:5];
+    assign _2733 = _2731 & _2732;
+    assign _2735 = _2733 ? _557 : _1200;
+    assign _2741 = _2735 < _2740;
+    assign _2742 = _2741 ? _2740 : _2735;
+    assign _2725 = f_watch[6:6];
+    assign _2724 = _448[6:6];
+    assign _2726 = _2724 & _2725;
+    assign _2728 = _2726 ? _534 : _1200;
+    assign _2720 = f_watch[7:7];
+    assign _2719 = _448[7:7];
+    assign _2721 = _2719 & _2720;
+    assign _2723 = _2721 ? _513 : _1200;
+    assign _2729 = _2723 < _2728;
+    assign _2730 = _2729 ? _2728 : _2723;
+    assign _2743 = _2730 < _2742;
+    assign _2744 = _2743 ? _2742 : _2730;
+    assign _2771 = _2744 < _2770;
+    assign _2772 = _2771 ? _2770 : _2744;
+    assign _2773 = f_unexp_now ? _2772 : _1200;
+    assign _2822 = f_amb_now ? _2821 : _2773;
+    assign _2717 = ts_reg[2:0];
+    assign _2823 = _2717 < _2822;
+    assign _2825 = _2823 ? ts_hi_m1 : _2824;
+    assign _2827 = { _2825,
+                     _2826 };
+    assign _2831 = { _2827,
                      _1324,
-                     _2827,
+                     _2830,
                      _435 };
     always @(posedge _390) begin
         if (_388)
-            _2831 <= _2896;
+            _2834 <= _2899;
         else
-            _2831 <= _2828;
+            _2834 <= _2831;
     end
-    assign _117 = _2831;
+    assign _117 = _2834;
     always @(posedge _390) begin
         if (_388)
-            _2858 <= _2896;
+            _2861 <= _2899;
         else
-            if (_2857)
-                _2858 <= _117;
+            if (_2860)
+                _2861 <= _117;
     end
-    assign _2851 = _2849 + _2083;
-    assign _2840 = 4'b0001;
-    assign _2841 = _119 + _2840;
-    assign _2839 = _119 - _2840;
-    assign _2842 = _2526 ? _2841 : _2839;
+    assign _2854 = _2852 + _2083;
+    assign _2843 = 4'b0001;
+    assign _2844 = _119 + _2843;
+    assign _2842 = _119 - _2843;
+    assign _2845 = _2529 ? _2844 : _2842;
     assign _2250 = 4'b1000;
     assign _2251 = _119 == _2250;
-    assign _2525 = ~ _2251;
+    assign _2528 = ~ _2251;
     always @(posedge _390) begin
         if (_388)
-            _2834 <= _1192;
+            _2837 <= _1192;
         else
-            _2834 <= f_viol_now;
+            _2837 <= f_viol_now;
     end
-    assign _118 = _2834;
-    assign _2526 = _118 & _2525;
-    assign _2837 = _2526 ^ _2836;
-    assign _2843 = _2837 ? _2842 : _119;
+    assign _118 = _2837;
+    assign _2529 = _118 & _2528;
+    assign _2840 = _2529 ^ _2839;
+    assign _2846 = _2840 ? _2845 : _119;
     always @(posedge _390) begin
         if (_388)
-            _2846 <= _2027;
+            _2849 <= _2027;
         else
-            _2846 <= _2843;
+            _2849 <= _2846;
     end
-    assign _119 = _2846;
-    assign _2516 = _119 == _2027;
-    assign _2835 = ~ _2516;
+    assign _119 = _2849;
+    assign _2519 = _119 == _2027;
+    assign _2838 = ~ _2519;
     assign _121 = host_vlog_pop;
-    assign _2836 = _121 & _2835;
-    assign _2852 = _2836 ? _2851 : _2849;
-    assign _122 = _2852;
+    assign _2839 = _121 & _2838;
+    assign _2855 = _2839 ? _2854 : _2852;
+    assign _122 = _2855;
     always @(posedge _390) begin
         if (_388)
-            _2849 <= _1200;
+            _2852 <= _1200;
         else
-            _2849 <= _122;
+            _2852 <= _122;
     end
     always @* begin
-        case (_2849)
+        case (_2852)
         0:
-            _2901 <= _2858;
+            _2904 <= _2861;
         1:
-            _2901 <= _2864;
+            _2904 <= _2867;
         2:
-            _2901 <= _2870;
+            _2904 <= _2873;
         3:
-            _2901 <= _2876;
+            _2904 <= _2879;
         4:
-            _2901 <= _2882;
+            _2904 <= _2885;
         5:
-            _2901 <= _2888;
+            _2904 <= _2891;
         6:
-            _2901 <= _2894;
+            _2904 <= _2897;
         default:
-            _2901 <= _2900;
+            _2904 <= _2903;
         endcase
     end
-    assign _3108 = 5'b11111;
-    assign _3109 = _2908 == _3108;
-    assign _3110 = _2905 & _3109;
+    assign _3111 = 5'b11111;
+    assign _3112 = _2911 == _3111;
+    assign _3113 = _2908 & _3112;
     always @(posedge _390) begin
         if (_388)
-            _3111 <= _1349;
+            _3114 <= _1349;
         else
-            if (_3110)
-                _3111 <= _217;
+            if (_3113)
+                _3114 <= _217;
     end
-    assign _3102 = 5'b11110;
-    assign _3103 = _2908 == _3102;
-    assign _3104 = _2905 & _3103;
+    assign _3105 = 5'b11110;
+    assign _3106 = _2911 == _3105;
+    assign _3107 = _2908 & _3106;
     always @(posedge _390) begin
         if (_388)
-            _3105 <= _1349;
+            _3108 <= _1349;
         else
-            if (_3104)
-                _3105 <= _217;
+            if (_3107)
+                _3108 <= _217;
     end
-    assign _3096 = 5'b11101;
-    assign _3097 = _2908 == _3096;
-    assign _3098 = _2905 & _3097;
+    assign _3099 = 5'b11101;
+    assign _3100 = _2911 == _3099;
+    assign _3101 = _2908 & _3100;
     always @(posedge _390) begin
         if (_388)
-            _3099 <= _1349;
+            _3102 <= _1349;
         else
-            if (_3098)
-                _3099 <= _217;
+            if (_3101)
+                _3102 <= _217;
     end
-    assign _3090 = 5'b11100;
-    assign _3091 = _2908 == _3090;
-    assign _3092 = _2905 & _3091;
+    assign _3093 = 5'b11100;
+    assign _3094 = _2911 == _3093;
+    assign _3095 = _2908 & _3094;
     always @(posedge _390) begin
         if (_388)
-            _3093 <= _1349;
+            _3096 <= _1349;
         else
-            if (_3092)
-                _3093 <= _217;
+            if (_3095)
+                _3096 <= _217;
     end
-    assign _3084 = 5'b11011;
-    assign _3085 = _2908 == _3084;
-    assign _3086 = _2905 & _3085;
+    assign _3087 = 5'b11011;
+    assign _3088 = _2911 == _3087;
+    assign _3089 = _2908 & _3088;
     always @(posedge _390) begin
         if (_388)
-            _3087 <= _1349;
+            _3090 <= _1349;
         else
-            if (_3086)
-                _3087 <= _217;
+            if (_3089)
+                _3090 <= _217;
     end
-    assign _3078 = 5'b11010;
-    assign _3079 = _2908 == _3078;
-    assign _3080 = _2905 & _3079;
+    assign _3081 = 5'b11010;
+    assign _3082 = _2911 == _3081;
+    assign _3083 = _2908 & _3082;
     always @(posedge _390) begin
         if (_388)
-            _3081 <= _1349;
+            _3084 <= _1349;
         else
-            if (_3080)
-                _3081 <= _217;
+            if (_3083)
+                _3084 <= _217;
     end
-    assign _3072 = 5'b11001;
-    assign _3073 = _2908 == _3072;
-    assign _3074 = _2905 & _3073;
+    assign _3075 = 5'b11001;
+    assign _3076 = _2911 == _3075;
+    assign _3077 = _2908 & _3076;
     always @(posedge _390) begin
         if (_388)
-            _3075 <= _1349;
+            _3078 <= _1349;
         else
-            if (_3074)
-                _3075 <= _217;
+            if (_3077)
+                _3078 <= _217;
     end
-    assign _3066 = 5'b11000;
-    assign _3067 = _2908 == _3066;
-    assign _3068 = _2905 & _3067;
+    assign _3069 = 5'b11000;
+    assign _3070 = _2911 == _3069;
+    assign _3071 = _2908 & _3070;
     always @(posedge _390) begin
         if (_388)
-            _3069 <= _1349;
+            _3072 <= _1349;
         else
-            if (_3068)
-                _3069 <= _217;
+            if (_3071)
+                _3072 <= _217;
     end
-    assign _3060 = 5'b10111;
-    assign _3061 = _2908 == _3060;
-    assign _3062 = _2905 & _3061;
+    assign _3063 = 5'b10111;
+    assign _3064 = _2911 == _3063;
+    assign _3065 = _2908 & _3064;
     always @(posedge _390) begin
         if (_388)
-            _3063 <= _1349;
+            _3066 <= _1349;
         else
-            if (_3062)
-                _3063 <= _217;
+            if (_3065)
+                _3066 <= _217;
     end
-    assign _3054 = 5'b10110;
-    assign _3055 = _2908 == _3054;
-    assign _3056 = _2905 & _3055;
+    assign _3057 = 5'b10110;
+    assign _3058 = _2911 == _3057;
+    assign _3059 = _2908 & _3058;
     always @(posedge _390) begin
         if (_388)
-            _3057 <= _1349;
+            _3060 <= _1349;
         else
-            if (_3056)
-                _3057 <= _217;
+            if (_3059)
+                _3060 <= _217;
     end
-    assign _3048 = 5'b10101;
-    assign _3049 = _2908 == _3048;
-    assign _3050 = _2905 & _3049;
+    assign _3051 = 5'b10101;
+    assign _3052 = _2911 == _3051;
+    assign _3053 = _2908 & _3052;
     always @(posedge _390) begin
         if (_388)
-            _3051 <= _1349;
+            _3054 <= _1349;
         else
-            if (_3050)
-                _3051 <= _217;
+            if (_3053)
+                _3054 <= _217;
     end
-    assign _3042 = 5'b10100;
-    assign _3043 = _2908 == _3042;
-    assign _3044 = _2905 & _3043;
+    assign _3045 = 5'b10100;
+    assign _3046 = _2911 == _3045;
+    assign _3047 = _2908 & _3046;
     always @(posedge _390) begin
         if (_388)
-            _3045 <= _1349;
+            _3048 <= _1349;
         else
-            if (_3044)
-                _3045 <= _217;
+            if (_3047)
+                _3048 <= _217;
     end
-    assign _3036 = 5'b10011;
-    assign _3037 = _2908 == _3036;
-    assign _3038 = _2905 & _3037;
+    assign _3039 = 5'b10011;
+    assign _3040 = _2911 == _3039;
+    assign _3041 = _2908 & _3040;
     always @(posedge _390) begin
         if (_388)
-            _3039 <= _1349;
+            _3042 <= _1349;
         else
-            if (_3038)
-                _3039 <= _217;
+            if (_3041)
+                _3042 <= _217;
     end
-    assign _3030 = 5'b10010;
-    assign _3031 = _2908 == _3030;
-    assign _3032 = _2905 & _3031;
+    assign _3033 = 5'b10010;
+    assign _3034 = _2911 == _3033;
+    assign _3035 = _2908 & _3034;
     always @(posedge _390) begin
         if (_388)
-            _3033 <= _1349;
+            _3036 <= _1349;
         else
-            if (_3032)
-                _3033 <= _217;
+            if (_3035)
+                _3036 <= _217;
     end
-    assign _3024 = 5'b10001;
-    assign _3025 = _2908 == _3024;
-    assign _3026 = _2905 & _3025;
+    assign _3027 = 5'b10001;
+    assign _3028 = _2911 == _3027;
+    assign _3029 = _2908 & _3028;
     always @(posedge _390) begin
         if (_388)
-            _3027 <= _1349;
+            _3030 <= _1349;
         else
-            if (_3026)
-                _3027 <= _217;
+            if (_3029)
+                _3030 <= _217;
     end
-    assign _3018 = 5'b10000;
-    assign _3019 = _2908 == _3018;
-    assign _3020 = _2905 & _3019;
+    assign _3021 = 5'b10000;
+    assign _3022 = _2911 == _3021;
+    assign _3023 = _2908 & _3022;
     always @(posedge _390) begin
         if (_388)
-            _3021 <= _1349;
+            _3024 <= _1349;
         else
-            if (_3020)
-                _3021 <= _217;
+            if (_3023)
+                _3024 <= _217;
     end
-    assign _3012 = 5'b01111;
-    assign _3013 = _2908 == _3012;
-    assign _3014 = _2905 & _3013;
+    assign _3015 = 5'b01111;
+    assign _3016 = _2911 == _3015;
+    assign _3017 = _2908 & _3016;
     always @(posedge _390) begin
         if (_388)
-            _3015 <= _1349;
+            _3018 <= _1349;
         else
-            if (_3014)
-                _3015 <= _217;
+            if (_3017)
+                _3018 <= _217;
     end
-    assign _3006 = 5'b01110;
-    assign _3007 = _2908 == _3006;
-    assign _3008 = _2905 & _3007;
+    assign _3009 = 5'b01110;
+    assign _3010 = _2911 == _3009;
+    assign _3011 = _2908 & _3010;
     always @(posedge _390) begin
         if (_388)
-            _3009 <= _1349;
+            _3012 <= _1349;
         else
-            if (_3008)
-                _3009 <= _217;
+            if (_3011)
+                _3012 <= _217;
     end
-    assign _3000 = 5'b01101;
-    assign _3001 = _2908 == _3000;
-    assign _3002 = _2905 & _3001;
+    assign _3003 = 5'b01101;
+    assign _3004 = _2911 == _3003;
+    assign _3005 = _2908 & _3004;
     always @(posedge _390) begin
         if (_388)
-            _3003 <= _1349;
+            _3006 <= _1349;
         else
-            if (_3002)
-                _3003 <= _217;
+            if (_3005)
+                _3006 <= _217;
     end
-    assign _2994 = 5'b01100;
-    assign _2995 = _2908 == _2994;
-    assign _2996 = _2905 & _2995;
+    assign _2997 = 5'b01100;
+    assign _2998 = _2911 == _2997;
+    assign _2999 = _2908 & _2998;
     always @(posedge _390) begin
         if (_388)
-            _2997 <= _1349;
+            _3000 <= _1349;
         else
-            if (_2996)
-                _2997 <= _217;
+            if (_2999)
+                _3000 <= _217;
     end
-    assign _2988 = 5'b01011;
-    assign _2989 = _2908 == _2988;
-    assign _2990 = _2905 & _2989;
+    assign _2991 = 5'b01011;
+    assign _2992 = _2911 == _2991;
+    assign _2993 = _2908 & _2992;
     always @(posedge _390) begin
         if (_388)
-            _2991 <= _1349;
+            _2994 <= _1349;
         else
-            if (_2990)
-                _2991 <= _217;
+            if (_2993)
+                _2994 <= _217;
     end
-    assign _2982 = 5'b01010;
-    assign _2983 = _2908 == _2982;
-    assign _2984 = _2905 & _2983;
+    assign _2985 = 5'b01010;
+    assign _2986 = _2911 == _2985;
+    assign _2987 = _2908 & _2986;
     always @(posedge _390) begin
         if (_388)
-            _2985 <= _1349;
+            _2988 <= _1349;
         else
-            if (_2984)
-                _2985 <= _217;
+            if (_2987)
+                _2988 <= _217;
     end
-    assign _2976 = 5'b01001;
-    assign _2977 = _2908 == _2976;
-    assign _2978 = _2905 & _2977;
+    assign _2979 = 5'b01001;
+    assign _2980 = _2911 == _2979;
+    assign _2981 = _2908 & _2980;
     always @(posedge _390) begin
         if (_388)
-            _2979 <= _1349;
+            _2982 <= _1349;
         else
-            if (_2978)
-                _2979 <= _217;
+            if (_2981)
+                _2982 <= _217;
     end
-    assign _2970 = 5'b01000;
-    assign _2971 = _2908 == _2970;
-    assign _2972 = _2905 & _2971;
+    assign _2973 = 5'b01000;
+    assign _2974 = _2911 == _2973;
+    assign _2975 = _2908 & _2974;
     always @(posedge _390) begin
         if (_388)
-            _2973 <= _1349;
+            _2976 <= _1349;
         else
-            if (_2972)
-                _2973 <= _217;
+            if (_2975)
+                _2976 <= _217;
     end
-    assign _2964 = 5'b00111;
-    assign _2965 = _2908 == _2964;
-    assign _2966 = _2905 & _2965;
+    assign _2967 = 5'b00111;
+    assign _2968 = _2911 == _2967;
+    assign _2969 = _2908 & _2968;
     always @(posedge _390) begin
         if (_388)
-            _2967 <= _1349;
+            _2970 <= _1349;
         else
-            if (_2966)
-                _2967 <= _217;
+            if (_2969)
+                _2970 <= _217;
     end
-    assign _2958 = 5'b00110;
-    assign _2959 = _2908 == _2958;
-    assign _2960 = _2905 & _2959;
+    assign _2961 = 5'b00110;
+    assign _2962 = _2911 == _2961;
+    assign _2963 = _2908 & _2962;
     always @(posedge _390) begin
         if (_388)
-            _2961 <= _1349;
+            _2964 <= _1349;
         else
-            if (_2960)
-                _2961 <= _217;
+            if (_2963)
+                _2964 <= _217;
     end
-    assign _2952 = 5'b00101;
-    assign _2953 = _2908 == _2952;
-    assign _2954 = _2905 & _2953;
+    assign _2955 = 5'b00101;
+    assign _2956 = _2911 == _2955;
+    assign _2957 = _2908 & _2956;
     always @(posedge _390) begin
         if (_388)
-            _2955 <= _1349;
+            _2958 <= _1349;
         else
-            if (_2954)
-                _2955 <= _217;
+            if (_2957)
+                _2958 <= _217;
     end
-    assign _2946 = 5'b00100;
-    assign _2947 = _2908 == _2946;
-    assign _2948 = _2905 & _2947;
+    assign _2949 = 5'b00100;
+    assign _2950 = _2911 == _2949;
+    assign _2951 = _2908 & _2950;
     always @(posedge _390) begin
         if (_388)
-            _2949 <= _1349;
+            _2952 <= _1349;
         else
-            if (_2948)
-                _2949 <= _217;
+            if (_2951)
+                _2952 <= _217;
     end
-    assign _2940 = 5'b00011;
-    assign _2941 = _2908 == _2940;
-    assign _2942 = _2905 & _2941;
+    assign _2943 = 5'b00011;
+    assign _2944 = _2911 == _2943;
+    assign _2945 = _2908 & _2944;
     always @(posedge _390) begin
         if (_388)
-            _2943 <= _1349;
+            _2946 <= _1349;
         else
-            if (_2942)
-                _2943 <= _217;
+            if (_2945)
+                _2946 <= _217;
     end
-    assign _2934 = 5'b00010;
-    assign _2935 = _2908 == _2934;
-    assign _2936 = _2905 & _2935;
+    assign _2937 = 5'b00010;
+    assign _2938 = _2911 == _2937;
+    assign _2939 = _2908 & _2938;
     always @(posedge _390) begin
         if (_388)
-            _2937 <= _1349;
+            _2940 <= _1349;
         else
-            if (_2936)
-                _2937 <= _217;
+            if (_2939)
+                _2940 <= _217;
     end
-    assign _2929 = _2908 == _2505;
-    assign _2930 = _2905 & _2929;
+    assign _2932 = _2911 == _2508;
+    assign _2933 = _2908 & _2932;
     always @(posedge _390) begin
         if (_388)
-            _2931 <= _1349;
+            _2934 <= _1349;
         else
-            if (_2930)
-                _2931 <= _217;
+            if (_2933)
+                _2934 <= _217;
     end
-    assign _2910 = _2908 + _2505;
-    assign _2911 = _2905 ? _2910 : _2908;
-    assign _125 = _2911;
+    assign _2913 = _2911 + _2508;
+    assign _2914 = _2908 ? _2913 : _2911;
+    assign _125 = _2914;
     always @(posedge _390) begin
         if (_388)
-            _2908 <= _2503;
+            _2911 <= _2506;
         else
-            _2908 <= _125;
+            _2911 <= _125;
     end
-    assign _2923 = _2908 == _2503;
-    assign _2924 = _2905 & _2923;
+    assign _2926 = _2911 == _2506;
+    assign _2927 = _2908 & _2926;
     always @(posedge _390) begin
         if (_388)
-            _2925 <= _1349;
+            _2928 <= _1349;
         else
-            if (_2924)
-                _2925 <= _217;
+            if (_2927)
+                _2928 <= _217;
     end
-    assign _2918 = _2916 + _2505;
-    assign _2919 = _2913 ? _2918 : _2916;
-    assign _126 = _2919;
+    assign _2921 = _2919 + _2508;
+    assign _2922 = _2916 ? _2921 : _2919;
+    assign _126 = _2922;
     always @(posedge _390) begin
         if (_388)
-            _2916 <= _2503;
+            _2919 <= _2506;
         else
-            _2916 <= _126;
+            _2919 <= _126;
     end
     always @* begin
-        case (_2916)
+        case (_2919)
         0:
-            _3112 <= _2925;
+            _3115 <= _2928;
         1:
-            _3112 <= _2931;
+            _3115 <= _2934;
         2:
-            _3112 <= _2937;
+            _3115 <= _2940;
         3:
-            _3112 <= _2943;
+            _3115 <= _2946;
         4:
-            _3112 <= _2949;
+            _3115 <= _2952;
         5:
-            _3112 <= _2955;
+            _3115 <= _2958;
         6:
-            _3112 <= _2961;
+            _3115 <= _2964;
         7:
-            _3112 <= _2967;
+            _3115 <= _2970;
         8:
-            _3112 <= _2973;
+            _3115 <= _2976;
         9:
-            _3112 <= _2979;
+            _3115 <= _2982;
         10:
-            _3112 <= _2985;
+            _3115 <= _2988;
         11:
-            _3112 <= _2991;
+            _3115 <= _2994;
         12:
-            _3112 <= _2997;
+            _3115 <= _3000;
         13:
-            _3112 <= _3003;
+            _3115 <= _3006;
         14:
-            _3112 <= _3009;
+            _3115 <= _3012;
         15:
-            _3112 <= _3015;
+            _3115 <= _3018;
         16:
-            _3112 <= _3021;
+            _3115 <= _3024;
         17:
-            _3112 <= _3027;
+            _3115 <= _3030;
         18:
-            _3112 <= _3033;
+            _3115 <= _3036;
         19:
-            _3112 <= _3039;
+            _3115 <= _3042;
         20:
-            _3112 <= _3045;
+            _3115 <= _3048;
         21:
-            _3112 <= _3051;
+            _3115 <= _3054;
         22:
-            _3112 <= _3057;
+            _3115 <= _3060;
         23:
-            _3112 <= _3063;
+            _3115 <= _3066;
         24:
-            _3112 <= _3069;
+            _3115 <= _3072;
         25:
-            _3112 <= _3075;
+            _3115 <= _3078;
         26:
-            _3112 <= _3081;
+            _3115 <= _3084;
         27:
-            _3112 <= _3087;
+            _3115 <= _3090;
         28:
-            _3112 <= _3093;
+            _3115 <= _3096;
         29:
-            _3112 <= _3099;
+            _3115 <= _3102;
         30:
-            _3112 <= _3105;
+            _3115 <= _3108;
         default:
-            _3112 <= _3111;
+            _3115 <= _3114;
         endcase
     end
-    assign _3113 = 32'b00000000000000000000000000000001;
-    assign _3114 = ts_reg + _3113;
-    assign _130 = _3114;
+    assign _3116 = 32'b00000000000000000000000000000001;
+    assign _3117 = ts_reg + _3116;
+    assign _130 = _3117;
     always @(posedge _390) begin
         if (_388)
-            ts_reg <= _2523;
+            ts_reg <= _2526;
         else
             ts_reg <= _130;
     end
-    assign _3116 = 2'b00;
-    assign _2825 = { _2480,
+    assign _3119 = 2'b00;
+    assign _2828 = { _2483,
                      f_unexp_now };
-    assign _2827 = f_amb_now ? _3116 : _2825;
+    assign _2830 = f_amb_now ? _3119 : _2828;
     always @(posedge _390) begin
         if (_388)
-            _3117 <= _3116;
+            _3120 <= _3119;
         else
-            _3117 <= _2827;
+            _3120 <= _2830;
     end
     always @(posedge _390) begin
         if (_388)
-            _3120 <= _1192;
+            _3123 <= _1192;
         else
-            _3120 <= f_viol_now;
+            _3123 <= f_viol_now;
     end
     always @(posedge _390) begin
         if (_388)
-            _3123 <= _3116;
+            _3126 <= _3119;
         else
-            _3123 <= f_winner;
+            _3126 <= f_winner;
     end
     always @(posedge _390) begin
         if (_388)
-            _3126 <= _1192;
+            _3129 <= _1192;
         else
-            _3126 <= _1316;
+            _3129 <= _1316;
     end
-    assign _3127 = _820[60:60];
-    assign _3128 = f_in_eval & _3127;
-    assign _3129 = ~ _1374;
-    assign _3270 = _143 & _3269;
-    assign _3271 = ~ _3270;
-    assign _3151 = _820[23:16];
-    assign _3149 = _837[86:79];
-    assign _3148 = _831[86:79];
-    assign _3147 = _825[86:79];
-    assign _3146 = _428[86:79];
+    assign _3130 = _820[60:60];
+    assign _3131 = f_in_eval & _3130;
+    assign _3132 = ~ _1374;
+    assign _3273 = _143 & _3272;
+    assign _3274 = ~ _3273;
+    assign _3154 = _820[23:16];
+    assign _3152 = _837[86:79];
+    assign _3151 = _831[86:79];
+    assign _3150 = _825[86:79];
+    assign _3149 = _428[86:79];
     always @* begin
         case (f_winner)
         0:
-            _3150 <= _3146;
+            _3153 <= _3149;
         1:
-            _3150 <= _3147;
+            _3153 <= _3150;
         2:
-            _3150 <= _3148;
+            _3153 <= _3151;
         default:
-            _3150 <= _3149;
+            _3153 <= _3152;
         endcase
     end
-    assign _3152 = _2212 ? _3151 : _3150;
-    assign _3153 = _3152 & _3143;
-    assign _3144 = ~ _3143;
-    assign _3145 = f_poe & _3144;
-    assign _3154 = _3145 | _3153;
-    assign _3188 = _3154 | _3187;
-    assign _3189 = _3133 ? _3188 : f_poe;
-    assign _3191 = _397 ? _1349 : _3189;
-    assign _3193 = _2418 ? _1349 : _3191;
-    assign _140 = _3193;
+    assign _3155 = _2212 ? _3154 : _3153;
+    assign _3156 = _3155 & _3146;
+    assign _3147 = ~ _3146;
+    assign _3148 = f_poe & _3147;
+    assign _3157 = _3148 | _3156;
+    assign _3191 = _3157 | _3190;
+    assign _3192 = _3136 ? _3191 : f_poe;
+    assign _3194 = _397 ? _1349 : _3192;
+    assign _3196 = _2421 ? _1349 : _3194;
+    assign _140 = _3196;
     always @(posedge _390) begin
         if (_388)
             f_poe <= _1349;
         else
             f_poe <= _140;
     end
-    assign _3272 = f_poe & _3271;
+    assign _3275 = f_poe & _3274;
     assign _143 = host_open_drain;
-    assign _5179 = ~ _143;
-    assign _3267 = f_lane1_out & _3261;
-    assign _3266 = ~ f_lane1_out;
-    assign _3264 = ~ f_lane0_out;
-    assign _3265 = _3264 & _3261;
-    assign _3263 = f_lane0_out & _3261;
-    assign _3262 = ~ f_lane0_out;
-    assign _3261 = f_pout[0:0];
-    assign _3260 = _407[2:0];
+    assign _5185 = ~ _143;
+    assign _3270 = f_lane1_out & _3264;
+    assign _3269 = ~ f_lane1_out;
+    assign _3267 = ~ f_lane0_out;
+    assign _3268 = _3267 & _3264;
+    assign _3266 = f_lane0_out & _3264;
+    assign _3265 = ~ f_lane0_out;
+    assign _3264 = f_pout[0:0];
+    assign _3263 = _407[2:0];
     always @* begin
-        case (_3260)
+        case (_3263)
         0:
-            _3268 <= _3261;
+            _3271 <= _3264;
         1:
-            _3268 <= f_lane0_out;
+            _3271 <= f_lane0_out;
         2:
-            _3268 <= _3262;
+            _3271 <= _3265;
         3:
-            _3268 <= _3263;
+            _3271 <= _3266;
         4:
-            _3268 <= _3265;
+            _3271 <= _3268;
         5:
-            _3268 <= f_lane1_out;
+            _3271 <= f_lane1_out;
         6:
-            _3268 <= _3266;
+            _3271 <= _3269;
         default:
-            _3268 <= _3267;
+            _3271 <= _3270;
         endcase
     end
-    assign _3258 = f_lane1_out & _3252;
-    assign _3257 = ~ f_lane1_out;
-    assign _3255 = ~ f_lane0_out;
-    assign _3256 = _3255 & _3252;
-    assign _3254 = f_lane0_out & _3252;
-    assign _3253 = ~ f_lane0_out;
-    assign _3252 = f_pout[1:1];
-    assign _3251 = _407[5:3];
+    assign _3261 = f_lane1_out & _3255;
+    assign _3260 = ~ f_lane1_out;
+    assign _3258 = ~ f_lane0_out;
+    assign _3259 = _3258 & _3255;
+    assign _3257 = f_lane0_out & _3255;
+    assign _3256 = ~ f_lane0_out;
+    assign _3255 = f_pout[1:1];
+    assign _3254 = _407[5:3];
     always @* begin
-        case (_3251)
+        case (_3254)
         0:
-            _3259 <= _3252;
+            _3262 <= _3255;
         1:
-            _3259 <= f_lane0_out;
+            _3262 <= f_lane0_out;
         2:
-            _3259 <= _3253;
+            _3262 <= _3256;
         3:
-            _3259 <= _3254;
+            _3262 <= _3257;
         4:
-            _3259 <= _3256;
+            _3262 <= _3259;
         5:
-            _3259 <= f_lane1_out;
+            _3262 <= f_lane1_out;
         6:
-            _3259 <= _3257;
+            _3262 <= _3260;
         default:
-            _3259 <= _3258;
+            _3262 <= _3261;
         endcase
     end
-    assign _3249 = f_lane1_out & _3243;
-    assign _3248 = ~ f_lane1_out;
-    assign _3246 = ~ f_lane0_out;
-    assign _3247 = _3246 & _3243;
-    assign _3245 = f_lane0_out & _3243;
-    assign _3244 = ~ f_lane0_out;
-    assign _3243 = f_pout[2:2];
-    assign _3242 = _407[8:6];
+    assign _3252 = f_lane1_out & _3246;
+    assign _3251 = ~ f_lane1_out;
+    assign _3249 = ~ f_lane0_out;
+    assign _3250 = _3249 & _3246;
+    assign _3248 = f_lane0_out & _3246;
+    assign _3247 = ~ f_lane0_out;
+    assign _3246 = f_pout[2:2];
+    assign _3245 = _407[8:6];
     always @* begin
-        case (_3242)
+        case (_3245)
         0:
-            _3250 <= _3243;
+            _3253 <= _3246;
         1:
-            _3250 <= f_lane0_out;
+            _3253 <= f_lane0_out;
         2:
-            _3250 <= _3244;
+            _3253 <= _3247;
         3:
-            _3250 <= _3245;
+            _3253 <= _3248;
         4:
-            _3250 <= _3247;
+            _3253 <= _3250;
         5:
-            _3250 <= f_lane1_out;
+            _3253 <= f_lane1_out;
         6:
-            _3250 <= _3248;
+            _3253 <= _3251;
         default:
-            _3250 <= _3249;
+            _3253 <= _3252;
         endcase
     end
-    assign _3240 = f_lane1_out & _3234;
-    assign _3239 = ~ f_lane1_out;
-    assign _3237 = ~ f_lane0_out;
-    assign _3238 = _3237 & _3234;
-    assign _3236 = f_lane0_out & _3234;
-    assign _3235 = ~ f_lane0_out;
-    assign _3234 = f_pout[3:3];
-    assign _3233 = _407[11:9];
+    assign _3243 = f_lane1_out & _3237;
+    assign _3242 = ~ f_lane1_out;
+    assign _3240 = ~ f_lane0_out;
+    assign _3241 = _3240 & _3237;
+    assign _3239 = f_lane0_out & _3237;
+    assign _3238 = ~ f_lane0_out;
+    assign _3237 = f_pout[3:3];
+    assign _3236 = _407[11:9];
     always @* begin
-        case (_3233)
+        case (_3236)
         0:
-            _3241 <= _3234;
+            _3244 <= _3237;
         1:
-            _3241 <= f_lane0_out;
+            _3244 <= f_lane0_out;
         2:
-            _3241 <= _3235;
+            _3244 <= _3238;
         3:
-            _3241 <= _3236;
+            _3244 <= _3239;
         4:
-            _3241 <= _3238;
+            _3244 <= _3241;
         5:
-            _3241 <= f_lane1_out;
+            _3244 <= f_lane1_out;
         6:
-            _3241 <= _3239;
+            _3244 <= _3242;
         default:
-            _3241 <= _3240;
+            _3244 <= _3243;
         endcase
     end
-    assign _3231 = f_lane1_out & _3225;
-    assign _3230 = ~ f_lane1_out;
-    assign _3228 = ~ f_lane0_out;
-    assign _3229 = _3228 & _3225;
-    assign _3227 = f_lane0_out & _3225;
-    assign _3226 = ~ f_lane0_out;
-    assign _3225 = f_pout[4:4];
-    assign _3224 = _407[14:12];
+    assign _3234 = f_lane1_out & _3228;
+    assign _3233 = ~ f_lane1_out;
+    assign _3231 = ~ f_lane0_out;
+    assign _3232 = _3231 & _3228;
+    assign _3230 = f_lane0_out & _3228;
+    assign _3229 = ~ f_lane0_out;
+    assign _3228 = f_pout[4:4];
+    assign _3227 = _407[14:12];
     always @* begin
-        case (_3224)
+        case (_3227)
         0:
-            _3232 <= _3225;
+            _3235 <= _3228;
         1:
-            _3232 <= f_lane0_out;
+            _3235 <= f_lane0_out;
         2:
-            _3232 <= _3226;
+            _3235 <= _3229;
         3:
-            _3232 <= _3227;
+            _3235 <= _3230;
         4:
-            _3232 <= _3229;
+            _3235 <= _3232;
         5:
-            _3232 <= f_lane1_out;
+            _3235 <= f_lane1_out;
         6:
-            _3232 <= _3230;
+            _3235 <= _3233;
         default:
-            _3232 <= _3231;
+            _3235 <= _3234;
         endcase
     end
-    assign _3222 = f_lane1_out & _3216;
-    assign _3221 = ~ f_lane1_out;
-    assign _3219 = ~ f_lane0_out;
-    assign _3220 = _3219 & _3216;
-    assign _3218 = f_lane0_out & _3216;
-    assign _3217 = ~ f_lane0_out;
-    assign _3216 = f_pout[5:5];
-    assign _3215 = _407[17:15];
+    assign _3225 = f_lane1_out & _3219;
+    assign _3224 = ~ f_lane1_out;
+    assign _3222 = ~ f_lane0_out;
+    assign _3223 = _3222 & _3219;
+    assign _3221 = f_lane0_out & _3219;
+    assign _3220 = ~ f_lane0_out;
+    assign _3219 = f_pout[5:5];
+    assign _3218 = _407[17:15];
     always @* begin
-        case (_3215)
+        case (_3218)
         0:
-            _3223 <= _3216;
+            _3226 <= _3219;
         1:
-            _3223 <= f_lane0_out;
+            _3226 <= f_lane0_out;
         2:
-            _3223 <= _3217;
+            _3226 <= _3220;
         3:
-            _3223 <= _3218;
+            _3226 <= _3221;
         4:
-            _3223 <= _3220;
+            _3226 <= _3223;
         5:
-            _3223 <= f_lane1_out;
+            _3226 <= f_lane1_out;
         6:
-            _3223 <= _3221;
+            _3226 <= _3224;
         default:
-            _3223 <= _3222;
+            _3226 <= _3225;
         endcase
     end
-    assign _3213 = f_lane1_out & _3207;
-    assign _3212 = ~ f_lane1_out;
-    assign _3210 = ~ f_lane0_out;
-    assign _3211 = _3210 & _3207;
-    assign _3209 = f_lane0_out & _3207;
-    assign _3208 = ~ f_lane0_out;
-    assign _3207 = f_pout[6:6];
-    assign _3206 = _407[20:18];
+    assign _3216 = f_lane1_out & _3210;
+    assign _3215 = ~ f_lane1_out;
+    assign _3213 = ~ f_lane0_out;
+    assign _3214 = _3213 & _3210;
+    assign _3212 = f_lane0_out & _3210;
+    assign _3211 = ~ f_lane0_out;
+    assign _3210 = f_pout[6:6];
+    assign _3209 = _407[20:18];
     always @* begin
-        case (_3206)
+        case (_3209)
         0:
-            _3214 <= _3207;
+            _3217 <= _3210;
         1:
-            _3214 <= f_lane0_out;
+            _3217 <= f_lane0_out;
         2:
-            _3214 <= _3208;
+            _3217 <= _3211;
         3:
-            _3214 <= _3209;
+            _3217 <= _3212;
         4:
-            _3214 <= _3211;
+            _3217 <= _3214;
         5:
-            _3214 <= f_lane1_out;
+            _3217 <= f_lane1_out;
         6:
-            _3214 <= _3212;
+            _3217 <= _3215;
         default:
-            _3214 <= _3213;
+            _3217 <= _3216;
         endcase
     end
-    assign _3204 = f_lane1_out & _3198;
-    assign _3203 = ~ f_lane1_out;
-    assign _3201 = ~ f_lane0_out;
-    assign _3202 = _3201 & _3198;
-    assign _3200 = f_lane0_out & _3198;
-    assign _3199 = ~ f_lane0_out;
-    assign _5171 = { _5169,
-                     _5168 };
-    assign _5168 = _717[0:0];
-    assign _5169 = { _5168,
-                     _5168 };
-    assign _5170 = { _5169,
-                     _5169 };
-    assign _5172 = { _5170,
-                     _5171 };
-    assign _5173 = { _5172,
-                     _5168 };
-    assign _5174 = _5173 & _3187;
-    assign _3185 = _3181 & _3179;
-    assign _3184 = _3181 & _3177;
-    assign _3183 = _3181 & _3174;
-    assign _3181 = ~ _3168;
-    assign _3182 = _3181 & _3171;
-    assign _3179 = _3176 & _3173;
-    assign _3180 = _3168 & _3179;
-    assign _3176 = ~ _3169;
-    assign _3177 = _3176 & _3170;
-    assign _3178 = _3168 & _3177;
-    assign _3173 = ~ _3170;
-    assign _3174 = _3169 & _3173;
-    assign _3175 = _3168 & _3174;
-    assign _3170 = _3167[0:0];
-    assign _3169 = _3167[1:1];
-    assign _3171 = _3169 & _3170;
-    assign _3168 = _3167[2:2];
-    assign _3172 = _3168 & _3171;
-    assign _3186 = { _3172,
-                     _3175,
+    assign _3207 = f_lane1_out & _3201;
+    assign _3206 = ~ f_lane1_out;
+    assign _3204 = ~ f_lane0_out;
+    assign _3205 = _3204 & _3201;
+    assign _3203 = f_lane0_out & _3201;
+    assign _3202 = ~ f_lane0_out;
+    assign _5177 = { _5175,
+                     _5174 };
+    assign _5174 = _717[0:0];
+    assign _5175 = { _5174,
+                     _5174 };
+    assign _5176 = { _5175,
+                     _5175 };
+    assign _5178 = { _5176,
+                     _5177 };
+    assign _5179 = { _5178,
+                     _5174 };
+    assign _5180 = _5179 & _3190;
+    assign _3188 = _3184 & _3182;
+    assign _3187 = _3184 & _3180;
+    assign _3186 = _3184 & _3177;
+    assign _3184 = ~ _3171;
+    assign _3185 = _3184 & _3174;
+    assign _3182 = _3179 & _3176;
+    assign _3183 = _3171 & _3182;
+    assign _3179 = ~ _3172;
+    assign _3180 = _3179 & _3173;
+    assign _3181 = _3171 & _3180;
+    assign _3176 = ~ _3173;
+    assign _3177 = _3172 & _3176;
+    assign _3178 = _3171 & _3177;
+    assign _3173 = _3170[0:0];
+    assign _3172 = _3170[1:1];
+    assign _3174 = _3172 & _3173;
+    assign _3171 = _3170[2:2];
+    assign _3175 = _3171 & _3174;
+    assign _3189 = { _3175,
                      _3178,
-                     _3180,
-                     _3182,
+                     _3181,
                      _3183,
-                     _3184,
-                     _3185 };
-    assign _3155 = ~ _2212;
-    assign _3161 = _3155 & _3160;
-    assign _3187 = _3161 ? _3186 : _1349;
-    assign _5166 = ~ _3187;
-    assign _5162 = _820[15:8];
-    assign _5160 = _837[78:71];
-    assign _5159 = _831[78:71];
-    assign _5158 = _825[78:71];
-    assign _5157 = _428[78:71];
+                     _3185,
+                     _3186,
+                     _3187,
+                     _3188 };
+    assign _3158 = ~ _2212;
+    assign _3164 = _3158 & _3163;
+    assign _3190 = _3164 ? _3189 : _1349;
+    assign _5172 = ~ _3190;
+    assign _5168 = _820[15:8];
+    assign _5166 = _837[78:71];
+    assign _5165 = _831[78:71];
+    assign _5164 = _825[78:71];
+    assign _5163 = _428[78:71];
     always @* begin
         case (f_winner)
         0:
-            _5161 <= _5157;
+            _5167 <= _5163;
         1:
-            _5161 <= _5158;
+            _5167 <= _5164;
         2:
-            _5161 <= _5159;
+            _5167 <= _5165;
         default:
-            _5161 <= _5160;
+            _5167 <= _5166;
         endcase
     end
-    assign _5163 = _2212 ? _5162 : _5161;
-    assign _5164 = _5163 & _3143;
-    assign _3142 = _820[7:0];
-    assign _3140 = _837[70:63];
-    assign _3139 = _831[70:63];
-    assign _3138 = _825[70:63];
-    assign _3137 = _428[70:63];
+    assign _5169 = _2212 ? _5168 : _5167;
+    assign _5170 = _5169 & _3146;
+    assign _3145 = _820[7:0];
+    assign _3143 = _837[70:63];
+    assign _3142 = _831[70:63];
+    assign _3141 = _825[70:63];
+    assign _3140 = _428[70:63];
     always @* begin
         case (f_winner)
         0:
-            _3141 <= _3137;
+            _3144 <= _3140;
         1:
-            _3141 <= _3138;
+            _3144 <= _3141;
         2:
-            _3141 <= _3139;
+            _3144 <= _3142;
         default:
-            _3141 <= _3140;
+            _3144 <= _3143;
         endcase
     end
-    assign _3143 = _2212 ? _3142 : _3141;
-    assign _5155 = ~ _3143;
-    assign _5156 = f_pout & _5155;
-    assign _5165 = _5156 | _5164;
-    assign _5167 = _5165 & _5166;
-    assign _5175 = _5167 | _5174;
-    assign _3131 = _768 == _3116;
-    assign _3132 = _3131 | _770;
-    assign _3133 = _2213 & _3132;
-    assign _5176 = _3133 ? _5175 : f_pout;
+    assign _3146 = _2212 ? _3145 : _3144;
+    assign _5161 = ~ _3146;
+    assign _5162 = f_pout & _5161;
+    assign _5171 = _5162 | _5170;
+    assign _5173 = _5171 & _5172;
+    assign _5181 = _5173 | _5180;
+    assign _3134 = _768 == _3119;
+    assign _3135 = _3134 | _770;
+    assign _3136 = _2213 & _3135;
+    assign _5182 = _3136 ? _5181 : f_pout;
     assign _2358 = { gnd,
                      _153 };
     assign _2359 = _2358 < _1437;
@@ -6114,163 +6118,163 @@ module spex_core (
     assign _2357 = _2356 < _1437;
     assign _2360 = _2357 & _2359;
     assign _145 = host_crc_expect;
-    assign _5148 = 32'b11111111111111111111111111111111;
-    assign _3384 = 32'b11101101101110001000001100100000;
-    assign _3382 = _3376[31:1];
+    assign _5154 = 32'b11111111111111111111111111111111;
+    assign _3387 = 32'b11101101101110001000001100100000;
+    assign _3385 = _3379[31:1];
+    assign _3386 = { _1192,
+                     _3385 };
+    assign _3388 = _3386 ^ _3387;
+    assign _3382 = _3379[31:1];
     assign _3383 = { _1192,
                      _3382 };
-    assign _3385 = _3383 ^ _3384;
-    assign _3379 = _3376[31:1];
-    assign _3380 = { _1192,
-                     _3379 };
-    assign _3372 = _3366[31:1];
+    assign _3375 = _3369[31:1];
+    assign _3376 = { _1192,
+                     _3375 };
+    assign _3378 = _3376 ^ _3387;
+    assign _3372 = _3369[31:1];
     assign _3373 = { _1192,
                      _3372 };
-    assign _3375 = _3373 ^ _3384;
-    assign _3369 = _3366[31:1];
-    assign _3370 = { _1192,
-                     _3369 };
-    assign _3362 = _3356[31:1];
+    assign _3365 = _3359[31:1];
+    assign _3366 = { _1192,
+                     _3365 };
+    assign _3368 = _3366 ^ _3387;
+    assign _3362 = _3359[31:1];
     assign _3363 = { _1192,
                      _3362 };
-    assign _3365 = _3363 ^ _3384;
-    assign _3359 = _3356[31:1];
-    assign _3360 = { _1192,
-                     _3359 };
-    assign _3352 = _3346[31:1];
+    assign _3355 = _3349[31:1];
+    assign _3356 = { _1192,
+                     _3355 };
+    assign _3358 = _3356 ^ _3387;
+    assign _3352 = _3349[31:1];
     assign _3353 = { _1192,
                      _3352 };
-    assign _3355 = _3353 ^ _3384;
-    assign _3349 = _3346[31:1];
-    assign _3350 = { _1192,
-                     _3349 };
-    assign _3342 = _3336[31:1];
+    assign _3345 = _3339[31:1];
+    assign _3346 = { _1192,
+                     _3345 };
+    assign _3348 = _3346 ^ _3387;
+    assign _3342 = _3339[31:1];
     assign _3343 = { _1192,
                      _3342 };
-    assign _3345 = _3343 ^ _3384;
-    assign _3339 = _3336[31:1];
-    assign _3340 = { _1192,
-                     _3339 };
-    assign _3332 = _3326[31:1];
+    assign _3335 = _3329[31:1];
+    assign _3336 = { _1192,
+                     _3335 };
+    assign _3338 = _3336 ^ _3387;
+    assign _3332 = _3329[31:1];
     assign _3333 = { _1192,
                      _3332 };
-    assign _3335 = _3333 ^ _3384;
-    assign _3329 = _3326[31:1];
-    assign _3330 = { _1192,
-                     _3329 };
-    assign _3322 = _3316[31:1];
+    assign _3325 = _3319[31:1];
+    assign _3326 = { _1192,
+                     _3325 };
+    assign _3328 = _3326 ^ _3387;
+    assign _3322 = _3319[31:1];
     assign _3323 = { _1192,
                      _3322 };
-    assign _3325 = _3323 ^ _3384;
-    assign _3319 = _3316[31:1];
-    assign _3320 = { _1192,
-                     _3319 };
-    assign _3312 = _3306[31:1];
+    assign _3315 = _3309[31:1];
+    assign _3316 = { _1192,
+                     _3315 };
+    assign _3318 = _3316 ^ _3387;
+    assign _3312 = _3309[31:1];
     assign _3313 = { _1192,
                      _3312 };
-    assign _3315 = _3313 ^ _3384;
-    assign _3309 = _3306[31:1];
-    assign _3310 = { _1192,
-                     _3309 };
-    assign _3303 = _382[127:120];
-    assign _3302 = _382[119:112];
-    assign _3301 = _382[111:104];
-    assign _3300 = _382[103:96];
-    assign _3299 = _382[95:88];
-    assign _3298 = _382[87:80];
-    assign _3297 = _382[79:72];
-    assign _3296 = _382[71:64];
-    assign _3295 = _382[63:56];
-    assign _3294 = _382[55:48];
-    assign _3293 = _382[47:40];
-    assign _3292 = _382[39:32];
-    assign _3291 = _382[31:24];
-    assign _3290 = _382[23:16];
-    assign _3289 = _382[15:8];
-    assign _3288 = _382[7:0];
-    assign _3285 = 13'b0000000000001;
-    assign _3286 = f_sw_cnt - _3285;
-    assign _3287 = _3286[3:0];
+    assign _3306 = _382[127:120];
+    assign _3305 = _382[119:112];
+    assign _3304 = _382[111:104];
+    assign _3303 = _382[103:96];
+    assign _3302 = _382[95:88];
+    assign _3301 = _382[87:80];
+    assign _3300 = _382[79:72];
+    assign _3299 = _382[71:64];
+    assign _3298 = _382[63:56];
+    assign _3297 = _382[55:48];
+    assign _3296 = _382[47:40];
+    assign _3295 = _382[39:32];
+    assign _3294 = _382[31:24];
+    assign _3293 = _382[23:16];
+    assign _3292 = _382[15:8];
+    assign _3291 = _382[7:0];
+    assign _3288 = 13'b0000000000001;
+    assign _3289 = f_sw_cnt - _3288;
+    assign _3290 = _3289[3:0];
     always @* begin
-        case (_3287)
+        case (_3290)
         0:
-            _3304 <= _3288;
+            _3307 <= _3291;
         1:
-            _3304 <= _3289;
+            _3307 <= _3292;
         2:
-            _3304 <= _3290;
+            _3307 <= _3293;
         3:
-            _3304 <= _3291;
+            _3307 <= _3294;
         4:
-            _3304 <= _3292;
+            _3307 <= _3295;
         5:
-            _3304 <= _3293;
+            _3307 <= _3296;
         6:
-            _3304 <= _3294;
+            _3307 <= _3297;
         7:
-            _3304 <= _3295;
+            _3307 <= _3298;
         8:
-            _3304 <= _3296;
+            _3307 <= _3299;
         9:
-            _3304 <= _3297;
+            _3307 <= _3300;
         10:
-            _3304 <= _3298;
+            _3307 <= _3301;
         11:
-            _3304 <= _3299;
+            _3307 <= _3302;
         12:
-            _3304 <= _3300;
+            _3307 <= _3303;
         13:
-            _3304 <= _3301;
+            _3307 <= _3304;
         14:
-            _3304 <= _3302;
+            _3307 <= _3305;
         default:
-            _3304 <= _3303;
+            _3307 <= _3306;
         endcase
     end
-    assign _3284 = 24'b000000000000000000000000;
-    assign _3305 = { _3284,
-                     _3304 };
-    assign _3282 = f_sw_cnt == _1207;
-    assign _3283 = ~ _3282;
-    assign _3387 = _3283 ? _3386 : _3280;
-    assign _3280 = _3275 ? _5148 : _3278;
-    assign _3388 = f_sweeping ? _3387 : _3280;
-    assign _146 = _3388;
+    assign _3287 = 24'b000000000000000000000000;
+    assign _3308 = { _3287,
+                     _3307 };
+    assign _3285 = f_sw_cnt == _1207;
+    assign _3286 = ~ _3285;
+    assign _3390 = _3286 ? _3389 : _3283;
+    assign _3283 = _3278 ? _5154 : _3281;
+    assign _3391 = f_sweeping ? _3390 : _3283;
+    assign _146 = _3391;
     always @(posedge _390) begin
         if (_388)
-            _3278 <= _5148;
+            _3281 <= _5154;
         else
-            _3278 <= _146;
+            _3281 <= _146;
     end
-    assign _3306 = _3278 ^ _3305;
-    assign _3307 = _3306[0:0];
-    assign _3316 = _3307 ? _3315 : _3310;
-    assign _3317 = _3316[0:0];
-    assign _3326 = _3317 ? _3325 : _3320;
-    assign _3327 = _3326[0:0];
-    assign _3336 = _3327 ? _3335 : _3330;
-    assign _3337 = _3336[0:0];
-    assign _3346 = _3337 ? _3345 : _3340;
-    assign _3347 = _3346[0:0];
-    assign _3356 = _3347 ? _3355 : _3350;
-    assign _3357 = _3356[0:0];
-    assign _3366 = _3357 ? _3365 : _3360;
-    assign _3367 = _3366[0:0];
-    assign _3376 = _3367 ? _3375 : _3370;
-    assign _3377 = _3376[0:0];
-    assign _3386 = _3377 ? _3385 : _3380;
-    assign _5149 = _3386 ^ _5148;
-    assign f_sw_match = _5149 == _145;
-    assign _5151 = f_sw_last ? f_sw_match : _5147;
-    assign _5153 = _5135 ? _1192 : _5151;
-    assign _5142 = f_store_we | _149;
-    assign _5143 = _5142 | _4393;
-    assign _5145 = _5143 ? _1192 : f_image_valid;
-    assign _5147 = _3275 ? _1192 : _5145;
-    assign _3392 = f_sw_cnt + _3285;
-    assign _3390 = _3275 ? _1207 : f_sw_cnt;
-    assign _3393 = f_sweeping ? _3392 : _3390;
-    assign _147 = _3393;
+    assign _3309 = _3281 ^ _3308;
+    assign _3310 = _3309[0:0];
+    assign _3319 = _3310 ? _3318 : _3313;
+    assign _3320 = _3319[0:0];
+    assign _3329 = _3320 ? _3328 : _3323;
+    assign _3330 = _3329[0:0];
+    assign _3339 = _3330 ? _3338 : _3333;
+    assign _3340 = _3339[0:0];
+    assign _3349 = _3340 ? _3348 : _3343;
+    assign _3350 = _3349[0:0];
+    assign _3359 = _3350 ? _3358 : _3353;
+    assign _3360 = _3359[0:0];
+    assign _3369 = _3360 ? _3368 : _3363;
+    assign _3370 = _3369[0:0];
+    assign _3379 = _3370 ? _3378 : _3373;
+    assign _3380 = _3379[0:0];
+    assign _3389 = _3380 ? _3388 : _3383;
+    assign _5155 = _3389 ^ _5154;
+    assign f_sw_match = _5155 == _145;
+    assign _5157 = f_sw_last ? f_sw_match : _5153;
+    assign _5159 = _5141 ? _1192 : _5157;
+    assign _5148 = f_store_we | _149;
+    assign _5149 = _5148 | f_spec_we;
+    assign _5151 = _5149 ? _1192 : f_image_valid;
+    assign _5153 = _3278 ? _1192 : _5151;
+    assign _3395 = f_sw_cnt + _3288;
+    assign _3393 = _3278 ? _1207 : f_sw_cnt;
+    assign _3396 = f_sweeping ? _3395 : _3393;
+    assign _147 = _3396;
     always @(posedge _390) begin
         if (_388)
             f_sw_cnt <= _1207;
@@ -6278,24 +6282,24 @@ module spex_core (
             f_sw_cnt <= _147;
     end
     assign f_sw_last = f_sw_cnt == _1439;
-    assign _5138 = f_sw_last ? _1192 : _5131;
+    assign _5144 = f_sw_last ? _1192 : _5137;
     assign _149 = host_crc_expect_we;
-    assign _5132 = _404 | _298;
-    assign _5133 = _5132 | _149;
-    assign _5134 = _5133 | _4393;
-    assign _5135 = f_sweeping & _5134;
-    assign _5140 = _5135 ? _1192 : _5138;
-    assign _3274 = ~ f_sweeping;
-    assign _5124 = _2212 ? _1341 : _412;
-    assign _5120 = _3409 ? _1340 : _412;
-    assign _2492 = 2'b11;
-    assign _5111 = f_policy == _2492;
-    assign _5113 = _5111 ? _3116 : _412;
-    assign _5110 = f_policy == _1341;
-    assign _5115 = _5110 ? _1340 : _5113;
-    assign _5109 = f_policy == _3116;
-    assign _5117 = _5109 ? _3116 : _5115;
-    assign _5118 = f_viol_now ? _5117 : _412;
+    assign _5138 = _404 | _298;
+    assign _5139 = _5138 | _149;
+    assign _5140 = _5139 | f_spec_we;
+    assign _5141 = f_sweeping & _5140;
+    assign _5146 = _5141 ? _1192 : _5144;
+    assign _3277 = ~ f_sweeping;
+    assign _5130 = _2212 ? _1341 : _412;
+    assign _5126 = _3412 ? _1340 : _412;
+    assign _2495 = 2'b11;
+    assign _5117 = f_policy == _2495;
+    assign _5119 = _5117 ? _3119 : _412;
+    assign _5116 = f_policy == _1341;
+    assign _5121 = _5116 ? _1340 : _5119;
+    assign _5115 = f_policy == _3119;
+    assign _5123 = _5115 ? _3119 : _5121;
+    assign _5124 = f_viol_now ? _5123 : _412;
     assign _1311 = f_chgmask3 & f_multi_eff;
     assign _1313 = _1311 == _1349;
     assign _1304 = _1264 == _1189;
@@ -6662,86 +6666,86 @@ module spex_core (
     assign _439 = _437 & _438;
     assign _441 = _439 == _1349;
     assign _416 = 128'b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;
-    assign _5094 = f_beat + _2083;
+    assign _5100 = f_beat + _2083;
     assign _1323 = 6'b000000;
     assign _151 = host_start_loc;
-    assign _3410 = _3409 ? _3407 : _1324;
+    assign _3413 = _3412 ? _3410 : _1324;
     assign _153 = host_recover_loc;
-    assign _3397 = _2418 ? _153 : _3396;
-    assign _154 = _3397;
+    assign _3400 = _2421 ? _153 : _3399;
+    assign _154 = _3400;
     always @(posedge _390) begin
         if (_388)
-            _3396 <= _1323;
+            _3399 <= _1323;
         else
-            _3396 <= _154;
+            _3399 <= _154;
     end
-    assign _3400 = f_policy == _1341;
-    assign _3401 = _3400 ? _3396 : _1324;
-    assign _3402 = f_viol_now ? _3401 : _1324;
-    assign _3411 = _1316 ? _3410 : _3402;
-    assign _3398 = _412 == _1341;
-    assign _3412 = _3398 ? _3411 : _1324;
-    assign _3413 = _2418 ? _151 : _3412;
-    assign _155 = _3413;
+    assign _3403 = f_policy == _1341;
+    assign _3404 = _3403 ? _3399 : _1324;
+    assign _3405 = f_viol_now ? _3404 : _1324;
+    assign _3414 = _1316 ? _3413 : _3405;
+    assign _3401 = _412 == _1341;
+    assign _3415 = _3401 ? _3414 : _1324;
+    assign _3416 = _2421 ? _151 : _3415;
+    assign _155 = _3416;
     always @(posedge _390) begin
         if (_388)
             _1324 <= _1323;
         else
             _1324 <= _155;
     end
-    assign _3406 = _837[110:105];
-    assign _3405 = _831[110:105];
-    assign _3404 = _825[110:105];
-    assign _3403 = _428[110:105];
+    assign _3409 = _837[110:105];
+    assign _3408 = _831[110:105];
+    assign _3407 = _825[110:105];
+    assign _3406 = _428[110:105];
     always @* begin
         case (f_winner)
         0:
-            _3407 <= _3403;
+            _3410 <= _3406;
         1:
-            _3407 <= _3404;
+            _3410 <= _3407;
         2:
-            _3407 <= _3405;
+            _3410 <= _3408;
         default:
-            _3407 <= _3406;
+            _3410 <= _3409;
         endcase
     end
-    assign _3408 = _3407 == _1324;
-    assign _3409 = ~ _3408;
-    assign _5090 = _3409 ? _1200 : f_beat;
-    assign _5085 = f_policy == _1341;
-    assign _5087 = _5085 ? _1200 : f_beat;
-    assign _2483 = f_changed_all & f_watch;
-    assign _2485 = _2483 == _1349;
-    assign _2486 = ~ _2485;
-    assign _2481 = ~ _1316;
-    assign _2482 = f_in_eval & _2481;
-    assign f_unexp_now = _2482 & _2486;
-    assign _3417 = ~ f_amb_now;
-    assign _3418 = _2480 & _3417;
-    assign _3420 = _3418 ? _2332 : _3416;
-    assign _3421 = _1316 ? _3416 : _3420;
-    assign _3416 = _2213 ? _1192 : _2478;
-    assign _3414 = _412 == _1341;
-    assign _3422 = _3414 ? _3421 : _3416;
-    assign _156 = _3422;
+    assign _3411 = _3410 == _1324;
+    assign _3412 = ~ _3411;
+    assign _5096 = _3412 ? _1200 : f_beat;
+    assign _5091 = f_policy == _1341;
+    assign _5093 = _5091 ? _1200 : f_beat;
+    assign _2486 = f_changed_all & f_watch;
+    assign _2488 = _2486 == _1349;
+    assign _2489 = ~ _2488;
+    assign _2484 = ~ _1316;
+    assign _2485 = f_in_eval & _2484;
+    assign f_unexp_now = _2485 & _2489;
+    assign _3420 = ~ f_amb_now;
+    assign _3421 = _2483 & _3420;
+    assign _3423 = _3421 ? _2332 : _3419;
+    assign _3424 = _1316 ? _3419 : _3423;
+    assign _3419 = _2213 ? _1192 : _2481;
+    assign _3417 = _412 == _1341;
+    assign _3425 = _3417 ? _3424 : _3419;
+    assign _156 = _3425;
     always @(posedge _390) begin
         if (_388)
-            _2478 <= _1192;
+            _2481 <= _1192;
         else
-            _2478 <= _156;
+            _2481 <= _156;
     end
-    assign _2479 = ~ _2478;
-    assign _5076 = 16'b0000000000000001;
-    assign _5077 = _463 + _5076;
-    assign _5073 = _463 == _1189;
-    assign _5074 = ~ _5073;
-    assign _5075 = _5034 & _5074;
-    assign _5078 = _5075 ? _5077 : _463;
-    assign _5018 = _820[26:24];
-    assign _5016 = _837[93:91];
-    assign _5015 = _831[93:91];
-    assign _5014 = _825[93:91];
-    assign _5013 = _428[93:91];
+    assign _2482 = ~ _2481;
+    assign _5082 = 16'b0000000000000001;
+    assign _5083 = _463 + _5082;
+    assign _5079 = _463 == _1189;
+    assign _5080 = ~ _5079;
+    assign _5081 = _5040 & _5080;
+    assign _5084 = _5081 ? _5083 : _463;
+    assign _5024 = _820[26:24];
+    assign _5022 = _837[93:91];
+    assign _5021 = _831[93:91];
+    assign _5020 = _825[93:91];
+    assign _5019 = _428[93:91];
     assign _1125 = f_chgmask2 & f_multi_eff;
     assign _1127 = _1125 == _1349;
     assign _1118 = _1075 == _1189;
@@ -6927,7 +6931,7 @@ module spex_core (
     assign _1124 = f_in_eval & _1123;
     assign _1128 = _1124 & _1127;
     assign f_fire2 = _1128 & _852;
-    assign _1132 = f_fire2 ? _1341 : _2492;
+    assign _1132 = f_fire2 ? _1341 : _2495;
     assign f_policy = _820[59:58];
     assign _851 = f_policy == _1340;
     assign f_chgmask3 = _837[23:16];
@@ -6951,14 +6955,14 @@ module spex_core (
     assign _848 = ~ f_amb_now;
     assign _852 = _848 | _851;
     assign _814 = _448 & f_chg_now;
-    assign _3427 = _448 & f_chg_now;
-    assign _3428 = _813 | _3427;
-    assign _3424 = _412 == _1341;
-    assign _3426 = _3424 ? _1349 : _813;
-    assign _3423 = _412 == _1340;
-    assign _3429 = _3423 ? _3428 : _3426;
-    assign _3431 = _2418 ? _1349 : _3429;
-    assign _157 = _3431;
+    assign _3430 = _448 & f_chg_now;
+    assign _3431 = _813 | _3430;
+    assign _3427 = _412 == _1341;
+    assign _3429 = _3427 ? _1349 : _813;
+    assign _3426 = _412 == _1340;
+    assign _3432 = _3426 ? _3431 : _3429;
+    assign _3434 = _2421 ? _1349 : _3432;
+    assign _157 = _3434;
     always @(posedge _390) begin
         if (_388)
             _813 <= _1349;
@@ -7012,11 +7016,11 @@ module spex_core (
         endcase
     end
     assign _159 = host_role;
-    assign _3432 = _2418 ? _159 : _768;
-    assign _160 = _3432;
+    assign _3435 = _2421 ? _159 : _768;
+    assign _160 = _3435;
     always @(posedge _390) begin
         if (_388)
-            _768 <= _3116;
+            _768 <= _3119;
         else
             _768 <= _160;
     end
@@ -7024,30 +7028,30 @@ module spex_core (
     assign _947 = ~ _770;
     assign _984 = _947 | _983;
     assign _944 = _825[62:62];
-    assign _3436 = _2125 ? _2332 : _3434;
-    assign _3434 = _2109 ? _2332 : _761;
-    assign _3437 = _1864 ? _3436 : _3434;
-    assign _3439 = _2094 ? _1192 : _3437;
-    assign _3441 = _2092 ? _1192 : _3439;
-    assign _161 = _3441;
+    assign _3439 = _2125 ? _2332 : _3437;
+    assign _3437 = _2109 ? _2332 : _761;
+    assign _3440 = _1864 ? _3439 : _3437;
+    assign _3442 = _2094 ? _1192 : _3440;
+    assign _3444 = _2092 ? _1192 : _3442;
+    assign _161 = _3444;
     always @(posedge _390) begin
         if (_388)
             _761 <= _1192;
         else
             _761 <= _161;
     end
-    assign _3448 = _3447 ^ _166;
-    assign _3449 = _3448 & _164;
-    assign _3451 = _3449 == _1299;
-    assign _3442 = ~ _269;
-    assign _3452 = _3442 & _3451;
-    assign _3454 = _3452 ? _2332 : _758;
-    assign _3455 = _1873 ? _3454 : _758;
-    assign _3456 = _2125 ? _758 : _3455;
-    assign _3457 = _1864 ? _3456 : _758;
-    assign _3459 = _2094 ? _1192 : _3457;
-    assign _3461 = _2092 ? _1192 : _3459;
-    assign _162 = _3461;
+    assign _3451 = _3450 ^ _166;
+    assign _3452 = _3451 & _164;
+    assign _3454 = _3452 == _1299;
+    assign _3445 = ~ _269;
+    assign _3455 = _3445 & _3454;
+    assign _3457 = _3455 ? _2332 : _758;
+    assign _3458 = _1873 ? _3457 : _758;
+    assign _3459 = _2125 ? _758 : _3458;
+    assign _3460 = _1864 ? _3459 : _758;
+    assign _3462 = _2094 ? _1192 : _3460;
+    assign _3464 = _2092 ? _1192 : _3462;
+    assign _162 = _3464;
     always @(posedge _390) begin
         if (_388)
             _758 <= _1192;
@@ -7056,79 +7060,79 @@ module spex_core (
     end
     assign _164 = host_lane1_sync_mask;
     assign _166 = host_lane1_sync;
-    assign _3499 = g_crc[31:16];
-    assign _3500 = _3499 ^ _166;
-    assign _3501 = _3500 & _164;
-    assign _3503 = _3501 == _1299;
-    assign _3474 = _1967 == _3473;
-    assign _3475 = ~ _3474;
-    assign _3477 = _3468 ? _3476 : g_crc_bad;
-    assign _3478 = _1873 ? _3477 : g_crc_bad;
-    assign _3479 = _2125 ? g_crc_bad : _3478;
-    assign _3480 = _1864 ? _3479 : g_crc_bad;
-    assign _3482 = _2094 ? _1192 : _3480;
-    assign _167 = _3482;
+    assign _3502 = g_crc[31:16];
+    assign _3503 = _3502 ^ _166;
+    assign _3504 = _3503 & _164;
+    assign _3506 = _3504 == _1299;
+    assign _3477 = _1967 == _3476;
+    assign _3478 = ~ _3477;
+    assign _3480 = _3471 ? _3479 : g_crc_bad;
+    assign _3481 = _1873 ? _3480 : g_crc_bad;
+    assign _3482 = _2125 ? g_crc_bad : _3481;
+    assign _3483 = _1864 ? _3482 : g_crc_bad;
+    assign _3485 = _2094 ? _1192 : _3483;
+    assign _167 = _3485;
     always @(posedge _390) begin
         if (_388)
             g_crc_bad <= _1192;
         else
             g_crc_bad <= _167;
     end
-    assign _3476 = g_crc_bad | _3475;
-    assign _3493 = ~ _3476;
-    assign _3491 = 6'b000001;
-    assign _3492 = g_left == _3491;
-    assign _3494 = _3492 ? _3493 : _755;
-    assign _3495 = _3468 ? _3494 : _755;
-    assign _3496 = _1873 ? _3495 : _755;
-    assign _3497 = _2125 ? _755 : _3496;
-    assign _3498 = _1864 ? _3497 : _755;
-    assign _3486 = ~ _2092;
-    assign _3484 = ~ _2094;
-    assign _3483 = _1903 & _269;
-    assign _3485 = _3483 & _3484;
-    assign _3487 = _3485 & _3486;
-    assign _168 = _3487;
+    assign _3479 = g_crc_bad | _3478;
+    assign _3496 = ~ _3479;
+    assign _3494 = 6'b000001;
+    assign _3495 = g_left == _3494;
+    assign _3497 = _3495 ? _3496 : _755;
+    assign _3498 = _3471 ? _3497 : _755;
+    assign _3499 = _1873 ? _3498 : _755;
+    assign _3500 = _2125 ? _755 : _3499;
+    assign _3501 = _1864 ? _3500 : _755;
+    assign _3489 = ~ _2092;
+    assign _3487 = ~ _2094;
+    assign _3486 = _1903 & _269;
+    assign _3488 = _3486 & _3487;
+    assign _3490 = _3488 & _3489;
+    assign _168 = _3490;
     always @(posedge _390) begin
         if (_388)
             g_resid_chk <= _1192;
         else
             g_resid_chk <= _168;
     end
-    assign _3504 = g_resid_chk ? _3503 : _3498;
-    assign _3506 = _2094 ? _1192 : _3504;
-    assign _3508 = _2092 ? _1192 : _3506;
-    assign _169 = _3508;
+    assign _3507 = g_resid_chk ? _3506 : _3501;
+    assign _3509 = _2094 ? _1192 : _3507;
+    assign _3511 = _2092 ? _1192 : _3509;
+    assign _169 = _3511;
     always @(posedge _390) begin
         if (_388)
             _755 <= _1192;
         else
             _755 <= _169;
     end
-    assign _3512 = _2082 ? _2332 : _3510;
-    assign _3510 = _2066 ? _2332 : _747;
-    assign _3513 = _1664 ? _3512 : _3510;
-    assign _3515 = _2051 ? _1192 : _3513;
-    assign _3517 = _2049 ? _1192 : _3515;
-    assign _170 = _3517;
+    assign _3515 = _2082 ? _2332 : _3513;
+    assign _3513 = _2066 ? _2332 : _747;
+    assign _3516 = _1664 ? _3515 : _3513;
+    assign _3518 = _2051 ? _1192 : _3516;
+    assign _3520 = _2049 ? _1192 : _3518;
+    assign _170 = _3520;
     always @(posedge _390) begin
         if (_388)
             _747 <= _1192;
         else
             _747 <= _170;
     end
-    assign _3524 = _3523 ^ _175;
-    assign _3525 = _3524 & _173;
-    assign _3527 = _3525 == _1299;
-    assign _3518 = ~ _328;
-    assign _3528 = _3518 & _3527;
-    assign _3530 = _3528 ? _2332 : _744;
-    assign _3531 = _1673 ? _3530 : _744;
-    assign _3532 = _2082 ? _744 : _3531;
-    assign _3533 = _1664 ? _3532 : _744;
-    assign _3535 = _2051 ? _1192 : _3533;
-    assign _3537 = _2049 ? _1192 : _3535;
-    assign _171 = _3537;
+    assign _3527 = _3526 ^ _175;
+    assign _3528 = _3527 & _173;
+    assign _3530 = _3528 == _1299;
+    assign _3521 = ~ _328;
+    assign _3531 = _3521 & _3530;
+    assign _3533 = _3531 ? _2332 : _744;
+    assign _3534 = _1673 ? _3533 : _744;
+    assign _3535 = _2082 ? _744 : _3534;
+    assign _3536 = _1664 ? _3535 : _744;
+    assign _3538 = _2051 ? _1192 : _3536;
+    assign _3540 = _2049 ? _1192 : _3538;
+    assign _171 = _3540;
     always @(posedge _390) begin
         if (_388)
             _744 <= _1192;
@@ -7137,48 +7141,48 @@ module spex_core (
     end
     assign _173 = host_lane0_sync_mask;
     assign _175 = host_lane0_sync;
-    assign _3575 = g_crc_0[31:16];
-    assign _3576 = _3575 ^ _175;
-    assign _3577 = _3576 & _173;
-    assign _3579 = _3577 == _1299;
-    assign _3550 = _1767 == _3549;
-    assign _3551 = ~ _3550;
-    assign _3553 = _3544 ? _3552 : g_crc_bad_0;
-    assign _3554 = _1673 ? _3553 : g_crc_bad_0;
-    assign _3555 = _2082 ? g_crc_bad_0 : _3554;
-    assign _3556 = _1664 ? _3555 : g_crc_bad_0;
-    assign _3558 = _2051 ? _1192 : _3556;
-    assign _176 = _3558;
+    assign _3578 = g_crc_0[31:16];
+    assign _3579 = _3578 ^ _175;
+    assign _3580 = _3579 & _173;
+    assign _3582 = _3580 == _1299;
+    assign _3553 = _1767 == _3552;
+    assign _3554 = ~ _3553;
+    assign _3556 = _3547 ? _3555 : g_crc_bad_0;
+    assign _3557 = _1673 ? _3556 : g_crc_bad_0;
+    assign _3558 = _2082 ? g_crc_bad_0 : _3557;
+    assign _3559 = _1664 ? _3558 : g_crc_bad_0;
+    assign _3561 = _2051 ? _1192 : _3559;
+    assign _176 = _3561;
     always @(posedge _390) begin
         if (_388)
             g_crc_bad_0 <= _1192;
         else
             g_crc_bad_0 <= _176;
     end
-    assign _3552 = g_crc_bad_0 | _3551;
-    assign _3569 = ~ _3552;
-    assign _3568 = g_left_0 == _3491;
-    assign _3570 = _3568 ? _3569 : _741;
-    assign _3571 = _3544 ? _3570 : _741;
-    assign _3572 = _1673 ? _3571 : _741;
-    assign _3573 = _2082 ? _741 : _3572;
-    assign _3574 = _1664 ? _3573 : _741;
-    assign _3562 = ~ _2049;
-    assign _3560 = ~ _2051;
-    assign _3559 = _1703 & _328;
-    assign _3561 = _3559 & _3560;
-    assign _3563 = _3561 & _3562;
-    assign _177 = _3563;
+    assign _3555 = g_crc_bad_0 | _3554;
+    assign _3572 = ~ _3555;
+    assign _3571 = g_left_0 == _3494;
+    assign _3573 = _3571 ? _3572 : _741;
+    assign _3574 = _3547 ? _3573 : _741;
+    assign _3575 = _1673 ? _3574 : _741;
+    assign _3576 = _2082 ? _741 : _3575;
+    assign _3577 = _1664 ? _3576 : _741;
+    assign _3565 = ~ _2049;
+    assign _3563 = ~ _2051;
+    assign _3562 = _1703 & _328;
+    assign _3564 = _3562 & _3563;
+    assign _3566 = _3564 & _3565;
+    assign _177 = _3566;
     always @(posedge _390) begin
         if (_388)
             g_resid_chk_0 <= _1192;
         else
             g_resid_chk_0 <= _177;
     end
-    assign _3580 = g_resid_chk_0 ? _3579 : _3574;
-    assign _3582 = _2051 ? _1192 : _3580;
-    assign _3584 = _2049 ? _1192 : _3582;
-    assign _178 = _3584;
+    assign _3583 = g_resid_chk_0 ? _3582 : _3577;
+    assign _3585 = _2051 ? _1192 : _3583;
+    assign _3587 = _2049 ? _1192 : _3585;
+    assign _178 = _3587;
     always @(posedge _390) begin
         if (_388)
             _741 <= _1192;
@@ -7190,17 +7194,17 @@ module spex_core (
     assign _731 = _721[7:1];
     assign _733 = _731 == _732;
     assign _728 = 16'b1010110011100001;
-    assign _3589 = _729[10:10];
-    assign _3588 = _729[12:12];
-    assign _3590 = _3588 ^ _3589;
-    assign _3587 = _729[13:13];
-    assign _3591 = _3587 ^ _3590;
-    assign _3586 = _729[15:15];
-    assign _3592 = _3586 ^ _3591;
-    assign _3585 = _729[14:0];
-    assign _3593 = { _3585,
-                     _3592 };
-    assign _181 = _3593;
+    assign _3592 = _729[10:10];
+    assign _3591 = _729[12:12];
+    assign _3593 = _3591 ^ _3592;
+    assign _3590 = _729[13:13];
+    assign _3594 = _3590 ^ _3593;
+    assign _3589 = _729[15:15];
+    assign _3595 = _3589 ^ _3594;
+    assign _3588 = _729[14:0];
+    assign _3596 = { _3588,
+                     _3595 };
+    assign _181 = _3596;
     always @(posedge _390) begin
         if (_388)
             _729 <= _728;
@@ -7209,60 +7213,60 @@ module spex_core (
     end
     assign _730 = _729[0:0];
     assign _725 = 6'b100000;
-    assign _3606 = _185 + _3491;
-    assign _3604 = _185 - _3491;
-    assign _3607 = _2905 ? _3606 : _3604;
-    assign _2903 = _185 == _1323;
-    assign _2912 = ~ _2903;
+    assign _3609 = _185 + _3494;
+    assign _3607 = _185 - _3494;
+    assign _3610 = _2908 ? _3609 : _3607;
+    assign _2906 = _185 == _1323;
+    assign _2915 = ~ _2906;
     assign _183 = host_rx_pop;
-    assign _2913 = _183 & _2912;
-    assign _2904 = ~ _726;
-    assign _3600 = ~ _3599;
-    assign _3596 = _2209 | f_eng_push;
-    assign _3594 = _2170 | _2173;
-    assign _3595 = _2138 | _3594;
-    assign _3597 = _3595 | _3596;
-    assign _3601 = _3597 & _3600;
-    assign f_rx_push = _3601;
-    assign _2905 = f_rx_push & _2904;
-    assign _3602 = _2905 ^ _2913;
-    assign _3608 = _3602 ? _3607 : _185;
+    assign _2916 = _183 & _2915;
+    assign _2907 = ~ _726;
+    assign _3603 = ~ _3602;
+    assign _3599 = _2209 | f_eng_push;
+    assign _3597 = _2170 | _2173;
+    assign _3598 = _2138 | _3597;
+    assign _3600 = _3598 | _3599;
+    assign _3604 = _3600 & _3603;
+    assign f_rx_push = _3604;
+    assign _2908 = f_rx_push & _2907;
+    assign _3605 = _2908 ^ _2916;
+    assign _3611 = _3605 ? _3610 : _185;
     always @(posedge _390) begin
         if (_388)
-            _3611 <= _1323;
+            _3614 <= _1323;
         else
-            _3611 <= _3608;
+            _3614 <= _3611;
     end
-    assign _185 = _3611;
+    assign _185 = _3614;
     assign _726 = _185 == _725;
     assign _722 = _721[0:0];
-    assign _4829 = _717[7:1];
-    assign _4830 = { vdd,
-                     _4829 };
-    assign _4827 = _4819[7:7];
-    assign _4826 = _4819[6:6];
-    assign _4825 = _4819[5:5];
-    assign _4824 = _4819[4:4];
-    assign _4823 = _4819[3:3];
-    assign _4822 = _4819[2:2];
-    assign _4821 = _4819[1:1];
-    assign _4820 = _4819[0:0];
-    assign _4828 = { _4820,
-                     _4821,
-                     _4822,
-                     _4823,
-                     _4824,
-                     _4825,
-                     _4826,
-                     _4827 };
-    assign _4812 = _367 + _3491;
-    assign _4810 = _367 - _3491;
-    assign _4813 = _3627 ? _4812 : _4810;
+    assign _4835 = _717[7:1];
+    assign _4836 = { vdd,
+                     _4835 };
+    assign _4833 = _4825[7:7];
+    assign _4832 = _4825[6:6];
+    assign _4831 = _4825[5:5];
+    assign _4830 = _4825[4:4];
+    assign _4829 = _4825[3:3];
+    assign _4828 = _4825[2:2];
+    assign _4827 = _4825[1:1];
+    assign _4826 = _4825[0:0];
+    assign _4834 = { _4826,
+                     _4827,
+                     _4828,
+                     _4829,
+                     _4830,
+                     _4831,
+                     _4832,
+                     _4833 };
+    assign _4818 = _367 + _3494;
+    assign _4816 = _367 - _3494;
+    assign _4819 = _3630 ? _4818 : _4816;
     assign _2140 = _367 == _725;
-    assign _3626 = ~ _2140;
-    assign _3623 = ~ _365;
+    assign _3629 = ~ _2140;
+    assign _3626 = ~ _365;
     assign _187 = host_tx_push;
-    assign _3624 = _187 & _3623;
+    assign _3627 = _187 & _3626;
     assign _2136 = _350 & _361;
     assign _2137 = ~ _2136;
     assign _1742 = ~ _1703;
@@ -7292,95 +7296,95 @@ module spex_core (
     assign _1691 = _1689 == _1204;
     assign _1692 = ~ _1691;
     assign _1696 = _1692 | _1695;
-    assign _4799 = ~ _357;
-    assign _4800 = _361 & _4799;
-    assign _4801 = _4800 | _1708;
-    assign _4804 = _4801 ? _1340 : _1341;
-    assign _4792 = ~ _1729;
-    assign _4793 = _1721 & _4792;
-    assign _4794 = _738 | _4793;
-    assign _4795 = _4794 | _4784;
-    assign _4797 = _4795 ? _1341 : _4791;
-    assign _4778 = g_run_0 + _2083;
-    assign _4775 = g_run_0 + _2083;
-    assign _4771 = vdd == g_last_0;
-    assign _4769 = g_run_0 == _1200;
-    assign _4770 = ~ _4769;
-    assign _4772 = _4770 & _4771;
-    assign _4776 = _4772 ? _4775 : _2083;
-    assign _4767 = _340 == _1341;
-    assign _4779 = _4767 ? _4778 : _4776;
-    assign _4780 = _4779 == _195;
-    assign _4761 = g_run_0 + _2083;
-    assign _4757 = gnd == g_last_0;
-    assign _4755 = g_run_0 == _1200;
-    assign _4756 = ~ _4755;
-    assign _4758 = _4756 & _4757;
-    assign _4762 = _4758 ? _4761 : _2083;
-    assign _4753 = _340 == _1341;
-    assign _4764 = _4753 ? _1200 : _4762;
-    assign _4765 = _4764 == _195;
-    assign _4781 = _1767 ? _4780 : _4765;
-    assign _4782 = _1667 & _4781;
-    assign _4783 = ~ _4782;
-    assign _4749 = g_left_0 == _3491;
-    assign _4747 = g_left_0 == _1323;
-    assign _4750 = _3544 ? _4749 : _4747;
-    assign _4742 = g_cnt_0 + _5076;
-    assign _4743 = _4742 == _1686;
-    assign _4740 = g_cnt_0 == _1686;
-    assign _4744 = _1688 ? _4743 : _4740;
-    assign _4738 = ~ _2082;
-    assign _4739 = _1664 & _4738;
-    assign _4745 = _4739 & _4744;
+    assign _4805 = ~ _357;
+    assign _4806 = _361 & _4805;
+    assign _4807 = _4806 | _1708;
+    assign _4810 = _4807 ? _1340 : _1341;
+    assign _4798 = ~ _1729;
+    assign _4799 = _1721 & _4798;
+    assign _4800 = _738 | _4799;
+    assign _4801 = _4800 | _4790;
+    assign _4803 = _4801 ? _1341 : _4797;
+    assign _4784 = g_run_0 + _2083;
+    assign _4781 = g_run_0 + _2083;
+    assign _4777 = vdd == g_last_0;
+    assign _4775 = g_run_0 == _1200;
+    assign _4776 = ~ _4775;
+    assign _4778 = _4776 & _4777;
+    assign _4782 = _4778 ? _4781 : _2083;
+    assign _4773 = _340 == _1341;
+    assign _4785 = _4773 ? _4784 : _4782;
+    assign _4786 = _4785 == _195;
+    assign _4767 = g_run_0 + _2083;
+    assign _4763 = gnd == g_last_0;
+    assign _4761 = g_run_0 == _1200;
+    assign _4762 = ~ _4761;
+    assign _4764 = _4762 & _4763;
+    assign _4768 = _4764 ? _4767 : _2083;
+    assign _4759 = _340 == _1341;
+    assign _4770 = _4759 ? _1200 : _4768;
+    assign _4771 = _4770 == _195;
+    assign _4787 = _1767 ? _4786 : _4771;
+    assign _4788 = _1667 & _4787;
+    assign _4789 = ~ _4788;
+    assign _4755 = g_left_0 == _3494;
+    assign _4753 = g_left_0 == _1323;
+    assign _4756 = _3547 ? _4755 : _4753;
+    assign _4748 = g_cnt_0 + _5082;
+    assign _4749 = _4748 == _1686;
+    assign _4746 = g_cnt_0 == _1686;
+    assign _4750 = _1688 ? _4749 : _4746;
+    assign _4744 = ~ _2082;
+    assign _4745 = _1664 & _4744;
     assign _4751 = _4745 & _4750;
-    assign _4784 = _4751 & _4783;
-    assign _4786 = _4784 ? _2492 : _4737;
-    assign _4788 = _2082 ? _3116 : _4786;
-    assign _4734 = _1729 ? _4732 : _2492;
-    assign _4728 = _1410 & _1593;
-    assign _4730 = _4728 ? _1341 : g_mode_0;
-    assign _4732 = _1710 ? _1341 : _4730;
-    assign _4735 = _1721 ? _4734 : _4732;
-    assign _3847 = _1729 ? _3846 : _3614;
-    assign _3848 = _1721 ? _3847 : _3614;
-    assign _188 = _3848;
+    assign _4757 = _4751 & _4756;
+    assign _4790 = _4757 & _4789;
+    assign _4792 = _4790 ? _2495 : _4743;
+    assign _4794 = _2082 ? _3119 : _4792;
+    assign _4740 = _1729 ? _4738 : _2495;
+    assign _4734 = _1410 & _1593;
+    assign _4736 = _4734 ? _1341 : g_mode_0;
+    assign _4738 = _1710 ? _1341 : _4736;
+    assign _4741 = _1721 ? _4740 : _4738;
+    assign _3850 = _1729 ? _3849 : _3617;
+    assign _3851 = _1721 ? _3850 : _3617;
+    assign _188 = _3851;
     always @(posedge _390) begin
         if (_388)
-            _3614 <= _1192;
+            _3617 <= _1192;
         else
-            _3614 <= _188;
+            _3617 <= _188;
     end
-    assign _3860 = ~ _3846;
-    assign _3858 = ~ f_lane0_out;
-    assign _3859 = _3846 ? f_lane0_out : _3858;
+    assign _3863 = ~ _3849;
+    assign _3861 = ~ f_lane0_out;
+    assign _3862 = _3849 ? f_lane0_out : _3861;
     always @* begin
         case (_355)
         0:
-            _3861 <= _3846;
+            _3864 <= _3849;
         1:
-            _3861 <= _3859;
+            _3864 <= _3862;
         2:
-            _3861 <= _3860;
+            _3864 <= _3863;
         default:
-            _3861 <= _3846;
+            _3864 <= _3849;
         endcase
     end
-    assign _3862 = _1729 ? _3861 : _2332;
-    assign _3863 = _1721 ? _3862 : f_lane0_out;
-    assign _3855 = ~ _1720;
-    assign _3852 = _355 == _1341;
-    assign _3849 = ~ _361;
-    assign _3850 = _1412 & _3849;
-    assign _3853 = _3850 & _3852;
-    assign _3854 = _3853 & _1663;
-    assign _3856 = _3854 & _3855;
-    assign _3864 = _3856 ? _3614 : _3863;
-    assign _3866 = _2066 ? _2332 : _3864;
-    assign _3868 = _1705 ? _2332 : _3866;
-    assign _3870 = _2051 ? _2332 : _3868;
-    assign _3872 = _2049 ? _2332 : _3870;
-    assign _189 = _3872;
+    assign _3865 = _1729 ? _3864 : _2332;
+    assign _3866 = _1721 ? _3865 : f_lane0_out;
+    assign _3858 = ~ _1720;
+    assign _3855 = _355 == _1341;
+    assign _3852 = ~ _361;
+    assign _3853 = _1412 & _3852;
+    assign _3856 = _3853 & _3855;
+    assign _3857 = _3856 & _1663;
+    assign _3859 = _3857 & _3858;
+    assign _3867 = _3859 ? _3617 : _3866;
+    assign _3869 = _2066 ? _2332 : _3867;
+    assign _3871 = _1705 ? _2332 : _3869;
+    assign _3873 = _2051 ? _2332 : _3871;
+    assign _3875 = _2049 ? _2332 : _3873;
+    assign _189 = _3875;
     always @(posedge _390) begin
         if (_388)
             f_lane0_out <= vdd;
@@ -7394,7 +7398,7 @@ module spex_core (
     assign _1631 = _1602 == _1626;
     assign _1629 = ~ _1410;
     assign _1620 = _346[15:2];
-    assign _1621 = { _3116,
+    assign _1621 = { _3119,
                      _1620 };
     assign _1617 = _346[15:1];
     assign _1618 = { _1192,
@@ -7413,7 +7417,7 @@ module spex_core (
     end
     assign _1627 = _1602 < _1626;
     assign _1604 = _346[15:2];
-    assign _1605 = { _3116,
+    assign _1605 = { _3119,
                      _1604 };
     always @(posedge _390) begin
         if (_388)
@@ -7421,100 +7425,100 @@ module spex_core (
         else
             _1608 <= _1605;
     end
-    assign _4712 = ~ _1410;
-    assign _4713 = _1628 & _4712;
-    assign _4714 = _4713 ? _1637 : _1602;
-    assign _4716 = _1598 ? _1299 : _4714;
-    assign _4718 = _4716 + _5076;
-    assign _3903 = _3897 == _1259;
-    assign _3899 = { gnd,
+    assign _4718 = ~ _1410;
+    assign _4719 = _1628 & _4718;
+    assign _4720 = _4719 ? _1637 : _1602;
+    assign _4722 = _1598 ? _1299 : _4720;
+    assign _4724 = _4722 + _5082;
+    assign _3906 = _3900 == _1259;
+    assign _3902 = { gnd,
                      _1637 };
-    assign _3900 = _3899 == _3897;
-    assign _3893 = { gnd,
+    assign _3903 = _3902 == _3900;
+    assign _3896 = { gnd,
                      _346 };
     always @(posedge _390) begin
         if (_388)
-            _3896 <= _1259;
+            _3899 <= _1259;
         else
-            _3896 <= _3893;
+            _3899 <= _3896;
     end
-    assign _3888 = 17'b00000000000000001;
-    assign _3887 = { gnd,
+    assign _3891 = 17'b00000000000000001;
+    assign _3890 = { gnd,
                      _346 };
-    assign _3889 = _3887 - _3888;
+    assign _3892 = _3890 - _3891;
     always @(posedge _390) begin
         if (_388)
-            _3892 <= _1259;
+            _3895 <= _1259;
         else
-            _3892 <= _3889;
+            _3895 <= _3892;
     end
     assign _191 = host_lane0_div_frac;
-    assign _3907 = { gnd,
+    assign _3910 = { gnd,
                      _191 };
-    assign _3909 = _3908[7:0];
-    assign _3910 = _3905 ? _3909 : _3881;
-    assign _3911 = _3878 ? _3910 : _3881;
-    assign _3913 = _2051 ? _1349 : _3911;
-    assign _192 = _3913;
+    assign _3912 = _3911[7:0];
+    assign _3913 = _3908 ? _3912 : _3884;
+    assign _3914 = _3881 ? _3913 : _3884;
+    assign _3916 = _2051 ? _1349 : _3914;
+    assign _192 = _3916;
     always @(posedge _390) begin
         if (_388)
-            _3881 <= _1349;
+            _3884 <= _1349;
         else
-            _3881 <= _192;
+            _3884 <= _192;
     end
-    assign _3906 = { gnd,
-                     _3881 };
-    assign _3908 = _3906 + _3907;
-    assign _3914 = _3908[8:8];
-    assign _3915 = _3905 ? _3914 : _3886;
-    assign _3916 = _3878 ? _3915 : _3886;
-    assign _3918 = _2051 ? _1192 : _3916;
-    assign _193 = _3918;
+    assign _3909 = { gnd,
+                     _3884 };
+    assign _3911 = _3909 + _3910;
+    assign _3917 = _3911[8:8];
+    assign _3918 = _3908 ? _3917 : _3889;
+    assign _3919 = _3881 ? _3918 : _3889;
+    assign _3921 = _2051 ? _1192 : _3919;
+    assign _193 = _3921;
     always @(posedge _390) begin
         if (_388)
-            _3886 <= _1192;
+            _3889 <= _1192;
         else
-            _3886 <= _193;
+            _3889 <= _193;
     end
-    assign _3897 = _3886 ? _3896 : _3892;
-    assign _3883 = { gnd,
+    assign _3900 = _3889 ? _3899 : _3895;
+    assign _3886 = { gnd,
                      _1602 };
-    assign _3898 = _3883 == _3897;
-    assign _3901 = _1630 ? _3900 : _3898;
-    assign _3904 = _1598 ? _3903 : _3901;
-    assign _3882 = ~ _357;
-    assign _3905 = _3882 & _3904;
-    assign _4720 = _3905 ? _1299 : _4718;
-    assign _3877 = ~ _357;
-    assign _4710 = ~ _1442;
-    assign _4703 = _1422 ? _2332 : _1417;
+    assign _3901 = _3886 == _3900;
+    assign _3904 = _1630 ? _3903 : _3901;
+    assign _3907 = _1598 ? _3906 : _3904;
+    assign _3885 = ~ _357;
+    assign _3908 = _3885 & _3907;
+    assign _4726 = _3908 ? _1299 : _4724;
+    assign _3880 = ~ _357;
+    assign _4716 = ~ _1442;
+    assign _4709 = _1422 ? _2332 : _1417;
     assign _2305 = ~ _2304;
     assign _2298 = g_bitpos_0 == _1200;
     assign _195 = host_lane0_stuff_len;
-    assign _4692 = g_run_0 + _2083;
-    assign _4693 = _1767 ? _4692 : _1200;
-    assign _4688 = g_run_0 + _2083;
-    assign _4684 = _1767 == g_last_0;
-    assign _4682 = g_run_0 == _1200;
-    assign _4683 = ~ _4682;
-    assign _4685 = _4683 & _4684;
-    assign _4689 = _4685 ? _4688 : _2083;
-    assign _4680 = _340 == _1341;
-    assign _4694 = _4680 ? _4693 : _4689;
-    assign _4695 = _2082 ? _4678 : _4694;
-    assign _4674 = g_run_0 + _2083;
-    assign _4675 = _3846 ? _4674 : _1200;
-    assign _4670 = g_run_0 + _2083;
-    assign _4666 = _3846 == g_last_0;
-    assign _4664 = g_run_0 == _1200;
-    assign _4665 = ~ _4664;
-    assign _4667 = _4665 & _4666;
-    assign _4671 = _4667 ? _4670 : _2083;
-    assign _4662 = _340 == _1341;
-    assign _4676 = _4662 ? _4675 : _4671;
-    assign _3934 = _3933 ? _3931 : g_lim;
-    assign _3935 = g_len_cap ? _3934 : g_lim;
-    assign _196 = _3935;
+    assign _4698 = g_run_0 + _2083;
+    assign _4699 = _1767 ? _4698 : _1200;
+    assign _4694 = g_run_0 + _2083;
+    assign _4690 = _1767 == g_last_0;
+    assign _4688 = g_run_0 == _1200;
+    assign _4689 = ~ _4688;
+    assign _4691 = _4689 & _4690;
+    assign _4695 = _4691 ? _4694 : _2083;
+    assign _4686 = _340 == _1341;
+    assign _4700 = _4686 ? _4699 : _4695;
+    assign _4701 = _2082 ? _4684 : _4700;
+    assign _4680 = g_run_0 + _2083;
+    assign _4681 = _3849 ? _4680 : _1200;
+    assign _4676 = g_run_0 + _2083;
+    assign _4672 = _3849 == g_last_0;
+    assign _4670 = g_run_0 == _1200;
+    assign _4671 = ~ _4670;
+    assign _4673 = _4671 & _4672;
+    assign _4677 = _4673 ? _4676 : _2083;
+    assign _4668 = _340 == _1341;
+    assign _4682 = _4668 ? _4681 : _4677;
+    assign _3937 = _3936 ? _3934 : g_lim;
+    assign _3938 = g_len_cap ? _3937 : g_lim;
+    assign _196 = _3938;
     always @(posedge _390) begin
         if (_388)
             g_lim <= _1349;
@@ -7524,61 +7528,61 @@ module spex_core (
     assign _1685 = { _1349,
                      g_lim };
     assign _198 = host_lane0_frame_bits;
-    assign _3522 = g_sr[14:0];
-    assign _3523 = { _3522,
+    assign _3525 = g_sr[14:0];
+    assign _3526 = { _3525,
                      _1767 };
-    assign _3936 = _1673 ? _3523 : g_sr;
-    assign _3937 = _2082 ? g_sr : _3936;
-    assign _3938 = _1664 ? _3937 : g_sr;
-    assign _3940 = _2051 ? _1299 : _3938;
-    assign _199 = _3940;
+    assign _3939 = _1673 ? _3526 : g_sr;
+    assign _3940 = _2082 ? g_sr : _3939;
+    assign _3941 = _1664 ? _3940 : g_sr;
+    assign _3943 = _2051 ? _1299 : _3941;
+    assign _199 = _3943;
     always @(posedge _390) begin
         if (_388)
             g_sr <= _1299;
         else
             g_sr <= _199;
     end
-    assign _3926 = g_sr[3:0];
+    assign _3929 = g_sr[3:0];
     assign _201 = host_lane0_len_max;
-    assign _3927 = _201 < _3926;
-    assign _3928 = _3927 ? _201 : _3926;
-    assign _3930 = { _1192,
-                     _3928,
+    assign _3930 = _201 < _3929;
+    assign _3931 = _3930 ? _201 : _3929;
+    assign _3933 = { _1192,
+                     _3931,
                      _1200 };
     assign _203 = host_lane0_skip;
-    assign _3924 = { _3116,
+    assign _3927 = { _3119,
                      _203 };
-    assign _3931 = _3924 + _3930;
-    assign _3932 = { _1349,
-                     _3931 };
-    assign _3933 = _3932 < _198;
-    assign _3961 = _3933 ? _2332 : g_len_known;
-    assign _3947 = g_cnt_0[5:0];
-    assign _3948 = _3947 == _326;
-    assign _3943 = g_cnt_0[15:6];
-    assign _3945 = _3943 == _1204;
-    assign _3941 = ~ _328;
+    assign _3934 = _3927 + _3933;
+    assign _3935 = { _1349,
+                     _3934 };
+    assign _3936 = _3935 < _198;
+    assign _3964 = _3936 ? _2332 : g_len_known;
+    assign _3950 = g_cnt_0[5:0];
+    assign _3951 = _3950 == _326;
+    assign _3946 = g_cnt_0[15:6];
+    assign _3948 = _3946 == _1204;
+    assign _3944 = ~ _328;
     assign _205 = host_lane0_len_en;
-    assign _3942 = _205 & _3941;
-    assign _3946 = _3942 & _3945;
-    assign _3949 = _3946 & _3948;
-    assign _3951 = _3949 ? _2332 : g_len_cap;
-    assign _3952 = _1688 ? _3951 : g_len_cap;
-    assign _3953 = _1673 ? _3952 : g_len_cap;
-    assign _3954 = _2082 ? g_len_cap : _3953;
-    assign _3955 = _1664 ? _3954 : g_len_cap;
-    assign _3957 = g_len_cap ? _1192 : _3955;
-    assign _3959 = _2051 ? _1192 : _3957;
-    assign _206 = _3959;
+    assign _3945 = _205 & _3944;
+    assign _3949 = _3945 & _3948;
+    assign _3952 = _3949 & _3951;
+    assign _3954 = _3952 ? _2332 : g_len_cap;
+    assign _3955 = _1688 ? _3954 : g_len_cap;
+    assign _3956 = _1673 ? _3955 : g_len_cap;
+    assign _3957 = _2082 ? g_len_cap : _3956;
+    assign _3958 = _1664 ? _3957 : g_len_cap;
+    assign _3960 = g_len_cap ? _1192 : _3958;
+    assign _3962 = _2051 ? _1192 : _3960;
+    assign _206 = _3962;
     always @(posedge _390) begin
         if (_388)
             g_len_cap <= _1192;
         else
             g_len_cap <= _206;
     end
-    assign _3962 = g_len_cap ? _3961 : g_len_known;
-    assign _3964 = _2051 ? _1192 : _3962;
-    assign _207 = _3964;
+    assign _3965 = g_len_cap ? _3964 : g_len_known;
+    assign _3967 = _2051 ? _1192 : _3965;
+    assign _207 = _3967;
     always @(posedge _390) begin
         if (_388)
             g_len_known <= _1192;
@@ -7586,481 +7590,481 @@ module spex_core (
             g_len_known <= _207;
     end
     assign _1686 = g_len_known ? _1685 : _198;
-    assign _4654 = g_cnt_0 + _5076;
-    assign _4655 = _1688 ? _4654 : _4652;
-    assign _4656 = _1673 ? _4655 : _4652;
-    assign _4637 = _2082 ? _4636 : _1767;
-    assign _3843 = _3835[7:7];
-    assign _3842 = _3835[6:6];
-    assign _3841 = _3835[5:5];
-    assign _3840 = _3835[4:4];
-    assign _3839 = _3835[3:3];
-    assign _3838 = _3835[2:2];
-    assign _3837 = _3835[1:1];
-    assign _3833 = _3825[7:7];
-    assign _3832 = _3825[6:6];
-    assign _3831 = _3825[5:5];
-    assign _3830 = _3825[4:4];
-    assign _3829 = _3825[3:3];
-    assign _3828 = _3825[2:2];
-    assign _3827 = _3825[1:1];
-    assign _3987 = _382[127:120];
-    assign _3986 = _382[119:112];
-    assign _3985 = _382[111:104];
-    assign _3984 = _382[103:96];
-    assign _3983 = _382[95:88];
-    assign _3982 = _382[87:80];
-    assign _3981 = _382[79:72];
-    assign _3980 = _382[71:64];
-    assign _3979 = _382[63:56];
-    assign _3978 = _382[55:48];
-    assign _3977 = _382[47:40];
-    assign _3976 = _382[39:32];
-    assign _3975 = _382[31:24];
-    assign _3974 = _382[23:16];
-    assign _3973 = _382[15:8];
-    assign _3972 = _382[7:0];
-    assign _3965 = f_pkt_addr0[3:0];
-    assign _208 = _3965;
+    assign _4660 = g_cnt_0 + _5082;
+    assign _4661 = _1688 ? _4660 : _4658;
+    assign _4662 = _1673 ? _4661 : _4658;
+    assign _4643 = _2082 ? _4642 : _1767;
+    assign _3846 = _3838[7:7];
+    assign _3845 = _3838[6:6];
+    assign _3844 = _3838[5:5];
+    assign _3843 = _3838[4:4];
+    assign _3842 = _3838[3:3];
+    assign _3841 = _3838[2:2];
+    assign _3840 = _3838[1:1];
+    assign _3836 = _3828[7:7];
+    assign _3835 = _3828[6:6];
+    assign _3834 = _3828[5:5];
+    assign _3833 = _3828[4:4];
+    assign _3832 = _3828[3:3];
+    assign _3831 = _3828[2:2];
+    assign _3830 = _3828[1:1];
+    assign _3990 = _382[127:120];
+    assign _3989 = _382[119:112];
+    assign _3988 = _382[111:104];
+    assign _3987 = _382[103:96];
+    assign _3986 = _382[95:88];
+    assign _3985 = _382[87:80];
+    assign _3984 = _382[79:72];
+    assign _3983 = _382[71:64];
+    assign _3982 = _382[63:56];
+    assign _3981 = _382[55:48];
+    assign _3980 = _382[47:40];
+    assign _3979 = _382[39:32];
+    assign _3978 = _382[31:24];
+    assign _3977 = _382[23:16];
+    assign _3976 = _382[15:8];
+    assign _3975 = _382[7:0];
+    assign _3968 = f_pkt_addr0[3:0];
+    assign _208 = _3968;
     always @(posedge _390) begin
         if (_388)
-            _3971 <= _2027;
+            _3974 <= _2027;
         else
-            _3971 <= _208;
+            _3974 <= _208;
     end
     always @* begin
-        case (_3971)
+        case (_3974)
         0:
-            _3988 <= _3972;
+            _3991 <= _3975;
         1:
-            _3988 <= _3973;
+            _3991 <= _3976;
         2:
-            _3988 <= _3974;
+            _3991 <= _3977;
         3:
-            _3988 <= _3975;
+            _3991 <= _3978;
         4:
-            _3988 <= _3976;
+            _3991 <= _3979;
         5:
-            _3988 <= _3977;
+            _3991 <= _3980;
         6:
-            _3988 <= _3978;
+            _3991 <= _3981;
         7:
-            _3988 <= _3979;
+            _3991 <= _3982;
         8:
-            _3988 <= _3980;
+            _3991 <= _3983;
         9:
-            _3988 <= _3981;
+            _3991 <= _3984;
         10:
-            _3988 <= _3982;
+            _3991 <= _3985;
         11:
-            _3988 <= _3983;
+            _3991 <= _3986;
         12:
-            _3988 <= _3984;
+            _3991 <= _3987;
         13:
-            _3988 <= _3985;
+            _3991 <= _3988;
         14:
-            _3988 <= _3986;
+            _3991 <= _3989;
         default:
-            _3988 <= _3987;
+            _3991 <= _3990;
         endcase
     end
-    assign _3989 = _1422 ? _3988 : _3968;
-    assign _209 = _3989;
+    assign _3992 = _1422 ? _3991 : _3971;
+    assign _209 = _3992;
     always @(posedge _390) begin
         if (_388)
-            _3968 <= _1349;
+            _3971 <= _1349;
         else
-            _3968 <= _209;
+            _3971 <= _209;
     end
-    assign _210 = _3968;
-    assign _3818 = _3630 == _3108;
-    assign _3819 = _3627 & _3818;
+    assign _210 = _3971;
+    assign _3821 = _3633 == _3111;
+    assign _3822 = _3630 & _3821;
     always @(posedge _390) begin
         if (_388)
-            _3820 <= _1349;
+            _3823 <= _1349;
         else
-            if (_3819)
-                _3820 <= _3620;
+            if (_3822)
+                _3823 <= _3623;
     end
-    assign _3812 = _3630 == _3102;
-    assign _3813 = _3627 & _3812;
+    assign _3815 = _3633 == _3105;
+    assign _3816 = _3630 & _3815;
     always @(posedge _390) begin
         if (_388)
-            _3814 <= _1349;
+            _3817 <= _1349;
         else
-            if (_3813)
-                _3814 <= _3620;
+            if (_3816)
+                _3817 <= _3623;
     end
-    assign _3806 = _3630 == _3096;
-    assign _3807 = _3627 & _3806;
+    assign _3809 = _3633 == _3099;
+    assign _3810 = _3630 & _3809;
     always @(posedge _390) begin
         if (_388)
-            _3808 <= _1349;
+            _3811 <= _1349;
         else
-            if (_3807)
-                _3808 <= _3620;
+            if (_3810)
+                _3811 <= _3623;
     end
-    assign _3800 = _3630 == _3090;
-    assign _3801 = _3627 & _3800;
+    assign _3803 = _3633 == _3093;
+    assign _3804 = _3630 & _3803;
     always @(posedge _390) begin
         if (_388)
-            _3802 <= _1349;
+            _3805 <= _1349;
         else
-            if (_3801)
-                _3802 <= _3620;
+            if (_3804)
+                _3805 <= _3623;
     end
-    assign _3794 = _3630 == _3084;
-    assign _3795 = _3627 & _3794;
+    assign _3797 = _3633 == _3087;
+    assign _3798 = _3630 & _3797;
     always @(posedge _390) begin
         if (_388)
-            _3796 <= _1349;
+            _3799 <= _1349;
         else
-            if (_3795)
-                _3796 <= _3620;
+            if (_3798)
+                _3799 <= _3623;
     end
-    assign _3788 = _3630 == _3078;
-    assign _3789 = _3627 & _3788;
+    assign _3791 = _3633 == _3081;
+    assign _3792 = _3630 & _3791;
     always @(posedge _390) begin
         if (_388)
-            _3790 <= _1349;
+            _3793 <= _1349;
         else
-            if (_3789)
-                _3790 <= _3620;
+            if (_3792)
+                _3793 <= _3623;
     end
-    assign _3782 = _3630 == _3072;
-    assign _3783 = _3627 & _3782;
+    assign _3785 = _3633 == _3075;
+    assign _3786 = _3630 & _3785;
     always @(posedge _390) begin
         if (_388)
-            _3784 <= _1349;
+            _3787 <= _1349;
         else
-            if (_3783)
-                _3784 <= _3620;
+            if (_3786)
+                _3787 <= _3623;
     end
-    assign _3776 = _3630 == _3066;
-    assign _3777 = _3627 & _3776;
+    assign _3779 = _3633 == _3069;
+    assign _3780 = _3630 & _3779;
     always @(posedge _390) begin
         if (_388)
-            _3778 <= _1349;
+            _3781 <= _1349;
         else
-            if (_3777)
-                _3778 <= _3620;
+            if (_3780)
+                _3781 <= _3623;
     end
-    assign _3770 = _3630 == _3060;
-    assign _3771 = _3627 & _3770;
+    assign _3773 = _3633 == _3063;
+    assign _3774 = _3630 & _3773;
     always @(posedge _390) begin
         if (_388)
-            _3772 <= _1349;
+            _3775 <= _1349;
         else
-            if (_3771)
-                _3772 <= _3620;
+            if (_3774)
+                _3775 <= _3623;
     end
-    assign _3764 = _3630 == _3054;
-    assign _3765 = _3627 & _3764;
+    assign _3767 = _3633 == _3057;
+    assign _3768 = _3630 & _3767;
     always @(posedge _390) begin
         if (_388)
-            _3766 <= _1349;
+            _3769 <= _1349;
         else
-            if (_3765)
-                _3766 <= _3620;
+            if (_3768)
+                _3769 <= _3623;
     end
-    assign _3758 = _3630 == _3048;
-    assign _3759 = _3627 & _3758;
+    assign _3761 = _3633 == _3051;
+    assign _3762 = _3630 & _3761;
     always @(posedge _390) begin
         if (_388)
-            _3760 <= _1349;
+            _3763 <= _1349;
         else
-            if (_3759)
-                _3760 <= _3620;
+            if (_3762)
+                _3763 <= _3623;
     end
-    assign _3752 = _3630 == _3042;
-    assign _3753 = _3627 & _3752;
+    assign _3755 = _3633 == _3045;
+    assign _3756 = _3630 & _3755;
     always @(posedge _390) begin
         if (_388)
-            _3754 <= _1349;
+            _3757 <= _1349;
         else
-            if (_3753)
-                _3754 <= _3620;
+            if (_3756)
+                _3757 <= _3623;
     end
-    assign _3746 = _3630 == _3036;
-    assign _3747 = _3627 & _3746;
+    assign _3749 = _3633 == _3039;
+    assign _3750 = _3630 & _3749;
     always @(posedge _390) begin
         if (_388)
-            _3748 <= _1349;
+            _3751 <= _1349;
         else
-            if (_3747)
-                _3748 <= _3620;
+            if (_3750)
+                _3751 <= _3623;
     end
-    assign _3740 = _3630 == _3030;
-    assign _3741 = _3627 & _3740;
+    assign _3743 = _3633 == _3033;
+    assign _3744 = _3630 & _3743;
     always @(posedge _390) begin
         if (_388)
-            _3742 <= _1349;
+            _3745 <= _1349;
         else
-            if (_3741)
-                _3742 <= _3620;
+            if (_3744)
+                _3745 <= _3623;
     end
-    assign _3734 = _3630 == _3024;
-    assign _3735 = _3627 & _3734;
+    assign _3737 = _3633 == _3027;
+    assign _3738 = _3630 & _3737;
     always @(posedge _390) begin
         if (_388)
-            _3736 <= _1349;
+            _3739 <= _1349;
         else
-            if (_3735)
-                _3736 <= _3620;
+            if (_3738)
+                _3739 <= _3623;
     end
-    assign _3728 = _3630 == _3018;
-    assign _3729 = _3627 & _3728;
+    assign _3731 = _3633 == _3021;
+    assign _3732 = _3630 & _3731;
     always @(posedge _390) begin
         if (_388)
-            _3730 <= _1349;
+            _3733 <= _1349;
         else
-            if (_3729)
-                _3730 <= _3620;
+            if (_3732)
+                _3733 <= _3623;
     end
-    assign _3722 = _3630 == _3012;
-    assign _3723 = _3627 & _3722;
+    assign _3725 = _3633 == _3015;
+    assign _3726 = _3630 & _3725;
     always @(posedge _390) begin
         if (_388)
-            _3724 <= _1349;
+            _3727 <= _1349;
         else
-            if (_3723)
-                _3724 <= _3620;
+            if (_3726)
+                _3727 <= _3623;
     end
-    assign _3716 = _3630 == _3006;
-    assign _3717 = _3627 & _3716;
+    assign _3719 = _3633 == _3009;
+    assign _3720 = _3630 & _3719;
     always @(posedge _390) begin
         if (_388)
-            _3718 <= _1349;
+            _3721 <= _1349;
         else
-            if (_3717)
-                _3718 <= _3620;
+            if (_3720)
+                _3721 <= _3623;
     end
-    assign _3710 = _3630 == _3000;
-    assign _3711 = _3627 & _3710;
+    assign _3713 = _3633 == _3003;
+    assign _3714 = _3630 & _3713;
     always @(posedge _390) begin
         if (_388)
-            _3712 <= _1349;
+            _3715 <= _1349;
         else
-            if (_3711)
-                _3712 <= _3620;
+            if (_3714)
+                _3715 <= _3623;
     end
-    assign _3704 = _3630 == _2994;
-    assign _3705 = _3627 & _3704;
+    assign _3707 = _3633 == _2997;
+    assign _3708 = _3630 & _3707;
     always @(posedge _390) begin
         if (_388)
-            _3706 <= _1349;
+            _3709 <= _1349;
         else
-            if (_3705)
-                _3706 <= _3620;
+            if (_3708)
+                _3709 <= _3623;
     end
-    assign _3698 = _3630 == _2988;
-    assign _3699 = _3627 & _3698;
+    assign _3701 = _3633 == _2991;
+    assign _3702 = _3630 & _3701;
     always @(posedge _390) begin
         if (_388)
-            _3700 <= _1349;
+            _3703 <= _1349;
         else
-            if (_3699)
-                _3700 <= _3620;
+            if (_3702)
+                _3703 <= _3623;
     end
-    assign _3692 = _3630 == _2982;
-    assign _3693 = _3627 & _3692;
+    assign _3695 = _3633 == _2985;
+    assign _3696 = _3630 & _3695;
     always @(posedge _390) begin
         if (_388)
-            _3694 <= _1349;
+            _3697 <= _1349;
         else
-            if (_3693)
-                _3694 <= _3620;
+            if (_3696)
+                _3697 <= _3623;
     end
-    assign _3686 = _3630 == _2976;
-    assign _3687 = _3627 & _3686;
+    assign _3689 = _3633 == _2979;
+    assign _3690 = _3630 & _3689;
     always @(posedge _390) begin
         if (_388)
-            _3688 <= _1349;
+            _3691 <= _1349;
         else
-            if (_3687)
-                _3688 <= _3620;
+            if (_3690)
+                _3691 <= _3623;
     end
-    assign _3680 = _3630 == _2970;
-    assign _3681 = _3627 & _3680;
+    assign _3683 = _3633 == _2973;
+    assign _3684 = _3630 & _3683;
     always @(posedge _390) begin
         if (_388)
-            _3682 <= _1349;
+            _3685 <= _1349;
         else
-            if (_3681)
-                _3682 <= _3620;
+            if (_3684)
+                _3685 <= _3623;
     end
-    assign _3674 = _3630 == _2964;
-    assign _3675 = _3627 & _3674;
+    assign _3677 = _3633 == _2967;
+    assign _3678 = _3630 & _3677;
     always @(posedge _390) begin
         if (_388)
-            _3676 <= _1349;
+            _3679 <= _1349;
         else
-            if (_3675)
-                _3676 <= _3620;
+            if (_3678)
+                _3679 <= _3623;
     end
-    assign _3668 = _3630 == _2958;
-    assign _3669 = _3627 & _3668;
+    assign _3671 = _3633 == _2961;
+    assign _3672 = _3630 & _3671;
     always @(posedge _390) begin
         if (_388)
-            _3670 <= _1349;
+            _3673 <= _1349;
         else
-            if (_3669)
-                _3670 <= _3620;
+            if (_3672)
+                _3673 <= _3623;
     end
-    assign _3662 = _3630 == _2952;
-    assign _3663 = _3627 & _3662;
+    assign _3665 = _3633 == _2955;
+    assign _3666 = _3630 & _3665;
     always @(posedge _390) begin
         if (_388)
-            _3664 <= _1349;
+            _3667 <= _1349;
         else
-            if (_3663)
-                _3664 <= _3620;
+            if (_3666)
+                _3667 <= _3623;
     end
-    assign _3656 = _3630 == _2946;
-    assign _3657 = _3627 & _3656;
+    assign _3659 = _3633 == _2949;
+    assign _3660 = _3630 & _3659;
     always @(posedge _390) begin
         if (_388)
-            _3658 <= _1349;
+            _3661 <= _1349;
         else
-            if (_3657)
-                _3658 <= _3620;
+            if (_3660)
+                _3661 <= _3623;
     end
-    assign _3650 = _3630 == _2940;
-    assign _3651 = _3627 & _3650;
+    assign _3653 = _3633 == _2943;
+    assign _3654 = _3630 & _3653;
     always @(posedge _390) begin
         if (_388)
-            _3652 <= _1349;
+            _3655 <= _1349;
         else
-            if (_3651)
-                _3652 <= _3620;
+            if (_3654)
+                _3655 <= _3623;
     end
-    assign _3644 = _3630 == _2934;
-    assign _3645 = _3627 & _3644;
+    assign _3647 = _3633 == _2937;
+    assign _3648 = _3630 & _3647;
     always @(posedge _390) begin
         if (_388)
-            _3646 <= _1349;
+            _3649 <= _1349;
         else
-            if (_3645)
-                _3646 <= _3620;
+            if (_3648)
+                _3649 <= _3623;
     end
-    assign _3638 = _3630 == _2505;
-    assign _3639 = _3627 & _3638;
+    assign _3641 = _3633 == _2508;
+    assign _3642 = _3630 & _3641;
     always @(posedge _390) begin
         if (_388)
-            _3640 <= _1349;
+            _3643 <= _1349;
         else
-            if (_3639)
-                _3640 <= _3620;
+            if (_3642)
+                _3643 <= _3623;
     end
-    assign _3991 = _3630 + _2505;
-    assign _3992 = _3627 ? _3991 : _3630;
-    assign _211 = _3992;
+    assign _3994 = _3633 + _2508;
+    assign _3995 = _3630 ? _3994 : _3633;
+    assign _211 = _3995;
     always @(posedge _390) begin
         if (_388)
-            _3630 <= _2503;
+            _3633 <= _2506;
         else
-            _3630 <= _211;
+            _3633 <= _211;
     end
-    assign _3632 = _3630 == _2503;
-    assign _3633 = _3627 & _3632;
+    assign _3635 = _3633 == _2506;
+    assign _3636 = _3630 & _3635;
     assign f_pkt_pd0 = _1703 ? _1771 : g_byte_0;
-    assign _4000 = _3999 ? f_pkt_pd1 : _3997;
-    assign _3998 = _3994 ? f_pkt_pd1 : _3997;
-    assign _4001 = _2177 ? _4000 : _3998;
-    assign _212 = _4001;
+    assign _4003 = _4002 ? f_pkt_pd1 : _4000;
+    assign _4001 = _3997 ? f_pkt_pd1 : _4000;
+    assign _4004 = _2177 ? _4003 : _4001;
+    assign _212 = _4004;
     always @(posedge _390) begin
         if (_388)
-            _3997 <= _1349;
+            _4000 <= _1349;
         else
-            _3997 <= _212;
+            _4000 <= _212;
     end
     assign f_pkt_pd1 = _1903 ? _1971 : g_byte;
-    assign _4042 = _2170 ? _3997 : f_pkt_pd1;
-    assign _4009 = _4008 ? _721 : _4006;
-    assign _4007 = _4003 ? _721 : _4006;
-    assign _4010 = _2233 ? _4009 : _4007;
-    assign _213 = _4010;
+    assign _4045 = _2170 ? _4000 : f_pkt_pd1;
+    assign _4012 = _4011 ? _721 : _4009;
+    assign _4010 = _4006 ? _721 : _4009;
+    assign _4013 = _2233 ? _4012 : _4010;
+    assign _213 = _4013;
     always @(posedge _390) begin
         if (_388)
-            _4006 <= _1349;
+            _4009 <= _1349;
         else
-            _4006 <= _213;
+            _4009 <= _213;
     end
-    assign _4027 = _721[6:0];
-    assign _4028 = { _4027,
-                     _4024 };
-    assign _4025 = _721[7:1];
-    assign _4023 = _435[7:7];
-    assign _4022 = _435[6:6];
-    assign _4021 = _435[5:5];
-    assign _4020 = _435[4:4];
-    assign _4019 = _435[3:3];
-    assign _4018 = _435[2:2];
-    assign _4017 = _435[1:1];
-    assign _4016 = _435[0:0];
-    assign _4014 = _837[102:100];
-    assign _4013 = _831[102:100];
-    assign _4012 = _825[102:100];
-    assign _4011 = _428[102:100];
+    assign _4030 = _721[6:0];
+    assign _4031 = { _4030,
+                     _4027 };
+    assign _4028 = _721[7:1];
+    assign _4026 = _435[7:7];
+    assign _4025 = _435[6:6];
+    assign _4024 = _435[5:5];
+    assign _4023 = _435[4:4];
+    assign _4022 = _435[3:3];
+    assign _4021 = _435[2:2];
+    assign _4020 = _435[1:1];
+    assign _4019 = _435[0:0];
+    assign _4017 = _837[102:100];
+    assign _4016 = _831[102:100];
+    assign _4015 = _825[102:100];
+    assign _4014 = _428[102:100];
     always @* begin
         case (f_winner)
         0:
-            _4015 <= _4011;
+            _4018 <= _4014;
         1:
-            _4015 <= _4012;
+            _4018 <= _4015;
         2:
-            _4015 <= _4013;
+            _4018 <= _4016;
         default:
-            _4015 <= _4014;
+            _4018 <= _4017;
         endcase
     end
     always @* begin
-        case (_4015)
+        case (_4018)
         0:
-            _4024 <= _4016;
+            _4027 <= _4019;
         1:
-            _4024 <= _4017;
+            _4027 <= _4020;
         2:
-            _4024 <= _4018;
+            _4027 <= _4021;
         3:
-            _4024 <= _4019;
+            _4027 <= _4022;
         4:
-            _4024 <= _4020;
+            _4027 <= _4023;
         5:
-            _4024 <= _4021;
+            _4027 <= _4024;
         6:
-            _4024 <= _4022;
+            _4027 <= _4025;
         default:
-            _4024 <= _4023;
+            _4027 <= _4026;
         endcase
     end
-    assign _4026 = { _4024,
-                     _4025 };
+    assign _4029 = { _4027,
+                     _4028 };
     always @* begin
         case (_2220)
         0:
-            _4029 <= _721;
+            _4032 <= _721;
         1:
-            _4029 <= _4026;
+            _4032 <= _4029;
         2:
-            _4029 <= _4028;
+            _4032 <= _4031;
         default:
-            _4029 <= _721;
+            _4032 <= _721;
         endcase
     end
-    assign _4030 = _2213 ? _4029 : _721;
-    assign _214 = _4030;
+    assign _4033 = _2213 ? _4032 : _721;
+    assign _214 = _4033;
     always @(posedge _390) begin
         if (_388)
             _721 <= _1349;
         else
             _721 <= _214;
     end
-    assign _4008 = _2209 & f_eng_push;
-    assign _4034 = _4008 ? _2209 : _1192;
-    assign _4002 = ~ _2209;
-    assign _4003 = _4002 & f_eng_push;
-    assign _4032 = _4003 ? _2332 : _2209;
+    assign _4011 = _2209 & f_eng_push;
+    assign _4037 = _4011 ? _2209 : _1192;
+    assign _4005 = ~ _2209;
+    assign _4006 = _4005 & f_eng_push;
+    assign _4035 = _4006 ? _2332 : _2209;
     assign _2217 = _837[97:96];
     assign _2216 = _831[97:96];
     assign _2215 = _825[97:96];
@@ -8077,8 +8081,8 @@ module spex_core (
             _2218 <= _2217;
         endcase
     end
-    assign _2220 = _2212 ? _3116 : _2218;
-    assign _2222 = _2220 == _2492;
+    assign _2220 = _2212 ? _3119 : _2218;
+    assign _2222 = _2220 == _2495;
     assign _2223 = _2213 & _2222;
     always @(posedge _390) begin
         if (_388)
@@ -8092,25 +8096,25 @@ module spex_core (
     assign _2228 = ~ _2138;
     assign _2231 = _2228 & _2230;
     assign _2233 = _2231 & _2232;
-    assign _4035 = _2233 ? _4034 : _4032;
-    assign _215 = _4035;
+    assign _4038 = _2233 ? _4037 : _4035;
+    assign _215 = _4038;
     always @(posedge _390) begin
         if (_388)
             _2209 <= _1192;
         else
             _2209 <= _215;
     end
-    assign _4041 = _2209 ? _4006 : _721;
-    assign _3999 = _2170 & _2173;
-    assign _4039 = _3999 ? _2170 : _1192;
+    assign _4044 = _2209 ? _4009 : _721;
+    assign _4002 = _2170 & _2173;
+    assign _4042 = _4002 ? _2170 : _1192;
     assign _2171 = _303 & _312;
     assign _2172 = ~ _2171;
     assign _2173 = _1947 & _2172;
-    assign _3993 = ~ _2170;
-    assign _3994 = _3993 & _2173;
-    assign _4037 = _3994 ? _2332 : _2170;
-    assign _4040 = _2177 ? _4039 : _4037;
-    assign _216 = _4040;
+    assign _3996 = ~ _2170;
+    assign _3997 = _3996 & _2173;
+    assign _4040 = _3997 ? _2332 : _2170;
+    assign _4043 = _2177 ? _4042 : _4040;
+    assign _216 = _4043;
     always @(posedge _390) begin
         if (_388)
             _2170 <= _1192;
@@ -8120,120 +8124,120 @@ module spex_core (
     assign _2176 = _2170 | _2173;
     assign _2175 = ~ _2138;
     assign _2177 = _2175 & _2176;
-    assign _4043 = _2177 ? _4042 : _4041;
-    assign _4044 = _2138 ? f_pkt_pd0 : _4043;
-    assign _217 = _4044;
+    assign _4046 = _2177 ? _4045 : _4044;
+    assign _4047 = _2138 ? f_pkt_pd0 : _4046;
+    assign _217 = _4047;
     assign _218 = _217;
     assign _220 = host_tx_data;
-    assign _3620 = _366 ? _218 : _220;
+    assign _3623 = _366 ? _218 : _220;
     always @(posedge _390) begin
         if (_388)
-            _3634 <= _1349;
+            _3637 <= _1349;
         else
-            if (_3633)
-                _3634 <= _3620;
+            if (_3636)
+                _3637 <= _3623;
     end
-    assign _4547 = _3619 + _2505;
-    assign _4544 = ~ _724;
+    assign _4553 = _3622 + _2508;
+    assign _4550 = ~ _724;
     assign _2323 = ~ _312;
     assign _2324 = _303 & _2323;
     assign _2325 = ~ _2324;
     assign _2321 = ~ _2320;
     assign _1912 = ~ _312;
-    assign _4533 = ~ _310;
-    assign _4534 = _312 & _4533;
-    assign _4535 = _4534 | _1908;
-    assign _4538 = _4535 ? _1340 : _1341;
-    assign _4526 = ~ _1929;
-    assign _4527 = _1921 & _4526;
-    assign _4528 = _752 | _4527;
-    assign _4529 = _4528 | _4518;
-    assign _4531 = _4529 ? _1341 : _4525;
-    assign _4512 = g_run + _2083;
-    assign _4509 = g_run + _2083;
-    assign _4505 = vdd == g_last;
-    assign _4503 = g_run == _1200;
-    assign _4504 = ~ _4503;
-    assign _4506 = _4504 & _4505;
-    assign _4510 = _4506 ? _4509 : _2083;
-    assign _4501 = _281 == _1341;
-    assign _4513 = _4501 ? _4512 : _4510;
-    assign _4514 = _4513 == _239;
-    assign _4495 = g_run + _2083;
-    assign _4491 = gnd == g_last;
-    assign _4489 = g_run == _1200;
-    assign _4490 = ~ _4489;
-    assign _4492 = _4490 & _4491;
-    assign _4496 = _4492 ? _4495 : _2083;
-    assign _4487 = _281 == _1341;
-    assign _4498 = _4487 ? _1200 : _4496;
-    assign _4499 = _4498 == _239;
-    assign _4515 = _1967 ? _4514 : _4499;
-    assign _4516 = _1867 & _4515;
-    assign _4517 = ~ _4516;
-    assign _4483 = g_left == _3491;
-    assign _4481 = g_left == _1323;
-    assign _4484 = _3468 ? _4483 : _4481;
-    assign _4476 = g_cnt + _5076;
-    assign _4477 = _4476 == _1886;
-    assign _4474 = g_cnt == _1886;
-    assign _4478 = _1888 ? _4477 : _4474;
-    assign _4472 = ~ _2125;
-    assign _4473 = _1864 & _4472;
-    assign _4479 = _4473 & _4478;
+    assign _4539 = ~ _310;
+    assign _4540 = _312 & _4539;
+    assign _4541 = _4540 | _1908;
+    assign _4544 = _4541 ? _1340 : _1341;
+    assign _4532 = ~ _1929;
+    assign _4533 = _1921 & _4532;
+    assign _4534 = _752 | _4533;
+    assign _4535 = _4534 | _4524;
+    assign _4537 = _4535 ? _1341 : _4531;
+    assign _4518 = g_run + _2083;
+    assign _4515 = g_run + _2083;
+    assign _4511 = vdd == g_last;
+    assign _4509 = g_run == _1200;
+    assign _4510 = ~ _4509;
+    assign _4512 = _4510 & _4511;
+    assign _4516 = _4512 ? _4515 : _2083;
+    assign _4507 = _281 == _1341;
+    assign _4519 = _4507 ? _4518 : _4516;
+    assign _4520 = _4519 == _239;
+    assign _4501 = g_run + _2083;
+    assign _4497 = gnd == g_last;
+    assign _4495 = g_run == _1200;
+    assign _4496 = ~ _4495;
+    assign _4498 = _4496 & _4497;
+    assign _4502 = _4498 ? _4501 : _2083;
+    assign _4493 = _281 == _1341;
+    assign _4504 = _4493 ? _1200 : _4502;
+    assign _4505 = _4504 == _239;
+    assign _4521 = _1967 ? _4520 : _4505;
+    assign _4522 = _1867 & _4521;
+    assign _4523 = ~ _4522;
+    assign _4489 = g_left == _3494;
+    assign _4487 = g_left == _1323;
+    assign _4490 = _3471 ? _4489 : _4487;
+    assign _4482 = g_cnt + _5082;
+    assign _4483 = _4482 == _1886;
+    assign _4480 = g_cnt == _1886;
+    assign _4484 = _1888 ? _4483 : _4480;
+    assign _4478 = ~ _2125;
+    assign _4479 = _1864 & _4478;
     assign _4485 = _4479 & _4484;
-    assign _4518 = _4485 & _4517;
-    assign _4520 = _4518 ? _2492 : _4471;
-    assign _4522 = _2125 ? _3116 : _4520;
-    assign _4468 = _1929 ? _4466 : _2492;
-    assign _4462 = _1463 & _1793;
-    assign _4464 = _4462 ? _1341 : g_mode;
-    assign _4466 = _1910 ? _1341 : _4464;
-    assign _4469 = _1921 ? _4468 : _4466;
-    assign _4075 = _1929 ? _4074 : _4047;
-    assign _4076 = _1921 ? _4075 : _4047;
-    assign _221 = _4076;
+    assign _4491 = _4485 & _4490;
+    assign _4524 = _4491 & _4523;
+    assign _4526 = _4524 ? _2495 : _4477;
+    assign _4528 = _2125 ? _3119 : _4526;
+    assign _4474 = _1929 ? _4472 : _2495;
+    assign _4468 = _1463 & _1793;
+    assign _4470 = _4468 ? _1341 : g_mode;
+    assign _4472 = _1910 ? _1341 : _4470;
+    assign _4475 = _1921 ? _4474 : _4472;
+    assign _4078 = _1929 ? _4077 : _4050;
+    assign _4079 = _1921 ? _4078 : _4050;
+    assign _221 = _4079;
     always @(posedge _390) begin
         if (_388)
-            _4047 <= _1192;
+            _4050 <= _1192;
         else
-            _4047 <= _221;
+            _4050 <= _221;
     end
-    assign _4088 = ~ _4074;
-    assign _4086 = ~ f_lane1_out;
-    assign _4087 = _4074 ? f_lane1_out : _4086;
+    assign _4091 = ~ _4077;
+    assign _4089 = ~ f_lane1_out;
+    assign _4090 = _4077 ? f_lane1_out : _4089;
     always @* begin
         case (_306)
         0:
-            _4089 <= _4074;
+            _4092 <= _4077;
         1:
-            _4089 <= _4087;
+            _4092 <= _4090;
         2:
-            _4089 <= _4088;
+            _4092 <= _4091;
         default:
-            _4089 <= _4074;
+            _4092 <= _4077;
         endcase
     end
-    assign _4090 = _1929 ? _4089 : _2332;
-    assign _4091 = _1921 ? _4090 : f_lane1_out;
+    assign _4093 = _1929 ? _4092 : _2332;
+    assign _4094 = _1921 ? _4093 : f_lane1_out;
     assign _1917 = _1837 == _1299;
     assign _1915 = _1802 == _1299;
     assign _1918 = _1830 ? _1917 : _1915;
     assign _1919 = _1798 ? vdd : _1918;
     assign _1920 = _310 ? _1862 : _1919;
-    assign _4083 = ~ _1920;
-    assign _4080 = _306 == _1341;
-    assign _4077 = ~ _312;
-    assign _4078 = _1465 & _4077;
-    assign _4081 = _4078 & _4080;
-    assign _4082 = _4081 & _1863;
-    assign _4084 = _4082 & _4083;
-    assign _4092 = _4084 ? _4047 : _4091;
-    assign _4094 = _2109 ? _2332 : _4092;
-    assign _4096 = _1905 ? _2332 : _4094;
-    assign _4098 = _2094 ? _2332 : _4096;
-    assign _4100 = _2092 ? _2332 : _4098;
-    assign _222 = _4100;
+    assign _4086 = ~ _1920;
+    assign _4083 = _306 == _1341;
+    assign _4080 = ~ _312;
+    assign _4081 = _1465 & _4080;
+    assign _4084 = _4081 & _4083;
+    assign _4085 = _4084 & _1863;
+    assign _4087 = _4085 & _4086;
+    assign _4095 = _4087 ? _4050 : _4094;
+    assign _4097 = _2109 ? _2332 : _4095;
+    assign _4099 = _1905 ? _2332 : _4097;
+    assign _4101 = _2094 ? _2332 : _4099;
+    assign _4103 = _2092 ? _2332 : _4101;
+    assign _222 = _4103;
     always @(posedge _390) begin
         if (_388)
             f_lane1_out <= vdd;
@@ -8253,7 +8257,7 @@ module spex_core (
     assign _2103 = _2099 & _2102;
     assign _2104 = _2103 & _1863;
     assign _2109 = _2104 & _2108;
-    assign _4471 = _2109 ? _3116 : _4469;
+    assign _4477 = _2109 ? _3119 : _4475;
     assign _1860 = ~ _1854;
     assign _1861 = _1857 & _1860;
     always @(posedge _390) begin
@@ -8306,7 +8310,7 @@ module spex_core (
     assign _1831 = _1802 == _1826;
     assign _1829 = ~ _1463;
     assign _1820 = _230[15:2];
-    assign _1821 = { _3116,
+    assign _1821 = { _3119,
                      _1820 };
     assign _1817 = _230[15:1];
     assign _1818 = { _1192,
@@ -8325,7 +8329,7 @@ module spex_core (
     end
     assign _1827 = _1802 < _1826;
     assign _1804 = _230[15:2];
-    assign _1805 = { _3116,
+    assign _1805 = { _3119,
                      _1804 };
     always @(posedge _390) begin
         if (_388)
@@ -8333,12 +8337,12 @@ module spex_core (
         else
             _1808 <= _1805;
     end
-    assign _4450 = ~ _1463;
-    assign _4451 = _1828 & _4450;
-    assign _4452 = _4451 ? _1837 : _1802;
-    assign _4454 = _1798 ? _1299 : _4452;
-    assign _4456 = _4454 + _5076;
-    assign _4131 = _4125 == _1259;
+    assign _4456 = ~ _1463;
+    assign _4457 = _1828 & _4456;
+    assign _4458 = _4457 ? _1837 : _1802;
+    assign _4460 = _1798 ? _1299 : _4458;
+    assign _4462 = _4460 + _5082;
+    assign _4134 = _4128 == _1259;
     assign _1833 = _230[15:1];
     assign _1834 = { _1192,
                      _1833 };
@@ -8348,82 +8352,83 @@ module spex_core (
         else
             _1837 <= _1834;
     end
-    assign _4127 = { gnd,
+    assign _4130 = { gnd,
                      _1837 };
-    assign _4128 = _4127 == _4125;
-    assign _4121 = { gnd,
+    assign _4131 = _4130 == _4128;
+    assign _4124 = { gnd,
                      _230 };
     always @(posedge _390) begin
         if (_388)
-            _4124 <= _1259;
+            _4127 <= _1259;
         else
-            _4124 <= _4121;
+            _4127 <= _4124;
     end
     assign _230 = host_lane1_div_int;
-    assign _4115 = { gnd,
+    assign _4118 = { gnd,
                      _230 };
-    assign _4117 = _4115 - _3888;
+    assign _4120 = _4118 - _3891;
     always @(posedge _390) begin
         if (_388)
-            _4120 <= _1259;
+            _4123 <= _1259;
         else
-            _4120 <= _4117;
+            _4123 <= _4120;
     end
     assign _232 = host_lane1_div_frac;
-    assign _4135 = { gnd,
+    assign _4138 = { gnd,
                      _232 };
-    assign _4137 = _4136[7:0];
-    assign _4138 = _4133 ? _4137 : _4109;
-    assign _4139 = _4106 ? _4138 : _4109;
-    assign _4141 = _2094 ? _1349 : _4139;
-    assign _233 = _4141;
+    assign _4140 = _4139[7:0];
+    assign _4141 = _4136 ? _4140 : _4112;
+    assign _4142 = _4109 ? _4141 : _4112;
+    assign _4144 = _2094 ? _1349 : _4142;
+    assign _233 = _4144;
     always @(posedge _390) begin
         if (_388)
-            _4109 <= _1349;
+            _4112 <= _1349;
         else
-            _4109 <= _233;
+            _4112 <= _233;
     end
-    assign _4134 = { gnd,
-                     _4109 };
-    assign _4136 = _4134 + _4135;
-    assign _4142 = _4136[8:8];
-    assign _4143 = _4133 ? _4142 : _4114;
-    assign _4144 = _4106 ? _4143 : _4114;
-    assign _4146 = _2094 ? _1192 : _4144;
-    assign _234 = _4146;
+    assign _4137 = { gnd,
+                     _4112 };
+    assign _4139 = _4137 + _4138;
+    assign _4145 = _4139[8:8];
+    assign _4146 = _4136 ? _4145 : _4117;
+    assign _4147 = _4109 ? _4146 : _4117;
+    assign _4149 = _2094 ? _1192 : _4147;
+    assign _234 = _4149;
     always @(posedge _390) begin
         if (_388)
-            _4114 <= _1192;
+            _4117 <= _1192;
         else
-            _4114 <= _234;
+            _4117 <= _234;
     end
-    assign _4125 = _4114 ? _4124 : _4120;
-    assign _4111 = { gnd,
+    assign _4128 = _4117 ? _4127 : _4123;
+    assign _4114 = { gnd,
                      _1802 };
-    assign _4126 = _4111 == _4125;
-    assign _4129 = _1830 ? _4128 : _4126;
-    assign _4132 = _1798 ? _4131 : _4129;
-    assign _4110 = ~ _310;
-    assign _4133 = _4110 & _4132;
-    assign _4458 = _4133 ? _1299 : _4456;
-    assign _4105 = ~ _310;
-    assign _4448 = ~ _1490;
+    assign _4129 = _4114 == _4128;
+    assign _4132 = _1830 ? _4131 : _4129;
+    assign _4135 = _1798 ? _4134 : _4132;
+    assign _4113 = ~ _310;
+    assign _4136 = _4113 & _4135;
+    assign _4464 = _4136 ? _1299 : _4462;
+    assign _4108 = ~ _310;
+    assign _4454 = ~ _1490;
     assign _1488 = f_pkt_addr1 < _1439;
     assign _1489 = ~ _1488;
     assign _1485 = f_pkt_addr1[12:12];
     assign _1486 = ~ _1485;
     assign _236 = host_pkt1_len;
-    assign _4378 = 12'b000000000001;
-    assign _4379 = _1480 + _4378;
-    assign _4376 = _1480 + _4378;
-    assign _4374 = f_pkt_g1 & f_pkt_tx_req1;
-    assign _4377 = _4374 ? _4376 : _1480;
+    assign _4383 = 12'b000000000001;
+    assign _4384 = _1480 + _4383;
+    assign _4381 = _1480 + _4383;
+    assign _4379 = f_pkt_g1 & f_pkt_tx_req1;
+    assign _4382 = _4379 ? _4381 : _1480;
     assign _1492 = _303 & _312;
     assign _1496 = _1492 & f_pkt_wv1;
     assign _1951 = f_pkt_g1 & _1496;
-    assign _4148 = _1951 ? _1192 : f_pkt_wv1;
-    assign _4150 = f_pkt_acc1 ? _2332 : _4148;
-    assign _237 = _4150;
+    assign _4151 = _1951 ? _1192 : f_pkt_wv1;
+    assign _4153 = f_pkt_acc1 ? _2332 : _4151;
+    assign _4155 = f_spec_we ? _1192 : _4153;
+    assign _237 = _4155;
     always @(posedge _390) begin
         if (_388)
             f_pkt_wv1 <= _1192;
@@ -8461,30 +8466,30 @@ module spex_core (
     assign _1892 = ~ _1891;
     assign _1896 = _1892 | _1895;
     assign _239 = host_lane1_stuff_len;
-    assign _4365 = g_run + _2083;
-    assign _4366 = _1967 ? _4365 : _1200;
-    assign _4361 = g_run + _2083;
-    assign _4357 = _1967 == g_last;
-    assign _4355 = g_run == _1200;
-    assign _4356 = ~ _4355;
-    assign _4358 = _4356 & _4357;
-    assign _4362 = _4358 ? _4361 : _2083;
-    assign _4353 = _281 == _1341;
-    assign _4367 = _4353 ? _4366 : _4362;
-    assign _4368 = _2125 ? _4351 : _4367;
-    assign _4347 = g_run + _2083;
-    assign _4348 = _4074 ? _4347 : _1200;
-    assign _4343 = g_run + _2083;
-    assign _4339 = _4074 == g_last;
-    assign _4337 = g_run == _1200;
-    assign _4338 = ~ _4337;
-    assign _4340 = _4338 & _4339;
-    assign _4344 = _4340 ? _4343 : _2083;
-    assign _4335 = _281 == _1341;
-    assign _4349 = _4335 ? _4348 : _4344;
-    assign _4166 = _4165 ? _4163 : g_lim_0;
-    assign _4167 = g_len_cap_0 ? _4166 : g_lim_0;
-    assign _240 = _4167;
+    assign _4370 = g_run + _2083;
+    assign _4371 = _1967 ? _4370 : _1200;
+    assign _4366 = g_run + _2083;
+    assign _4362 = _1967 == g_last;
+    assign _4360 = g_run == _1200;
+    assign _4361 = ~ _4360;
+    assign _4363 = _4361 & _4362;
+    assign _4367 = _4363 ? _4366 : _2083;
+    assign _4358 = _281 == _1341;
+    assign _4372 = _4358 ? _4371 : _4367;
+    assign _4373 = _2125 ? _4356 : _4372;
+    assign _4352 = g_run + _2083;
+    assign _4353 = _4077 ? _4352 : _1200;
+    assign _4348 = g_run + _2083;
+    assign _4344 = _4077 == g_last;
+    assign _4342 = g_run == _1200;
+    assign _4343 = ~ _4342;
+    assign _4345 = _4343 & _4344;
+    assign _4349 = _4345 ? _4348 : _2083;
+    assign _4340 = _281 == _1341;
+    assign _4354 = _4340 ? _4353 : _4349;
+    assign _4171 = _4170 ? _4168 : g_lim_0;
+    assign _4172 = g_len_cap_0 ? _4171 : g_lim_0;
+    assign _240 = _4172;
     always @(posedge _390) begin
         if (_388)
             g_lim_0 <= _1349;
@@ -8494,61 +8499,61 @@ module spex_core (
     assign _1885 = { _1349,
                      g_lim_0 };
     assign _242 = host_lane1_frame_bits;
-    assign _3446 = g_sr_0[14:0];
-    assign _3447 = { _3446,
+    assign _3449 = g_sr_0[14:0];
+    assign _3450 = { _3449,
                      _1967 };
-    assign _4168 = _1873 ? _3447 : g_sr_0;
-    assign _4169 = _2125 ? g_sr_0 : _4168;
-    assign _4170 = _1864 ? _4169 : g_sr_0;
-    assign _4172 = _2094 ? _1299 : _4170;
-    assign _243 = _4172;
+    assign _4173 = _1873 ? _3450 : g_sr_0;
+    assign _4174 = _2125 ? g_sr_0 : _4173;
+    assign _4175 = _1864 ? _4174 : g_sr_0;
+    assign _4177 = _2094 ? _1299 : _4175;
+    assign _243 = _4177;
     always @(posedge _390) begin
         if (_388)
             g_sr_0 <= _1299;
         else
             g_sr_0 <= _243;
     end
-    assign _4158 = g_sr_0[3:0];
+    assign _4163 = g_sr_0[3:0];
     assign _245 = host_lane1_len_max;
-    assign _4159 = _245 < _4158;
-    assign _4160 = _4159 ? _245 : _4158;
-    assign _4162 = { _1192,
-                     _4160,
+    assign _4164 = _245 < _4163;
+    assign _4165 = _4164 ? _245 : _4163;
+    assign _4167 = { _1192,
+                     _4165,
                      _1200 };
     assign _247 = host_lane1_skip;
-    assign _4156 = { _3116,
+    assign _4161 = { _3119,
                      _247 };
-    assign _4163 = _4156 + _4162;
-    assign _4164 = { _1349,
-                     _4163 };
-    assign _4165 = _4164 < _242;
-    assign _4193 = _4165 ? _2332 : g_len_known_0;
-    assign _4179 = g_cnt[5:0];
-    assign _4180 = _4179 == _267;
-    assign _4175 = g_cnt[15:6];
-    assign _4177 = _4175 == _1204;
-    assign _4173 = ~ _269;
+    assign _4168 = _4161 + _4167;
+    assign _4169 = { _1349,
+                     _4168 };
+    assign _4170 = _4169 < _242;
+    assign _4198 = _4170 ? _2332 : g_len_known_0;
+    assign _4184 = g_cnt[5:0];
+    assign _4185 = _4184 == _267;
+    assign _4180 = g_cnt[15:6];
+    assign _4182 = _4180 == _1204;
+    assign _4178 = ~ _269;
     assign _249 = host_lane1_len_en;
-    assign _4174 = _249 & _4173;
-    assign _4178 = _4174 & _4177;
-    assign _4181 = _4178 & _4180;
-    assign _4183 = _4181 ? _2332 : g_len_cap_0;
-    assign _4184 = _1888 ? _4183 : g_len_cap_0;
-    assign _4185 = _1873 ? _4184 : g_len_cap_0;
-    assign _4186 = _2125 ? g_len_cap_0 : _4185;
-    assign _4187 = _1864 ? _4186 : g_len_cap_0;
-    assign _4189 = g_len_cap_0 ? _1192 : _4187;
-    assign _4191 = _2094 ? _1192 : _4189;
-    assign _250 = _4191;
+    assign _4179 = _249 & _4178;
+    assign _4183 = _4179 & _4182;
+    assign _4186 = _4183 & _4185;
+    assign _4188 = _4186 ? _2332 : g_len_cap_0;
+    assign _4189 = _1888 ? _4188 : g_len_cap_0;
+    assign _4190 = _1873 ? _4189 : g_len_cap_0;
+    assign _4191 = _2125 ? g_len_cap_0 : _4190;
+    assign _4192 = _1864 ? _4191 : g_len_cap_0;
+    assign _4194 = g_len_cap_0 ? _1192 : _4192;
+    assign _4196 = _2094 ? _1192 : _4194;
+    assign _250 = _4196;
     always @(posedge _390) begin
         if (_388)
             g_len_cap_0 <= _1192;
         else
             g_len_cap_0 <= _250;
     end
-    assign _4194 = g_len_cap_0 ? _4193 : g_len_known_0;
-    assign _4196 = _2094 ? _1192 : _4194;
-    assign _251 = _4196;
+    assign _4199 = g_len_cap_0 ? _4198 : g_len_known_0;
+    assign _4201 = _2094 ? _1192 : _4199;
+    assign _251 = _4201;
     always @(posedge _390) begin
         if (_388)
             g_len_known_0 <= _1192;
@@ -8556,108 +8561,108 @@ module spex_core (
             g_len_known_0 <= _251;
     end
     assign _1886 = g_len_known_0 ? _1885 : _242;
-    assign _4327 = g_cnt + _5076;
-    assign _4328 = _1888 ? _4327 : _4325;
-    assign _4329 = _1873 ? _4328 : _4325;
-    assign _4310 = _2125 ? _4309 : _1967;
-    assign _4071 = _4063[7:7];
-    assign _4070 = _4063[6:6];
-    assign _4069 = _4063[5:5];
-    assign _4068 = _4063[4:4];
-    assign _4067 = _4063[3:3];
-    assign _4066 = _4063[2:2];
-    assign _4065 = _4063[1:1];
-    assign _4061 = _4053[7:7];
-    assign _4060 = _4053[6:6];
-    assign _4059 = _4053[5:5];
-    assign _4058 = _4053[4:4];
-    assign _4057 = _4053[3:3];
-    assign _4056 = _4053[2:2];
-    assign _4055 = _4053[1:1];
-    assign _4219 = _382[127:120];
-    assign _4218 = _382[119:112];
-    assign _4217 = _382[111:104];
-    assign _4216 = _382[103:96];
-    assign _4215 = _382[95:88];
-    assign _4214 = _382[87:80];
-    assign _4213 = _382[79:72];
-    assign _4212 = _382[71:64];
-    assign _4211 = _382[63:56];
-    assign _4210 = _382[55:48];
-    assign _4209 = _382[47:40];
-    assign _4208 = _382[39:32];
-    assign _4207 = _382[31:24];
-    assign _4206 = _382[23:16];
-    assign _4205 = _382[15:8];
-    assign _4204 = _382[7:0];
+    assign _4332 = g_cnt + _5082;
+    assign _4333 = _1888 ? _4332 : _4330;
+    assign _4334 = _1873 ? _4333 : _4330;
+    assign _4315 = _2125 ? _4314 : _1967;
+    assign _4074 = _4066[7:7];
+    assign _4073 = _4066[6:6];
+    assign _4072 = _4066[5:5];
+    assign _4071 = _4066[4:4];
+    assign _4070 = _4066[3:3];
+    assign _4069 = _4066[2:2];
+    assign _4068 = _4066[1:1];
+    assign _4064 = _4056[7:7];
+    assign _4063 = _4056[6:6];
+    assign _4062 = _4056[5:5];
+    assign _4061 = _4056[4:4];
+    assign _4060 = _4056[3:3];
+    assign _4059 = _4056[2:2];
+    assign _4058 = _4056[1:1];
+    assign _4224 = _382[127:120];
+    assign _4223 = _382[119:112];
+    assign _4222 = _382[111:104];
+    assign _4221 = _382[103:96];
+    assign _4220 = _382[95:88];
+    assign _4219 = _382[87:80];
+    assign _4218 = _382[79:72];
+    assign _4217 = _382[71:64];
+    assign _4216 = _382[63:56];
+    assign _4215 = _382[55:48];
+    assign _4214 = _382[47:40];
+    assign _4213 = _382[39:32];
+    assign _4212 = _382[31:24];
+    assign _4211 = _382[23:16];
+    assign _4210 = _382[15:8];
+    assign _4209 = _382[7:0];
     assign _1483 = { gnd,
                      _1480 };
     assign _253 = host_pkt1_start;
     assign _1482 = { gnd,
                      _253 };
     assign f_pkt_addr1 = _1482 + _1483;
-    assign _4197 = f_pkt_addr1[3:0];
-    assign _254 = _4197;
+    assign _4202 = f_pkt_addr1[3:0];
+    assign _254 = _4202;
     always @(posedge _390) begin
         if (_388)
-            _4203 <= _2027;
+            _4208 <= _2027;
         else
-            _4203 <= _254;
+            _4208 <= _254;
     end
     always @* begin
-        case (_4203)
+        case (_4208)
         0:
-            _4220 <= _4204;
+            _4225 <= _4209;
         1:
-            _4220 <= _4205;
+            _4225 <= _4210;
         2:
-            _4220 <= _4206;
+            _4225 <= _4211;
         3:
-            _4220 <= _4207;
+            _4225 <= _4212;
         4:
-            _4220 <= _4208;
+            _4225 <= _4213;
         5:
-            _4220 <= _4209;
+            _4225 <= _4214;
         6:
-            _4220 <= _4210;
+            _4225 <= _4215;
         7:
-            _4220 <= _4211;
+            _4225 <= _4216;
         8:
-            _4220 <= _4212;
+            _4225 <= _4217;
         9:
-            _4220 <= _4213;
+            _4225 <= _4218;
         10:
-            _4220 <= _4214;
+            _4225 <= _4219;
         11:
-            _4220 <= _4215;
+            _4225 <= _4220;
         12:
-            _4220 <= _4216;
+            _4225 <= _4221;
         13:
-            _4220 <= _4217;
+            _4225 <= _4222;
         14:
-            _4220 <= _4218;
+            _4225 <= _4223;
         default:
-            _4220 <= _4219;
+            _4225 <= _4224;
         endcase
     end
-    assign _4221 = _1475 ? _4220 : _4200;
-    assign _255 = _4221;
+    assign _4226 = _1475 ? _4225 : _4205;
+    assign _255 = _4226;
     always @(posedge _390) begin
         if (_388)
-            _4200 <= _1349;
+            _4205 <= _1349;
         else
-            _4200 <= _255;
+            _4205 <= _255;
     end
-    assign _256 = _4200;
-    assign _4048 = ~ _312;
-    assign _4049 = _303 & _4048;
-    assign _4050 = _4049 ? _256 : _3821;
+    assign _256 = _4205;
+    assign _4051 = ~ _312;
+    assign _4052 = _303 & _4051;
+    assign _4053 = _4052 ? _256 : _3824;
     assign _257 = _1470;
     assign _2319 = ~ _257;
     assign _2317 = ~ _312;
     assign _2318 = _303 & _2317;
     assign _2320 = _2318 ? _2319 : _724;
-    assign _4052 = _2320 ? _1347 : _4050;
+    assign _4055 = _2320 ? _1347 : _4053;
     assign _1969 = g_byte[7:1];
     assign _1970 = { _1967,
                      _1969 };
@@ -8665,16 +8670,16 @@ module spex_core (
     assign _1968 = { _1961,
                      _1967 };
     assign _1971 = _260 ? _1970 : _1968;
-    assign _4226 = _1897 ? _1971 : _4225;
-    assign _4227 = _1888 ? _4226 : _4225;
-    assign _4228 = _1873 ? _4227 : _4225;
-    assign _4229 = _2125 ? _4225 : _4228;
-    assign _4222 = g_data_left ? _4053 : g_byte;
-    assign _4223 = _1872 ? g_byte : _4222;
-    assign _4224 = _1929 ? _4223 : g_byte;
-    assign _4225 = _1921 ? _4224 : g_byte;
-    assign _4230 = _1864 ? _4229 : _4225;
-    assign _258 = _4230;
+    assign _4231 = _1897 ? _1971 : _4230;
+    assign _4232 = _1888 ? _4231 : _4230;
+    assign _4233 = _1873 ? _4232 : _4230;
+    assign _4234 = _2125 ? _4230 : _4233;
+    assign _4227 = g_data_left ? _4056 : g_byte;
+    assign _4228 = _1872 ? g_byte : _4227;
+    assign _4229 = _1929 ? _4228 : g_byte;
+    assign _4230 = _1921 ? _4229 : g_byte;
+    assign _4235 = _1864 ? _4234 : _4230;
+    assign _258 = _4235;
     always @(posedge _390) begin
         if (_388)
             g_byte <= _1349;
@@ -8685,32 +8690,32 @@ module spex_core (
     assign _2311 = ~ _1872;
     assign _2312 = _2311 & g_data_left;
     assign _2315 = _2312 & _2314;
-    assign _4053 = _2315 ? _4052 : g_byte;
-    assign _4054 = _4053[0:0];
-    assign _4062 = { _4054,
-                     _4055,
-                     _4056,
-                     _4057,
+    assign _4056 = _2315 ? _4055 : g_byte;
+    assign _4057 = _4056[0:0];
+    assign _4065 = { _4057,
                      _4058,
                      _4059,
                      _4060,
-                     _4061 };
+                     _4061,
+                     _4062,
+                     _4063,
+                     _4064 };
     assign _260 = host_lane1_lsb_first;
-    assign _4063 = _260 ? _4053 : _4062;
-    assign _4064 = _4063[0:0];
-    assign _4238 = g_bitpos + _2083;
-    assign _4239 = _1897 ? _4238 : _4236;
-    assign _4240 = _1888 ? _4239 : _4236;
-    assign _4241 = _1873 ? _4240 : _4236;
-    assign _4242 = _2125 ? _4236 : _4241;
-    assign _4232 = g_bitpos + _2083;
-    assign _4233 = g_data_left ? _4232 : g_bitpos;
-    assign _4234 = _1872 ? g_bitpos : _4233;
-    assign _4235 = _1929 ? _4234 : g_bitpos;
-    assign _4236 = _1921 ? _4235 : g_bitpos;
-    assign _4243 = _1864 ? _4242 : _4236;
-    assign _4245 = _2094 ? _1200 : _4243;
-    assign _261 = _4245;
+    assign _4066 = _260 ? _4056 : _4065;
+    assign _4067 = _4066[0:0];
+    assign _4243 = g_bitpos + _2083;
+    assign _4244 = _1897 ? _4243 : _4241;
+    assign _4245 = _1888 ? _4244 : _4241;
+    assign _4246 = _1873 ? _4245 : _4241;
+    assign _4247 = _2125 ? _4241 : _4246;
+    assign _4237 = g_bitpos + _2083;
+    assign _4238 = g_data_left ? _4237 : g_bitpos;
+    assign _4239 = _1872 ? g_bitpos : _4238;
+    assign _4240 = _1929 ? _4239 : g_bitpos;
+    assign _4241 = _1921 ? _4240 : g_bitpos;
+    assign _4248 = _1864 ? _4247 : _4241;
+    assign _4250 = _2094 ? _1200 : _4248;
+    assign _261 = _4250;
     always @(posedge _390) begin
         if (_388)
             g_bitpos <= _1200;
@@ -8720,62 +8725,62 @@ module spex_core (
     always @* begin
         case (g_bitpos)
         0:
-            _4072 <= _4064;
+            _4075 <= _4067;
         1:
-            _4072 <= _4065;
+            _4075 <= _4068;
         2:
-            _4072 <= _4066;
+            _4075 <= _4069;
         3:
-            _4072 <= _4067;
+            _4075 <= _4070;
         4:
-            _4072 <= _4068;
+            _4075 <= _4071;
         5:
-            _4072 <= _4069;
+            _4075 <= _4072;
         6:
-            _4072 <= _4070;
+            _4075 <= _4073;
         default:
-            _4072 <= _4071;
+            _4075 <= _4074;
         endcase
     end
     assign _263 = host_lane1_crc_inv;
     assign _265 = host_lane1_init;
-    assign _4298 = g_crc[30:0];
-    assign _4300 = { _4298,
+    assign _4303 = g_crc[30:0];
+    assign _4305 = { _4303,
                      _1192 };
-    assign _4291 = g_crc[31:31];
-    assign _4292 = _1967 ^ _4291;
-    assign _4294 = _4292 ? _274 : _2523;
-    assign _4288 = g_crc[30:0];
-    assign _4290 = { _4288,
+    assign _4296 = g_crc[31:31];
+    assign _4297 = _1967 ^ _4296;
+    assign _4299 = _4297 ? _274 : _2526;
+    assign _4293 = g_crc[30:0];
+    assign _4295 = { _4293,
                      _1192 };
-    assign _4295 = _4290 ^ _4294;
+    assign _4300 = _4295 ^ _4299;
     assign _267 = host_lane1_len_pos;
-    assign _4284 = g_cnt[5:0];
-    assign _4285 = _4284 < _267;
-    assign _4286 = ~ _4285;
-    assign _4279 = g_cnt[15:6];
-    assign _4281 = _4279 == _1204;
-    assign _4282 = ~ _4281;
+    assign _4289 = g_cnt[5:0];
+    assign _4290 = _4289 < _267;
+    assign _4291 = ~ _4290;
+    assign _4284 = g_cnt[15:6];
+    assign _4286 = _4284 == _1204;
+    assign _4287 = ~ _4286;
     assign _269 = host_lane1_crc_resid;
-    assign _4278 = ~ _269;
-    assign _4283 = _4278 | _4282;
-    assign _4287 = _4283 | _4286;
-    assign _4296 = _4287 ? _4295 : _4277;
-    assign _4297 = _1888 ? _4296 : _4277;
+    assign _4283 = ~ _269;
+    assign _4288 = _4283 | _4287;
+    assign _4292 = _4288 | _4291;
+    assign _4301 = _4292 ? _4300 : _4282;
+    assign _4302 = _1888 ? _4301 : _4282;
     assign _271 = host_lane1_crc_width;
-    assign _4255 = g_left - _3491;
-    assign _4256 = _3468 ? _4255 : _4253;
-    assign _4257 = _1873 ? _4256 : _4253;
-    assign _4258 = _2125 ? _4253 : _4257;
-    assign _4249 = g_left - _3491;
-    assign _4250 = g_data_left ? g_left : _4249;
-    assign _4251 = _1872 ? g_left : _4250;
-    assign _4252 = _1929 ? _4251 : g_left;
-    assign _4253 = _1921 ? _4252 : g_left;
-    assign _4259 = _1864 ? _4258 : _4253;
-    assign _4260 = _4247 ? _271 : _4259;
-    assign _4262 = _2094 ? _1323 : _4260;
-    assign _272 = _4262;
+    assign _4260 = g_left - _3494;
+    assign _4261 = _3471 ? _4260 : _4258;
+    assign _4262 = _1873 ? _4261 : _4258;
+    assign _4263 = _2125 ? _4258 : _4262;
+    assign _4254 = g_left - _3494;
+    assign _4255 = g_data_left ? g_left : _4254;
+    assign _4256 = _1872 ? g_left : _4255;
+    assign _4257 = _1929 ? _4256 : g_left;
+    assign _4258 = _1921 ? _4257 : g_left;
+    assign _4264 = _1864 ? _4263 : _4258;
+    assign _4265 = _4252 ? _271 : _4264;
+    assign _4267 = _2094 ? _1323 : _4265;
+    assign _272 = _4267;
     always @(posedge _390) begin
         if (_388)
             g_left <= _1323;
@@ -8784,47 +8789,47 @@ module spex_core (
     end
     assign _1927 = g_left == _1323;
     assign _1928 = ~ _1927;
-    assign _3466 = ~ g_data_left;
-    assign _3465 = _1864 & _1873;
-    assign _3467 = _3465 & _3466;
-    assign _3468 = _3467 & _1928;
-    assign _4301 = _3468 ? _4300 : _4297;
-    assign _4302 = _1873 ? _4301 : _4277;
-    assign _4303 = _2125 ? _4277 : _4302;
+    assign _3469 = ~ g_data_left;
+    assign _3468 = _1864 & _1873;
+    assign _3470 = _3468 & _3469;
+    assign _3471 = _3470 & _1928;
+    assign _4306 = _3471 ? _4305 : _4302;
+    assign _4307 = _1873 ? _4306 : _4282;
+    assign _4308 = _2125 ? _4282 : _4307;
     assign _274 = host_lane1_poly;
-    assign _4269 = g_crc[31:31];
-    assign _4270 = _4074 ^ _4269;
-    assign _4272 = _4270 ? _274 : _2523;
-    assign _4266 = g_crc[30:0];
-    assign _4268 = { _4266,
+    assign _4274 = g_crc[31:31];
+    assign _4275 = _4077 ^ _4274;
+    assign _4277 = _4275 ? _274 : _2526;
+    assign _4271 = g_crc[30:0];
+    assign _4273 = { _4271,
                      _1192 };
-    assign _4273 = _4268 ^ _4272;
-    assign _4263 = g_crc[30:0];
-    assign _4265 = { _4263,
+    assign _4278 = _4273 ^ _4277;
+    assign _4268 = g_crc[30:0];
+    assign _4270 = { _4268,
                      _1192 };
-    assign _4274 = g_data_left ? _4273 : _4265;
-    assign _4275 = _1872 ? g_crc : _4274;
-    assign _4276 = _1929 ? _4275 : g_crc;
-    assign _4277 = _1921 ? _4276 : g_crc;
-    assign _4304 = _1864 ? _4303 : _4277;
-    assign _4305 = _2094 ? _265 : _4304;
-    assign _4307 = _2092 ? _2523 : _4305;
-    assign _275 = _4307;
+    assign _4279 = g_data_left ? _4278 : _4270;
+    assign _4280 = _1872 ? g_crc : _4279;
+    assign _4281 = _1929 ? _4280 : g_crc;
+    assign _4282 = _1921 ? _4281 : g_crc;
+    assign _4309 = _1864 ? _4308 : _4282;
+    assign _4310 = _2094 ? _265 : _4309;
+    assign _4312 = _2092 ? _2526 : _4310;
+    assign _275 = _4312;
     always @(posedge _390) begin
         if (_388)
-            g_crc <= _2523;
+            g_crc <= _2526;
         else
             g_crc <= _275;
     end
-    assign _3472 = g_crc[31:31];
-    assign _3473 = _3472 ^ _263;
-    assign _4073 = g_data_left ? _4072 : _3473;
-    assign _4074 = _1872 ? _2122 : _4073;
-    assign _4308 = _1929 ? _4074 : g_last;
-    assign _4309 = _1921 ? _4308 : g_last;
-    assign _4311 = _1864 ? _4310 : _4309;
-    assign _4313 = _2094 ? _2332 : _4311;
-    assign _276 = _4313;
+    assign _3475 = g_crc[31:31];
+    assign _3476 = _3475 ^ _263;
+    assign _4076 = g_data_left ? _4075 : _3476;
+    assign _4077 = _1872 ? _2122 : _4076;
+    assign _4313 = _1929 ? _4077 : g_last;
+    assign _4314 = _1921 ? _4313 : g_last;
+    assign _4316 = _1864 ? _4315 : _4314;
+    assign _4318 = _2094 ? _2332 : _4316;
+    assign _276 = _4318;
     always @(posedge _390) begin
         if (_388)
             g_last <= vdd;
@@ -8834,11 +8839,11 @@ module spex_core (
     assign _2121 = ~ g_last;
     assign _2118 = _281 == _1340;
     assign _2122 = _2118 ? _2121 : gnd;
-    assign _4315 = _306 == _1340;
-    assign _4316 = _4315 ? _1786 : g_prev;
-    assign _4317 = _1864 ? _4316 : g_prev;
-    assign _4319 = _2094 ? _2332 : _4317;
-    assign _277 = _4319;
+    assign _4320 = _306 == _1340;
+    assign _4321 = _4320 ? _1786 : g_prev;
+    assign _4322 = _1864 ? _4321 : g_prev;
+    assign _4324 = _2094 ? _2332 : _4322;
+    assign _277 = _4324;
     always @(posedge _390) begin
         if (_388)
             g_prev <= vdd;
@@ -8851,15 +8856,15 @@ module spex_core (
     assign _2123 = _1967 == _2122;
     assign _2124 = ~ _2123;
     assign _2125 = _1872 & _2124;
-    assign _4330 = _2125 ? _4325 : _4329;
-    assign _4321 = g_cnt + _5076;
-    assign _4322 = g_data_left ? _4321 : g_cnt;
-    assign _4323 = _1872 ? g_cnt : _4322;
-    assign _4324 = _1929 ? _4323 : g_cnt;
-    assign _4325 = _1921 ? _4324 : g_cnt;
-    assign _4331 = _1864 ? _4330 : _4325;
-    assign _4333 = _2094 ? _1299 : _4331;
-    assign _278 = _4333;
+    assign _4335 = _2125 ? _4330 : _4334;
+    assign _4326 = g_cnt + _5082;
+    assign _4327 = g_data_left ? _4326 : g_cnt;
+    assign _4328 = _1872 ? g_cnt : _4327;
+    assign _4329 = _1929 ? _4328 : g_cnt;
+    assign _4330 = _1921 ? _4329 : g_cnt;
+    assign _4336 = _1864 ? _4335 : _4330;
+    assign _4338 = _2094 ? _1299 : _4336;
+    assign _278 = _4338;
     always @(posedge _390) begin
         if (_388)
             g_cnt <= _1299;
@@ -8869,11 +8874,11 @@ module spex_core (
     assign g_data_left = g_cnt < _1886;
     assign _1922 = _1872 | g_data_left;
     assign _1929 = _1922 | _1928;
-    assign _4350 = _1929 ? _4349 : g_run;
-    assign _4351 = _1921 ? _4350 : g_run;
-    assign _4369 = _1864 ? _4368 : _4351;
-    assign _4371 = _2094 ? _1200 : _4369;
-    assign _279 = _4371;
+    assign _4355 = _1929 ? _4354 : g_run;
+    assign _4356 = _1921 ? _4355 : g_run;
+    assign _4374 = _1864 ? _4373 : _4356;
+    assign _4376 = _2094 ? _1200 : _4374;
+    assign _279 = _4376;
     always @(posedge _390) begin
         if (_388)
             g_run <= _1200;
@@ -8882,7 +8887,7 @@ module spex_core (
     end
     assign _1871 = g_run == _239;
     assign _281 = host_lane1_stuff;
-    assign _1866 = _281 == _3116;
+    assign _1866 = _281 == _3119;
     assign _1867 = ~ _1866;
     assign _1872 = _1867 & _1871;
     assign _1873 = ~ _1872;
@@ -8894,9 +8899,9 @@ module spex_core (
     assign f_pkt_push1 = _1947 & _1948;
     assign _1953 = f_pkt_push1 & _1952;
     assign f_pkt_acc1 = _1953 & _1490;
-    assign _4380 = f_pkt_acc1 ? _4379 : _4377;
-    assign _4382 = _4373 ? _1356 : _4380;
-    assign _282 = _4382;
+    assign _4385 = f_pkt_acc1 ? _4384 : _4382;
+    assign _4387 = _4378 ? _1356 : _4385;
+    assign _282 = _4387;
     always @(posedge _390) begin
         if (_388)
             _1480 <= _1356;
@@ -8909,9 +8914,9 @@ module spex_core (
     assign _1476 = ~ _1475;
     assign _1471 = ~ _1470;
     assign _1466 = _1463 | _1465;
-    assign _4390 = _4373 ? _2332 : _1460;
-    assign _4392 = _4388 ? _1192 : _4390;
-    assign _283 = _4392;
+    assign _4395 = _4378 ? _2332 : _1460;
+    assign _4397 = _4393 ? _1192 : _4395;
+    assign _283 = _4397;
     always @(posedge _390) begin
         if (_388)
             _1460 <= _1192;
@@ -8926,22 +8931,20 @@ module spex_core (
     assign _1477 = _1472 & _1476;
     assign f_pkt_tx_req1 = _1477 & _1490;
     assign _1497 = f_pkt_tx_req1 | _1496;
-    assign _4414 = _1751 ? _1192 : f_pkt_wv0;
+    assign _4418 = _1751 ? _1192 : f_pkt_wv0;
     assign _1436 = 7'b1000000;
-    assign _4397 = _1436 < _285;
+    assign _4401 = _1436 < _285;
     assign _285 = host_spec_locs;
-    assign _4395 = _285 == _1336;
-    assign _4398 = _4395 | _4397;
-    assign _4400 = _4398 ? _1436 : _285;
-    assign _287 = host_spec_locs_we;
-    assign _4393 = _287 & _1374;
-    assign _4401 = _4393 ? _4400 : _1437;
-    assign _288 = _4401;
+    assign _4399 = _285 == _1336;
+    assign _4402 = _4399 | _4401;
+    assign _4404 = _4402 ? _1436 : _285;
+    assign _4405 = f_spec_we ? _4404 : _1437;
+    assign _286 = _4405;
     always @(posedge _390) begin
         if (_388)
             _1437 <= _1436;
         else
-            _1437 <= _288;
+            _1437 <= _286;
     end
     assign _1439 = { _1437,
                      _1323 };
@@ -8949,27 +8952,27 @@ module spex_core (
     assign _1441 = ~ _1440;
     assign _1430 = { gnd,
                      _1427 };
-    assign _290 = host_pkt0_start;
+    assign _288 = host_pkt0_start;
     assign _1429 = { gnd,
-                     _290 };
+                     _288 };
     assign f_pkt_addr0 = _1429 + _1430;
     assign _1432 = f_pkt_addr0[12:12];
     assign _1433 = ~ _1432;
-    assign _292 = host_pkt0_len;
-    assign _4409 = _1427 + _4378;
-    assign _4406 = _1427 + _4378;
-    assign _4404 = f_pkt_g0 & f_pkt_tx_req0;
-    assign _4407 = _4404 ? _4406 : _1427;
-    assign _4410 = f_pkt_acc0 ? _4409 : _4407;
-    assign _4412 = _4403 ? _1356 : _4410;
-    assign _293 = _4412;
+    assign _290 = host_pkt0_len;
+    assign _4413 = _1427 + _4383;
+    assign _4410 = _1427 + _4383;
+    assign _4408 = f_pkt_g0 & f_pkt_tx_req0;
+    assign _4411 = _4408 ? _4410 : _1427;
+    assign _4414 = f_pkt_acc0 ? _4413 : _4411;
+    assign _4416 = _4407 ? _1356 : _4414;
+    assign _291 = _4416;
     always @(posedge _390) begin
         if (_388)
             _1427 <= _1356;
         else
-            _1427 <= _293;
+            _1427 <= _291;
     end
-    assign _1428 = _1427 < _292;
+    assign _1428 = _1427 < _290;
     assign _1434 = _1428 & _1433;
     assign _1442 = _1434 & _1441;
     assign _1751 = f_pkt_g0 & _1448;
@@ -8979,8 +8982,11 @@ module spex_core (
     assign f_pkt_push0 = _1747 & _1748;
     assign _1753 = f_pkt_push0 & _1752;
     assign f_pkt_acc0 = _1753 & _1442;
-    assign _4416 = f_pkt_acc0 ? _2332 : _4414;
-    assign _294 = _4416;
+    assign _4420 = f_pkt_acc0 ? _2332 : _4418;
+    assign _293 = host_spec_locs_we;
+    assign f_spec_we = _293 & _1374;
+    assign _4422 = f_spec_we ? _1192 : _4420;
+    assign _294 = _4422;
     always @(posedge _390) begin
         if (_388)
             f_pkt_wv0 <= _1192;
@@ -8992,10 +8998,10 @@ module spex_core (
     assign _1449 = f_pkt_tx_req0 | _1448;
     assign _1402 = ~ _1401;
     assign f_pkt_g0 = _1402 & _1449;
-    assign _4423 = f_pkt_g0 & f_pkt_tx_req0;
-    assign _4425 = _4403 ? _1192 : _4423;
-    assign _4427 = _4422 ? _1192 : _4425;
-    assign _295 = _4427;
+    assign _4429 = f_pkt_g0 & f_pkt_tx_req0;
+    assign _4431 = _4407 ? _1192 : _4429;
+    assign _4433 = _4428 ? _1192 : _4431;
+    assign _295 = _4433;
     always @(posedge _390) begin
         if (_388)
             _1422 <= _1192;
@@ -9005,9 +9011,9 @@ module spex_core (
     assign _1423 = ~ _1422;
     assign _1418 = ~ _1417;
     assign _1413 = _1410 | _1412;
-    assign _4429 = _4403 ? _2332 : _1407;
-    assign _4431 = _4422 ? _1192 : _4429;
-    assign _296 = _4431;
+    assign _4435 = _4407 ? _2332 : _1407;
+    assign _4437 = _4428 ? _1192 : _4435;
+    assign _296 = _4437;
     always @(posedge _390) begin
         if (_388)
             _1407 <= _1192;
@@ -9034,51 +9040,51 @@ module spex_core (
     assign _1452 = ~ _1401;
     assign _1455 = _1452 & _1454;
     assign f_pkt_g1 = _1455 & _1497;
-    assign _4432 = f_pkt_g1 & f_pkt_tx_req1;
-    assign _4434 = _4373 ? _1192 : _4432;
-    assign _4436 = _4388 ? _1192 : _4434;
-    assign _299 = _4436;
+    assign _4438 = f_pkt_g1 & f_pkt_tx_req1;
+    assign _4440 = _4378 ? _1192 : _4438;
+    assign _4442 = _4393 ? _1192 : _4440;
+    assign _299 = _4442;
     always @(posedge _390) begin
         if (_388)
             _1475 <= _1192;
         else
             _1475 <= _299;
     end
-    assign _4441 = _1475 ? _2332 : _1470;
-    assign _4437 = ~ _312;
-    assign _4438 = _303 & _4437;
-    assign _4439 = _4438 & _2322;
-    assign _4443 = _4439 ? _1192 : _4441;
-    assign _4373 = _362 == _2377;
-    assign _4445 = _4373 ? _1192 : _4443;
-    assign _4386 = _362 == _2071;
-    assign _4384 = _362 == _2376;
-    assign _4387 = _4384 | _4386;
-    assign _4388 = _4387 | _397;
-    assign _4447 = _4388 ? _1192 : _4445;
-    assign _300 = _4447;
+    assign _4447 = _1475 ? _2332 : _1470;
+    assign _4443 = ~ _312;
+    assign _4444 = _303 & _4443;
+    assign _4445 = _4444 & _2322;
+    assign _4449 = _4445 ? _1192 : _4447;
+    assign _4378 = _362 == _2377;
+    assign _4451 = _4378 ? _1192 : _4449;
+    assign _4391 = _362 == _2071;
+    assign _4389 = _362 == _2376;
+    assign _4392 = _4389 | _4391;
+    assign _4393 = _4392 | _397;
+    assign _4453 = _4393 ? _1192 : _4451;
+    assign _300 = _4453;
     always @(posedge _390) begin
         if (_388)
             _1470 <= _1192;
         else
             _1470 <= _300;
     end
-    assign _4449 = _1470 | _4448;
-    assign _301 = _4449;
+    assign _4455 = _1470 | _4454;
+    assign _301 = _4455;
     assign _1907 = ~ _312;
     assign _303 = host_pkt1_en;
     assign _1908 = _303 & _1907;
     assign _1909 = _1463 & _1908;
     assign _1910 = _1909 & _301;
-    assign _4102 = _1463 & _1793;
-    assign _752 = g_mode == _2492;
-    assign _4101 = _1465 | _752;
-    assign _4103 = _4101 | _4102;
-    assign _4104 = _4103 | _1910;
-    assign _4106 = _4104 & _4105;
-    assign _4459 = _4106 ? _4458 : _1802;
-    assign _4461 = _2094 ? _1299 : _4459;
-    assign _304 = _4461;
+    assign _4105 = _1463 & _1793;
+    assign _752 = g_mode == _2495;
+    assign _4104 = _1465 | _752;
+    assign _4106 = _4104 | _4105;
+    assign _4107 = _4106 | _1910;
+    assign _4109 = _4107 & _4108;
+    assign _4465 = _4109 ? _4464 : _1802;
+    assign _4467 = _2094 ? _1299 : _4465;
+    assign _304 = _4467;
     always @(posedge _390) begin
         if (_388)
             _1802 <= _1299;
@@ -9149,20 +9155,20 @@ module spex_core (
     assign _312 = host_lane1_dir;
     assign _1774 = _1465 & _312;
     assign _1864 = _1774 & _1863;
-    assign _4523 = _1864 ? _4522 : _4471;
+    assign _4529 = _1864 ? _4528 : _4477;
     assign _1905 = _362 == _2376;
-    assign _4525 = _1905 ? _3116 : _4523;
-    assign _4247 = _362 == _2375;
-    assign _4532 = _4247 ? _4531 : _4525;
+    assign _4531 = _1905 ? _3119 : _4529;
+    assign _4252 = _362 == _2375;
+    assign _4538 = _4252 ? _4537 : _4531;
     assign _2094 = _362 == _2377;
-    assign _4539 = _2094 ? _4538 : _4532;
+    assign _4545 = _2094 ? _4544 : _4538;
     assign _2091 = _362 == _2071;
     assign _2092 = _2091 | _397;
-    assign _4541 = _2092 ? _3116 : _4539;
-    assign _313 = _4541;
+    assign _4547 = _2092 ? _3119 : _4545;
+    assign _313 = _4547;
     always @(posedge _390) begin
         if (_388)
-            g_mode <= _3116;
+            g_mode <= _3119;
         else
             g_mode <= _313;
     end
@@ -9181,95 +9187,95 @@ module spex_core (
     assign _2292 = _2288 == _1341;
     assign _2290 = _2288 == _1340;
     assign _2293 = _2290 | _2292;
-    assign _4542 = _2213 & _2293;
-    assign _4543 = _4542 | _2327;
-    assign _314 = _4543;
-    assign _4545 = _314 & _4544;
-    assign _4548 = _4545 ? _4547 : _3619;
-    assign _315 = _4548;
+    assign _4548 = _2213 & _2293;
+    assign _4549 = _4548 | _2327;
+    assign _314 = _4549;
+    assign _4551 = _314 & _4550;
+    assign _4554 = _4551 ? _4553 : _3622;
+    assign _315 = _4554;
     always @(posedge _390) begin
         if (_388)
-            _3619 <= _2503;
+            _3622 <= _2506;
         else
-            _3619 <= _315;
+            _3622 <= _315;
     end
     always @* begin
-        case (_3619)
+        case (_3622)
         0:
-            _3821 <= _3634;
+            _3824 <= _3637;
         1:
-            _3821 <= _3640;
+            _3824 <= _3643;
         2:
-            _3821 <= _3646;
+            _3824 <= _3649;
         3:
-            _3821 <= _3652;
+            _3824 <= _3655;
         4:
-            _3821 <= _3658;
+            _3824 <= _3661;
         5:
-            _3821 <= _3664;
+            _3824 <= _3667;
         6:
-            _3821 <= _3670;
+            _3824 <= _3673;
         7:
-            _3821 <= _3676;
+            _3824 <= _3679;
         8:
-            _3821 <= _3682;
+            _3824 <= _3685;
         9:
-            _3821 <= _3688;
+            _3824 <= _3691;
         10:
-            _3821 <= _3694;
+            _3824 <= _3697;
         11:
-            _3821 <= _3700;
+            _3824 <= _3703;
         12:
-            _3821 <= _3706;
+            _3824 <= _3709;
         13:
-            _3821 <= _3712;
+            _3824 <= _3715;
         14:
-            _3821 <= _3718;
+            _3824 <= _3721;
         15:
-            _3821 <= _3724;
+            _3824 <= _3727;
         16:
-            _3821 <= _3730;
+            _3824 <= _3733;
         17:
-            _3821 <= _3736;
+            _3824 <= _3739;
         18:
-            _3821 <= _3742;
+            _3824 <= _3745;
         19:
-            _3821 <= _3748;
+            _3824 <= _3751;
         20:
-            _3821 <= _3754;
+            _3824 <= _3757;
         21:
-            _3821 <= _3760;
+            _3824 <= _3763;
         22:
-            _3821 <= _3766;
+            _3824 <= _3769;
         23:
-            _3821 <= _3772;
+            _3824 <= _3775;
         24:
-            _3821 <= _3778;
+            _3824 <= _3781;
         25:
-            _3821 <= _3784;
+            _3824 <= _3787;
         26:
-            _3821 <= _3790;
+            _3824 <= _3793;
         27:
-            _3821 <= _3796;
+            _3824 <= _3799;
         28:
-            _3821 <= _3802;
+            _3824 <= _3805;
         29:
-            _3821 <= _3808;
+            _3824 <= _3811;
         30:
-            _3821 <= _3814;
+            _3824 <= _3817;
         default:
-            _3821 <= _3820;
+            _3824 <= _3823;
         endcase
     end
-    assign _3615 = ~ _361;
-    assign _3616 = _350 & _3615;
-    assign _3822 = _3616 ? _210 : _3821;
+    assign _3618 = ~ _361;
+    assign _3619 = _350 & _3618;
+    assign _3825 = _3619 ? _210 : _3824;
     assign _316 = _1417;
     assign _2303 = ~ _316;
     assign _2301 = ~ _361;
     assign _2302 = _350 & _2301;
     assign _2304 = _2302 ? _2303 : _724;
-    assign _3824 = _2304 ? _1347 : _3822;
+    assign _3827 = _2304 ? _1347 : _3825;
     assign _1769 = g_byte_0[7:1];
     assign _1770 = { _1767,
                      _1769 };
@@ -9277,48 +9283,48 @@ module spex_core (
     assign _1768 = { _1761,
                      _1767 };
     assign _1771 = _319 ? _1770 : _1768;
-    assign _4553 = _1697 ? _1771 : _4552;
-    assign _4554 = _1688 ? _4553 : _4552;
-    assign _4555 = _1673 ? _4554 : _4552;
-    assign _4556 = _2082 ? _4552 : _4555;
-    assign _4549 = g_data_left_0 ? _3825 : g_byte_0;
-    assign _4550 = _1672 ? g_byte_0 : _4549;
-    assign _4551 = _1729 ? _4550 : g_byte_0;
-    assign _4552 = _1721 ? _4551 : g_byte_0;
-    assign _4557 = _1664 ? _4556 : _4552;
-    assign _317 = _4557;
+    assign _4559 = _1697 ? _1771 : _4558;
+    assign _4560 = _1688 ? _4559 : _4558;
+    assign _4561 = _1673 ? _4560 : _4558;
+    assign _4562 = _2082 ? _4558 : _4561;
+    assign _4555 = g_data_left_0 ? _3828 : g_byte_0;
+    assign _4556 = _1672 ? g_byte_0 : _4555;
+    assign _4557 = _1729 ? _4556 : g_byte_0;
+    assign _4558 = _1721 ? _4557 : g_byte_0;
+    assign _4563 = _1664 ? _4562 : _4558;
+    assign _317 = _4563;
     always @(posedge _390) begin
         if (_388)
             g_byte_0 <= _1349;
         else
             g_byte_0 <= _317;
     end
-    assign _3825 = _2299 ? _3824 : g_byte_0;
-    assign _3826 = _3825[0:0];
-    assign _3834 = { _3826,
-                     _3827,
-                     _3828,
-                     _3829,
+    assign _3828 = _2299 ? _3827 : g_byte_0;
+    assign _3829 = _3828[0:0];
+    assign _3837 = { _3829,
                      _3830,
                      _3831,
                      _3832,
-                     _3833 };
+                     _3833,
+                     _3834,
+                     _3835,
+                     _3836 };
     assign _319 = host_lane0_lsb_first;
-    assign _3835 = _319 ? _3825 : _3834;
-    assign _3836 = _3835[0:0];
+    assign _3838 = _319 ? _3828 : _3837;
+    assign _3839 = _3838[0:0];
+    assign _4571 = g_bitpos_0 + _2083;
+    assign _4572 = _1697 ? _4571 : _4569;
+    assign _4573 = _1688 ? _4572 : _4569;
+    assign _4574 = _1673 ? _4573 : _4569;
+    assign _4575 = _2082 ? _4569 : _4574;
     assign _4565 = g_bitpos_0 + _2083;
-    assign _4566 = _1697 ? _4565 : _4563;
-    assign _4567 = _1688 ? _4566 : _4563;
-    assign _4568 = _1673 ? _4567 : _4563;
-    assign _4569 = _2082 ? _4563 : _4568;
-    assign _4559 = g_bitpos_0 + _2083;
-    assign _4560 = g_data_left_0 ? _4559 : g_bitpos_0;
-    assign _4561 = _1672 ? g_bitpos_0 : _4560;
-    assign _4562 = _1729 ? _4561 : g_bitpos_0;
-    assign _4563 = _1721 ? _4562 : g_bitpos_0;
-    assign _4570 = _1664 ? _4569 : _4563;
-    assign _4572 = _2051 ? _1200 : _4570;
-    assign _320 = _4572;
+    assign _4566 = g_data_left_0 ? _4565 : g_bitpos_0;
+    assign _4567 = _1672 ? g_bitpos_0 : _4566;
+    assign _4568 = _1729 ? _4567 : g_bitpos_0;
+    assign _4569 = _1721 ? _4568 : g_bitpos_0;
+    assign _4576 = _1664 ? _4575 : _4569;
+    assign _4578 = _2051 ? _1200 : _4576;
+    assign _320 = _4578;
     always @(posedge _390) begin
         if (_388)
             g_bitpos_0 <= _1200;
@@ -9328,62 +9334,62 @@ module spex_core (
     always @* begin
         case (g_bitpos_0)
         0:
-            _3844 <= _3836;
+            _3847 <= _3839;
         1:
-            _3844 <= _3837;
+            _3847 <= _3840;
         2:
-            _3844 <= _3838;
+            _3847 <= _3841;
         3:
-            _3844 <= _3839;
+            _3847 <= _3842;
         4:
-            _3844 <= _3840;
+            _3847 <= _3843;
         5:
-            _3844 <= _3841;
+            _3847 <= _3844;
         6:
-            _3844 <= _3842;
+            _3847 <= _3845;
         default:
-            _3844 <= _3843;
+            _3847 <= _3846;
         endcase
     end
     assign _322 = host_lane0_crc_inv;
     assign _324 = host_lane0_init;
-    assign _4625 = g_crc_0[30:0];
-    assign _4627 = { _4625,
+    assign _4631 = g_crc_0[30:0];
+    assign _4633 = { _4631,
                      _1192 };
-    assign _4618 = g_crc_0[31:31];
-    assign _4619 = _1767 ^ _4618;
-    assign _4621 = _4619 ? _333 : _2523;
-    assign _4615 = g_crc_0[30:0];
-    assign _4617 = { _4615,
+    assign _4624 = g_crc_0[31:31];
+    assign _4625 = _1767 ^ _4624;
+    assign _4627 = _4625 ? _333 : _2526;
+    assign _4621 = g_crc_0[30:0];
+    assign _4623 = { _4621,
                      _1192 };
-    assign _4622 = _4617 ^ _4621;
+    assign _4628 = _4623 ^ _4627;
     assign _326 = host_lane0_len_pos;
-    assign _4611 = g_cnt_0[5:0];
-    assign _4612 = _4611 < _326;
-    assign _4613 = ~ _4612;
-    assign _4606 = g_cnt_0[15:6];
-    assign _4608 = _4606 == _1204;
-    assign _4609 = ~ _4608;
+    assign _4617 = g_cnt_0[5:0];
+    assign _4618 = _4617 < _326;
+    assign _4619 = ~ _4618;
+    assign _4612 = g_cnt_0[15:6];
+    assign _4614 = _4612 == _1204;
+    assign _4615 = ~ _4614;
     assign _328 = host_lane0_crc_resid;
-    assign _4605 = ~ _328;
-    assign _4610 = _4605 | _4609;
-    assign _4614 = _4610 | _4613;
-    assign _4623 = _4614 ? _4622 : _4604;
-    assign _4624 = _1688 ? _4623 : _4604;
+    assign _4611 = ~ _328;
+    assign _4616 = _4611 | _4615;
+    assign _4620 = _4616 | _4619;
+    assign _4629 = _4620 ? _4628 : _4610;
+    assign _4630 = _1688 ? _4629 : _4610;
     assign _330 = host_lane0_crc_width;
-    assign _4582 = g_left_0 - _3491;
-    assign _4583 = _3544 ? _4582 : _4580;
-    assign _4584 = _1673 ? _4583 : _4580;
-    assign _4585 = _2082 ? _4580 : _4584;
-    assign _4576 = g_left_0 - _3491;
-    assign _4577 = g_data_left_0 ? g_left_0 : _4576;
-    assign _4578 = _1672 ? g_left_0 : _4577;
-    assign _4579 = _1729 ? _4578 : g_left_0;
-    assign _4580 = _1721 ? _4579 : g_left_0;
-    assign _4586 = _1664 ? _4585 : _4580;
-    assign _4587 = _4574 ? _330 : _4586;
-    assign _4589 = _2051 ? _1323 : _4587;
-    assign _331 = _4589;
+    assign _4588 = g_left_0 - _3494;
+    assign _4589 = _3547 ? _4588 : _4586;
+    assign _4590 = _1673 ? _4589 : _4586;
+    assign _4591 = _2082 ? _4586 : _4590;
+    assign _4582 = g_left_0 - _3494;
+    assign _4583 = g_data_left_0 ? g_left_0 : _4582;
+    assign _4584 = _1672 ? g_left_0 : _4583;
+    assign _4585 = _1729 ? _4584 : g_left_0;
+    assign _4586 = _1721 ? _4585 : g_left_0;
+    assign _4592 = _1664 ? _4591 : _4586;
+    assign _4593 = _4580 ? _330 : _4592;
+    assign _4595 = _2051 ? _1323 : _4593;
+    assign _331 = _4595;
     always @(posedge _390) begin
         if (_388)
             g_left_0 <= _1323;
@@ -9392,48 +9398,48 @@ module spex_core (
     end
     assign _1727 = g_left_0 == _1323;
     assign _1728 = ~ _1727;
-    assign _3542 = ~ g_data_left_0;
-    assign _3541 = _1664 & _1673;
-    assign _3543 = _3541 & _3542;
-    assign _3544 = _3543 & _1728;
-    assign _4628 = _3544 ? _4627 : _4624;
+    assign _3545 = ~ g_data_left_0;
+    assign _3544 = _1664 & _1673;
+    assign _3546 = _3544 & _3545;
+    assign _3547 = _3546 & _1728;
+    assign _4634 = _3547 ? _4633 : _4630;
     assign _1673 = ~ _1672;
-    assign _4629 = _1673 ? _4628 : _4604;
-    assign _4630 = _2082 ? _4604 : _4629;
+    assign _4635 = _1673 ? _4634 : _4610;
+    assign _4636 = _2082 ? _4610 : _4635;
     assign _333 = host_lane0_poly;
-    assign _4596 = g_crc_0[31:31];
-    assign _4597 = _3846 ^ _4596;
-    assign _4599 = _4597 ? _333 : _2523;
-    assign _4593 = g_crc_0[30:0];
-    assign _4595 = { _4593,
+    assign _4602 = g_crc_0[31:31];
+    assign _4603 = _3849 ^ _4602;
+    assign _4605 = _4603 ? _333 : _2526;
+    assign _4599 = g_crc_0[30:0];
+    assign _4601 = { _4599,
                      _1192 };
-    assign _4600 = _4595 ^ _4599;
-    assign _4590 = g_crc_0[30:0];
-    assign _4592 = { _4590,
+    assign _4606 = _4601 ^ _4605;
+    assign _4596 = g_crc_0[30:0];
+    assign _4598 = { _4596,
                      _1192 };
-    assign _4601 = g_data_left_0 ? _4600 : _4592;
-    assign _4602 = _1672 ? g_crc_0 : _4601;
-    assign _4603 = _1729 ? _4602 : g_crc_0;
-    assign _4604 = _1721 ? _4603 : g_crc_0;
-    assign _4631 = _1664 ? _4630 : _4604;
-    assign _4632 = _2051 ? _324 : _4631;
-    assign _4634 = _2049 ? _2523 : _4632;
-    assign _334 = _4634;
+    assign _4607 = g_data_left_0 ? _4606 : _4598;
+    assign _4608 = _1672 ? g_crc_0 : _4607;
+    assign _4609 = _1729 ? _4608 : g_crc_0;
+    assign _4610 = _1721 ? _4609 : g_crc_0;
+    assign _4637 = _1664 ? _4636 : _4610;
+    assign _4638 = _2051 ? _324 : _4637;
+    assign _4640 = _2049 ? _2526 : _4638;
+    assign _334 = _4640;
     always @(posedge _390) begin
         if (_388)
-            g_crc_0 <= _2523;
+            g_crc_0 <= _2526;
         else
             g_crc_0 <= _334;
     end
-    assign _3548 = g_crc_0[31:31];
-    assign _3549 = _3548 ^ _322;
-    assign _3845 = g_data_left_0 ? _3844 : _3549;
-    assign _3846 = _1672 ? _2079 : _3845;
-    assign _4635 = _1729 ? _3846 : g_last_0;
-    assign _4636 = _1721 ? _4635 : g_last_0;
-    assign _4638 = _1664 ? _4637 : _4636;
-    assign _4640 = _2051 ? _2332 : _4638;
-    assign _335 = _4640;
+    assign _3551 = g_crc_0[31:31];
+    assign _3552 = _3551 ^ _322;
+    assign _3848 = g_data_left_0 ? _3847 : _3552;
+    assign _3849 = _1672 ? _2079 : _3848;
+    assign _4641 = _1729 ? _3849 : g_last_0;
+    assign _4642 = _1721 ? _4641 : g_last_0;
+    assign _4644 = _1664 ? _4643 : _4642;
+    assign _4646 = _2051 ? _2332 : _4644;
+    assign _335 = _4646;
     always @(posedge _390) begin
         if (_388)
             g_last_0 <= vdd;
@@ -9443,11 +9449,11 @@ module spex_core (
     assign _2078 = ~ g_last_0;
     assign _2075 = _340 == _1340;
     assign _2079 = _2075 ? _2078 : gnd;
-    assign _4642 = _355 == _1340;
-    assign _4643 = _4642 ? _1586 : g_prev_0;
-    assign _4644 = _1664 ? _4643 : g_prev_0;
-    assign _4646 = _2051 ? _2332 : _4644;
-    assign _336 = _4646;
+    assign _4648 = _355 == _1340;
+    assign _4649 = _4648 ? _1586 : g_prev_0;
+    assign _4650 = _1664 ? _4649 : g_prev_0;
+    assign _4652 = _2051 ? _2332 : _4650;
+    assign _336 = _4652;
     always @(posedge _390) begin
         if (_388)
             g_prev_0 <= vdd;
@@ -9460,15 +9466,15 @@ module spex_core (
     assign _2080 = _1767 == _2079;
     assign _2081 = ~ _2080;
     assign _2082 = _1672 & _2081;
-    assign _4657 = _2082 ? _4652 : _4656;
-    assign _4648 = g_cnt_0 + _5076;
-    assign _4649 = g_data_left_0 ? _4648 : g_cnt_0;
-    assign _4650 = _1672 ? g_cnt_0 : _4649;
-    assign _4651 = _1729 ? _4650 : g_cnt_0;
-    assign _4652 = _1721 ? _4651 : g_cnt_0;
-    assign _4658 = _1664 ? _4657 : _4652;
-    assign _4660 = _2051 ? _1299 : _4658;
-    assign _337 = _4660;
+    assign _4663 = _2082 ? _4658 : _4662;
+    assign _4654 = g_cnt_0 + _5082;
+    assign _4655 = g_data_left_0 ? _4654 : g_cnt_0;
+    assign _4656 = _1672 ? g_cnt_0 : _4655;
+    assign _4657 = _1729 ? _4656 : g_cnt_0;
+    assign _4658 = _1721 ? _4657 : g_cnt_0;
+    assign _4664 = _1664 ? _4663 : _4658;
+    assign _4666 = _2051 ? _1299 : _4664;
+    assign _337 = _4666;
     always @(posedge _390) begin
         if (_388)
             g_cnt_0 <= _1299;
@@ -9478,11 +9484,11 @@ module spex_core (
     assign g_data_left_0 = g_cnt_0 < _1686;
     assign _1722 = _1672 | g_data_left_0;
     assign _1729 = _1722 | _1728;
-    assign _4677 = _1729 ? _4676 : g_run_0;
-    assign _4678 = _1721 ? _4677 : g_run_0;
-    assign _4696 = _1664 ? _4695 : _4678;
-    assign _4698 = _2051 ? _1200 : _4696;
-    assign _338 = _4698;
+    assign _4683 = _1729 ? _4682 : g_run_0;
+    assign _4684 = _1721 ? _4683 : g_run_0;
+    assign _4702 = _1664 ? _4701 : _4684;
+    assign _4704 = _2051 ? _1200 : _4702;
+    assign _338 = _4704;
     always @(posedge _390) begin
         if (_388)
             g_run_0 <= _1200;
@@ -9491,7 +9497,7 @@ module spex_core (
     end
     assign _1671 = g_run_0 == _195;
     assign _340 = host_lane0_stuff;
-    assign _1666 = _340 == _3116;
+    assign _1666 = _340 == _3119;
     assign _1667 = ~ _1666;
     assign _1672 = _1667 & _1671;
     assign _2295 = ~ _1672;
@@ -9565,40 +9571,40 @@ module spex_core (
     assign _1721 = _1713 & _1720;
     assign _2300 = _1721 & _2299;
     assign _2306 = _2300 & _2305;
-    assign _4699 = ~ _361;
-    assign _4700 = _350 & _4699;
-    assign _4701 = _4700 & _2306;
-    assign _4705 = _4701 ? _1192 : _4703;
-    assign _4403 = _362 == _2083;
-    assign _4707 = _4403 ? _1192 : _4705;
-    assign _4420 = _362 == _2071;
-    assign _4418 = _362 == _2070;
-    assign _4421 = _4418 | _4420;
-    assign _4422 = _4421 | _397;
-    assign _4709 = _4422 ? _1192 : _4707;
-    assign _347 = _4709;
+    assign _4705 = ~ _361;
+    assign _4706 = _350 & _4705;
+    assign _4707 = _4706 & _2306;
+    assign _4711 = _4707 ? _1192 : _4709;
+    assign _4407 = _362 == _2083;
+    assign _4713 = _4407 ? _1192 : _4711;
+    assign _4426 = _362 == _2071;
+    assign _4424 = _362 == _2070;
+    assign _4427 = _4424 | _4426;
+    assign _4428 = _4427 | _397;
+    assign _4715 = _4428 ? _1192 : _4713;
+    assign _347 = _4715;
     always @(posedge _390) begin
         if (_388)
             _1417 <= _1192;
         else
             _1417 <= _347;
     end
-    assign _4711 = _1417 | _4710;
-    assign _348 = _4711;
+    assign _4717 = _1417 | _4716;
+    assign _348 = _4717;
     assign _1707 = ~ _361;
     assign _350 = host_pkt0_en;
     assign _1708 = _350 & _1707;
     assign _1709 = _1410 & _1708;
     assign _1710 = _1709 & _348;
-    assign _3874 = _1410 & _1593;
-    assign _738 = g_mode_0 == _2492;
-    assign _3873 = _1412 | _738;
-    assign _3875 = _3873 | _3874;
-    assign _3876 = _3875 | _1710;
-    assign _3878 = _3876 & _3877;
-    assign _4721 = _3878 ? _4720 : _1602;
-    assign _4723 = _2051 ? _1299 : _4721;
-    assign _351 = _4723;
+    assign _3877 = _1410 & _1593;
+    assign _738 = g_mode_0 == _2495;
+    assign _3876 = _1412 | _738;
+    assign _3878 = _3876 | _3877;
+    assign _3879 = _3878 | _1710;
+    assign _3881 = _3879 & _3880;
+    assign _4727 = _3881 ? _4726 : _1602;
+    assign _4729 = _2051 ? _1299 : _4727;
+    assign _351 = _4729;
     always @(posedge _390) begin
         if (_388)
             _1602 <= _1299;
@@ -9678,57 +9684,57 @@ module spex_core (
     assign _2060 = _2056 & _2059;
     assign _2061 = _2060 & _1663;
     assign _2066 = _2061 & _2065;
-    assign _4737 = _2066 ? _3116 : _4735;
-    assign _4789 = _1664 ? _4788 : _4737;
+    assign _4743 = _2066 ? _3119 : _4741;
+    assign _4795 = _1664 ? _4794 : _4743;
     assign _1705 = _362 == _2070;
-    assign _4791 = _1705 ? _3116 : _4789;
-    assign _4574 = _362 == _2381;
-    assign _4798 = _4574 ? _4797 : _4791;
+    assign _4797 = _1705 ? _3119 : _4795;
+    assign _4580 = _362 == _2381;
+    assign _4804 = _4580 ? _4803 : _4797;
     assign _2051 = _362 == _2083;
-    assign _4805 = _2051 ? _4804 : _4798;
-    assign _3166 = _837[90:88];
-    assign _3165 = _831[90:88];
-    assign _3164 = _825[90:88];
-    assign _3163 = _428[90:88];
+    assign _4811 = _2051 ? _4810 : _4804;
+    assign _3169 = _837[90:88];
+    assign _3168 = _831[90:88];
+    assign _3167 = _825[90:88];
+    assign _3166 = _428[90:88];
     always @* begin
         case (f_winner)
         0:
-            _3167 <= _3163;
+            _3170 <= _3166;
         1:
-            _3167 <= _3164;
+            _3170 <= _3167;
         2:
-            _3167 <= _3165;
+            _3170 <= _3168;
         default:
-            _3167 <= _3166;
+            _3170 <= _3169;
         endcase
     end
-    assign _3159 = _837[87:87];
-    assign _3158 = _831[87:87];
-    assign _3157 = _825[87:87];
-    assign _3156 = _428[87:87];
+    assign _3162 = _837[87:87];
+    assign _3161 = _831[87:87];
+    assign _3160 = _825[87:87];
+    assign _3159 = _428[87:87];
     always @* begin
         case (f_winner)
         0:
-            _3160 <= _3156;
+            _3163 <= _3159;
         1:
-            _3160 <= _3157;
+            _3163 <= _3160;
         2:
-            _3160 <= _3158;
+            _3163 <= _3161;
         default:
-            _3160 <= _3159;
+            _3163 <= _3162;
         endcase
     end
-    assign _4724 = ~ _3160;
-    assign _4725 = _1316 & _4724;
-    assign _4727 = _4725 ? _3167 : _1200;
-    assign _362 = _4727;
+    assign _4730 = ~ _3163;
+    assign _4731 = _1316 & _4730;
+    assign _4733 = _4731 ? _3170 : _1200;
+    assign _362 = _4733;
     assign _2048 = _362 == _2071;
     assign _2049 = _2048 | _397;
-    assign _4807 = _2049 ? _3116 : _4805;
-    assign _363 = _4807;
+    assign _4813 = _2049 ? _3119 : _4811;
+    assign _363 = _4813;
     always @(posedge _390) begin
         if (_388)
-            g_mode_0 <= _3116;
+            g_mode_0 <= _3119;
         else
             g_mode_0 <= _363;
     end
@@ -9741,23 +9747,23 @@ module spex_core (
     assign _1703 = _1697 & _1702;
     assign _1747 = _1703 | _1746;
     assign _2138 = _1747 & _2137;
-    assign _3598 = _2138 | _2177;
+    assign _3601 = _2138 | _2177;
     assign _365 = host_rx_to_tx;
-    assign _3599 = _365 & _3598;
-    assign _366 = _3599;
-    assign _3625 = _366 | _3624;
-    assign _3627 = _3625 & _3626;
-    assign _4808 = _3627 ^ _4545;
-    assign _4814 = _4808 ? _4813 : _367;
+    assign _3602 = _365 & _3601;
+    assign _366 = _3602;
+    assign _3628 = _366 | _3627;
+    assign _3630 = _3628 & _3629;
+    assign _4814 = _3630 ^ _4551;
+    assign _4820 = _4814 ? _4819 : _367;
     always @(posedge _390) begin
         if (_388)
-            _4817 <= _1323;
+            _4823 <= _1323;
         else
-            _4817 <= _4814;
+            _4823 <= _4820;
     end
-    assign _367 = _4817;
+    assign _367 = _4823;
     assign _724 = _367 == _1323;
-    assign _4819 = _724 ? _1347 : _3821;
+    assign _4825 = _724 ? _1347 : _3824;
     assign _2287 = _820[28:27];
     assign _2285 = _837[95:94];
     assign _2284 = _831[95:94];
@@ -9779,17 +9785,17 @@ module spex_core (
     always @* begin
         case (_2288)
         0:
-            _4831 <= _717;
+            _4837 <= _717;
         1:
-            _4831 <= _4819;
+            _4837 <= _4825;
         2:
-            _4831 <= _4828;
+            _4837 <= _4834;
         default:
-            _4831 <= _4830;
+            _4837 <= _4836;
         endcase
     end
-    assign _4832 = _2213 ? _4831 : _717;
-    assign _368 = _4832;
+    assign _4838 = _2213 ? _4837 : _717;
+    assign _368 = _4838;
     always @(posedge _390) begin
         if (_388)
             _717 <= _1349;
@@ -9797,43 +9803,43 @@ module spex_core (
             _717 <= _368;
     end
     assign _718 = _717[0:0];
-    assign _4843 = 8'b00001000;
-    assign _4842 = 8'b00000111;
-    assign _4841 = _712 - _2163;
-    assign _4838 = _820[30:29];
+    assign _4849 = 8'b00001000;
+    assign _4848 = 8'b00000111;
+    assign _4847 = _712 - _2163;
+    assign _4844 = _820[30:29];
     assign _837 = _427[511:400];
-    assign _4836 = _837[99:98];
+    assign _4842 = _837[99:98];
     assign _831 = _427[399:288];
-    assign _4835 = _831[99:98];
-    assign _4834 = _825[99:98];
-    assign _4833 = _428[99:98];
+    assign _4841 = _831[99:98];
+    assign _4840 = _825[99:98];
+    assign _4839 = _428[99:98];
     always @* begin
         case (f_winner)
         0:
-            _4837 <= _4833;
+            _4843 <= _4839;
         1:
-            _4837 <= _4834;
+            _4843 <= _4840;
         2:
-            _4837 <= _4835;
+            _4843 <= _4841;
         default:
-            _4837 <= _4836;
+            _4843 <= _4842;
         endcase
     end
-    assign _4839 = _2212 ? _4838 : _4837;
+    assign _4845 = _2212 ? _4844 : _4843;
     always @* begin
-        case (_4839)
+        case (_4845)
         0:
-            _4844 <= _712;
+            _4850 <= _712;
         1:
-            _4844 <= _4841;
+            _4850 <= _4847;
         2:
-            _4844 <= _4842;
+            _4850 <= _4848;
         default:
-            _4844 <= _4843;
+            _4850 <= _4849;
         endcase
     end
-    assign _4845 = _2213 ? _4844 : _712;
-    assign _369 = _4845;
+    assign _4851 = _2213 ? _4850 : _712;
+    assign _369 = _4851;
     always @(posedge _390) begin
         if (_388)
             _712 <= _1349;
@@ -9896,22 +9902,22 @@ module spex_core (
     assign _924 = _825[41:26];
     assign _926 = _924 == _1299;
     assign _672 = _668 + _2083;
-    assign _4860 = _668 + _2083;
-    assign _4856 = _668 == _2375;
-    assign _4857 = ~ _4856;
-    assign _4854 = _448[0:0];
-    assign _4858 = _4854 & _4857;
-    assign _4861 = _4858 ? _4860 : _668;
-    assign _4851 = _448[0:0];
-    assign _4852 = ~ _4851;
-    assign _4850 = f_chg_now[0:0];
-    assign _4853 = _4850 & _4852;
-    assign _4863 = _4853 ? _2083 : _4861;
-    assign _4847 = _412 == _1341;
-    assign _4849 = _4847 ? _1200 : _668;
-    assign _4846 = _412 == _1340;
-    assign _4864 = _4846 ? _4863 : _4849;
-    assign _370 = _4864;
+    assign _4866 = _668 + _2083;
+    assign _4862 = _668 == _2375;
+    assign _4863 = ~ _4862;
+    assign _4860 = _448[0:0];
+    assign _4864 = _4860 & _4863;
+    assign _4867 = _4864 ? _4866 : _668;
+    assign _4857 = _448[0:0];
+    assign _4858 = ~ _4857;
+    assign _4856 = f_chg_now[0:0];
+    assign _4859 = _4856 & _4858;
+    assign _4869 = _4859 ? _2083 : _4867;
+    assign _4853 = _412 == _1341;
+    assign _4855 = _4853 ? _1200 : _668;
+    assign _4852 = _412 == _1340;
+    assign _4870 = _4852 ? _4869 : _4855;
+    assign _370 = _4870;
     always @(posedge _390) begin
         if (_388)
             _668 <= _1200;
@@ -9931,22 +9937,22 @@ module spex_core (
     assign _908 = _878[0:0];
     assign _910 = _908 ? _676 : _1200;
     assign _651 = _647 + _2083;
-    assign _4879 = _647 + _2083;
-    assign _4875 = _647 == _2375;
-    assign _4876 = ~ _4875;
-    assign _4873 = _448[1:1];
-    assign _4877 = _4873 & _4876;
-    assign _4880 = _4877 ? _4879 : _647;
-    assign _4870 = _448[1:1];
-    assign _4871 = ~ _4870;
-    assign _4869 = f_chg_now[1:1];
-    assign _4872 = _4869 & _4871;
-    assign _4882 = _4872 ? _2083 : _4880;
-    assign _4866 = _412 == _1341;
-    assign _4868 = _4866 ? _1200 : _647;
-    assign _4865 = _412 == _1340;
-    assign _4883 = _4865 ? _4882 : _4868;
-    assign _371 = _4883;
+    assign _4885 = _647 + _2083;
+    assign _4881 = _647 == _2375;
+    assign _4882 = ~ _4881;
+    assign _4879 = _448[1:1];
+    assign _4883 = _4879 & _4882;
+    assign _4886 = _4883 ? _4885 : _647;
+    assign _4876 = _448[1:1];
+    assign _4877 = ~ _4876;
+    assign _4875 = f_chg_now[1:1];
+    assign _4878 = _4875 & _4877;
+    assign _4888 = _4878 ? _2083 : _4886;
+    assign _4872 = _412 == _1341;
+    assign _4874 = _4872 ? _1200 : _647;
+    assign _4871 = _412 == _1340;
+    assign _4889 = _4871 ? _4888 : _4874;
+    assign _371 = _4889;
     always @(posedge _390) begin
         if (_388)
             _647 <= _1200;
@@ -9968,22 +9974,22 @@ module spex_core (
     assign _911 = _907 < _910;
     assign _912 = _911 ? _910 : _907;
     assign _628 = _624 + _2083;
-    assign _4898 = _624 + _2083;
-    assign _4894 = _624 == _2375;
-    assign _4895 = ~ _4894;
-    assign _4892 = _448[2:2];
-    assign _4896 = _4892 & _4895;
-    assign _4899 = _4896 ? _4898 : _624;
-    assign _4889 = _448[2:2];
-    assign _4890 = ~ _4889;
-    assign _4888 = f_chg_now[2:2];
-    assign _4891 = _4888 & _4890;
-    assign _4901 = _4891 ? _2083 : _4899;
-    assign _4885 = _412 == _1341;
-    assign _4887 = _4885 ? _1200 : _624;
-    assign _4884 = _412 == _1340;
-    assign _4902 = _4884 ? _4901 : _4887;
-    assign _372 = _4902;
+    assign _4904 = _624 + _2083;
+    assign _4900 = _624 == _2375;
+    assign _4901 = ~ _4900;
+    assign _4898 = _448[2:2];
+    assign _4902 = _4898 & _4901;
+    assign _4905 = _4902 ? _4904 : _624;
+    assign _4895 = _448[2:2];
+    assign _4896 = ~ _4895;
+    assign _4894 = f_chg_now[2:2];
+    assign _4897 = _4894 & _4896;
+    assign _4907 = _4897 ? _2083 : _4905;
+    assign _4891 = _412 == _1341;
+    assign _4893 = _4891 ? _1200 : _624;
+    assign _4890 = _412 == _1340;
+    assign _4908 = _4890 ? _4907 : _4893;
+    assign _372 = _4908;
     always @(posedge _390) begin
         if (_388)
             _624 <= _1200;
@@ -10003,22 +10009,22 @@ module spex_core (
     assign _900 = _878[2:2];
     assign _902 = _900 ? _632 : _1200;
     assign _607 = _603 + _2083;
-    assign _4917 = _603 + _2083;
-    assign _4913 = _603 == _2375;
-    assign _4914 = ~ _4913;
-    assign _4911 = _448[3:3];
-    assign _4915 = _4911 & _4914;
-    assign _4918 = _4915 ? _4917 : _603;
-    assign _4908 = _448[3:3];
-    assign _4909 = ~ _4908;
-    assign _4907 = f_chg_now[3:3];
-    assign _4910 = _4907 & _4909;
-    assign _4920 = _4910 ? _2083 : _4918;
-    assign _4904 = _412 == _1341;
-    assign _4906 = _4904 ? _1200 : _603;
-    assign _4903 = _412 == _1340;
-    assign _4921 = _4903 ? _4920 : _4906;
-    assign _373 = _4921;
+    assign _4923 = _603 + _2083;
+    assign _4919 = _603 == _2375;
+    assign _4920 = ~ _4919;
+    assign _4917 = _448[3:3];
+    assign _4921 = _4917 & _4920;
+    assign _4924 = _4921 ? _4923 : _603;
+    assign _4914 = _448[3:3];
+    assign _4915 = ~ _4914;
+    assign _4913 = f_chg_now[3:3];
+    assign _4916 = _4913 & _4915;
+    assign _4926 = _4916 ? _2083 : _4924;
+    assign _4910 = _412 == _1341;
+    assign _4912 = _4910 ? _1200 : _603;
+    assign _4909 = _412 == _1340;
+    assign _4927 = _4909 ? _4926 : _4912;
+    assign _373 = _4927;
     always @(posedge _390) begin
         if (_388)
             _603 <= _1200;
@@ -10042,22 +10048,22 @@ module spex_core (
     assign _913 = _904 < _912;
     assign _914 = _913 ? _912 : _904;
     assign _582 = _578 + _2083;
-    assign _4936 = _578 + _2083;
-    assign _4932 = _578 == _2375;
-    assign _4933 = ~ _4932;
-    assign _4930 = _448[4:4];
-    assign _4934 = _4930 & _4933;
-    assign _4937 = _4934 ? _4936 : _578;
-    assign _4927 = _448[4:4];
-    assign _4928 = ~ _4927;
-    assign _4926 = f_chg_now[4:4];
-    assign _4929 = _4926 & _4928;
-    assign _4939 = _4929 ? _2083 : _4937;
-    assign _4923 = _412 == _1341;
-    assign _4925 = _4923 ? _1200 : _578;
-    assign _4922 = _412 == _1340;
-    assign _4940 = _4922 ? _4939 : _4925;
-    assign _374 = _4940;
+    assign _4942 = _578 + _2083;
+    assign _4938 = _578 == _2375;
+    assign _4939 = ~ _4938;
+    assign _4936 = _448[4:4];
+    assign _4940 = _4936 & _4939;
+    assign _4943 = _4940 ? _4942 : _578;
+    assign _4933 = _448[4:4];
+    assign _4934 = ~ _4933;
+    assign _4932 = f_chg_now[4:4];
+    assign _4935 = _4932 & _4934;
+    assign _4945 = _4935 ? _2083 : _4943;
+    assign _4929 = _412 == _1341;
+    assign _4931 = _4929 ? _1200 : _578;
+    assign _4928 = _412 == _1340;
+    assign _4946 = _4928 ? _4945 : _4931;
+    assign _374 = _4946;
     always @(posedge _390) begin
         if (_388)
             _578 <= _1200;
@@ -10077,22 +10083,22 @@ module spex_core (
     assign _890 = _878[4:4];
     assign _892 = _890 ? _586 : _1200;
     assign _561 = _557 + _2083;
-    assign _4955 = _557 + _2083;
-    assign _4951 = _557 == _2375;
-    assign _4952 = ~ _4951;
-    assign _4949 = _448[5:5];
-    assign _4953 = _4949 & _4952;
-    assign _4956 = _4953 ? _4955 : _557;
-    assign _4946 = _448[5:5];
-    assign _4947 = ~ _4946;
-    assign _4945 = f_chg_now[5:5];
-    assign _4948 = _4945 & _4947;
-    assign _4958 = _4948 ? _2083 : _4956;
-    assign _4942 = _412 == _1341;
-    assign _4944 = _4942 ? _1200 : _557;
-    assign _4941 = _412 == _1340;
-    assign _4959 = _4941 ? _4958 : _4944;
-    assign _375 = _4959;
+    assign _4961 = _557 + _2083;
+    assign _4957 = _557 == _2375;
+    assign _4958 = ~ _4957;
+    assign _4955 = _448[5:5];
+    assign _4959 = _4955 & _4958;
+    assign _4962 = _4959 ? _4961 : _557;
+    assign _4952 = _448[5:5];
+    assign _4953 = ~ _4952;
+    assign _4951 = f_chg_now[5:5];
+    assign _4954 = _4951 & _4953;
+    assign _4964 = _4954 ? _2083 : _4962;
+    assign _4948 = _412 == _1341;
+    assign _4950 = _4948 ? _1200 : _557;
+    assign _4947 = _412 == _1340;
+    assign _4965 = _4947 ? _4964 : _4950;
+    assign _375 = _4965;
     always @(posedge _390) begin
         if (_388)
             _557 <= _1200;
@@ -10114,22 +10120,22 @@ module spex_core (
     assign _893 = _889 < _892;
     assign _894 = _893 ? _892 : _889;
     assign _538 = _534 + _2083;
-    assign _4974 = _534 + _2083;
-    assign _4970 = _534 == _2375;
-    assign _4971 = ~ _4970;
-    assign _4968 = _448[6:6];
-    assign _4972 = _4968 & _4971;
-    assign _4975 = _4972 ? _4974 : _534;
-    assign _4965 = _448[6:6];
-    assign _4966 = ~ _4965;
-    assign _4964 = f_chg_now[6:6];
-    assign _4967 = _4964 & _4966;
-    assign _4977 = _4967 ? _2083 : _4975;
-    assign _4961 = _412 == _1341;
-    assign _4963 = _4961 ? _1200 : _534;
-    assign _4960 = _412 == _1340;
-    assign _4978 = _4960 ? _4977 : _4963;
-    assign _376 = _4978;
+    assign _4980 = _534 + _2083;
+    assign _4976 = _534 == _2375;
+    assign _4977 = ~ _4976;
+    assign _4974 = _448[6:6];
+    assign _4978 = _4974 & _4977;
+    assign _4981 = _4978 ? _4980 : _534;
+    assign _4971 = _448[6:6];
+    assign _4972 = ~ _4971;
+    assign _4970 = f_chg_now[6:6];
+    assign _4973 = _4970 & _4972;
+    assign _4983 = _4973 ? _2083 : _4981;
+    assign _4967 = _412 == _1341;
+    assign _4969 = _4967 ? _1200 : _534;
+    assign _4966 = _412 == _1340;
+    assign _4984 = _4966 ? _4983 : _4969;
+    assign _376 = _4984;
     always @(posedge _390) begin
         if (_388)
             _534 <= _1200;
@@ -10149,22 +10155,22 @@ module spex_core (
     assign _882 = _878[6:6];
     assign _884 = _882 ? _542 : _1200;
     assign _517 = _513 + _2083;
-    assign _4993 = _513 + _2083;
-    assign _4989 = _513 == _2375;
-    assign _4990 = ~ _4989;
-    assign _4987 = _448[7:7];
-    assign _4991 = _4987 & _4990;
-    assign _4994 = _4991 ? _4993 : _513;
-    assign _4984 = _448[7:7];
-    assign _4985 = ~ _4984;
-    assign _4983 = f_chg_now[7:7];
-    assign _4986 = _4983 & _4985;
-    assign _4996 = _4986 ? _2083 : _4994;
-    assign _4980 = _412 == _1341;
-    assign _4982 = _4980 ? _1200 : _513;
-    assign _4979 = _412 == _1340;
-    assign _4997 = _4979 ? _4996 : _4982;
-    assign _377 = _4997;
+    assign _4999 = _513 + _2083;
+    assign _4995 = _513 == _2375;
+    assign _4996 = ~ _4995;
+    assign _4993 = _448[7:7];
+    assign _4997 = _4993 & _4996;
+    assign _5000 = _4997 ? _4999 : _513;
+    assign _4990 = _448[7:7];
+    assign _4991 = ~ _4990;
+    assign _4989 = f_chg_now[7:7];
+    assign _4992 = _4989 & _4991;
+    assign _5002 = _4992 ? _2083 : _5000;
+    assign _4986 = _412 == _1341;
+    assign _4988 = _4986 ? _1200 : _513;
+    assign _4985 = _412 == _1340;
+    assign _5003 = _4985 ? _5002 : _4988;
+    assign _377 = _5003;
     always @(posedge _390) begin
         if (_388)
             _513 <= _1200;
@@ -10192,11 +10198,11 @@ module spex_core (
     assign _916 = _915 ? _914 : _896;
     assign _917 = { _1243,
                     _916 };
-    assign _5000 = f_beat == _2083;
-    assign _5001 = _5000 ? _382 : _426;
-    assign _4998 = _412 == _1340;
-    assign _5002 = _4998 ? _5001 : _426;
-    assign _378 = _5002;
+    assign _5006 = f_beat == _2083;
+    assign _5007 = _5006 ? _382 : _426;
+    assign _5004 = _412 == _1340;
+    assign _5008 = _5004 ? _5007 : _426;
+    assign _378 = _5008;
     always @(posedge _390) begin
         if (_388)
             _426 <= _416;
@@ -10206,11 +10212,11 @@ module spex_core (
     assign _493 = f_beat == _2083;
     assign _494 = f_in_fetch & _493;
     assign _495 = _494 ? _382 : _426;
-    assign _5005 = f_beat == _2070;
-    assign _5006 = _5005 ? _382 : _423;
-    assign _5003 = _412 == _1340;
-    assign _5007 = _5003 ? _5006 : _423;
-    assign _379 = _5007;
+    assign _5011 = f_beat == _2070;
+    assign _5012 = _5011 ? _382 : _423;
+    assign _5009 = _412 == _1340;
+    assign _5013 = _5009 ? _5012 : _423;
+    assign _379 = _5013;
     always @(posedge _390) begin
         if (_388)
             _423 <= _416;
@@ -10220,11 +10226,11 @@ module spex_core (
     assign _489 = f_beat == _2070;
     assign _490 = f_in_fetch & _489;
     assign _491 = _490 ? _382 : _423;
-    assign _5010 = f_beat == _2381;
-    assign _5011 = _5010 ? _382 : _420;
-    assign _5008 = _412 == _1340;
-    assign _5012 = _5008 ? _5011 : _420;
-    assign _380 = _5012;
+    assign _5016 = f_beat == _2381;
+    assign _5017 = _5016 ? _382 : _420;
+    assign _5014 = _412 == _1340;
+    assign _5018 = _5014 ? _5017 : _420;
+    assign _380 = _5018;
     always @(posedge _390) begin
         if (_388)
             _420 <= _416;
@@ -10260,63 +10266,63 @@ module spex_core (
     assign _923 = ~ _922;
     assign _927 = _923 | _926;
     assign _936 = _927 & _935;
-    assign _5040 = _469 + _5076;
-    assign _5036 = _469 == _1189;
-    assign _5037 = ~ _5036;
-    assign _5038 = _5034 & _5037;
-    assign _5041 = _5038 ? _5040 : _469;
-    assign _5020 = _5019[2:2];
-    assign _5021 = _2213 & _5020;
-    assign _5043 = _5021 ? _1299 : _5041;
-    assign _5045 = _2418 ? _1299 : _5043;
-    assign _383 = _5045;
+    assign _5046 = _469 + _5082;
+    assign _5042 = _469 == _1189;
+    assign _5043 = ~ _5042;
+    assign _5044 = _5040 & _5043;
+    assign _5047 = _5044 ? _5046 : _469;
+    assign _5026 = _5025[2:2];
+    assign _5027 = _2213 & _5026;
+    assign _5049 = _5027 ? _1299 : _5047;
+    assign _5051 = _2421 ? _1299 : _5049;
+    assign _383 = _5051;
     always @(posedge _390) begin
         if (_388)
             _469 <= _1299;
         else
             _469 <= _383;
     end
-    assign _5057 = _466 + _5076;
-    assign _5053 = _466 == _1189;
-    assign _5054 = ~ _5053;
-    assign _5032 = 9'b111111111;
-    assign _5033 = _5025 == _5032;
-    assign _5030 = 6'b111111;
-    assign _5029 = _5025[5:0];
-    assign _5031 = _5029 == _5030;
-    assign _5024 = 9'b000000000;
-    assign _5046 = 9'b000000001;
-    assign _5047 = _5025 + _5046;
-    assign _5049 = _2418 ? _5024 : _5047;
-    assign _384 = _5049;
+    assign _5063 = _466 + _5082;
+    assign _5059 = _466 == _1189;
+    assign _5060 = ~ _5059;
+    assign _5038 = 9'b111111111;
+    assign _5039 = _5031 == _5038;
+    assign _5036 = 6'b111111;
+    assign _5035 = _5031[5:0];
+    assign _5037 = _5035 == _5036;
+    assign _5030 = 9'b000000000;
+    assign _5052 = 9'b000000001;
+    assign _5053 = _5031 + _5052;
+    assign _5055 = _2421 ? _5030 : _5053;
+    assign _384 = _5055;
     always @(posedge _390) begin
         if (_388)
-            _5025 <= _5024;
+            _5031 <= _5030;
         else
-            _5025 <= _384;
+            _5031 <= _384;
     end
-    assign _5026 = _5025[2:0];
-    assign _5028 = _5026 == _2375;
-    assign _5022 = _820[63:62];
+    assign _5032 = _5031[2:0];
+    assign _5034 = _5032 == _2375;
+    assign _5028 = _820[63:62];
     always @* begin
-        case (_5022)
+        case (_5028)
         0:
-            _5034 <= vdd;
+            _5040 <= vdd;
         1:
-            _5034 <= _5028;
+            _5040 <= _5034;
         2:
-            _5034 <= _5031;
+            _5040 <= _5037;
         default:
-            _5034 <= _5033;
+            _5040 <= _5039;
         endcase
     end
-    assign _5055 = _5034 & _5054;
-    assign _5058 = _5055 ? _5057 : _466;
-    assign _5050 = _5019[1:1];
-    assign _5051 = _2213 & _5050;
-    assign _5060 = _5051 ? _1299 : _5058;
-    assign _5062 = _2418 ? _1299 : _5060;
-    assign _385 = _5062;
+    assign _5061 = _5040 & _5060;
+    assign _5064 = _5061 ? _5063 : _466;
+    assign _5056 = _5025[1:1];
+    assign _5057 = _2213 & _5056;
+    assign _5066 = _5057 ? _1299 : _5064;
+    assign _5068 = _2421 ? _1299 : _5066;
+    assign _385 = _5068;
     always @(posedge _390) begin
         if (_388)
             _466 <= _1299;
@@ -10345,12 +10351,12 @@ module spex_core (
             _451 <= _435;
     end
     assign f_chg_now = _435 ^ _451;
-    assign _5064 = _412 == _1341;
-    assign _5066 = _5064 ? _1349 : _448;
-    assign _5063 = _412 == _1340;
-    assign _5067 = _5063 ? f_changed_all : _5066;
-    assign _5069 = _2418 ? _1349 : _5067;
-    assign _386 = _5069;
+    assign _5070 = _412 == _1341;
+    assign _5072 = _5070 ? _1349 : _448;
+    assign _5069 = _412 == _1340;
+    assign _5073 = _5069 ? f_changed_all : _5072;
+    assign _5075 = _2421 ? _1349 : _5073;
+    assign _386 = _5075;
     always @(posedge _390) begin
         if (_388)
             _448 <= _1349;
@@ -10396,78 +10402,78 @@ module spex_core (
     assign _990 = _986 & _989;
     assign f_fire1 = _990 & _852;
     assign _1134 = f_fire1 ? _1340 : _1132;
-    assign f_winner = f_fire0 ? _3116 : _1134;
+    assign f_winner = f_fire0 ? _3119 : _1134;
     always @* begin
         case (f_winner)
         0:
-            _5017 <= _5013;
+            _5023 <= _5019;
         1:
-            _5017 <= _5014;
+            _5023 <= _5020;
         2:
-            _5017 <= _5015;
+            _5023 <= _5021;
         default:
-            _5017 <= _5016;
+            _5023 <= _5022;
         endcase
     end
-    assign _5019 = _2212 ? _5018 : _5017;
-    assign _5070 = _5019[0:0];
+    assign _5025 = _2212 ? _5024 : _5023;
+    assign _5076 = _5025[0:0];
     assign _2211 = f_beat == _2071;
     assign f_in_fetch = _412 == _1340;
     assign _2212 = f_in_fetch & _2211;
     assign _2213 = _2212 | _1316;
-    assign _5071 = _2213 & _5070;
-    assign _5080 = _5071 ? _1299 : _5078;
-    assign _5082 = _2418 ? _1299 : _5080;
-    assign _393 = _5082;
+    assign _5077 = _2213 & _5076;
+    assign _5086 = _5077 ? _1299 : _5084;
+    assign _5088 = _2421 ? _1299 : _5086;
+    assign _393 = _5088;
     always @(posedge _390) begin
         if (_388)
             _463 <= _1299;
         else
             _463 <= _393;
     end
-    assign _2472 = _820[33:32];
+    assign _2475 = _820[33:32];
     always @* begin
-        case (_2472)
+        case (_2475)
         0:
-            _2473 <= _463;
+            _2476 <= _463;
         1:
-            _2473 <= _466;
+            _2476 <= _466;
         2:
-            _2473 <= _469;
+            _2476 <= _469;
         default:
-            _2473 <= _469;
+            _2476 <= _469;
         endcase
     end
-    assign _2471 = _820[49:34];
-    assign _2474 = _2471 < _2473;
+    assign _2474 = _820[49:34];
+    assign _2477 = _2474 < _2476;
     assign _820 = _427[63:0];
-    assign _2469 = _820[31:31];
-    assign _2467 = ~ _1316;
-    assign _2468 = f_in_eval & _2467;
-    assign _2470 = _2468 & _2469;
-    assign _2475 = _2470 & _2474;
-    assign _2480 = _2475 & _2479;
-    assign _2488 = _2480 | f_unexp_now;
-    assign f_viol_now = _2488 | f_amb_now;
-    assign _5088 = f_viol_now ? _5087 : f_beat;
-    assign _5091 = _1316 ? _5090 : _5088;
-    assign _5084 = _412 == _1341;
-    assign _5092 = _5084 ? _5091 : f_beat;
-    assign _5083 = _412 == _1340;
-    assign _5095 = _5083 ? _5094 : _5092;
-    assign _5097 = _2418 ? _1200 : _5095;
-    assign _394 = _5097;
+    assign _2472 = _820[31:31];
+    assign _2470 = ~ _1316;
+    assign _2471 = f_in_eval & _2470;
+    assign _2473 = _2471 & _2472;
+    assign _2478 = _2473 & _2477;
+    assign _2483 = _2478 & _2482;
+    assign _2491 = _2483 | f_unexp_now;
+    assign f_viol_now = _2491 | f_amb_now;
+    assign _5094 = f_viol_now ? _5093 : f_beat;
+    assign _5097 = _1316 ? _5096 : _5094;
+    assign _5090 = _412 == _1341;
+    assign _5098 = _5090 ? _5097 : f_beat;
+    assign _5089 = _412 == _1340;
+    assign _5101 = _5089 ? _5100 : _5098;
+    assign _5103 = _2421 ? _1200 : _5101;
+    assign _394 = _5103;
     always @(posedge _390) begin
         if (_388)
             f_beat <= _1200;
         else
             f_beat <= _394;
     end
-    assign _5100 = f_beat == _2071;
-    assign _5101 = _5100 ? _382 : _417;
-    assign _5098 = _412 == _1340;
-    assign _5102 = _5098 ? _5101 : _417;
-    assign _395 = _5102;
+    assign _5106 = f_beat == _2071;
+    assign _5107 = _5106 ? _382 : _417;
+    assign _5104 = _412 == _1340;
+    assign _5108 = _5104 ? _5107 : _417;
+    assign _395 = _5108;
     always @(posedge _390) begin
         if (_388)
             _417 <= _416;
@@ -10492,38 +10498,38 @@ module spex_core (
     assign _1220 = f_fire0 | f_fire1;
     assign _1221 = _1220 | f_fire2;
     assign _1316 = _1221 | f_fire3;
-    assign _5121 = _1316 ? _5120 : _5118;
-    assign _5106 = _412 == _2492;
-    assign _5108 = _5106 ? _3116 : _412;
-    assign _5104 = _412 == _1341;
-    assign _5122 = _5104 ? _5121 : _5108;
-    assign _5103 = _412 == _1340;
-    assign _5125 = _5103 ? _5124 : _5122;
+    assign _5127 = _1316 ? _5126 : _5124;
+    assign _5112 = _412 == _2495;
+    assign _5114 = _5112 ? _3119 : _412;
+    assign _5110 = _412 == _1341;
+    assign _5128 = _5110 ? _5127 : _5114;
+    assign _5109 = _412 == _1340;
+    assign _5131 = _5109 ? _5130 : _5128;
     assign _397 = host_stop;
-    assign _5127 = _397 ? _3116 : _5125;
-    assign _5129 = _2418 ? _1340 : _5127;
-    assign _398 = _5129;
+    assign _5133 = _397 ? _3119 : _5131;
+    assign _5135 = _2421 ? _1340 : _5133;
+    assign _398 = _5135;
     always @(posedge _390) begin
         if (_388)
-            _412 <= _3116;
+            _412 <= _3119;
         else
             _412 <= _398;
     end
-    assign _1374 = _412 == _3116;
+    assign _1374 = _412 == _3119;
     assign _400 = host_verify;
-    assign _3273 = _400 & _1374;
-    assign _3275 = _3273 & _3274;
-    assign _5131 = _3275 ? _2332 : f_sweeping;
-    assign _5141 = f_sweeping ? _5140 : _5131;
-    assign _401 = _5141;
+    assign _3276 = _400 & _1374;
+    assign _3278 = _3276 & _3277;
+    assign _5137 = _3278 ? _2332 : f_sweeping;
+    assign _5147 = f_sweeping ? _5146 : _5137;
+    assign _401 = _5147;
     always @(posedge _390) begin
         if (_388)
             f_sweeping <= _1192;
         else
             f_sweeping <= _401;
     end
-    assign _5154 = f_sweeping ? _5153 : _5147;
-    assign _402 = _5154;
+    assign _5160 = f_sweeping ? _5159 : _5153;
+    assign _402 = _5160;
     always @(posedge _390) begin
         if (_388)
             f_image_valid <= _1192;
@@ -10531,71 +10537,71 @@ module spex_core (
             f_image_valid <= _402;
     end
     assign _404 = host_start;
-    assign _2417 = _404 & f_image_valid;
-    assign _2418 = _2417 & _2360;
-    assign _5178 = _2418 ? _1349 : _5176;
-    assign _405 = _5178;
+    assign _2420 = _404 & f_image_valid;
+    assign _2421 = _2420 & _2360;
+    assign _5184 = _2421 ? _1349 : _5182;
+    assign _405 = _5184;
     always @(posedge _390) begin
         if (_388)
             f_pout <= _1349;
         else
             f_pout <= _405;
     end
-    assign _3198 = f_pout[7:7];
+    assign _3201 = f_pout[7:7];
     assign _407 = host_pin_src;
-    assign _3194 = _407[23:21];
+    assign _3197 = _407[23:21];
     always @* begin
-        case (_3194)
+        case (_3197)
         0:
-            _3205 <= _3198;
+            _3208 <= _3201;
         1:
-            _3205 <= f_lane0_out;
+            _3208 <= f_lane0_out;
         2:
-            _3205 <= _3199;
+            _3208 <= _3202;
         3:
-            _3205 <= _3200;
+            _3208 <= _3203;
         4:
-            _3205 <= _3202;
+            _3208 <= _3205;
         5:
-            _3205 <= f_lane1_out;
+            _3208 <= f_lane1_out;
         6:
-            _3205 <= _3203;
+            _3208 <= _3206;
         default:
-            _3205 <= _3204;
+            _3208 <= _3207;
         endcase
     end
-    assign _3269 = { _3205,
-                     _3214,
-                     _3223,
-                     _3232,
-                     _3241,
-                     _3250,
-                     _3259,
-                     _3268 };
-    assign _5180 = _3269 & _5179;
-    assign pins_out = _5180;
-    assign pins_oe = _3272;
-    assign st_running = _3129;
+    assign _3272 = { _3208,
+                     _3217,
+                     _3226,
+                     _3235,
+                     _3244,
+                     _3253,
+                     _3262,
+                     _3271 };
+    assign _5186 = _3272 & _5185;
+    assign pins_out = _5186;
+    assign pins_oe = _3275;
+    assign st_running = _3132;
     assign st_in_entry = f_in_fetch;
     assign st_cur_loc = _1324;
-    assign st_accepting = _3128;
-    assign st_taken = _3126;
-    assign st_taken_edge = _3123;
-    assign st_viol = _3120;
-    assign st_viol_kind = _3117;
+    assign st_accepting = _3131;
+    assign st_taken = _3129;
+    assign st_taken_edge = _3126;
+    assign st_viol = _3123;
+    assign st_viol_kind = _3120;
     assign st_timestamp = ts_reg;
     assign st_tx_full = _2140;
     assign st_tx_empty = _724;
-    assign st_rx_data = _3112;
-    assign st_rx_empty = _2903;
-    assign st_vlog_data = _2901;
-    assign st_vlog_empty = _2516;
-    assign st_cov_rdata = _2524;
-    assign st_irq = _2520;
-    assign st_halted_viol = _2453;
-    assign st_rx_overflow = _2446;
-    assign st_vlog_overflow = _2428;
-    assign st_cov_overrun = _2421;
+    assign st_rx_data = _3115;
+    assign st_rx_empty = _2906;
+    assign st_vlog_data = _2904;
+    assign st_vlog_empty = _2519;
+    assign st_cov_rdata = _2527;
+    assign st_irq = _2523;
+    assign st_halted_viol = _2456;
+    assign st_rx_overflow = _2449;
+    assign st_vlog_overflow = _2431;
+    assign st_cov_overrun = _2424;
     assign st_host_err = _2394;
     assign st_host_err_cause = _2399;
     assign st_lane_active = _2339;

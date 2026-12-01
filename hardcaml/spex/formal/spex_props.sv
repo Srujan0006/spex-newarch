@@ -40,7 +40,7 @@ module spex_props (
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
     wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [6:0] st_spec_locs;
     wire [15:0] ram_rec_be;
-    wire f_fetch_rd; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
+    wire f_fetch_rd, f_spec_we; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
     wire f_pkt_g0, f_pkt_g1, f_pkt_gh;   // store port grants: lane 0, lane 1, host
     wire f_pkt_tx_req0, f_pkt_tx_req1, f_pkt_wv0, f_pkt_wv1; wire [11:0] f_pkt_wa0, f_pkt_wa1;
     wire f_pkt_acc0, f_pkt_acc1, f_pkt_push0, f_pkt_push1, f_pkt_drop0, f_pkt_drop1;
@@ -122,11 +122,14 @@ module spex_props (
     always @* if (!init && amb_eval) assert (!amb_seen);  // A7c: at most one per fetch
 `endif
 
-    // P8: while running, the host port never reaches the store's or the coverage
-    // SRAM's write enable, and a coverage read returns 0.
+    // P8: while running, the host's record writes never reach the store and nothing
+    // writes inside the spec region (word addresses below 4 x spec_locs; packet writes go
+    // above it), the host never reaches the coverage SRAM's write enable, and a coverage
+    // read returns 0.
 `ifdef P8
     always @* if (!init && st_running) begin
-        assert (!ram_rec_we);                       // A8a: the store is only written by the host
+        assert (!f_store_we);                       // A8a: no record write while running
+        if (ram_rec_we) assert ({1'b0, ram_rec_addr} >= {st_spec_locs, 2'b00});  // A8d
         assert (!f_host_cov_we);                    // A8b
         if (host_cov_re) assert (st_cov_rdata == 32'd0);  // A8c
     end
@@ -135,7 +138,8 @@ module spex_props (
     // P9: a recover jump goes to the recover_loc latched at the last start.
     reg [5:0] rec_lat = 6'd0;
     // only an accepted start latches: a start is refused while the image is invalid
-    always @(posedge clock) if (host_start && f_image_valid) rec_lat <= host_recover_loc;
+    always @(posedge clock) if (host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs
+                                && {1'b0, host_recover_loc} < st_spec_locs) rec_lat <= host_recover_loc;
 `ifdef P9
     always @(posedge clock) if (!init && !$past(init) && $past(f_recover_jump) && !$past(host_start) && !$past(host_stop))
         assert (st_cur_loc == $past(rec_lat));     // A9
@@ -150,12 +154,12 @@ module spex_props (
     // and falls on any accepted store write.
 `ifdef P11
     // sweep length counted here, not taken from the design's sw_last: a complete sweep
-    // reads all 4096 bytes, so it ends on its 4097th cycle
+    // reads the spec region's 64 x spec_locs bytes, so it ends on the cycle after
     reg [12:0] sc = 13'd0;
     always @(posedge clock) sc <= (init || !f_sweeping) ? 13'd0 : sc + 13'd1;
     always @(posedge clock) if (!init && !$past(init)) begin
         if (st_image_valid && !$past(st_image_valid))
-            assert ($past(f_sweeping && sc == 13'd4096 && f_sw_match));  // A11a
+            assert ($past(f_sweeping && sc == {st_spec_locs, 6'd0} && f_sw_match));  // A11a
         if (f_sweeping) assert (sc == f_sw_cnt);  // A11c, a lemma that makes A11a inductive
         if ($past(f_store_we)) assert (!st_image_valid);              // A11b
     end
@@ -292,7 +296,7 @@ module spex_props (
  `ifdef P15
         reg [1:0] d = 2'd0;  // accepted minus written, saturating
         always @(posedge clock)
-            if (init) d <= 2'd0;
+            if (init || f_spec_we) d <= 2'd0;  // a spec_locs write discards a waiting byte
             else if (acc && !wr && d != 2'd3) d <= d + 2'd1;
             else if (!acc && wr && d != 2'd0) d <= d - 2'd1;
         always @* if (!init) begin

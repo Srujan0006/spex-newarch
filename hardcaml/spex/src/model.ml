@@ -1003,8 +1003,13 @@ let step t (i : inputs) =
   t.host_inflight <- !n_host_inflight;
   if i.pkt_req && (not pkt_refused) && not t.sweeping
   then t.host_req <- Some (i.pkt_we, i.pkt_addr land 0xFFF, i.pkt_wdata land 0xFF);
+  (* a spec_locs write discards a byte waiting in a lane's write register or the host's
+     request register: its address was checked against the old spec region *)
   if spec_we
-  then t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
+  then (
+    t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
+    Array.fill t.pkt_wreg ~pos:0 ~len:num_lanes None;
+    t.host_req <- None);
   t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;
   t.pins_q <- t.pins_s;

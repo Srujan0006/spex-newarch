@@ -131,6 +131,9 @@ MUTANTS += [
     ("packet writes enable every byte", "mux2 (store_we |: ~:pkt_we) (ones 16)", "mux2 vdd (ones 16)"),
     ("TX lane starts before its head is full", "List.nth_exn pkt_ready l <== (hv.value |: ~:room);",
      "List.nth_exn pkt_ready l <== vdd;"),
+    ("spec_locs write keeps a waiting host request", "      ; when_ spec_we [ host_v <--. 0 ]\n", ""),
+    # the lane byte waits at most 8 cycles: no test reaches it; formal P8 / P15 kill it
+    ("spec_locs write keeps a waiting lane byte", "      ; when_ spec_we [ u.wv <--. 0 ]\n", ""),
     ("host may write the spec region", "(h.pkt_we &: (uresize h.pkt_addr 13 <: spec_end))", "gnd"),
 ]
 

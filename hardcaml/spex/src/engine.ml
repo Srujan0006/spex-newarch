@@ -680,6 +680,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let sw_match = sw_crc_next ^: ones 32 ==: h.crc_expect in
   let verify_go = h.verify &: in_idle &: ~:(sweeping.value) in
   let spec_we = h.spec_locs_we &: in_idle in
+  ignore (spec_we -- "f_spec_we" : Signal.t);
   let sweep_abort = sweeping.value &: (h.start |: h.rec_we |: h.crc_expect_we |: spec_we) in
   let store_we = h.rec_we &: in_idle &: ~:(sweeping.value) in
   let locs_ok =
@@ -968,6 +969,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; when_
           (cmd_is (Lane_cmd.end_ l) |: cmd_is Lane_cmd.reset |: h.stop)
           [ u.on <--. 0; u.hv <--. 0; u.infl <--. 0 ]
+        (* a spec_locs write discards a waiting byte (checked against the old region) *)
+      ; when_ spec_we [ u.wv <--. 0 ]
       ])
     @ [ when_ hinfl.value [ pkt_rdata <-- byte_of i.ram.rec_rdata hidx.value ]
       ; hinfl <-- (gh &: ~:(host_we.value))
@@ -976,6 +979,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; when_
           take
           [ host_v <--. 1; host_we <-- h.pkt_we; host_a <-- h.pkt_addr; host_d <-- h.pkt_wdata ]
+      ; when_ spec_we [ host_v <--. 0 ]
       ; when_
           spec_we
           [ spec_locs

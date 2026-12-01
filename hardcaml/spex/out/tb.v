@@ -174,22 +174,22 @@ module tb;
       if (r == 1) begin
         if (flag == 1) begin
           for (k = 0; k < 256; k = k + 1) dut._2361[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5130[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5122[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5114[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5106[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5098[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5090[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5082[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5074[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5066[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5058[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5050[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5042[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5034[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5026[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5018[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5002[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5136[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5128[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5120[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5112[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5104[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5096[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5088[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5080[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5072[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5064[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5056[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5048[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5040[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5032[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5024[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5008[k] = 0;
           clear = 1; tick; clear = 0;
         end
         r = $fscanf(fd, "%h", pins_in);
