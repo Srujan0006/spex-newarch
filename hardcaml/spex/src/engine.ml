@@ -882,6 +882,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      the sweep, a record write), then lane 0, lane 1, the host; one access per cycle ---- *)
   let byte_of w k = mux k (List.init 16 ~f:(fun j -> select w ((8 * j) + 7) (8 * j))) in
   let engine_port = fetch_rd |: sweeping.value |: store_we in
+  ignore (fetch_rd -- "f_fetch_rd" : Signal.t);
+  ignore (beat.value -- "f_beat" : Signal.t);
   let units =
     List.init num_lanes ~f:(fun l ->
       let pk = pkt_cfg l in
@@ -907,6 +909,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ignore (tx_req -- Printf.sprintf "f_pkt_tx_req%d" l : Signal.t);
       ignore (wv.value -- Printf.sprintf "f_pkt_wv%d" l : Signal.t);
       ignore (wa.value -- Printf.sprintf "f_pkt_wa%d" l : Signal.t);
+      ignore (addr -- Printf.sprintf "f_pkt_addr%d" l : Signal.t);
+      ignore (wd.value -- Printf.sprintf "f_pkt_wd%d" l : Signal.t);
       { pl = l; o; p; on; hv; hd; infl; idx; wv; wa; wd; addr; room; tx_req; rx_req })
   in
   let req u = u.tx_req |: u.rx_req in
@@ -940,7 +944,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       let written = granted &: u.rx_req in
       let push = u.o.Lane.O.push &: pkt_rx l in
       let accept = push &: (~:(u.wv.value) |: written) &: u.room in
-      List.nth_exn pkt_drop l <== (push &: ~:accept);
+      let drop = push &: ~:accept in
+      List.nth_exn pkt_drop l <== drop;
+      ignore (accept -- Printf.sprintf "f_pkt_acc%d" l : Signal.t);
+      ignore (push -- Printf.sprintf "f_pkt_push%d" l : Signal.t);
+      ignore (drop -- Printf.sprintf "f_pkt_drop%d" l : Signal.t);
+      ignore (u.o.Lane.O.push_data -- Printf.sprintf "f_pkt_pd%d" l : Signal.t);
       [ (* a read granted last cycle lands in the head register *)
         when_ u.infl.value [ u.hv <--. 1; u.hd <-- byte_of i.ram.rec_rdata u.idx.value ]
       ; u.infl <-- (granted &: u.tx_req)

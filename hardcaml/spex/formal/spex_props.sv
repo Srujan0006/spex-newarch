@@ -17,7 +17,12 @@ module spex_props (
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free
-    input host_lane0_clk_edge, input [2:0] host_lane0_clk_pin, input host_lane0_clk_pin_en, input [1:0] host_lane0_code, input host_lane0_crc_inv, input [5:0] host_lane0_crc_width, input [2:0] host_lane0_data_pin, input host_lane0_dir, input [7:0] host_lane0_div_frac, input [15:0] host_lane0_div_int, input [15:0] host_lane0_frame_bits, input [31:0] host_lane0_init, input host_lane0_lsb_first, input [31:0] host_lane0_poly, input host_lane0_readback, input [1:0] host_lane0_stuff, input [2:0] host_lane0_stuff_len, input [15:0] host_lane0_sync, input [15:0] host_lane0_sync_mask, input host_lane1_clk_edge, input [2:0] host_lane1_clk_pin, input host_lane1_clk_pin_en, input [1:0] host_lane1_code, input host_lane1_crc_inv, input [5:0] host_lane1_crc_width, input [2:0] host_lane1_data_pin, input host_lane1_dir, input [7:0] host_lane1_div_frac, input [15:0] host_lane1_div_int, input [15:0] host_lane1_frame_bits, input [31:0] host_lane1_init, input host_lane1_lsb_first, input [31:0] host_lane1_poly, input host_lane1_readback, input [1:0] host_lane1_stuff, input [2:0] host_lane1_stuff_len, input [15:0] host_lane1_sync, input [15:0] host_lane1_sync_mask, input [23:0] host_pin_src
+    input host_lane0_clk_edge, input [2:0] host_lane0_clk_pin, input host_lane0_clk_pin_en, input [1:0] host_lane0_code, input host_lane0_crc_inv, input [5:0] host_lane0_crc_width, input [2:0] host_lane0_data_pin, input host_lane0_dir, input [7:0] host_lane0_div_frac, input [15:0] host_lane0_div_int, input [15:0] host_lane0_frame_bits, input [31:0] host_lane0_init, input host_lane0_lsb_first, input [31:0] host_lane0_poly, input host_lane0_readback, input [1:0] host_lane0_stuff, input [2:0] host_lane0_stuff_len, input [15:0] host_lane0_sync, input [15:0] host_lane0_sync_mask, input host_lane1_clk_edge, input [2:0] host_lane1_clk_pin, input host_lane1_clk_pin_en, input [1:0] host_lane1_code, input host_lane1_crc_inv, input [5:0] host_lane1_crc_width, input [2:0] host_lane1_data_pin, input host_lane1_dir, input [7:0] host_lane1_div_frac, input [15:0] host_lane1_div_int, input [15:0] host_lane1_frame_bits, input [31:0] host_lane1_init, input host_lane1_lsb_first, input [31:0] host_lane1_poly, input host_lane1_readback, input [1:0] host_lane1_stuff, input [2:0] host_lane1_stuff_len, input [15:0] host_lane1_sync, input [15:0] host_lane1_sync_mask, input [23:0] host_pin_src,
+    // packet mode (WO-3.1): region configurations, spec_locs and the host's packet port, all free
+    input host_pkt0_en, input [11:0] host_pkt0_start, input [11:0] host_pkt0_len,
+    input host_pkt1_en, input [11:0] host_pkt1_start, input [11:0] host_pkt1_len,
+    input [6:0] host_spec_locs, input host_spec_locs_we,
+    input host_pkt_req, input host_pkt_we, input [11:0] host_pkt_addr, input [7:0] host_pkt_wdata
 );
     reg init = 1'b1;
     always @(posedge clock) init <= 1'b0;
@@ -33,6 +38,15 @@ module spex_props (
     wire [15:0] st_lane_status;
     wire st_tx_collision; wire [39:0] st_drops;
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
+    wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [6:0] st_spec_locs;
+    wire [15:0] ram_rec_be;
+    wire f_fetch_rd; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
+    wire f_pkt_g0, f_pkt_g1, f_pkt_gh;   // store port grants: lane 0, lane 1, host
+    wire f_pkt_tx_req0, f_pkt_tx_req1, f_pkt_wv0, f_pkt_wv1; wire [11:0] f_pkt_wa0, f_pkt_wa1;
+    wire f_pkt_acc0, f_pkt_acc1, f_pkt_push0, f_pkt_push1, f_pkt_drop0, f_pkt_drop1;
+    wire [7:0] f_pkt_pd0, f_pkt_pd1, f_pkt_wd0, f_pkt_wd1;
+    // the old values of the signals prove.sh cuts in P14/P15
+    wire \f_pkt_push0.i , \f_pkt_push1.i , \f_pkt_tx_req0.i , \f_pkt_tx_req1.i ; wire [7:0] \f_pkt_pd0.i , \f_pkt_pd1.i ; wire [12:0] f_pkt_addr0, f_pkt_addr1;
     wire f_viol_now, f_host_cov_we; wire [1:0] f_policy;
     wire st_image_valid, st_verify_busy, f_image_valid, f_sweeping, f_sw_last, f_sw_match, f_store_we;
     wire [12:0] f_sw_cnt, \f_sw_cnt.i ;  // the cut, free sweep counter outside P10/P11 (prove.sh)
@@ -217,5 +231,76 @@ module spex_props (
         else if (f_rx_push && !f_eng_push && p12_d != 3'd7) p12_d <= p12_d + 3'd1;
         else if (!f_rx_push && f_eng_push && p12_d != 3'd0) p12_d <= p12_d - 3'd1;
     always @(posedge clock) if (!init && $past(host_rx_to_tx) && host_rx_to_tx) assert (p12_d <= 3'd1);
+`endif
+    // P13 (packet mode (a)): in a FETCH read cycle the store port does the engine's read:
+    // a read, no write, at the current location's beat, whatever the lanes and host ask.
+`ifdef P13
+    always @* if (!init && f_fetch_rd) begin
+        assert (ram_rec_re && !ram_rec_we);
+        assert (ram_rec_addr == {st_cur_loc, f_beat[1:0]});
+    end
+`endif
+    // P14 / P15 (packet mode (b), (c)), per RX lane. The props snapshot, at the cycle a lane
+    // byte is accepted into its write register, the byte, its address and the region
+    // configuration then in force (spec_locs, pkt_start, pkt_len, all free inputs that may
+    // change at any time). At the write (the lane's grant with no TX read) the store write
+    // must put that byte at that address, and the address must lie at or above the spec
+    // region and inside [pkt_start, pkt_start + pkt_len) as they were at acceptance.
+    // P15: accepted bytes minus written bytes equals the write register's valid bit: each
+    // pushed byte is written once or counted as a drop, never duplicated, in push order.
+`ifdef P14
+ `define PKT_FORMAL
+`endif
+`ifdef P15
+ `define PKT_FORMAL
+`endif
+`ifdef PKT_FORMAL
+    genvar q;
+    for (q = 0; q < 2; q = q + 1) begin : pk
+        wire acc  = q ? f_pkt_acc1 : f_pkt_acc0;
+        wire push = q ? f_pkt_push1 : f_pkt_push0;
+        wire drop = q ? f_pkt_drop1 : f_pkt_drop0;
+        wire wv   = q ? f_pkt_wv1 : f_pkt_wv0;
+        wire wr   = (q ? f_pkt_g1 && !f_pkt_tx_req1 : f_pkt_g0 && !f_pkt_tx_req0) && ram_rec_we;
+        wire [12:0] addr = q ? f_pkt_addr1 : f_pkt_addr0;
+        wire [7:0] pd = q ? f_pkt_pd1 : f_pkt_pd0;
+        wire [11:0] wa = q ? f_pkt_wa1 : f_pkt_wa0;
+        wire [7:0] wd = q ? f_pkt_wd1 : f_pkt_wd0;
+        wire [11:0] start = q ? host_pkt1_start : host_pkt0_start;
+        wire [11:0] len = q ? host_pkt1_len : host_pkt0_len;
+        wire txr = q ? f_pkt_tx_req1 : f_pkt_tx_req0;
+        wire en = q ? host_pkt1_en : host_pkt0_en;
+        wire dir = q ? host_lane1_dir : host_lane0_dir;
+        always @* assume (!txr || (en && !dir));  // tx_req needs a packet TX lane (cut in prove.sh)
+        reg [12:0] s_addr, s_end, s_start, s_len; reg [7:0] s_d;
+        always @(posedge clock) if (acc) begin
+            s_addr <= addr; s_d <= pd; s_end <= {st_spec_locs, 6'd0}; s_start <= start; s_len <= len;
+        end
+ `ifdef P14
+        always @* if (!init && wr) begin
+            assert (ram_rec_addr == s_addr[11:4] && ram_rec_be == (16'd1 << s_addr[3:0]));
+            assert (ram_rec_wdata[7:0] == s_d);
+            assert (!s_addr[12] && s_addr >= s_end && s_addr >= s_start && s_addr - s_start < s_len);
+        end
+        // lemmas (inductive strengthening): a full write register holds the snapshot
+        always @* if (!init && wr) assert (wv);
+        always @* if (!init && wv) begin
+            assert (wa == s_addr[11:0] && wd == s_d);
+            assert (!s_addr[12] && s_addr >= s_end && s_addr >= s_start && s_addr - s_start < s_len);
+        end
+ `endif
+ `ifdef P15
+        reg [1:0] d = 2'd0;  // accepted minus written, saturating
+        always @(posedge clock)
+            if (init) d <= 2'd0;
+            else if (acc && !wr && d != 2'd3) d <= d + 2'd1;
+            else if (!acc && wr && d != 2'd0) d <= d - 2'd1;
+        always @* if (!init) begin
+            assert (d == {1'b0, wv});
+            assert (!(push && !acc && !drop));   // a pushed byte is accepted or dropped
+            assert (!(acc && drop));
+        end
+ `endif
+    end
 `endif
 endmodule

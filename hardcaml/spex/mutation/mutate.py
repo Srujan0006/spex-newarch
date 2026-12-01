@@ -83,10 +83,10 @@ MUTANTS = [
      "[ when_ err_now [ host_err <--. 1; host_err_cause <-- err_cause ] ]"),
     ("stop leaves the lanes running", "; reset = cmd_is Lane_cmd.reset |: h.stop", "; reset = cmd_is Lane_cmd.reset"),
     # image validation (test_image.ml, formal P10 / P11)
-    ("image_valid set by a crc_expect write", "when_ (store_we |: h.crc_expect_we) [ image_valid <--. 0 ]",
-     "when_ store_we [ image_valid <--. 0 ]; when_ h.crc_expect_we [ image_valid <--. 1 ]"),
-    ("the image check sweep skips the last word", "let sw_last = sw_cnt.value ==:. 4096 in", "let sw_last = sw_cnt.value ==:. 4080 in"),
-    ("start allowed while the image is invalid", "let start_ok = h.start &: image_valid.value in", "let start_ok = h.start in"),
+    ("image_valid set by a crc_expect write", "when_ (store_we |: h.crc_expect_we |: spec_we) [ image_valid <--. 0 ]",
+     "when_ (store_we |: spec_we) [ image_valid <--. 0 ]; when_ h.crc_expect_we [ image_valid <--. 1 ]"),
+    ("the image check sweep skips the last word", "let sw_last = sw_cnt.value ==: spec_end in", "let sw_last = sw_cnt.value ==: (spec_end -:. 16) in"),
+    ("start allowed while the image is invalid", "let start_ok = h.start &: image_valid.value &: locs_ok in", "let start_ok = h.start &: locs_ok in"),
     ("send_bit drives the inverted bit", "(sresize tx_sr.value.:(0) 8 &: tmask)", "(sresize ~:(tx_sr.value.:(0)) 8 &: tmask)"),
     ("timestamp counter is only 24 bits", 'reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg"',
      'reg_fb spec ~width:32 ~f:(fun t -> uresize (select t 23 0 +:. 1) 32) -- "ts_reg"'),
@@ -120,6 +120,18 @@ MUTANTS += [
     # CAN -> UART bridge route (test_bridge.ml; formal P12)
     ("rx_to_tx ignored: lane bytes stay in the RX FIFO", "let to_tx = h.rx_to_tx &: (l0_push |: acc1) in",
      "let to_tx = gnd &: (l0_push |: acc1) in"),
+    # packet mode (test_packet.ml, test_spi_host.ml; formal P13-P15)
+    ("lane 0 has the store port during FETCH", "let g0 = ~:engine_port &: req u0 in", "let g0 = req u0 in"),
+    ("lane write lets bytes into the spec region", "&: (addr >=: spec_end) in", "in"),
+    ("RX region check ignores pkt_len", "let room = (p.value <: pk.len) &:", "let room ="),
+    # equivalent at legal bit rates (a byte takes >= 16 cycles, a write waits <= 8): only formal P15 kills it
+    ("lane write register overwritten while full", "let accept = push &: (~:(u.wv.value) |: written) &: u.room in",
+     "let accept = push &: u.room in"),
+    ("lane byte written one address on", "; u.wa <-- select u.addr 11 0", "; u.wa <-- select (u.addr +:. 1) 11 0"),
+    ("packet writes enable every byte", "mux2 (store_we |: ~:pkt_we) (ones 16)", "mux2 vdd (ones 16)"),
+    ("TX lane starts before its head is full", "List.nth_exn pkt_ready l <== (hv.value |: ~:room);",
+     "List.nth_exn pkt_ready l <== vdd;"),
+    ("host may write the spec region", "(h.pkt_we &: (uresize h.pkt_addr 13 <: spec_end))", "gnd"),
 ]
 
 # bit lane (test_lane.ml lockstep and loopback, test_can.ml)
@@ -194,7 +206,7 @@ SPI_MUTANTS = [
     ("vlog byte 5 does not wrap the address", "(concat_msb [ select a 15 3; zero 3 ])", "(a +:. 1)"),
     ("TX FIFO byte pushed without its data", "[ tx_push_p <--. 1; tx_data <-- byte ]", "[ tx_push_p <--. 1 ]"),
     ("drop counters cleared by CTRL bit 4", "drop_clear_p <-- byte.:(5)", "drop_clear_p <-- byte.:(4)"),
-    ("drop counter bank aliases the CSRs at 0x00", "      a.:(5)\n      (mux (select a 2 0)", "      gnd\n      (mux (select a 2 0)"),
+    ("drop counter bank aliases the CSRs at 0x00", "      a.:(5)\n      (mux\n         (select a 3 0)", "      gnd\n      (mux\n         (select a 3 0)"),
 ]
 
 # compiler: TX FIFO collision check (test_tx_collision.ml)

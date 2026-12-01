@@ -461,10 +461,10 @@ module spex_sim_top (
     wire _35;
     reg _2075;
     wire _2167;
-    wire _2168;
+    wire f_pkt_drop1;
     wire _37;
     wire _2179;
-    wire _2180;
+    wire f_pkt_drop0;
     wire _38;
     wire _2186;
     wire _2184;
@@ -2388,10 +2388,10 @@ module spex_sim_top (
     wire [127:0] _161;
     wire [7:0] _3850;
     wire [7:0] _162;
-    reg [7:0] _3840;
+    reg [7:0] f_pkt_wd0;
     wire [7:0] _3863;
     wire [7:0] _163;
-    reg [7:0] _3853;
+    reg [7:0] f_pkt_wd1;
     wire [7:0] _165;
     wire [7:0] _3871;
     wire [7:0] _166;
@@ -3040,7 +3040,7 @@ module spex_sim_top (
     wire [12:0] _2150;
     wire [11:0] _238;
     wire [12:0] _2149;
-    wire [12:0] _2151;
+    wire [12:0] f_pkt_addr1;
     wire _2152;
     wire _2153;
     wire [11:0] _240;
@@ -3059,9 +3059,9 @@ module spex_sim_top (
     wire _2085;
     wire _2164;
     wire _2080;
-    wire _2081;
+    wire f_pkt_push1;
     wire _2165;
-    wire _2166;
+    wire f_pkt_acc1;
     wire [11:0] _4277;
     wire [11:0] _4279;
     wire [11:0] _242;
@@ -3102,7 +3102,7 @@ module spex_sim_top (
     wire [12:0] _2114;
     wire [11:0] _250;
     wire [12:0] _2113;
-    wire [12:0] _2115;
+    wire [12:0] f_pkt_addr0;
     wire _2116;
     wire _2117;
     wire [11:0] _252;
@@ -3121,9 +3121,9 @@ module spex_sim_top (
     wire _2171;
     wire _2176;
     wire _2169;
-    wire _2170;
+    wire f_pkt_push0;
     wire _2177;
-    wire _2178;
+    wire f_pkt_acc0;
     wire _4311;
     wire _254;
     reg f_pkt_wv0;
@@ -3242,14 +3242,14 @@ module spex_sim_top (
     reg [4:0] _3451;
     wire _3453;
     wire _3454;
-    wire [7:0] _3849;
+    wire [7:0] f_pkt_pd0;
     wire _4350;
     wire [7:0] _4351;
     wire [7:0] _4349;
     wire [7:0] _4352;
     wire [7:0] _259;
     reg [7:0] _4348;
-    wire [7:0] _3862;
+    wire [7:0] f_pkt_pd1;
     wire [7:0] _4388;
     wire [7:0] _4360;
     wire [7:0] _4358;
@@ -3994,7 +3994,7 @@ module spex_sim_top (
     wire [7:0] _4938;
     wire [7:0] _4940;
     wire _2087;
-    wire _2088;
+    wire f_fetch_rd;
     wire [7:0] _4943;
     wire [7:0] _5003;
     reg [7:0] _5014;
@@ -4128,7 +4128,7 @@ module spex_sim_top (
     wire [2:0] _5218;
     wire [2:0] _5220;
     wire [2:0] _383;
-    reg [2:0] _1012;
+    reg [2:0] f_beat;
     wire _5223;
     wire [127:0] _5224;
     wire _5221;
@@ -4507,12 +4507,12 @@ module spex_sim_top (
         else
             _2075 <= _35;
     end
-    assign _2167 = ~ _2166;
-    assign _2168 = _2081 & _2167;
-    assign _37 = _2168;
-    assign _2179 = ~ _2178;
-    assign _2180 = _2170 & _2179;
-    assign _38 = _2180;
+    assign _2167 = ~ f_pkt_acc1;
+    assign f_pkt_drop1 = f_pkt_push1 & _2167;
+    assign _37 = f_pkt_drop1;
+    assign _2179 = ~ f_pkt_acc0;
+    assign f_pkt_drop0 = f_pkt_push0 & _2179;
+    assign _38 = f_pkt_drop0;
     assign _2186 = _38 | _37;
     assign _2184 = _319 & _860;
     assign _1863 = ~ _1862;
@@ -6542,10 +6542,10 @@ module spex_sim_top (
     assign _1039 = _1037 & _1038;
     assign _1041 = _1039 == _417;
     assign _1019 = 128'b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;
-    assign _5217 = _1012 + _592;
-    assign _5213 = _3887 ? _562 : _1012;
+    assign _5217 = f_beat + _592;
+    assign _5213 = _3887 ? _562 : f_beat;
     assign _5208 = f_policy == _2321;
-    assign _5210 = _5208 ? _562 : _1012;
+    assign _5210 = _5208 ? _562 : f_beat;
     assign _2227 = f_changed_all & f_watch;
     assign _2229 = _2227 == _417;
     assign _2230 = ~ _2229;
@@ -7506,7 +7506,7 @@ module spex_sim_top (
     assign _1480 = _1479 ? _1478 : _1460;
     assign _1481 = { _1719,
                      _1480 };
-    assign _3825 = _1012 == _592;
+    assign _3825 = f_beat == _592;
     assign _3826 = _3825 ? _371 : _1029;
     assign _3823 = _1007 == _2320;
     assign _3827 = _3823 ? _3826 : _1029;
@@ -7517,10 +7517,10 @@ module spex_sim_top (
         else
             _1029 <= _157;
     end
-    assign _1087 = _1012 == _592;
+    assign _1087 = f_beat == _592;
     assign _1088 = f_in_fetch & _1087;
     assign _1089 = _1088 ? _371 : _1029;
-    assign _3830 = _1012 == _564;
+    assign _3830 = f_beat == _564;
     assign _3831 = _3830 ? _371 : _1026;
     assign _3828 = _1007 == _2320;
     assign _3832 = _3828 ? _3831 : _1026;
@@ -7531,10 +7531,10 @@ module spex_sim_top (
         else
             _1026 <= _158;
     end
-    assign _1083 = _1012 == _564;
+    assign _1083 = f_beat == _564;
     assign _1084 = f_in_fetch & _1083;
     assign _1085 = _1084 ? _371 : _1026;
-    assign _3835 = _1012 == _2038;
+    assign _3835 = f_beat == _2038;
     assign _3836 = _3835 ? _371 : _1023;
     assign _3833 = _1007 == _2320;
     assign _3837 = _3833 ? _3836 : _1023;
@@ -7545,7 +7545,7 @@ module spex_sim_top (
         else
             _1023 <= _159;
     end
-    assign _1079 = _1012 == _2038;
+    assign _1079 = f_beat == _2038;
     assign _1080 = f_in_fetch & _1079;
     assign _1081 = _1080 ? _371 : _1023;
     assign _5128 = _4999[0:0];
@@ -7734,7 +7734,7 @@ module spex_sim_top (
     assign _5007 = f_pkt_g0 & f_pkt_tx_req0;
     assign _5009 = _5007 | _5008;
     assign _5012 = _5009 | _5011;
-    assign _5006 = _2088 | f_sweeping;
+    assign _5006 = f_fetch_rd | f_sweeping;
     assign _5013 = _5006 | _5012;
     assign _4996 = _4988 & _4986;
     assign _4995 = _4988 & _4984;
@@ -7801,21 +7801,21 @@ module spex_sim_top (
     assign _4957 = f_store_we | _4956;
     assign _5001 = _4957 & _5000;
     assign _161 = host_rec_wdata;
-    assign _3850 = _2178 ? _3849 : _3840;
+    assign _3850 = f_pkt_acc0 ? f_pkt_pd0 : f_pkt_wd0;
     assign _162 = _3850;
     always @(posedge _379) begin
         if (_377)
-            _3840 <= _417;
+            f_pkt_wd0 <= _417;
         else
-            _3840 <= _162;
+            f_pkt_wd0 <= _162;
     end
-    assign _3863 = _2166 ? _3862 : _3853;
+    assign _3863 = f_pkt_acc1 ? f_pkt_pd1 : f_pkt_wd1;
     assign _163 = _3863;
     always @(posedge _379) begin
         if (_377)
-            _3853 <= _417;
+            f_pkt_wd1 <= _417;
         else
-            _3853 <= _163;
+            f_pkt_wd1 <= _163;
     end
     assign _165 = host_pkt_wdata;
     assign _3871 = _3867 ? _165 : _3870;
@@ -7826,8 +7826,8 @@ module spex_sim_top (
         else
             _3870 <= _166;
     end
-    assign _4944 = f_pkt_g1 ? _3853 : _3870;
-    assign _4945 = f_pkt_g0 ? _3840 : _4944;
+    assign _4944 = f_pkt_g1 ? f_pkt_wd1 : _3870;
+    assign _4945 = f_pkt_g0 ? f_pkt_wd0 : _4944;
     assign _4946 = { _4945,
                      _4945 };
     assign _4947 = { _4946,
@@ -7842,7 +7842,7 @@ module spex_sim_top (
         if (_5001)
             _5002[_4943] <= _4951;
     end
-    assign _4941 = _1012[1:0];
+    assign _4941 = f_beat[1:0];
     assign _168 = host_start_loc;
     assign _3884 = _1401[110:105];
     assign _3883 = _1395[110:105];
@@ -7901,9 +7901,9 @@ module spex_sim_top (
     end
     assign _4939 = f_sw_cnt[11:4];
     assign _175 = host_rec_waddr;
-    assign _4934 = _2115[11:0];
-    assign _3900 = _2115[11:0];
-    assign _3901 = _2178 ? _3900 : f_pkt_wa0;
+    assign _4934 = f_pkt_addr0[11:0];
+    assign _3900 = f_pkt_addr0[11:0];
+    assign _3901 = f_pkt_acc0 ? _3900 : f_pkt_wa0;
     assign _176 = _3901;
     always @(posedge _379) begin
         if (_377)
@@ -7912,9 +7912,9 @@ module spex_sim_top (
             f_pkt_wa0 <= _176;
     end
     assign _4935 = f_pkt_tx_req0 ? _4934 : f_pkt_wa0;
-    assign _4931 = _2151[11:0];
-    assign _3905 = _2151[11:0];
-    assign _3906 = _2166 ? _3905 : f_pkt_wa1;
+    assign _4931 = f_pkt_addr1[11:0];
+    assign _3905 = f_pkt_addr1[11:0];
+    assign _3906 = f_pkt_acc1 ? _3905 : f_pkt_wa1;
     assign _177 = _3906;
     always @(posedge _379) begin
         if (_377)
@@ -8322,7 +8322,7 @@ module spex_sim_top (
     assign _4100 = _371[23:16];
     assign _4099 = _371[15:8];
     assign _4098 = _371[7:0];
-    assign _4078 = _2115[3:0];
+    assign _4078 = f_pkt_addr0[3:0];
     assign _209 = _4078;
     always @(posedge _379) begin
         if (_377)
@@ -8755,7 +8755,7 @@ module spex_sim_top (
     assign _4325 = _371[23:16];
     assign _4324 = _371[15:8];
     assign _4323 = _371[7:0];
-    assign _4264 = _2151[3:0];
+    assign _4264 = f_pkt_addr1[3:0];
     assign _236 = _4264;
     always @(posedge _379) begin
         if (_377)
@@ -8799,15 +8799,15 @@ module spex_sim_top (
             _4339 <= _4338;
         endcase
     end
-    assign _2155 = _2151 < _2024;
+    assign _2155 = f_pkt_addr1 < _2024;
     assign _2156 = ~ _2155;
     assign _2150 = { gnd,
                      _404 };
     assign _238 = host_pkt1_start;
     assign _2149 = { gnd,
                      _238 };
-    assign _2151 = _2149 + _2150;
-    assign _2152 = _2151[12:12];
+    assign f_pkt_addr1 = _2149 + _2150;
+    assign _2152 = f_pkt_addr1[12:12];
     assign _2153 = ~ _2152;
     assign _240 = host_pkt1_len;
     assign _4275 = 12'b000000000001;
@@ -8819,7 +8819,7 @@ module spex_sim_top (
     assign _2160 = _2159 & f_pkt_wv1;
     assign _2163 = f_pkt_g1 & _2160;
     assign _4266 = _2163 ? _1970 : f_pkt_wv1;
-    assign _4268 = _2166 ? _1972 : _4266;
+    assign _4268 = f_pkt_acc1 ? _1972 : _4266;
     assign _241 = _4268;
     always @(posedge _379) begin
         if (_377)
@@ -8830,10 +8830,10 @@ module spex_sim_top (
     assign _2085 = ~ f_pkt_wv1;
     assign _2164 = _2085 | _2163;
     assign _2080 = _303 & _314;
-    assign _2081 = _965 & _2080;
-    assign _2165 = _2081 & _2164;
-    assign _2166 = _2165 & _2157;
-    assign _4277 = _2166 ? _4276 : _4274;
+    assign f_pkt_push1 = _965 & _2080;
+    assign _2165 = f_pkt_push1 & _2164;
+    assign f_pkt_acc1 = _2165 & _2157;
+    assign _4277 = f_pkt_acc1 ? _4276 : _4274;
     assign _4279 = _4270 ? _2336 : _4277;
     assign _242 = _4279;
     always @(posedge _379) begin
@@ -8884,22 +8884,22 @@ module spex_sim_top (
     end
     assign _2024 = { _401,
                      _3436 };
-    assign _2119 = _2115 < _2024;
+    assign _2119 = f_pkt_addr0 < _2024;
     assign _2120 = ~ _2119;
     assign _2114 = { gnd,
                      _407 };
     assign _250 = host_pkt0_start;
     assign _2113 = { gnd,
                      _250 };
-    assign _2115 = _2113 + _2114;
-    assign _2116 = _2115[12:12];
+    assign f_pkt_addr0 = _2113 + _2114;
+    assign _2116 = f_pkt_addr0[12:12];
     assign _2117 = ~ _2116;
     assign _252 = host_pkt0_len;
     assign _4304 = _407 + _4275;
     assign _4301 = _407 + _4275;
     assign _4299 = f_pkt_g0 & f_pkt_tx_req0;
     assign _4302 = _4299 ? _4301 : _407;
-    assign _4305 = _2178 ? _4304 : _4302;
+    assign _4305 = f_pkt_acc0 ? _4304 : _4302;
     assign _4307 = _4086 ? _2336 : _4305;
     assign _253 = _4307;
     always @(posedge _379) begin
@@ -8915,10 +8915,10 @@ module spex_sim_top (
     assign _2171 = ~ f_pkt_wv0;
     assign _2176 = _2171 | _2175;
     assign _2169 = _368 & _366;
-    assign _2170 = _853 & _2169;
-    assign _2177 = _2170 & _2176;
-    assign _2178 = _2177 & _2121;
-    assign _4311 = _2178 ? _1972 : _4309;
+    assign f_pkt_push0 = _853 & _2169;
+    assign _2177 = f_pkt_push0 & _2176;
+    assign f_pkt_acc0 = _2177 & _2121;
+    assign _4311 = f_pkt_acc0 ? _1972 : _4309;
     assign _254 = _4311;
     always @(posedge _379) begin
         if (_377)
@@ -9242,10 +9242,10 @@ module spex_sim_top (
     end
     assign _3453 = _3451 == _2247;
     assign _3454 = _3448 & _3453;
-    assign _3849 = _809 ? _3848 : g_byte_0;
+    assign f_pkt_pd0 = _809 ? _3848 : g_byte_0;
     assign _4350 = _890 & _968;
-    assign _4351 = _4350 ? _3862 : _4348;
-    assign _4349 = _4345 ? _3862 : _4348;
+    assign _4351 = _4350 ? f_pkt_pd1 : _4348;
+    assign _4349 = _4345 ? f_pkt_pd1 : _4348;
     assign _4352 = _972 ? _4351 : _4349;
     assign _259 = _4352;
     always @(posedge _379) begin
@@ -9254,8 +9254,8 @@ module spex_sim_top (
         else
             _4348 <= _259;
     end
-    assign _3862 = _921 ? _3861 : g_byte;
-    assign _4388 = _890 ? _4348 : _3862;
+    assign f_pkt_pd1 = _921 ? _3861 : g_byte;
+    assign _4388 = _890 ? _4348 : f_pkt_pd1;
     assign _4360 = _4359 ? _1315 : _4357;
     assign _4358 = _4354 ? _1315 : _4357;
     assign _4361 = _1862 ? _4360 : _4358;
@@ -9382,7 +9382,7 @@ module spex_sim_top (
     end
     assign _4387 = _1004 ? _4357 : _1315;
     assign _4389 = _972 ? _4388 : _4387;
-    assign _4390 = _856 ? _3849 : _4389;
+    assign _4390 = _856 ? f_pkt_pd0 : _4389;
     assign _263 = _4390;
     assign _264 = _263;
     assign _266 = host_tx_data;
@@ -10493,7 +10493,7 @@ module spex_sim_top (
     assign _2111 = _2106 & _2110;
     assign f_pkt_tx_req0 = _2111 & _2121;
     assign _2173 = f_pkt_tx_req0 | _2127;
-    assign _2089 = _2088 | f_sweeping;
+    assign _2089 = f_fetch_rd | f_sweeping;
     assign _2093 = _2089 | f_store_we;
     assign _2172 = ~ _2093;
     assign f_pkt_g0 = _2172 & _2173;
@@ -10505,9 +10505,9 @@ module spex_sim_top (
     assign f_store_we = _2090 & _2091;
     assign _4938 = f_store_we ? _175 : _4937;
     assign _4940 = f_sweeping ? _4939 : _4938;
-    assign _2087 = _1012 < _565;
-    assign _2088 = f_in_fetch & _2087;
-    assign _4943 = _2088 ? _4942 : _4940;
+    assign _2087 = f_beat < _565;
+    assign f_fetch_rd = f_in_fetch & _2087;
+    assign _4943 = f_fetch_rd ? _4942 : _4940;
     assign _5003 = _5002[_4943];
     always @(posedge _379) begin
         if (_5013)
@@ -10530,7 +10530,7 @@ module spex_sim_top (
                      _5126,
                      _5134 };
     assign _371 = _5135;
-    assign _1075 = _1012 == _565;
+    assign _1075 = f_beat == _565;
     assign _1076 = f_in_fetch & _1075;
     assign _1077 = _1076 ? _371 : _1020;
     assign _1090 = { _1077,
@@ -10706,7 +10706,7 @@ module spex_sim_top (
     end
     assign _5142 = _1015 ? _5141 : _5140;
     assign _5193 = _5142[0:0];
-    assign _1014 = _1012 == _565;
+    assign _1014 = f_beat == _565;
     assign f_in_fetch = _1007 == _2320;
     assign _1015 = f_in_fetch & _1014;
     assign _1835 = _1015 | _1834;
@@ -10744,21 +10744,21 @@ module spex_sim_top (
     assign _2224 = _2219 & _2223;
     assign _2232 = _2224 | f_unexp_now;
     assign f_viol_now = _2232 | f_amb_now;
-    assign _5211 = f_viol_now ? _5210 : _1012;
+    assign _5211 = f_viol_now ? _5210 : f_beat;
     assign _5214 = _1834 ? _5213 : _5211;
     assign _5207 = _1007 == _2321;
-    assign _5215 = _5207 ? _5214 : _1012;
+    assign _5215 = _5207 ? _5214 : f_beat;
     assign _5206 = _1007 == _2320;
     assign _5218 = _5206 ? _5217 : _5215;
     assign _5220 = _2065 ? _562 : _5218;
     assign _383 = _5220;
     always @(posedge _379) begin
         if (_377)
-            _1012 <= _562;
+            f_beat <= _562;
         else
-            _1012 <= _383;
+            f_beat <= _383;
     end
-    assign _5223 = _1012 == _565;
+    assign _5223 = f_beat == _565;
     assign _5224 = _5223 ? _371 : _1020;
     assign _5221 = _1007 == _2320;
     assign _5225 = _5221 ? _5224 : _1020;

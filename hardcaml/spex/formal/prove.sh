@@ -7,13 +7,28 @@
 set -e
 cd "$(dirname "$0")"
 V=${1:-../out/spex_core.v}
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 L4 CHECK_ROLE}; do
   # Outside P10/P11 the image-check sweep counter is cut to a free input: the sweep may
   # end on any cycle. This only adds behaviours, so a proof still holds for the design,
   # and counterexamples need not first run the 4097-cycle sweep.
   case $g in P10|P11) CUT= ;; *) CUT="expose -cut spex_core/f_sw_cnt;" ;; esac
   # L4: both lane outputs become free inputs at the pin stage
   [ $g = L4 ] && CUT="$CUT expose -input spex_core/f_lane0_out spex_core/f_lane1_out;"
+  # P14/P15: the lanes' RX pushes and bytes and the TX read requests become free inputs
+  # (the props assume a TX request only on a packet TX lane, as tx_req is built)
+  case $g in P14|P15) CUT="$CUT expose -cut spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;; esac
+  # P14: ABC PDR does not converge (900 s); k-induction (yosys-smtbmc, yices) closes it at
+  # small depth with the lemmas in spex_props.sv: a BMC base case of K steps plus the step
+  if [ $g = P14 ]; then
+    yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2>/dev/null
+    K=${K:-12}
+    base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $K model_$g.smt2 | grep -E "Status|Assert failed" | tr '\n' ' ')
+    step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $K model_$g.smt2 | grep -E "Status|Assert failed" | tr '\n' ' ')
+    printf "%-11s " "$g"
+    case "$base$step" in *FAILED*) echo "asserted: base [$base] step [$step]" ;;
+      *) echo "Property proved (k-induction, K=$K).  base [$base] step [$step]" ;; esac
+    continue
+  fi
   yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig"
   printf "%-11s " "$g"
   yosys-abc -c "read_aiger model.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1

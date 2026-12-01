@@ -418,10 +418,10 @@ module spex_core (
     wire [127:0] _18;
     wire [7:0] _1773;
     wire [7:0] _19;
-    reg [7:0] _1757;
+    reg [7:0] f_pkt_wd0;
     wire [7:0] _1973;
     wire [7:0] _20;
-    reg [7:0] _1957;
+    reg [7:0] f_pkt_wd1;
     wire [7:0] _22;
     wire [7:0] _1986;
     wire [7:0] _23;
@@ -714,10 +714,10 @@ module spex_core (
     wire _84;
     reg _2428;
     wire _2433;
-    wire _2434;
+    wire f_pkt_drop1;
     wire _86;
     wire _2435;
-    wire _2436;
+    wire f_pkt_drop0;
     wire _87;
     wire _2442;
     wire _2440;
@@ -2479,13 +2479,13 @@ module spex_core (
     reg [4:0] _3630;
     wire _3632;
     wire _3633;
-    wire [7:0] _1772;
+    wire [7:0] f_pkt_pd0;
     wire [7:0] _4000;
     wire [7:0] _3998;
     wire [7:0] _4001;
     wire [7:0] _212;
     reg [7:0] _3997;
-    wire [7:0] _1972;
+    wire [7:0] f_pkt_pd1;
     wire [7:0] _4042;
     wire [7:0] _4009;
     wire [7:0] _4007;
@@ -2887,7 +2887,7 @@ module spex_core (
     wire [12:0] _1483;
     wire [11:0] _253;
     wire [12:0] _1482;
-    wire [12:0] _1484;
+    wire [12:0] f_pkt_addr1;
     wire [3:0] _4197;
     wire [3:0] _254;
     reg [3:0] _4203;
@@ -3066,9 +3066,9 @@ module spex_core (
     wire _1897;
     wire _1903;
     wire _1947;
-    wire _1949;
+    wire f_pkt_push1;
     wire _1953;
-    wire _1954;
+    wire f_pkt_acc1;
     wire [11:0] _4380;
     wire [11:0] _4382;
     wire [11:0] _282;
@@ -3109,7 +3109,7 @@ module spex_core (
     wire [12:0] _1430;
     wire [11:0] _290;
     wire [12:0] _1429;
-    wire [12:0] _1431;
+    wire [12:0] f_pkt_addr0;
     wire _1432;
     wire _1433;
     wire [11:0] _292;
@@ -3128,9 +3128,9 @@ module spex_core (
     wire _1750;
     wire _1752;
     wire _1748;
-    wire _1749;
+    wire f_pkt_push0;
     wire _1753;
-    wire _1754;
+    wire f_pkt_acc0;
     wire _4416;
     wire _294;
     reg f_pkt_wv0;
@@ -3165,7 +3165,7 @@ module spex_core (
     wire _1394;
     wire f_store_we;
     wire _1398;
-    wire _1399;
+    wire f_fetch_rd;
     wire _1400;
     wire _1401;
     wire _1452;
@@ -4050,7 +4050,7 @@ module spex_core (
     wire [2:0] _5095;
     wire [2:0] _5097;
     wire [2:0] _394;
-    reg [2:0] _479;
+    reg [2:0] f_beat;
     wire _5100;
     wire [127:0] _5101;
     wire _5098;
@@ -4330,21 +4330,21 @@ module spex_core (
     assign _1518 = f_store_we | _1517;
     assign _1573 = _1518 ? _1189 : _1571;
     assign _18 = host_rec_wdata;
-    assign _1773 = _1754 ? _1772 : _1757;
+    assign _1773 = f_pkt_acc0 ? f_pkt_pd0 : f_pkt_wd0;
     assign _19 = _1773;
     always @(posedge _390) begin
         if (_388)
-            _1757 <= _1349;
+            f_pkt_wd0 <= _1349;
         else
-            _1757 <= _19;
+            f_pkt_wd0 <= _19;
     end
-    assign _1973 = _1954 ? _1972 : _1957;
+    assign _1973 = f_pkt_acc1 ? f_pkt_pd1 : f_pkt_wd1;
     assign _20 = _1973;
     always @(posedge _390) begin
         if (_388)
-            _1957 <= _1349;
+            f_pkt_wd1 <= _1349;
         else
-            _1957 <= _20;
+            f_pkt_wd1 <= _20;
     end
     assign _22 = host_pkt_wdata;
     assign _1986 = _1982 ? _22 : _1985;
@@ -4355,8 +4355,8 @@ module spex_core (
         else
             _1985 <= _23;
     end
-    assign _1987 = f_pkt_g1 ? _1957 : _1985;
-    assign _1988 = f_pkt_g0 ? _1757 : _1987;
+    assign _1987 = f_pkt_g1 ? f_pkt_wd1 : _1985;
+    assign _1988 = f_pkt_g0 ? f_pkt_wd0 : _1987;
     assign _1989 = { _1988,
                      _1988 };
     assign _1990 = { _1989,
@@ -4378,16 +4378,16 @@ module spex_core (
     assign _1996 = f_pkt_g0 & f_pkt_tx_req0;
     assign _1998 = _1996 | _1997;
     assign _2001 = _1998 | _2000;
-    assign _1995 = _1399 | f_sweeping;
+    assign _1995 = f_fetch_rd | f_sweeping;
     assign _2002 = _1995 | _2001;
-    assign _2014 = _479[1:0];
+    assign _2014 = f_beat[1:0];
     assign _2015 = { _1324,
                      _2014 };
     assign _2012 = f_sw_cnt[11:4];
     assign _28 = host_rec_waddr;
-    assign _1531 = _1431[11:0];
-    assign _2003 = _1431[11:0];
-    assign _2004 = _1754 ? _2003 : f_pkt_wa0;
+    assign _1531 = f_pkt_addr0[11:0];
+    assign _2003 = f_pkt_addr0[11:0];
+    assign _2004 = f_pkt_acc0 ? _2003 : f_pkt_wa0;
     assign _29 = _2004;
     always @(posedge _390) begin
         if (_388)
@@ -4396,9 +4396,9 @@ module spex_core (
             f_pkt_wa0 <= _29;
     end
     assign _1532 = f_pkt_tx_req0 ? _1531 : f_pkt_wa0;
-    assign _1525 = _1484[11:0];
-    assign _2005 = _1484[11:0];
-    assign _2006 = _1954 ? _2005 : f_pkt_wa1;
+    assign _1525 = f_pkt_addr1[11:0];
+    assign _2005 = f_pkt_addr1[11:0];
+    assign _2006 = f_pkt_acc1 ? _2005 : f_pkt_wa1;
     assign _30 = _2006;
     always @(posedge _390) begin
         if (_388)
@@ -4412,7 +4412,7 @@ module spex_core (
     assign _2007 = _1533[11:4];
     assign _2008 = f_store_we ? _28 : _2007;
     assign _2013 = f_sweeping ? _2012 : _2008;
-    assign _2016 = _1399 ? _2015 : _2013;
+    assign _2016 = f_fetch_rd ? _2015 : _2013;
     assign _2017 = { _1480,
                      _1427 };
     assign _2044 = _382[127:120];
@@ -4816,12 +4816,12 @@ module spex_core (
         else
             _2428 <= _84;
     end
-    assign _2433 = ~ _1954;
-    assign _2434 = _1949 & _2433;
-    assign _86 = _2434;
-    assign _2435 = ~ _1754;
-    assign _2436 = _1749 & _2435;
-    assign _87 = _2436;
+    assign _2433 = ~ f_pkt_acc1;
+    assign f_pkt_drop1 = f_pkt_push1 & _2433;
+    assign _86 = f_pkt_drop1;
+    assign _2435 = ~ f_pkt_acc0;
+    assign f_pkt_drop0 = f_pkt_push0 & _2435;
+    assign _87 = f_pkt_drop0;
     assign _2442 = _87 | _86;
     assign _2440 = _366 & _2140;
     assign _2234 = ~ _2233;
@@ -6662,7 +6662,7 @@ module spex_core (
     assign _439 = _437 & _438;
     assign _441 = _439 == _1349;
     assign _416 = 128'b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;
-    assign _5094 = _479 + _2083;
+    assign _5094 = f_beat + _2083;
     assign _1323 = 6'b000000;
     assign _151 = host_start_loc;
     assign _3410 = _3409 ? _3407 : _1324;
@@ -6707,9 +6707,9 @@ module spex_core (
     end
     assign _3408 = _3407 == _1324;
     assign _3409 = ~ _3408;
-    assign _5090 = _3409 ? _1200 : _479;
+    assign _5090 = _3409 ? _1200 : f_beat;
     assign _5085 = f_policy == _1341;
-    assign _5087 = _5085 ? _1200 : _479;
+    assign _5087 = _5085 ? _1200 : f_beat;
     assign _2483 = f_changed_all & f_watch;
     assign _2485 = _2483 == _1349;
     assign _2486 = ~ _2485;
@@ -7620,7 +7620,7 @@ module spex_core (
     assign _3974 = _382[23:16];
     assign _3973 = _382[15:8];
     assign _3972 = _382[7:0];
-    assign _3965 = _1431[3:0];
+    assign _3965 = f_pkt_addr0[3:0];
     assign _208 = _3965;
     always @(posedge _390) begin
         if (_388)
@@ -7963,9 +7963,9 @@ module spex_core (
     end
     assign _3632 = _3630 == _2503;
     assign _3633 = _3627 & _3632;
-    assign _1772 = _1703 ? _1771 : g_byte_0;
-    assign _4000 = _3999 ? _1972 : _3997;
-    assign _3998 = _3994 ? _1972 : _3997;
+    assign f_pkt_pd0 = _1703 ? _1771 : g_byte_0;
+    assign _4000 = _3999 ? f_pkt_pd1 : _3997;
+    assign _3998 = _3994 ? f_pkt_pd1 : _3997;
     assign _4001 = _2177 ? _4000 : _3998;
     assign _212 = _4001;
     always @(posedge _390) begin
@@ -7974,8 +7974,8 @@ module spex_core (
         else
             _3997 <= _212;
     end
-    assign _1972 = _1903 ? _1971 : g_byte;
-    assign _4042 = _2170 ? _3997 : _1972;
+    assign f_pkt_pd1 = _1903 ? _1971 : g_byte;
+    assign _4042 = _2170 ? _3997 : f_pkt_pd1;
     assign _4009 = _4008 ? _721 : _4006;
     assign _4007 = _4003 ? _721 : _4006;
     assign _4010 = _2233 ? _4009 : _4007;
@@ -8121,7 +8121,7 @@ module spex_core (
     assign _2175 = ~ _2138;
     assign _2177 = _2175 & _2176;
     assign _4043 = _2177 ? _4042 : _4041;
-    assign _4044 = _2138 ? _1772 : _4043;
+    assign _4044 = _2138 ? f_pkt_pd0 : _4043;
     assign _217 = _4044;
     assign _218 = _217;
     assign _220 = host_tx_data;
@@ -8408,9 +8408,9 @@ module spex_core (
     assign _4458 = _4133 ? _1299 : _4456;
     assign _4105 = ~ _310;
     assign _4448 = ~ _1490;
-    assign _1488 = _1484 < _1439;
+    assign _1488 = f_pkt_addr1 < _1439;
     assign _1489 = ~ _1488;
-    assign _1485 = _1484[12:12];
+    assign _1485 = f_pkt_addr1[12:12];
     assign _1486 = ~ _1485;
     assign _236 = host_pkt1_len;
     assign _4378 = 12'b000000000001;
@@ -8422,7 +8422,7 @@ module spex_core (
     assign _1496 = _1492 & f_pkt_wv1;
     assign _1951 = f_pkt_g1 & _1496;
     assign _4148 = _1951 ? _1192 : f_pkt_wv1;
-    assign _4150 = _1954 ? _2332 : _4148;
+    assign _4150 = f_pkt_acc1 ? _2332 : _4148;
     assign _237 = _4150;
     always @(posedge _390) begin
         if (_388)
@@ -8595,8 +8595,8 @@ module spex_core (
     assign _253 = host_pkt1_start;
     assign _1482 = { gnd,
                      _253 };
-    assign _1484 = _1482 + _1483;
-    assign _4197 = _1484[3:0];
+    assign f_pkt_addr1 = _1482 + _1483;
+    assign _4197 = f_pkt_addr1[3:0];
     assign _254 = _4197;
     always @(posedge _390) begin
         if (_388)
@@ -8891,10 +8891,10 @@ module spex_core (
     assign _1897 = _1888 & _1896;
     assign _1903 = _1897 & _1902;
     assign _1947 = _1903 | _1946;
-    assign _1949 = _1947 & _1948;
-    assign _1953 = _1949 & _1952;
-    assign _1954 = _1953 & _1490;
-    assign _4380 = _1954 ? _4379 : _4377;
+    assign f_pkt_push1 = _1947 & _1948;
+    assign _1953 = f_pkt_push1 & _1952;
+    assign f_pkt_acc1 = _1953 & _1490;
+    assign _4380 = f_pkt_acc1 ? _4379 : _4377;
     assign _4382 = _4373 ? _1356 : _4380;
     assign _282 = _4382;
     always @(posedge _390) begin
@@ -8945,22 +8945,22 @@ module spex_core (
     end
     assign _1439 = { _1437,
                      _1323 };
-    assign _1440 = _1431 < _1439;
+    assign _1440 = f_pkt_addr0 < _1439;
     assign _1441 = ~ _1440;
     assign _1430 = { gnd,
                      _1427 };
     assign _290 = host_pkt0_start;
     assign _1429 = { gnd,
                      _290 };
-    assign _1431 = _1429 + _1430;
-    assign _1432 = _1431[12:12];
+    assign f_pkt_addr0 = _1429 + _1430;
+    assign _1432 = f_pkt_addr0[12:12];
     assign _1433 = ~ _1432;
     assign _292 = host_pkt0_len;
     assign _4409 = _1427 + _4378;
     assign _4406 = _1427 + _4378;
     assign _4404 = f_pkt_g0 & f_pkt_tx_req0;
     assign _4407 = _4404 ? _4406 : _1427;
-    assign _4410 = _1754 ? _4409 : _4407;
+    assign _4410 = f_pkt_acc0 ? _4409 : _4407;
     assign _4412 = _4403 ? _1356 : _4410;
     assign _293 = _4412;
     always @(posedge _390) begin
@@ -8976,10 +8976,10 @@ module spex_core (
     assign _1750 = ~ f_pkt_wv0;
     assign _1752 = _1750 | _1751;
     assign _1748 = _350 & _361;
-    assign _1749 = _1747 & _1748;
-    assign _1753 = _1749 & _1752;
-    assign _1754 = _1753 & _1442;
-    assign _4416 = _1754 ? _2332 : _4414;
+    assign f_pkt_push0 = _1747 & _1748;
+    assign _1753 = f_pkt_push0 & _1752;
+    assign f_pkt_acc0 = _1753 & _1442;
+    assign _4416 = f_pkt_acc0 ? _2332 : _4414;
     assign _294 = _4416;
     always @(posedge _390) begin
         if (_388)
@@ -9027,9 +9027,9 @@ module spex_core (
     assign _298 = host_rec_we;
     assign _1394 = _298 & _1374;
     assign f_store_we = _1394 & _1395;
-    assign _1398 = _479 < _2071;
-    assign _1399 = f_in_fetch & _1398;
-    assign _1400 = _1399 | f_sweeping;
+    assign _1398 = f_beat < _2071;
+    assign f_fetch_rd = f_in_fetch & _1398;
+    assign _1400 = f_fetch_rd | f_sweeping;
     assign _1401 = _1400 | f_store_we;
     assign _1452 = ~ _1401;
     assign _1455 = _1452 & _1454;
@@ -10192,7 +10192,7 @@ module spex_core (
     assign _916 = _915 ? _914 : _896;
     assign _917 = { _1243,
                     _916 };
-    assign _5000 = _479 == _2083;
+    assign _5000 = f_beat == _2083;
     assign _5001 = _5000 ? _382 : _426;
     assign _4998 = _412 == _1340;
     assign _5002 = _4998 ? _5001 : _426;
@@ -10203,10 +10203,10 @@ module spex_core (
         else
             _426 <= _378;
     end
-    assign _493 = _479 == _2083;
+    assign _493 = f_beat == _2083;
     assign _494 = f_in_fetch & _493;
     assign _495 = _494 ? _382 : _426;
-    assign _5005 = _479 == _2070;
+    assign _5005 = f_beat == _2070;
     assign _5006 = _5005 ? _382 : _423;
     assign _5003 = _412 == _1340;
     assign _5007 = _5003 ? _5006 : _423;
@@ -10217,10 +10217,10 @@ module spex_core (
         else
             _423 <= _379;
     end
-    assign _489 = _479 == _2070;
+    assign _489 = f_beat == _2070;
     assign _490 = f_in_fetch & _489;
     assign _491 = _490 ? _382 : _423;
-    assign _5010 = _479 == _2381;
+    assign _5010 = f_beat == _2381;
     assign _5011 = _5010 ? _382 : _420;
     assign _5008 = _412 == _1340;
     assign _5012 = _5008 ? _5011 : _420;
@@ -10231,11 +10231,11 @@ module spex_core (
         else
             _420 <= _380;
     end
-    assign _485 = _479 == _2381;
+    assign _485 = f_beat == _2381;
     assign _486 = f_in_fetch & _485;
     assign _487 = _486 ? _382 : _420;
     assign _382 = ram_rec_rdata;
-    assign _481 = _479 == _2071;
+    assign _481 = f_beat == _2071;
     assign _482 = f_in_fetch & _481;
     assign _483 = _482 ? _382 : _417;
     assign _496 = { _483,
@@ -10411,7 +10411,7 @@ module spex_core (
     end
     assign _5019 = _2212 ? _5018 : _5017;
     assign _5070 = _5019[0:0];
-    assign _2211 = _479 == _2071;
+    assign _2211 = f_beat == _2071;
     assign f_in_fetch = _412 == _1340;
     assign _2212 = f_in_fetch & _2211;
     assign _2213 = _2212 | _1316;
@@ -10449,21 +10449,21 @@ module spex_core (
     assign _2480 = _2475 & _2479;
     assign _2488 = _2480 | f_unexp_now;
     assign f_viol_now = _2488 | f_amb_now;
-    assign _5088 = f_viol_now ? _5087 : _479;
+    assign _5088 = f_viol_now ? _5087 : f_beat;
     assign _5091 = _1316 ? _5090 : _5088;
     assign _5084 = _412 == _1341;
-    assign _5092 = _5084 ? _5091 : _479;
+    assign _5092 = _5084 ? _5091 : f_beat;
     assign _5083 = _412 == _1340;
     assign _5095 = _5083 ? _5094 : _5092;
     assign _5097 = _2418 ? _1200 : _5095;
     assign _394 = _5097;
     always @(posedge _390) begin
         if (_388)
-            _479 <= _1200;
+            f_beat <= _1200;
         else
-            _479 <= _394;
+            f_beat <= _394;
     end
-    assign _5100 = _479 == _2071;
+    assign _5100 = f_beat == _2071;
     assign _5101 = _5100 ? _382 : _417;
     assign _5098 = _412 == _1340;
     assign _5102 = _5098 ? _5101 : _417;

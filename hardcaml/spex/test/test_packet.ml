@@ -4,7 +4,11 @@
    one at a time, model-only run): a packet write clears image_valid; the spec-region
    check lets a write at the region's last byte through; the RX room check ignores
    pkt_len; a TX lane starts before its head is full; lanes win the store port over the
-   engine's FETCH. Not covered yet: a byte meeting a full write register (needs a longer
+   engine's FETCH. RTL planted bugs (mutation/mutate.py, packet mode) killed here or in
+   test_spi_host.ml: lane 0 wins the port during FETCH, the spec-region check dropped (the
+   0xBE case), pkt_len ignored, the byte written one address on (the read back), every
+   byte enabled, TX start before the head fills, host writes into the spec region; the
+   write register overwritten while full is formal P15 only. Not covered yet: a byte meeting a full write register (needs a longer
    wait than any test makes), two lanes competing, the host competing with a lane. *)
 
 open! Base
@@ -170,11 +174,13 @@ let lane_done (d : H.t) = Lane_model.equal_mode d.model.lanes.(0).mode Done
 
 let%expect_test "packet RX lane: bytes into the region, a full region drops" =
   let bytes = [ 0x12; 0x34; 0xA5; 0xF0 ] in
-  List.iter [ false, 4; true, 4; false, 2 ] ~f:(fun (busy, len) ->
+  (* the last case starts 2 bytes below the spec region's end (3 locations = 0xC0): every
+     byte is refused there, so the region never fills and nothing is written *)
+  List.iter [ false, 0x100, 4; true, 0x100, 4; false, 0x100, 2; false, 0xBE, 4 ] ~f:(fun (busy, base, len) ->
     let d = create () in
     load d ~spec_locs:3 (lane_spec ~busy);
     Test_can.set_lane d 0 (lane_cfg ~dir:1 ~clk:1);
-    set_pkt d 0 ~start:0x100 ~len;
+    set_pkt d 0 ~start:base ~len;
     (* data on pin 0, clock on pin 1: no clock edge until the lane runs, then a rising
        edge every 8 cycles with the data bit held across it, LSB first *)
     let c0 = ref Int.max_value in
@@ -189,14 +195,24 @@ let%expect_test "packet RX lane: bytes into the region, a full region drops" =
     let k = ref 0 in
     while (not (lane_done d)) && !k < 1000 do H.cycle d; Int.incr k done;
     steps d 10;
-    let got = List.init 4 ~f:(fun j -> M.byte_of d.model.rec_mem.((0x100 + j) lsr 4) ((0x100 + j) land 15)) in
-    printf "busy %b len %d: pkt_cnt %d, store %s, rx lane0 drops %d, rx_overflow %b, rx FIFO %d, engine at %d halted %b\n"
-      busy len (M.pkt_cnt d.model 0) (String.concat ~sep:" " (List.map got ~f:(Printf.sprintf "%02x")))
+    let got = List.init 4 ~f:(fun j -> M.byte_of d.model.rec_mem.((base + j) lsr 4) ((base + j) land 15)) in
+    (* read the bytes back through the host port too: the RTL's store answers, in lockstep *)
+    let back =
+      List.init 4 ~f:(fun j ->
+        if base + j < 0xC0 then "--"
+        else (
+          ignore (host d ~we:false ~addr:(base + j) ~data:0 : int);
+          Printf.sprintf "%02x" (M.pkt_rdata d.model)))
+    in
+    printf "busy %b start %03x len %d: pkt_cnt %d, store %s, read back %s, rx lane0 drops %d, rx_overflow %b, rx FIFO %d, engine at %d halted %b\n"
+      busy base len (M.pkt_cnt d.model 0) (String.concat ~sep:" " (List.map got ~f:(Printf.sprintf "%02x")))
+      (String.concat ~sep:" " back)
       d.model.drops.(0) d.model.rx_ovf (Queue.length d.model.rx_fifo) d.model.cur_loc d.model.halted_viol);
   [%expect {|
-    busy false len 4: pkt_cnt 4, store 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
-    busy true len 4: pkt_cnt 4, store 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 1 halted false
-    busy false len 2: pkt_cnt 2, store 12 34 00 00, rx lane0 drops 2, rx_overflow true, rx FIFO 0, engine at 2 halted false
+    busy false start 100 len 4: pkt_cnt 4, store 12 34 a5 f0, read back 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
+    busy true start 100 len 4: pkt_cnt 4, store 12 34 a5 f0, read back 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 1 halted false
+    busy false start 100 len 2: pkt_cnt 2, store 12 34 00 00, read back 12 34 00 00, rx lane0 drops 2, rx_overflow true, rx FIFO 0, engine at 2 halted false
+    busy false start 0be len 4: pkt_cnt 0, store 00 00 00 00, read back -- -- 00 00, rx lane0 drops 4, rx_overflow true, rx FIFO 0, engine at 2 halted false
     |}]
 ;;
 
