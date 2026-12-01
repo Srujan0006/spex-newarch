@@ -90,16 +90,14 @@ let model_inputs (t : t) : Model.inputs =
   ; tx_wm_en = getb h.tx_wm_en
   ; drop_clear = getb h.drop_clear
   ; rx_to_tx = getb h.rx_to_tx
-    (* packet mode is in the model only so far (ENGINE.md, Packet mode): the RTL has no
-       such ports yet, so lockstep runs with it off *)
-  ; spec_locs_we = false
-  ; spec_locs = 0
-  ; pkt0 = Model.pkt_off
-  ; pkt1 = Model.pkt_off
-  ; pkt_req = false
-  ; pkt_we = false
-  ; pkt_addr = 0
-  ; pkt_wdata = 0
+  ; spec_locs_we = getb h.spec_locs_we
+  ; spec_locs = get h.spec_locs
+  ; pkt0 = { en = getb h.pkt0.en; start = get h.pkt0.start; len = get h.pkt0.len }
+  ; pkt1 = { en = getb h.pkt1.en; start = get h.pkt1.start; len = get h.pkt1.len }
+  ; pkt_req = getb h.pkt_req
+  ; pkt_we = getb h.pkt_we
+  ; pkt_addr = get h.pkt_addr
+  ; pkt_wdata = get h.pkt_wdata
   }
 ;;
 
@@ -136,6 +134,10 @@ let rtl_outputs (t : t) : Model.outputs =
   ; drops = get s.drops
   ; lane_active = get s.lane_active
   ; lane_status = get s.lane_status
+  ; pkt_busy = getb s.pkt_busy
+  ; pkt_rdata = get s.pkt_rdata
+  ; pkt_cnt = get s.pkt_cnt
+  ; spec_locs = get s.spec_locs
   }
 ;;
 

@@ -115,7 +115,7 @@ module Sim_top = struct
     let sp = Engine.Top.sp_ram ~clock:i.clock ~size:256 in
     Engine.Ram_in.Of_signal.assign
       ram_in
-      { rec_rdata = sp ~addr:r.rec_addr ~re:r.rec_re ~we:r.rec_we ~wdata:r.rec_wdata
+      { rec_rdata = Engine.Top.store ~clock:i.clock r
       ; cov_rdata = sp ~addr:r.cov_addr ~re:r.cov_re ~we:r.cov_we ~wdata:r.cov_wdata
       };
     { miso = c.miso

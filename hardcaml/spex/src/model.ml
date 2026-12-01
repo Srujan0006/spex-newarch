@@ -143,6 +143,10 @@ type outputs =
   ; drops : int
   ; lane_active : int
   ; lane_status : int
+  ; pkt_busy : bool
+  ; pkt_rdata : int
+  ; pkt_cnt : int (** lane 1 in bits 23:12 *)
+  ; spec_locs : int
   }
 [@@deriving sexp_of, equal]
 
@@ -390,6 +394,10 @@ let outputs t (i : inputs) =
       List.init num_lanes ~f:(fun l -> if Lane_model.active t.lanes.(l) then 1 lsl l else 0)
       |> List.fold ~init:0 ~f:( lor )
   ; lane_status = lane_status t
+  ; pkt_busy = Option.is_some t.host_req || Option.is_some t.host_inflight
+  ; pkt_rdata = t.pkt_rdata
+  ; pkt_cnt = t.pkt_p.(0) lor (t.pkt_p.(1) lsl 12)
+  ; spec_locs = t.spec_locs
   }
 ;;
 

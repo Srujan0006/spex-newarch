@@ -199,6 +199,67 @@ let%expect_test "CAN TX configured and fed through SPI only" =
 
 let flags t = List.hd_exn (S.read t ~space:S.Space.csr ~addr:6 1)
 
+(* Packet mode through the SPI port only (ENGINE.md, Packet mode): spec_locs (CSR 0x1E),
+   the packet space (7; a read's first data byte is a dummy 0), a write into the spec
+   region refused (cause 7), lane 0's packet CSR bytes 24..27, a TX lane sending the
+   packet bytes on pin 0, and pkt_cnt (CSRs 0x25, 0x26). Also in the chip vectors, so the
+   byte mask reaches the SRAM models through project.v. *)
+let packet_over_spi () =
+  let t = S.create () in
+  let levels = ref [] in
+  t.trace <- Some (fun _ -> levels := (S.get t.o.pins_out land 1) :: !levels);
+  let open Spec in
+  let spec =
+    { name = "pkt_tx"
+    ; locs =
+        [ loc "go" [ edge ~goto:"wait" always (nop |> set 0 true |> lane (Layout.Lane_cmd.go 0)) ]
+        ; loc "wait" [ edge ~goto:"done" (always |> flag 8) nop ]
+        ; loc "done" ~accepting:true []
+        ]
+    }
+  in
+  S.set_lane t 0 (Test_packet.lane_cfg ~dir:0 ~clk:0);
+  S.write t ~space:S.Space.lanes ~addr:24 [ 0x00; 0x01; 0x04; 0x80 ];
+  S.set_pin_src t Layout.Pin_src.lane0;
+  S.load t spec;
+  S.write t ~space:S.Space.csr ~addr:0x1E [ 3 ];
+  let crc = Model.store_crc32 ~words:12 (Spec.store_image spec) in
+  S.write t ~space:S.Space.csr ~addr:0x18 (List.init 4 ~f:(fun k -> (crc lsr (8 * k)) land 0xFF));
+  S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 0x10 ];
+  S.ticks t 300;
+  let valid = List.hd_exn (S.read t ~space:S.Space.csr ~addr:0x13 1) in
+  let bytes = [ 0x5A; 0xA5; 0x3C; 0x42 ] in
+  S.write t ~space:S.Space.pkt ~addr:0x100 bytes;
+  let back = S.read t ~space:S.Space.pkt ~addr:0x100 5 in
+  S.write t ~space:S.Space.pkt ~addr:0x10 [ 0x55 ];
+  let fl = flags t in
+  S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 8 ];
+  let rec_byte = List.nth_exn (S.read t ~space:S.Space.pkt ~addr:0x10 2) 1 in
+  let sl = List.hd_exn (S.read t ~space:S.Space.csr ~addr:0x1E 1) in
+  levels := [];
+  S.start t ();
+  S.ticks t 600;
+  (* NRZ at 8 cycles a bit, LSB first: from the first falling edge, mid-bit samples *)
+  let lv = Array.of_list (List.rev !levels) in
+  let first = Option.value_exn (Array.findi lv ~f:(fun k v -> k > 0 && v = 0 && lv.(k - 1) = 1)) |> fst in
+  let sent =
+    List.init 4 ~f:(fun j ->
+      List.init 8 ~f:(fun b -> lv.(first + 4 + (8 * ((8 * j) + b))) lsl b) |> List.fold ~init:0 ~f:( lor ))
+  in
+  let cnt = S.read t ~space:S.Space.csr ~addr:0x25 2 in
+  printf "0x13 after re-verify %02x; read back %s; FLAGS after a spec write %02x; store byte 0x10 %02x; spec_locs %d\n"
+    valid (hex back) fl rec_byte sl;
+  printf "sent on pin 0: %s; pkt_cnt %s; lane 0 status %02x\n" (hex sent) (hex cnt) (S.lane_status t 0)
+;;
+
+let%expect_test "packet mode through SPI only" =
+  packet_over_spi ();
+  [%expect {|
+    0x13 after re-verify 80; read back 00 5a a5 3c 42; FLAGS after a spec write 1f; store byte 0x10 80; spec_locs 3
+    sent on pin 0: 5a a5 3c 42; pkt_cnt 04 00; lane 0 status 80
+    |}]
+;;
+
 let%expect_test "lane CSR writes: refused while the lane is Armed or Run, land in Idle or Done" =
   let t = S.create () in
   let open Spec in
@@ -278,7 +339,7 @@ let%expect_test "drop counters, WATERMARK and tx_collision over SPI" =
   S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 0x20 ];
   printf "after CTRL bit 5: %s\n" (hex (csr 0x20 5));
   [%expect {|
-    WATERMARK 0x1C..0x1F reads back 93 1d 00 00
+    WATERMARK 0x1C..0x1F reads back 93 1d 40 00
     drop counters 0x20..0x24: 00 00 ff 00 00; 0x13 80
     after CTRL bit 5: 00 00 00 00 00
     |}]

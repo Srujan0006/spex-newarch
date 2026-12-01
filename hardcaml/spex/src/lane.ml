@@ -20,6 +20,10 @@ module I = struct
     ; sync1 : 'a [@bits 8] (** the pin synchroniser's first flop (engine) *)
     ; tx_head : 'a [@bits 8]
     ; tx_empty : 'a
+    ; pkt_tx : 'a
+        (** TX in packet mode (ENGINE.md, Packet mode): GO arms the lane, and it starts
+            in the first cycle with [pkt_ready] *)
+    ; pkt_ready : 'a (** the head register is full, or no read can be made *)
     }
   [@@deriving hardcaml]
 end
@@ -126,7 +130,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      bit is the mid-bit transition; Armed: the first edge is a bit start *)
   let mid_edge = edge_rx &: manch &: (ph.value >=: quarter) &: (ph.value <: samp_pt) in
   let resync = edge_rx &: (in_armed |: ~:manch) in
-  let timing_on = in_run |: in_done |: (in_armed &: edge_rx) in
+  (* a packet TX lane leaves Armed in the cycle its head is ready; that cycle is its
+     first bit start (ph = 0 since GO), as an armed RX lane's first edge *)
+  let pkt_go = in_armed &: i.pkt_tx &: i.pkt_ready in
+  let timing_on = in_run |: in_done |: (in_armed &: edge_rx) |: pkt_go in
   let e = mux2 resync (zero 16) (mux2 (mid_edge &: ~:in_armed) mid ph.value) in
   (* e is 0 (resync), mid (Manchester mid-bit edge) or ph: compare all three with each
      target in parallel and select, instead of comparing the selected e *)
@@ -162,7 +169,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let data_avail = (cnt.value <: limit) -- "g_data_left" in
   let crc_avail = crc_left.value <>:. 0 in
   (* ---- TX: the slot at a bit start ---- *)
-  let tx_step = in_run &: ~:is_rx &: start in
+  let tx_step = (in_run |: pkt_go) &: ~:is_rx &: start in
   let need_load = ~:stuff_due &: data_avail &: (bitpos.value ==:. 0) in
   let loaded = mux2 i.tx_empty (ones 8) i.tx_head in
   let byte_cur = mux2 need_load loaded byte.value in
@@ -231,6 +238,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             [ ph <-- e +:. 1 ]
         ]
     ; when_ (in_armed &: edge_rx) [ mode <--. m_run ]
+    ; when_ pkt_go [ mode <--. m_run ]
     ; (* TX *)
       when_
         tx_step
@@ -328,7 +336,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_
         i.go
         [ mode
-          <-- mux2 (is_rx &: ~:(c.clk_pin_en)) (of_int ~width:2 m_armed) (of_int ~width:2 m_run)
+          <-- mux2
+                (is_rx &: ~:(c.clk_pin_en) |: i.pkt_tx)
+                (of_int ~width:2 m_armed)
+                (of_int ~width:2 m_run)
         ; ph <--. 0
         ; acc <--. 0
         ; extra <--. 0
