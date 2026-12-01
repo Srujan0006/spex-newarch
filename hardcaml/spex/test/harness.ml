@@ -90,6 +90,16 @@ let model_inputs (t : t) : Model.inputs =
   ; tx_wm_en = getb h.tx_wm_en
   ; drop_clear = getb h.drop_clear
   ; rx_to_tx = getb h.rx_to_tx
+    (* packet mode is in the model only so far (ENGINE.md, Packet mode): the RTL has no
+       such ports yet, so lockstep runs with it off *)
+  ; spec_locs_we = false
+  ; spec_locs = 0
+  ; pkt0 = Model.pkt_off
+  ; pkt1 = Model.pkt_off
+  ; pkt_req = false
+  ; pkt_we = false
+  ; pkt_addr = 0
+  ; pkt_wdata = 0
   }
 ;;
 

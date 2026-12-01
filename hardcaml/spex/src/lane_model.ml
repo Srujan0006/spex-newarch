@@ -98,8 +98,13 @@ let flags t =
   [ Bool.equal (equal_mode t.mode Done) true; t.crc_ok; t.sync_hit; t.error ]
 ;;
 
-(** One cycle. [tx_head] is the TX FIFO head ([None] when empty). *)
-let step t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
+(** One cycle. [tx_head] is the TX FIFO head ([None] when empty), or in packet mode the
+    lane's head register. [pkt_ready] is [Some r] for a TX lane in packet mode (ENGINE.md,
+    Packet mode): GO arms it, and it starts in the first cycle with [r] (its head is full,
+    or no read can be made). *)
+let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
+  let pkt_tx = Option.is_some pkt_ready && c.dir = 0 in
+  let ready = Option.value pkt_ready ~default:false in
   let rx = c.dir = 1 in
   let mode0 = t.mode in
   let resid = c.crc_resid = 1 in
@@ -119,7 +124,7 @@ let step t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
   let timing_on =
     match t.mode with
     | Run | Done -> true
-    | Armed -> edge
+    | Armed -> if pkt_tx then ready else edge
     | Idle -> false
   in
   let mid = c.div_int lsr 1 in
@@ -146,6 +151,7 @@ let step t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
       t.extra <- s lsr 8)
     else t.ph <- (e + 1) land 0xFFFF;
   if armed && edge then t.mode <- Run;
+  if armed && pkt_tx && ready then t.mode <- Run;
   let in_run = equal_mode t.mode Run in
   let stuff_due = c.stuff <> 0 && t.run = c.stuff_len in
   let stuff_bit = if c.stuff = 1 then 1 - t.last else 0 in
@@ -309,7 +315,7 @@ let step t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
     if equal_mode t.mode Done || !became_done then t.mode <- Run);
   if k.go
   then (
-    t.mode <- (if rx && not clk_mode then Armed else Run);
+    t.mode <- (if (rx && not clk_mode) || pkt_tx then Armed else Run);
     t.ph <- 0;
     t.acc <- 0;
     t.extra <- 0;

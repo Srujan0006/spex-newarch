@@ -7,6 +7,16 @@
 open! Base
 open Layout
 
+(** A lane's packet-mode settings (ENGINE.md, Packet mode: lane CSR bytes 24..27). *)
+type pkt_cfg =
+  { en : bool
+  ; start : int (** byte address, 12 bits *)
+  ; len : int (** bytes, 12 bits *)
+  }
+[@@deriving sexp_of]
+
+let pkt_off = { en = false; start = 0; len = 0 }
+
 type inputs =
   { pins_in : int
   ; start : bool
@@ -42,6 +52,14 @@ type inputs =
   ; tx_wm_en : bool
   ; drop_clear : bool
   ; rx_to_tx : bool
+  ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
+  ; spec_locs : int
+  ; pkt0 : pkt_cfg
+  ; pkt1 : pkt_cfg
+  ; pkt_req : bool (** host packet byte access (SPI space 7) *)
+  ; pkt_we : bool
+  ; pkt_addr : int
+  ; pkt_wdata : int
   }
 
 let zero_lane_cfg = Lane_cfg.map Lane_cfg.port_widths ~f:(fun _ -> 0)
@@ -81,6 +99,14 @@ let idle_inputs =
   ; tx_wm_en = false
   ; drop_clear = false
   ; rx_to_tx = false
+  ; spec_locs_we = false
+  ; spec_locs = 0
+  ; pkt0 = pkt_off
+  ; pkt1 = pkt_off
+  ; pkt_req = false
+  ; pkt_we = false
+  ; pkt_addr = 0
+  ; pkt_wdata = 0
   }
 ;;
 
@@ -182,6 +208,16 @@ type t =
   ; (* coverage pipeline *)
     mutable s1 : (int * int) option (* addr, offset *)
   ; mutable s2 : (int * int * int * int) option (* addr, n, min, max *)
+  ; (* packet mode (ENGINE.md, Packet mode) *)
+    mutable spec_locs : int (** 1..64 *)
+  ; pkt_p : int array (** per lane: bytes moved since GO *)
+  ; pkt_on : bool array (** TX: GO seen, no END, reset or stop since *)
+  ; pkt_head : int option array (** TX head register *)
+  ; pkt_inflight : int option array (** TX: byte index of a read granted last cycle *)
+  ; pkt_wreg : (int * int) option array (** RX write register: address, byte *)
+  ; mutable host_req : (bool * int * int) option (** we, address, data *)
+  ; mutable host_inflight : int option (** byte index of a host read granted last cycle *)
+  ; mutable pkt_rdata : int
   }
 
 (* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
@@ -253,6 +289,15 @@ let create () =
     ; drops = Array.create ~len:5 0
     ; s1 = None
     ; s2 = None
+    ; spec_locs = 64
+    ; pkt_p = Array.create ~len:num_lanes 0
+    ; pkt_on = Array.create ~len:num_lanes false
+    ; pkt_head = Array.create ~len:num_lanes None
+    ; pkt_inflight = Array.create ~len:num_lanes None
+    ; pkt_wreg = Array.create ~len:num_lanes None
+    ; host_req = None
+    ; host_inflight = None
+    ; pkt_rdata = 0
     }
   in
   decode_now t;
@@ -348,11 +393,12 @@ let outputs t (i : inputs) =
   }
 ;;
 
-(** CRC-32 (IEEE 802.3, as zlib's crc32) over the whole location store: words in address
-    order, each as 16 bytes little-endian. *)
-let store_crc32 (mem : Hardcaml.Bits.t array) =
+(** CRC-32 (IEEE 802.3, as zlib's crc32) over the first [words] words of the location store
+    (the spec region; all 256 by default): words in address order, each as 16 bytes
+    little-endian. *)
+let store_crc32 ?(words = 256) (mem : Hardcaml.Bits.t array) =
   let crc = ref 0xFFFF_FFFF in
-  Array.iter mem ~f:(fun w ->
+  Array.iter (Array.sub mem ~pos:0 ~len:words) ~f:(fun w ->
     for k = 0 to 15 do
       let b = Hardcaml.Bits.to_int (Hardcaml.Bits.select w ((8 * k) + 7) (8 * k)) in
       crc := !crc lxor b;
@@ -362,6 +408,21 @@ let store_crc32 (mem : Hardcaml.Bits.t array) =
     done);
   !crc lxor 0xFFFF_FFFF
 ;;
+
+let byte_of (w : Hardcaml.Bits.t) k = Hardcaml.Bits.to_int (Hardcaml.Bits.select w ((8 * k) + 7) (8 * k))
+
+let set_byte (w : Hardcaml.Bits.t) k v =
+  Hardcaml.Bits.concat_lsb
+    (List.init 16 ~f:(fun j ->
+       if j = k then Hardcaml.Bits.of_int ~width:8 v else Hardcaml.Bits.select w ((8 * j) + 7) (8 * j)))
+;;
+
+(** ENGINE.md, Packet mode: the core's view for tests (the RTL does not have these yet). *)
+let pkt_busy t = Option.is_some t.host_req || Option.is_some t.host_inflight
+
+let pkt_rdata t = t.pkt_rdata
+let pkt_cnt t l = t.pkt_p.(l)
+let spec_locs t = t.spec_locs
 
 let reverse8 v =
   let r = ref 0 in
@@ -536,20 +597,29 @@ let step t (i : inputs) =
   (* ENGINE.md, Host access rules: a refused access sets host_err, first cause kept *)
   let running = not (in_idle t) in
   let lane_active l = l < num_lanes && Lane_model.active t.lanes.(l) in
+  (* ENGINE.md, Packet mode: the spec region is locations 0 .. spec_locs - 1 *)
+  let spec_end = 64 * t.spec_locs in
+  let locs_ok = i.start_loc < t.spec_locs && i.recover_loc < t.spec_locs in
+  let pkt_busy_now = pkt_busy t in
+  let pkt_refused =
+    i.pkt_req && (pkt_busy_now || (i.pkt_we && i.pkt_addr land 0xFFF < spec_end))
+  in
   let err_cause =
-    if i.rec_we && running
+    if (i.rec_we || i.spec_locs_we) && running
     then 1
     else if ((i.cov_we || i.cov_re) && running)
             || (i.cov_we && (Option.is_some t.s1 || Option.is_some t.s2))
     then 2 (* also a write while the coverage pipeline drains after stop *)
     else if (bit i.lane_we 0 && lane_active 0) || (bit i.lane_we 1 && lane_active 1)
     then 3
-    else if i.start && not t.image_valid
-    then 4 (* start refused: the store has not passed the image check *)
-    else if t.sweeping && (i.rec_we || i.cov_we || i.cov_re)
+    else if i.start && not (t.image_valid && locs_ok)
+    then 4 (* start refused: image not checked, or a start / recover location outside the spec *)
+    else if t.sweeping && (i.rec_we || i.cov_we || i.cov_re || i.pkt_req)
     then 5 (* busy: the image check sweep owns the store *)
     else if i.tx_push && i.rx_to_tx
     then 6 (* the bridge owns the TX FIFO *)
+    else if pkt_refused
+    then 7 (* packet access: one already pending, or a write inside the spec region *)
     else 0
   in
   if i.err_clear
@@ -564,20 +634,49 @@ let step t (i : inputs) =
   (* bit lanes: the winning edge's tx_pin field is the command when tx_pin_en = 0 *)
   let cmd = if any_fire && we.tx_pin_en = 0 then we.tx_pin else 0 in
   let tx_head = Queue.peek t.tx_fifo in
+  (* packet mode: per lane, a TX lane reads its next byte into its head register, an RX
+     lane's byte waits in its write register (ENGINE.md, Packet mode) *)
+  let lane_cfg l = if l = 0 then i.lane0 else i.lane1 in
+  let pkt l = if l = 0 then i.pkt0 else i.pkt1 in
+  let pkt_tx l = (pkt l).en && (lane_cfg l).dir = 0 in
+  let pkt_rx l = (pkt l).en && (lane_cfg l).dir = 1 in
+  let pkt_addr l = (pkt l).start + t.pkt_p.(l) in
+  let pkt_room l = t.pkt_p.(l) < (pkt l).len && pkt_addr l <= 0xFFF && pkt_addr l >= spec_end in
+  let lane_cmds =
+    Array.init num_lanes ~f:(fun l : Lane_model.cmd ->
+      { go = cmd = Lane_cmd.go l
+      ; end_ = cmd = Lane_cmd.end_ l
+      ; crc = cmd = Lane_cmd.crc l
+      ; reset = cmd = Lane_cmd.reset || i.stop
+      })
+  in
+  (* store requests, from the state at the start of the cycle *)
+  let tx_req =
+    Array.init num_lanes ~f:(fun l ->
+      pkt_tx l
+      && t.pkt_on.(l)
+      && Lane_model.active t.lanes.(l)
+      && Option.is_none t.pkt_head.(l)
+      && Option.is_none t.pkt_inflight.(l)
+      && pkt_room l)
+  in
+  let lane_req = Array.init num_lanes ~f:(fun l -> tx_req.(l) || (pkt_rx l && Option.is_some t.pkt_wreg.(l))) in
   let lane_steps =
     Array.mapi t.lanes ~f:(fun l lane ->
-      let k : Lane_model.cmd =
-        { go = cmd = Lane_cmd.go l
-        ; end_ = cmd = Lane_cmd.end_ l
-        ; crc = cmd = Lane_cmd.crc l
-        ; reset = cmd = Lane_cmd.reset || i.stop
-        }
-      in
-      let cfg = if l = 0 then i.lane0 else i.lane1 in
-      Lane_model.step lane cfg k ~pins_s:t.pins_s ~pins_q:t.pins_q ~tx_head)
+      let cfg = lane_cfg l in
+      if pkt_tx l
+      then
+        Lane_model.step
+          ~pkt_ready:(Option.is_some t.pkt_head.(l) || not (pkt_room l))
+          lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~tx_head:t.pkt_head.(l)
+      else Lane_model.step lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~tx_head)
   in
-  let lane_pop = Array.exists lane_steps ~f:(fun s -> s.Lane_model.pop) in
-  let lane_push l = if l < num_lanes then lane_steps.(l).Lane_model.push else None in
+  let lane_pop =
+    Array.existsi lane_steps ~f:(fun l s -> s.Lane_model.pop && not (pkt_tx l))
+  in
+  let lane_push l =
+    if l < num_lanes && not (pkt_rx l) then lane_steps.(l).Lane_model.push else None
+  in
   (* coverage *)
   let cov_fire = any_fire && i.cover_en in
   let cov_addr_now = (t.cur_loc lsl 2) lor w in
@@ -598,18 +697,57 @@ let step t (i : inputs) =
     i.cov_we && in_idle t && Option.is_none t.s2 && Option.is_none t.s1 && not t.sweeping
   in
   let n_rec_rdata =
-    match fetch_rd with
-    | Some b -> t.rec_mem.((t.cur_loc lsl 2) lor b)
-    | None -> t.rec_rdata
+    ref
+      (match fetch_rd with
+       | Some b -> t.rec_mem.((t.cur_loc lsl 2) lor b)
+       | None -> t.rec_rdata)
   in
   let store_we = i.rec_we && in_idle t && not t.sweeping in
   if Option.is_none fetch_rd && store_we then t.rec_mem.(i.rec_waddr) <- i.rec_wdata;
+  (* the store port: the engine (FETCH, the sweep, a record write), then lane 0, lane 1,
+     then the host; one access per cycle *)
+  let engine_port = Option.is_some fetch_rd || t.sweeping || store_we in
+  let grant =
+    if engine_port
+    then `None
+    else if lane_req.(0)
+    then `Lane 0
+    else if num_lanes > 1 && lane_req.(1)
+    then `Lane 1
+    else if Option.is_some t.host_req
+    then `Host
+    else `None
+  in
+  let write_byte a b = t.rec_mem.(a lsr 4) <- set_byte t.rec_mem.(a lsr 4) (a land 15) b in
+  let n_inflight = Array.create ~len:num_lanes None in
+  let n_host_inflight = ref None in
+  let wreg_written = Array.create ~len:num_lanes false in
+  (match grant with
+   | `Lane l when tx_req.(l) ->
+     let a = pkt_addr l in
+     n_rec_rdata := t.rec_mem.(a lsr 4);
+     n_inflight.(l) <- Some (a land 15);
+     t.pkt_p.(l) <- t.pkt_p.(l) + 1
+   | `Lane l ->
+     Option.iter t.pkt_wreg.(l) ~f:(fun (a, b) -> write_byte a b);
+     wreg_written.(l) <- true
+   | `Host ->
+     (match t.host_req with
+      | Some (true, a, b) -> write_byte a b
+      | Some (false, a, _) ->
+        n_rec_rdata := t.rec_mem.(a lsr 4);
+        n_host_inflight := Some (a land 15)
+      | None -> ());
+     t.host_req <- None
+   | `None -> ());
   (* ENGINE.md, Image validation: a sweep over the whole store (256 words, 16 bytes
      each, little-endian) computes CRC-32; only a match sets image_valid *)
   let verify_go = i.verify && in_idle t && not t.sweeping in
-  let sweep_abort = t.sweeping && (i.start || i.rec_we || i.crc_expect_we) in
-  let start_ok = i.start && t.image_valid in
-  if store_we || i.crc_expect_we then t.image_valid <- false;
+  (* a spec_locs write is taken while Idle (also during the sweep, which it aborts) *)
+  let spec_we = i.spec_locs_we && in_idle t in
+  let sweep_abort = t.sweeping && (i.start || i.rec_we || i.crc_expect_we || spec_we) in
+  let start_ok = i.start && t.image_valid && locs_ok in
+  if store_we || i.crc_expect_we || spec_we then t.image_valid <- false;
   if verify_go
   then (
     t.sweeping <- true;
@@ -617,10 +755,10 @@ let step t (i : inputs) =
     t.image_valid <- false)
   else if t.sweeping
   then (
-    if t.sw_cnt = 4096
+    if t.sw_cnt = spec_end
     then (
       t.sweeping <- false;
-      t.image_valid <- store_crc32 t.rec_mem = i.crc_expect);
+      t.image_valid <- store_crc32 ~words:(4 * t.spec_locs) t.rec_mem = i.crc_expect);
     if sweep_abort
     then (
       t.sweeping <- false;
@@ -715,6 +853,23 @@ let step t (i : inputs) =
   let dest_full = if bridged then tx_full_now else rx_full_now in
   Option.iter accepted ~f:(fun (_, w) -> if dest_full then drop_ev.(w + 1) <- true);
   Array.iteri lane_steps ~f:(fun l s -> if s.Lane_model.lost then drop_ev.(l) <- true);
+  (* packet RX: a byte goes into the write register (free, or written this cycle) at the
+     next byte of the region; else it is dropped and counted. A push in a GO cycle takes
+     the old pointer (GO's reset to 0 comes after) *)
+  let pkt_drop = ref false in
+  for l = 0 to num_lanes - 1 do
+    if pkt_rx l && wreg_written.(l) then t.pkt_wreg.(l) <- None;
+    match lane_steps.(l).Lane_model.push with
+    | Some b when pkt_rx l ->
+      if Option.is_none t.pkt_wreg.(l) && pkt_room l
+      then (
+        t.pkt_wreg.(l) <- Some (pkt_addr l, b);
+        t.pkt_p.(l) <- t.pkt_p.(l) + 1)
+      else (
+        drop_ev.(l) <- true;
+        pkt_drop := true)
+    | _ -> ()
+  done;
   let vlog_push = Option.is_some t.vlog_stage in
   drop_ev.(3) <- vlog_push && vlog_full_now;
   drop_ev.(4) <- drop_now;
@@ -729,7 +884,7 @@ let step t (i : inputs) =
     if not vlog_full_now then Queue.enqueue t.vlog_fifo w);
   t.vlog_stage <- (if viol_now then Some vlog_word else None);
   ignore push;
-  if (rx_push && dest_full) || !buf_drop then t.rx_ovf <- true;
+  if (rx_push && dest_full) || !buf_drop || !pkt_drop then t.rx_ovf <- true;
   if vlog_push && vlog_full_now then t.vlog_ovf <- true;
   if drop_now then t.cov_ovr <- true;
   (* ---- registers ---- *)
@@ -815,7 +970,34 @@ let step t (i : inputs) =
   t.taken_edge <- (match winner with Some k -> k | None -> 3);
   t.viol <- viol_now;
   t.viol_kind <- viol_kind_now;
-  t.rec_rdata <- n_rec_rdata;
+  (* packet mode, end of cycle: a read granted last cycle lands in its register; GO
+     restarts a lane's pointer and empties its head (an in-flight read is discarded);
+     END, the reset command and stop end a TX lane's reads. A host request taken this
+     cycle competes from the next *)
+  for l = 0 to num_lanes - 1 do
+    Option.iter t.pkt_inflight.(l) ~f:(fun k -> t.pkt_head.(l) <- Some (byte_of t.rec_rdata k));
+    t.pkt_inflight.(l) <- n_inflight.(l);
+    if pkt_tx l && lane_steps.(l).Lane_model.pop then t.pkt_head.(l) <- None;
+    let k = lane_cmds.(l) in
+    if k.go
+    then (
+      t.pkt_p.(l) <- 0;
+      t.pkt_on.(l) <- true;
+      t.pkt_head.(l) <- None;
+      t.pkt_inflight.(l) <- None);
+    if k.end_ || k.reset
+    then (
+      t.pkt_on.(l) <- false;
+      t.pkt_head.(l) <- None;
+      t.pkt_inflight.(l) <- None)
+  done;
+  Option.iter t.host_inflight ~f:(fun k -> t.pkt_rdata <- byte_of t.rec_rdata k);
+  t.host_inflight <- !n_host_inflight;
+  if i.pkt_req && (not pkt_refused) && not t.sweeping
+  then t.host_req <- Some (i.pkt_we, i.pkt_addr land 0xFFF, i.pkt_wdata land 0xFF);
+  if spec_we
+  then t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
+  t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;
   t.pins_q <- t.pins_s;
   t.pins_s <- t.sync1;
