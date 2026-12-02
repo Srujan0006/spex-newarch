@@ -204,7 +204,6 @@ type pkt_unit =
   ; hv : Always.Variable.t (** TX head register full *)
   ; hd : Always.Variable.t
   ; infl : Always.Variable.t (** TX: a read granted last cycle *)
-  ; idx : Always.Variable.t (** its byte index *)
   ; wv : Always.Variable.t (** RX write register full *)
   ; wa : Always.Variable.t
   ; wd : Always.Variable.t
@@ -896,7 +895,6 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       let wa = rv 12 in
       let wd = rv 8 in
       let on = rv 1 in
-      let idx = rv 4 in
       let addr = uresize pk.Pkt_cfg.start 13 +: uresize p.value 13 in
       let room = (p.value <: pk.len) &: ~:(addr.:(12)) &: (addr >=: spec_end) in
       let tx_req =
@@ -911,7 +909,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ignore (wa.value -- Printf.sprintf "f_pkt_wa%d" l : Signal.t);
       ignore (addr -- Printf.sprintf "f_pkt_addr%d" l : Signal.t);
       ignore (wd.value -- Printf.sprintf "f_pkt_wd%d" l : Signal.t);
-      { pl = l; o; p; on; hv; hd; infl; idx; wv; wa; wd; addr; room; tx_req; rx_req })
+      { pl = l; o; p; on; hv; hd; infl; wv; wa; wd; addr; room; tx_req; rx_req })
   in
   let req u = u.tx_req |: u.rx_req in
   let u0 = List.nth_exn units 0 in
@@ -921,7 +919,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let host_a = rv 12 in
   let host_d = rv 8 in
   let hinfl = rv 1 in
-  let hidx = rv 4 in
+  (* one byte selector on the store's read data for every packet reader (a lane's head, the
+     host's pkt_rdata): one read lands per cycle, so its byte index is one register, set
+     from the granted address. Keeps the macros' 128 output bits off three 16:1 muxes *)
+  let rd_idx = rv 4 in
   let pkt_rdata = rv 8 in
   pkt_busy <== (host_v.value |: hinfl.value);
   (* byte writes are read-modify-writes (ENGINE.md): a granted write reads its word; in the
@@ -953,6 +954,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let wgrant = (g0 &: u0.rx_req) |: (g1 &: u1.rx_req) |: (gh &: host_we.value) in
   let pkt_re = (g0 |: g1 |: gh) in  (* every grant reads: TX and host reads, a write's word *)
   let pkt_we = rmw_go in
+  let rd_byte = byte_of i.ram.rec_rdata rd_idx.value in
   let take = h.pkt_req &: ~:pkt_refused &: ~:(sweeping.value) in
   let pkt_logic =
     let open Always in
@@ -970,9 +972,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ignore (drop -- Printf.sprintf "f_pkt_drop%d" l : Signal.t);
       ignore (u.o.Lane.O.push_data -- Printf.sprintf "f_pkt_pd%d" l : Signal.t);
       [ (* a read granted last cycle lands in the head register *)
-        when_ u.infl.value [ u.hv <--. 1; u.hd <-- byte_of i.ram.rec_rdata u.idx.value ]
+        when_ u.infl.value [ u.hv <--. 1; u.hd <-- rd_byte ]
       ; u.infl <-- (granted &: u.tx_req)
-      ; u.idx <-- select u.addr 3 0
       ; when_ (granted &: u.tx_req) [ u.p <-- u.p.value +:. 1 ]
       ; when_ (pkt_tx l &: u.o.Lane.O.pop) [ u.hv <--. 0 ]
       ; when_ written [ u.wv <--. 0 ]
@@ -990,9 +991,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (* a spec_locs write discards a waiting byte (checked against the old region) *)
       ; when_ spec_we [ u.wv <--. 0 ]
       ])
-    @ [ when_ hinfl.value [ pkt_rdata <-- byte_of i.ram.rec_rdata hidx.value ]
+    @ [ when_ hinfl.value [ pkt_rdata <-- rd_byte ]
+      ; rd_idx <-- select pkt_a 3 0
       ; hinfl <-- (gh &: ~:(host_we.value))
-      ; hidx <-- select host_a.value 3 0
       ; when_ ((gh &: ~:(host_we.value)) |: (rmw_go &: (rmw_own.value ==:. 2))) [ host_v <--. 0 ]
       ; rmw_v <-- wgrant
       ; rmw_own <-- mux2 g0 (zero 2) (mux2 g1 (of_int ~width:2 1) (of_int ~width:2 2))
