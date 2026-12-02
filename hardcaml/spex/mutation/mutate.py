@@ -143,6 +143,7 @@ MUTANTS += [
      "; when_ spec_we [ host_v <--. 0 ]"),
     # the lane byte waits at most 8 cycles: no test reaches it; formal P8 / P15 kill it
     ("spec_locs write keeps a waiting lane byte", "      ; when_ spec_we [ u.wv <--. 0 ]\n", ""),
+    ("shared byte index taken from the host's address", "; rd_idx <-- select pkt_a 3 0", "; rd_idx <-- select host_a.value 3 0"),
     ("host may write the spec region", "(h.pkt_we &: (uresize h.pkt_addr 13 <: spec_end))", "gnd"),
 ]
 
