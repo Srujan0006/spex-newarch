@@ -80,10 +80,16 @@ def main():
     # WO-3.1 harden 4 (2026-12-02): harden 3's fresh global route at ResizerTimingPostGRT overflowed by 9 on Metal3
     # (40.36 % total); GRT-0704 suggests a 25 % layer adjustment instead of the flow's 30 %. Placement density unchanged.
     d["GRT_ADJUSTMENT"] = 0.25
+    # WO-3.1 harden 5 (2026-12-02): harden 4 ended with 18 slow-corner slew violations (two nor4_1 drivers, 6-13 % over
+    # the limit after final routing). Post-GRT repair_design works with a 30 % slew margin instead of the default 10 %
+    d["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] = 30
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
-                            [FENCE_X, CORE[1], CORE[2], CORE[3]]]                      # run 3 fence
+                            [FENCE_X, CORE[1], CORE[2], CORE[3]],                      # run 3 fence
+                            # harden 5: harden 4's 4 Metal2 spacing DRCs (all against clknet_0_clk) sat at
+                            # (488.5-490.0, 473.7-474.3); keep cells out of a 6 x 8 um box around that spot
+                            [486.0, 470.0, 492.0, 478.0]]
     os.makedirs(os.path.join(HERE, "src"), exist_ok=True)
     with open(os.path.join(HERE, "src", "config.json"), "w") as f:
         json.dump(d, f, indent=2)
