@@ -76,7 +76,10 @@ def main():
                 rows.append((name, TARGETS[name], "BUILD FAILED")); continue
             group = re.match(r"([PL]\d+)", TARGETS[name]).group(1)
             group = "CHECK_ROLE" if group == "P2" else group
-            p = subprocess.run(f"PROPS={group} formal/prove.sh {out.resolve()}/spex_core.v", shell=True, capture_output=True, text=True)
+            # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
+            # since the packet RTL (2026-12-02), past the default 900 s PDR limit
+            lim = "T=2400 " if group == "P5" else ""
+            p = subprocess.run(f"{lim}PROPS={group} formal/prove.sh {out.resolve()}/spex_core.v", shell=True, capture_output=True, text=True)
             res = p.stdout.strip().replace("\n", "; ")
             rows.append((name, TARGETS[name], res))
         SRC.write_text(original)
