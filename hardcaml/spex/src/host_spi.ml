@@ -100,7 +100,7 @@ let lane_bytes = 28
 
 (** Record and CSR format of this chip; the host loader refuses an image built for
     another version (CSR 0x14). *)
-let format_version = 1
+let format_version = 2
 
 (** The lane configuration from its CSR bytes (layout in the module comment). *)
 let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =

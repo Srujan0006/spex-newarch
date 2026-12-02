@@ -40,14 +40,14 @@ Signed off in the 8x4 harden at 61.2 MHz (slow corner), 97.0 MHz (typical), 130.
 ## How to test
 
 1. Give the chip a clock (40 MHz for the shipped specs) and release `rst_n`.
-2. Over the host SPI (ui[0..2], uo[0]): write the spec image (4,112 bytes: 64 locations and a CRC), wait for
+2. Over the host SPI (ui[0..2], uo[0]): write the spec image (a 16-byte header with a CRC, then 64 bytes per spec location, up to 64; the rest of the store is the packet area), wait for
    `image_valid`, set the role and the start location, and `start`.
 3. Connect the device or bus under test to the protocol pins uio[0..7]. In Check the chip never drives them.
 4. Read the violation log, the RX FIFO and the coverage over SPI. IRQ (uo[1]) goes high when the log is not
    empty, a FIFO crosses its watermark, the engine halted on a violation, or a flagged location is entered.
 
 The frame format and register map are in `hardcaml/spex/src/host_spi.ml`, the location record in
-`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 101,252 cycles recorded from the Hardcaml
+`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 122,345 cycles recorded from the Hardcaml
 simulation through the chip's pins (spec loads, protocol runs, host traffic) and checks every output on every
 cycle.
 
