@@ -77,6 +77,9 @@ def main():
     # 3 ns of slack beyond the target (defaults 0.05 / 0.025): 55 MHz needs +2.61 ns on the current constraints
     d["PL_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
     d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
+    # WO-3.1 harden 4 (2026-12-02): harden 3's fresh global route at ResizerTimingPostGRT overflowed by 9 on Metal3
+    # (40.36 % total); GRT-0704 suggests a 25 % layer adjustment instead of the flow's 30 %. Placement density unchanged.
+    d["GRT_ADJUSTMENT"] = 0.25
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
