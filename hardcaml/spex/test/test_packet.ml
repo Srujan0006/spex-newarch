@@ -6,8 +6,8 @@
    pkt_len; a TX lane starts before its head is full; lanes win the store port over the
    engine's FETCH. RTL planted bugs (mutation/mutate.py, packet mode) killed here or in
    test_spi_host.ml: lane 0 wins the port during FETCH, the spec-region check dropped (the
-   0xBE case), pkt_len ignored, the byte written one address on (the read back), every
-   byte enabled, TX start before the head fills, host writes into the spec region; the
+   0xBE case), pkt_len ignored, the byte written one address on (the read back), the
+   write-back replacing the wrong byte or not abandoned for the engine, TX start before the head fills, host writes into the spec region; the
    write register overwritten while full is formal P15 only. Not covered yet: a byte meeting a full write register (needs a longer
    wait than any test makes), two lanes competing, the host competing with a lane. *)
 
@@ -128,7 +128,7 @@ let%expect_test "host packet access: timing, the spec region, image_valid" =
   printf "spec_locs write: spec_locs %d, image_valid %b\n" (M.spec_locs d.model) d.model.image_valid;
   [%expect {|
     spec_locs 2, image_valid true
-    write cycles 2 2 2 2; reads de@3 ad@3 be@3 ef@3 00@3
+    write cycles 3 3 3 3; reads de@3 ad@3 be@3 ef@3 00@3
     after packet writes: image_valid true, host_err false cause 0
     write 0x7f: host_err true cause 7, image_valid true
     store byte 0x7f 00 (record data, unchanged)

@@ -220,6 +220,9 @@ type t =
   ; pkt_inflight : int option array (** TX: byte index of a read granted last cycle *)
   ; pkt_wreg : (int * int) option array (** RX write register: address, byte *)
   ; mutable host_req : (bool * int * int) option (** we, address, data *)
+  ; mutable rmw : int option
+        (** a byte write's word read was granted last cycle: its owner (lane 0 / 1, 2 the
+            host); this cycle it writes the word back unless the engine takes the port *)
   ; mutable host_inflight : int option (** byte index of a host read granted last cycle *)
   ; mutable pkt_rdata : int
   }
@@ -300,6 +303,7 @@ let create () =
     ; pkt_inflight = Array.create ~len:num_lanes None
     ; pkt_wreg = Array.create ~len:num_lanes None
     ; host_req = None
+    ; rmw = None
     ; host_inflight = None
     ; pkt_rdata = 0
     }
@@ -668,7 +672,11 @@ let step t (i : inputs) =
       && Option.is_none t.pkt_inflight.(l)
       && pkt_room l)
   in
-  let lane_req = Array.init num_lanes ~f:(fun l -> tx_req.(l) || (pkt_rx l && Option.is_some t.pkt_wreg.(l))) in
+  let mine o = Option.equal Int.equal t.rmw (Some o) in
+  let lane_req =
+    Array.init num_lanes ~f:(fun l ->
+      tx_req.(l) || (pkt_rx l && Option.is_some t.pkt_wreg.(l) && not (mine l)))
+  in
   let lane_steps =
     Array.mapi t.lanes ~f:(fun l lane ->
       let cfg = lane_cfg l in
@@ -715,8 +723,24 @@ let step t (i : inputs) =
   (* the store port: the engine (FETCH, the sweep, a record write), then lane 0, lane 1,
      then the host; one access per cycle *)
   let engine_port = Option.is_some fetch_rd || t.sweeping || store_we in
+  (* a byte write is a read-modify-write: the word read in the grant cycle comes back in
+     the macro's output register and is written back with the byte replaced in the next
+     cycle, which nobody else gets; the engine taking that cycle abandons the write *)
+  let write_byte a b = t.rec_mem.(a lsr 4) <- set_byte t.rec_rdata (a land 15) b in
+  let wreg_written = Array.create ~len:num_lanes false in
+  let host_written = ref false in
+  (match t.rmw with
+   | Some o when not engine_port ->
+     if o < num_lanes
+     then (
+       Option.iter t.pkt_wreg.(o) ~f:(fun (a, b) -> write_byte a b);
+       wreg_written.(o) <- true)
+     else (
+       Option.iter t.host_req ~f:(fun (_, a, b) -> write_byte a b);
+       host_written := true)
+   | _ -> ());
   let grant =
-    if engine_port
+    if engine_port || Option.is_some t.rmw
     then `None
     else if lane_req.(0)
     then `Lane 0
@@ -726,10 +750,9 @@ let step t (i : inputs) =
     then `Host
     else `None
   in
-  let write_byte a b = t.rec_mem.(a lsr 4) <- set_byte t.rec_mem.(a lsr 4) (a land 15) b in
   let n_inflight = Array.create ~len:num_lanes None in
   let n_host_inflight = ref None in
-  let wreg_written = Array.create ~len:num_lanes false in
+  let n_rmw = ref None in
   (match grant with
    | `Lane l when tx_req.(l) ->
      let a = pkt_addr l in
@@ -737,16 +760,18 @@ let step t (i : inputs) =
      n_inflight.(l) <- Some (a land 15);
      t.pkt_p.(l) <- t.pkt_p.(l) + 1
    | `Lane l ->
-     Option.iter t.pkt_wreg.(l) ~f:(fun (a, b) -> write_byte a b);
-     wreg_written.(l) <- true
+     Option.iter t.pkt_wreg.(l) ~f:(fun (a, _) -> n_rec_rdata := t.rec_mem.(a lsr 4));
+     n_rmw := Some l
    | `Host ->
      (match t.host_req with
-      | Some (true, a, b) -> write_byte a b
+      | Some (true, a, _) ->
+        n_rec_rdata := t.rec_mem.(a lsr 4);
+        n_rmw := Some 2
       | Some (false, a, _) ->
         n_rec_rdata := t.rec_mem.(a lsr 4);
-        n_host_inflight := Some (a land 15)
-      | None -> ());
-     t.host_req <- None
+        n_host_inflight := Some (a land 15);
+        t.host_req <- None
+      | None -> ())
    | `None -> ());
   (* ENGINE.md, Image validation: a sweep over the whole store (256 words, 16 bytes
      each, little-endian) computes CRC-32; only a match sets image_valid *)
@@ -1001,6 +1026,8 @@ let step t (i : inputs) =
   done;
   Option.iter t.host_inflight ~f:(fun k -> t.pkt_rdata <- byte_of t.rec_rdata k);
   t.host_inflight <- !n_host_inflight;
+  if !host_written then t.host_req <- None;
+  t.rmw <- !n_rmw;
   if i.pkt_req && (not pkt_refused) && not t.sweeping
   then t.host_req <- Some (i.pkt_we, i.pkt_addr land 0xFFF, i.pkt_wdata land 0xFF);
   (* a spec_locs write discards a byte waiting in a lane's write register or the host's
@@ -1009,7 +1036,8 @@ let step t (i : inputs) =
   then (
     t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
     Array.fill t.pkt_wreg ~pos:0 ~len:num_lanes None;
-    t.host_req <- None);
+    t.host_req <- None;
+    t.rmw <- None);
   t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;
   t.pins_q <- t.pins_s;

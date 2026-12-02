@@ -39,10 +39,10 @@ module spex_props (
     wire st_tx_collision; wire [39:0] st_drops;
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
     wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [6:0] st_spec_locs;
-    wire [15:0] ram_rec_be;
     wire f_fetch_rd, f_spec_we; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
     wire f_pkt_g0, f_pkt_g1, f_pkt_gh;   // store port grants: lane 0, lane 1, host
     wire f_pkt_tx_req0, f_pkt_tx_req1, f_pkt_wv0, f_pkt_wv1; wire [11:0] f_pkt_wa0, f_pkt_wa1;
+    wire f_pkt_wr0, f_pkt_wr1, f_rmw_go;  // a lane's write-back; any write-back
     wire f_pkt_acc0, f_pkt_acc1, f_pkt_push0, f_pkt_push1, f_pkt_drop0, f_pkt_drop1;
     wire [7:0] f_pkt_pd0, f_pkt_pd1, f_pkt_wd0, f_pkt_wd1;
     // the old values of the signals prove.sh cuts in P14/P15
@@ -247,9 +247,11 @@ module spex_props (
     // P14 / P15 (packet mode (b), (c)), per RX lane. The props snapshot, at the cycle a lane
     // byte is accepted into its write register, the byte, its address and the region
     // configuration then in force (spec_locs, pkt_start, pkt_len, all free inputs that may
-    // change at any time). At the write (the lane's grant with no TX read) the store write
-    // must put that byte at that address, and the address must lie at or above the spec
-    // region and inside [pkt_start, pkt_start + pkt_len) as they were at acceptance.
+    // change at any time). Byte writes are read-modify-writes: at the lane's write-back the
+    // store writes the word at that address, the previous cycle read that same word and wrote
+    // nothing (so the macro output holds it: the pair is atomic), and the word written is the
+    // word read with only that byte replaced by the accepted byte. The address lies at or
+    // above the spec region and inside [pkt_start, pkt_start + pkt_len) as at acceptance.
     // P15: accepted bytes minus written bytes equals the write register's valid bit: each
     // pushed byte is written once or counted as a drop, never duplicated, in push order.
 `ifdef P14
@@ -265,7 +267,7 @@ module spex_props (
         wire push = q ? f_pkt_push1 : f_pkt_push0;
         wire drop = q ? f_pkt_drop1 : f_pkt_drop0;
         wire wv   = q ? f_pkt_wv1 : f_pkt_wv0;
-        wire wr   = (q ? f_pkt_g1 && !f_pkt_tx_req1 : f_pkt_g0 && !f_pkt_tx_req0) && ram_rec_we;
+        wire wr   = q ? f_pkt_wr1 : f_pkt_wr0;
         wire [12:0] addr = q ? f_pkt_addr1 : f_pkt_addr0;
         wire [7:0] pd = q ? f_pkt_pd1 : f_pkt_pd0;
         wire [11:0] wa = q ? f_pkt_wa1 : f_pkt_wa0;
@@ -281,11 +283,17 @@ module spex_props (
             s_addr <= addr; s_d <= pd; s_end <= {st_spec_locs, 6'd0}; s_start <= start; s_len <= len;
         end
  `ifdef P14
+        wire [127:0] exp_w;  // the word read, with the accepted byte in its place
+        genvar j;
+        for (j = 0; j < 16; j = j + 1) begin : mg
+            assign exp_w[8*j +: 8] = (s_addr[3:0] == j) ? s_d : ram_rec_rdata[8*j +: 8];
+        end
         always @* if (!init && wr) begin
-            assert (ram_rec_addr == s_addr[11:4] && ram_rec_be == (16'd1 << s_addr[3:0]));
-            assert (ram_rec_wdata[7:0] == s_d);
+            assert (ram_rec_we && ram_rec_addr == s_addr[11:4] && ram_rec_wdata == exp_w);
             assert (!s_addr[12] && s_addr >= s_end && s_addr >= s_start && s_addr - s_start < s_len);
         end
+        always @(posedge clock) if (!init && !$past(init) && wr)
+            assert ($past(ram_rec_re && !ram_rec_we) && $past(ram_rec_addr) == ram_rec_addr);
         // lemmas (inductive strengthening): a full write register holds the snapshot
         always @* if (!init && wr) assert (wv);
         always @* if (!init && wv) begin

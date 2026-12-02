@@ -22,8 +22,8 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 L4 CHECK_ROLE}
   if [ $g = P14 ]; then
     yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2>/dev/null
     K=${K:-12}
-    base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $K model_$g.smt2 | grep -E "Status|Assert failed" | tr '\n' ' ')
-    step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $K model_$g.smt2 | grep -E "Status|Assert failed" | tr '\n' ' ')
+    base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $K model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
+    step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $K model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     printf "%-11s " "$g"
     case "$base$step" in *FAILED*) echo "asserted: base [$base] step [$step]" ;;
       *) echo "Property proved (k-induction, K=$K).  base [$base] step [$step]" ;; esac

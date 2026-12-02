@@ -125,7 +125,6 @@ module Ram_out = struct
     ; rec_re : 'a
     ; rec_we : 'a
     ; rec_wdata : 'a [@bits 128]
-    ; rec_be : 'a [@bits 16] (** byte enables of a write (the macros' bit mask, per byte) *)
     ; cov_addr : 'a [@bits 8]
     ; cov_re : 'a
     ; cov_we : 'a
@@ -903,7 +902,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       let tx_req =
         pkt_tx l &: on.value &: o.Lane.O.active &: ~:(hv.value) &: ~:(infl.value) &: room
       in
-      let rx_req = pkt_rx l &: wv.value in
+      let rx_req = pkt_rx l &: wv.value in  (* not granted while its write-back is pending: the port is held *)
       List.nth_exn pkt_head l <== hd.value;
       List.nth_exn pkt_hv l <== hv.value;
       List.nth_exn pkt_ready l <== (hv.value |: ~:room);
@@ -925,24 +924,43 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let hidx = rv 4 in
   let pkt_rdata = rv 8 in
   pkt_busy <== (host_v.value |: hinfl.value);
-  let g0 = ~:engine_port &: req u0 in
-  let g1 = ~:engine_port &: ~:(req u0) &: req u1 in
-  let gh = ~:engine_port &: ~:(req u0) &: ~:(req u1) &: host_v.value in
+  (* byte writes are read-modify-writes (ENGINE.md): a granted write reads its word; in the
+     next cycle (rmw_v) it writes the word back with its byte replaced, unless the engine
+     takes the port (then the request stays and competes again). Nobody is granted while
+     rmw_v, so the pair is atomic. rmw_own: 0 lane 0, 1 lane 1, 2 the host *)
+  let rmw_v = rv 1 in
+  let rmw_own = rv 2 in
+  let rmw_go = rmw_v.value &: ~:engine_port in
+  let free = ~:engine_port &: ~:(rmw_v.value) in
+  let g0 = free &: req u0 in
+  let g1 = free &: ~:(req u0) &: req u1 in
+  let gh = free &: ~:(req u0) &: ~:(req u1) &: host_v.value in
+  ignore (rmw_go -- "f_rmw_go" : Signal.t);
   ignore (g0 -- "f_pkt_g0" : Signal.t);
   ignore (g1 -- "f_pkt_g1" : Signal.t);
   ignore (gh -- "f_pkt_gh" : Signal.t);
   let uaddr u = mux2 u.tx_req (select u.addr 11 0) u.wa.value in
-  let pkt_a = mux2 g0 (uaddr u0) (mux2 g1 (uaddr u1) host_a.value) in
-  let pkt_d = mux2 g0 u0.wd.value (mux2 g1 u1.wd.value host_d.value) in
-  let pkt_re = (g0 &: u0.tx_req) |: (g1 &: u1.tx_req) |: (gh &: ~:(host_we.value)) in
-  let pkt_we = (g0 &: u0.rx_req) |: (g1 &: u1.rx_req) |: (gh &: host_we.value) in
+  (* the write-back's byte and address: its owner's, unchanged since the grant (a write
+     register is not refilled, nor a host request taken, before its write) *)
+  let rmw_a = mux (rmw_own.value) [ u0.wa.value; u1.wa.value; host_a.value; host_a.value ] in
+  let rmw_d = mux (rmw_own.value) [ u0.wd.value; u1.wd.value; host_d.value; host_d.value ] in
+  let pkt_a = mux2 rmw_go rmw_a (mux2 g0 (uaddr u0) (mux2 g1 (uaddr u1) host_a.value)) in
+  let merged =
+    concat_lsb
+      (List.init 16 ~f:(fun j ->
+         mux2 (select rmw_a 3 0 ==:. j) rmw_d (select i.ram.rec_rdata ((8 * j) + 7) (8 * j))))
+  in
+  let wgrant = (g0 &: u0.rx_req) |: (g1 &: u1.rx_req) |: (gh &: host_we.value) in
+  let pkt_re = (g0 |: g1 |: gh) in  (* every grant reads: TX and host reads, a write's word *)
+  let pkt_we = rmw_go in
   let take = h.pkt_req &: ~:pkt_refused &: ~:(sweeping.value) in
   let pkt_logic =
     let open Always in
     List.concat_map units ~f:(fun u ->
       let l = u.pl in
       let granted = if l = 0 then g0 else g1 in
-      let written = granted &: u.rx_req in
+      let written = rmw_go &: (rmw_own.value ==:. l) in
+      ignore (written -- Printf.sprintf "f_pkt_wr%d" l : Signal.t);
       let push = u.o.Lane.O.push &: pkt_rx l in
       let accept = push &: (~:(u.wv.value) |: written) &: u.room in
       let drop = push &: ~:accept in
@@ -975,11 +993,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     @ [ when_ hinfl.value [ pkt_rdata <-- byte_of i.ram.rec_rdata hidx.value ]
       ; hinfl <-- (gh &: ~:(host_we.value))
       ; hidx <-- select host_a.value 3 0
-      ; when_ gh [ host_v <--. 0 ]
+      ; when_ ((gh &: ~:(host_we.value)) |: (rmw_go &: (rmw_own.value ==:. 2))) [ host_v <--. 0 ]
+      ; rmw_v <-- wgrant
+      ; rmw_own <-- mux2 g0 (zero 2) (mux2 g1 (of_int ~width:2 1) (of_int ~width:2 2))
       ; when_
           take
           [ host_v <--. 1; host_we <-- h.pkt_we; host_a <-- h.pkt_addr; host_d <-- h.pkt_wdata ]
-      ; when_ spec_we [ host_v <--. 0 ]
+      ; when_ spec_we [ host_v <--. 0; rmw_v <--. 0 ]
       ; when_
           spec_we
           [ spec_locs
@@ -1003,9 +1023,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
              (mux2 store_we h.rec_waddr (select pkt_a 11 4)))
     ; rec_re = fetch_rd |: sweeping.value |: pkt_re
     ; rec_we = store_we |: pkt_we
-    ; rec_wdata = mux2 store_we h.rec_wdata (repeat pkt_d 16)
-    ; rec_be =
-        mux2 (store_we |: ~:pkt_we) (ones 16) (binary_to_onehot (select pkt_a 3 0))
+    ; rec_wdata = mux2 store_we h.rec_wdata merged
     ; cov_addr =
         mux2 s2_v.value s2_addr.value (mux2 s1_v.value s1_addr.value h.cov_addr)
     ; cov_re = ~:(s2_v.value) &: ~:host_cov_we
@@ -1123,17 +1141,9 @@ module Top = struct
        ()).(0)
   ;;
 
-  (** The location store with byte enables, as the macros' bit mask (one RAM per byte). *)
+  (** The location store: whole words (byte writes are read-modify-writes). *)
   let store ~clock (r : _ Ram_out.t) =
-    concat_lsb
-      (List.init 16 ~f:(fun k ->
-         sp_ram
-           ~clock
-           ~size:256
-           ~addr:r.rec_addr
-           ~re:r.rec_re
-           ~we:(r.rec_we &: r.rec_be.:(k))
-           ~wdata:(select r.rec_wdata ((8 * k) + 7) (8 * k))))
+    sp_ram ~clock ~size:256 ~addr:r.rec_addr ~re:r.rec_re ~we:r.rec_we ~wdata:r.rec_wdata
   ;;
 
   let create scope (i : _ I.t) : _ O.t =

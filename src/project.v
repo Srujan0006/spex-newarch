@@ -22,12 +22,6 @@ module tt_um_srujan0006_newarch (
     wire [7:0]   ram_rec_addr, ram_cov_addr;
     wire         ram_rec_re, ram_rec_we, ram_cov_re, ram_cov_we;
     wire [127:0] ram_rec_wdata, ram_rec_rdata;
-    wire [15:0]  ram_rec_be;     // byte enables of a store write (packet bytes; records write all 16)
-    wire [127:0] ram_rec_bm;     // the macros' bit mask: each byte enable on its 8 bits
-    genvar gb;
-    generate for (gb = 0; gb < 16; gb = gb + 1) begin : g_bm
-        assign ram_rec_bm[8*gb +: 8] = {8{ram_rec_be[gb]}};
-    end endgenerate
     wire [31:0]  ram_cov_wdata, ram_cov_rdata;
 
     // CS_n, SCK and MOSI go straight into the chip's 2-flop synchronisers
@@ -36,18 +30,18 @@ module tt_um_srujan0006_newarch (
         .ram_rec_rdata(ram_rec_rdata), .ram_cov_rdata(ram_cov_rdata),
         .miso(miso), .irq(irq), .viol(viol), .entry(entry), .dbg(dbg), .pins_out(uio_out), .pins_oe(uio_oe),
         .ram_rec_addr(ram_rec_addr), .ram_rec_re(ram_rec_re), .ram_rec_we(ram_rec_we), .ram_rec_wdata(ram_rec_wdata),
-        .ram_rec_be(ram_rec_be),
         .ram_cov_addr(ram_cov_addr), .ram_cov_re(ram_cov_re), .ram_cov_we(ram_cov_we), .ram_cov_wdata(ram_cov_wdata));
 
-    // the location store: 256 x 128 bits in two 1P_256x64 (one beat per address, ENGINE.md FETCH)
+    // the location store: 256 x 128 bits in two 1P_256x64 (one beat per address, ENGINE.md FETCH);
+    // whole-word writes only (packet byte writes are read-modify-writes in the core)
     RM_IHPSG13_1P_256x64_c2_bm_bist u_rec0 (
         .A_CLK(clk), .A_MEN(ram_rec_re | ram_rec_we), .A_WEN(ram_rec_we), .A_REN(ram_rec_re), .A_ADDR(ram_rec_addr),
-        .A_DIN(ram_rec_wdata[63:0]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[63:0]), .A_BM(ram_rec_bm[63:0]),
+        .A_DIN(ram_rec_wdata[63:0]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[63:0]), .A_BM({64{1'b1}}),
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
         .A_BIST_ADDR(8'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
     RM_IHPSG13_1P_256x64_c2_bm_bist u_rec1 (
         .A_CLK(clk), .A_MEN(ram_rec_re | ram_rec_we), .A_WEN(ram_rec_we), .A_REN(ram_rec_re), .A_ADDR(ram_rec_addr),
-        .A_DIN(ram_rec_wdata[127:64]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[127:64]), .A_BM(ram_rec_bm[127:64]),
+        .A_DIN(ram_rec_wdata[127:64]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[127:64]), .A_BM({64{1'b1}}),
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
         .A_BIST_ADDR(8'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
     // coverage: 256 x 32 (ENGINE.md Coverage)
