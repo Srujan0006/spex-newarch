@@ -37,6 +37,24 @@ receive (NRZI, stuffing, CRC-16). A new protocol is a new spec loaded over SPI.
 Signed off in the 8x4 harden at 61.2 MHz (slow corner), 97.0 MHz (typical), 130.7 MHz (fast). The specs assume a
 40 MHz clock.
 
+Design-rule waivers (packet-mode harden, 2026-12-03). Three SRAM macro pins exceed the macro library's own limits
+after detailed routing. The flow's constraints set no slew or capacitance limits of their own, so these limits come
+from the macro's library:
+
+| Pin | Check | Value | Limit | Over | Corner |
+|---|---|---|---|---|---|
+| `u_rec0/A_DIN[63]` | max slew | 0.697 ns | 0.595 ns | 17.1 % | slow only |
+| `u_rec0/A_DIN[62]` | max slew | 0.645 ns | 0.595 ns | 8.3 % | slow only |
+| `u_cov/A_DOUT[21]` | max capacitance | 0.0674 pF | 0.064 pF | 5.2 % | all |
+
+They are safe for three reasons:
+
+- Each pin is less than 20 % over its limit.
+- Every path through these pins meets setup with at least 4.38 ns of slack at the slow corner.
+- The gate-level replay of the hardened netlist passes.
+
+The effect is a slower edge at the macro pin, not a timing failure.
+
 ## How to test
 
 1. Give the chip a clock (40 MHz for the shipped specs) and release `rst_n`.
