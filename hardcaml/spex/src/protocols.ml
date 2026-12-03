@@ -822,3 +822,50 @@ let lane_crc_before ~poly ~width ~target bytes =
 let usb_crc16_init ~pid =
   lane_crc_before ~poly:usb_crc16_poly ~width:16 ~target:(0xFFFF lsl 16) [ usb_sync; pid ]
 ;;
+
+(** {2 10BASE-T transmit} *)
+
+let eth10_poly = 0x04C11DB7
+let eth10_preamble = [ 0x55; 0x55; 0x55; 0x55; 0x55; 0x55; 0x55; 0xD5 ]
+
+(** Lane [init] for 802.3's FCS: the register that the preamble and SFD (LSB first) bring
+    to all ones, where the FCS starts on the destination address. *)
+let eth10_crc_init = lane_crc_before ~poly:eth10_poly ~width:32 ~target:0xFFFF_FFFF eth10_preamble
+
+(** 10BASE-T transmitter on lane 0 in packet mode at 40 MHz (lane divider 4). Pins [tdp]
+    (TD+, source "lane 0 AND engine") and [tdn] (TD-, "NOT lane 0 AND engine"): the
+    engine value is the transmit enable. The host writes preamble, SFD and frame (no FCS)
+    into the lane's packet region, sets [frame_bits], and pushes a doorbell byte into the
+    TX FIFO. [nlp] = link pulse period in /512 clock ticks (1250: 16 ms at 40 MHz); the
+    pulse lasts from idle's edge to nlp's entry action (the location change); [idl] =
+    cycles the tp_idl location holds the positive level. *)
+let eth10_tx ?(nlp = 1250) ?(idl = 10) ~tdp ~tdn () =
+  let off a = a |> set tdp false |> set tdn false in
+  let on_ a = a |> set tdp true |> set tdn true in
+  { name = "eth10_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(off nop)
+          ~accepting:true
+          ~prescale:Prescale.div512
+          [ edge
+              ~goto:"arm"
+              (always |> not_flag Flag.tx_empty)
+              (nop |> tx Tx_op.load |> lane (Lane_cmd.go 0) |> reset 0)
+          ; edge ~goto:"nlp" (always |> at nlp) (on_ nop |> reset 0)
+          ]
+      ; loc "nlp" ~entry:(off nop) [ edge ~goto:"idle" always (nop |> reset 0) ]
+      ; (* the lane starts its first cell 7 cycles after GO (its head fills after this
+           location's FETCH, as packet mode starts a TX lane). The doorbell edge resets clock 0, which
+           counts through the FETCH, so [at 4] turns the enable on in step with the first
+           cell: no positive level before the preamble [Measured: test_eth10.ml; at 5 clips
+           the first half bit] *)
+        loc "arm" [ edge ~goto:"frame" (always |> at 4) (on_ nop |> lane (Lane_cmd.crc 0)) ]
+      ; loc
+          "frame"
+          [ edge ~goto:"tp_idl" (always |> flag (Flag.lane_done 0)) (nop |> reset 0) ]
+      ; loc "tp_idl" [ edge ~goto:"idle" (always |> at idl) (off nop |> reset 0) ]
+      ]
+  }
+;;
