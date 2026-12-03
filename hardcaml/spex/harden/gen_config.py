@@ -82,7 +82,10 @@ def main():
     d["GRT_ADJUSTMENT"] = 0.25
     # WO-3.1 harden 5 (2026-12-02): harden 4 ended with 18 slow-corner slew violations (two nor4_1 drivers, 6-13 % over
     # the limit after final routing). Post-GRT repair_design works with a 30 % slew margin instead of the default 10 %
-    d["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] = 30
+    # harden 6 (2026-12-03): harden 5 still ended with 17 slow-corner slew + 1 cap violations that only appear with
+    # detailed-route parasitics (50-60 % above the post-GRT estimate on those nets): margins 60 % slew, 30 % cap
+    d["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] = 60
+    d["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] = 30
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
