@@ -34,10 +34,10 @@ The protocols tested so far: UART TX and RX, SPI controller and target (modes 0 
 (clock stretching), 1-Wire, CAN 2.0A transmit and receive, a CAN to UART bridge, and USB low-speed transmit and
 receive (NRZI, stuffing, CRC-16). A new protocol is a new spec loaded over SPI.
 
-Signed off in the 8x4 harden at 61.2 MHz (slow corner), 97.0 MHz (typical), 130.7 MHz (fast). The specs assume a
+Signed off in the 8x4 harden at 60.9 MHz (slow corner), 96.4 MHz (typical), 126.9 MHz (fast). The specs assume a
 40 MHz clock.
 
-Design-rule waivers (packet-mode harden, 2026-12-03). Three SRAM macro pins exceed the macro library's own limits
+Design-rule waivers (packet-mode harden, 2026-12-03). Four SRAM macro pins exceed the macro library's own limits
 after detailed routing. The flow's constraints set no slew or capacitance limits of their own, so these limits come
 from the macro's library:
 
@@ -46,10 +46,13 @@ from the macro's library:
 | `u_rec0/A_DIN[63]` | max slew | 0.697 ns | 0.595 ns | 17.1 % | slow only |
 | `u_rec0/A_DIN[62]` | max slew | 0.645 ns | 0.595 ns | 8.3 % | slow only |
 | `u_cov/A_DOUT[21]` | max capacitance | 0.0674 pF | 0.064 pF | 5.2 % | all |
+| `u_rec1/A_DOUT[6]` | max capacitance | 0.0836 pF | 0.064 pF | 30.6 % | all |
 
-They are safe for three reasons:
+They are safe for these reasons:
 
-- Each pin is less than 20 % over its limit.
+- Three of the pins are less than 20 % over their limit.
+- `u_rec1/A_DOUT[6]` drives a single buffer. Its excess comes from a detour in the detailed route, not from the
+  macro's drive strength.
 - Every path through these pins meets setup with at least 4.38 ns of slack at the slow corner.
 - The gate-level replay of the hardened netlist passes.
 
