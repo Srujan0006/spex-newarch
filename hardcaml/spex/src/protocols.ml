@@ -869,3 +869,35 @@ let eth10_tx ?(nlp = 1250) ?(idl = 10) ~tdp ~tdn () =
       ]
   }
 ;;
+
+(** 10BASE-T receiver on lane 0 in packet mode at 40 MHz (lane divider 4, Manchester, no
+    CRC, [frame_bits] 65535). [rd]: the receive data pin (1 for a positive differential;
+    idle reads 1). The lane takes everything from its first edge; eight cycles without a
+    change on [rd] (two bit times: TP_IDL) end the frame (END), and the eof location
+    (IRQ on entry) holds until the host has read the region and pushed any byte into the
+    TX FIFO. The host finds the SFD and checks the FCS. The counter marks a frame in
+    progress, so an idle line never ends one. *)
+let eth10_rx ~rd () =
+  { name = "eth10_rx"
+  ; locs =
+      [ loc
+          "arm"
+          [ edge ~goto:"arm" (always |> not_flag Flag.cnt_zero) (nop |> cnt Cnt_op.dec)
+          ; edge ~goto:"rx" (always |> flag Flag.cnt_zero) (nop |> lane (Lane_cmd.go 0) |> reset 0)
+          ]
+      ; loc
+          "rx"
+          [ edge ~goto:"rx" (always |> changes rd) (nop |> reset 0 |> cnt Cnt_op.load8)
+          ; edge
+              ~goto:"eof"
+              (always |> after 8 |> not_flag Flag.cnt_zero)
+              (nop |> lane (Lane_cmd.end_ 0))
+          ]
+      ; loc
+          "eof"
+          ~accepting:true
+          ~irq:true
+          [ edge ~goto:"arm" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
+      ]
+  }
+;;

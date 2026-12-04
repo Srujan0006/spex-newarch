@@ -243,3 +243,43 @@ let decode ?(half = 2) samples =
   done;
   List.rev !events
 ;;
+
+(* ---- a transmitter's line and a host's deframing, for the receive tests ---- *)
+
+(** The Manchester line for [bytes] (preamble to FCS), one level per half bit, 1 positive:
+    each bit is its complement then itself, octets LSB first [Memory: clause 7.3.1.1]. *)
+let manchester_halves bytes =
+  List.concat_map bytes ~f:(fun byte ->
+    List.concat_map (List.init 8 ~f:(fun i -> (byte lsr i) land 1)) ~f:(fun b -> [ 1 - b; b ]))
+;;
+
+type deframed =
+  { lead_bits : int (** received bits before the SFD's final 1 1 *)
+  ; octets : int list (** after the SFD, whole octets: frame and FCS *)
+  ; tail_bits : int (** bits after the last whole octet *)
+  ; ok : bool (** FCS good and at least 64 octets *)
+  }
+
+(** What a host does with the bytes a receiver stored (bits in order, LSB first): find
+    the SFD (the first 1 1), realign the rest into octets, check the FCS. *)
+let deframe stored =
+  let bits = List.concat_map stored ~f:(fun b -> List.init 8 ~f:(fun i -> (b lsr i) land 1)) in
+  let rec sfd idx = function
+    | 1 :: 1 :: rest -> Some (idx, rest)
+    | _ :: rest -> sfd (idx + 1) rest
+    | [] -> None
+  in
+  match sfd 0 bits with
+  | None -> { lead_bits = List.length bits; octets = []; tail_bits = 0; ok = false }
+  | Some (lead, rest) ->
+    let n = List.length rest / 8 in
+    let octets =
+      List.init n ~f:(fun k ->
+        List.foldi (List.sub rest ~pos:(8 * k) ~len:8) ~init:0 ~f:(fun i a x -> a lor (x lsl i)))
+    in
+    let ok =
+      n >= 64
+      && List.equal Int.equal (fcs (List.take octets (n - 4))) (List.drop octets (n - 4))
+    in
+    { lead_bits = lead; octets; tail_bits = List.length rest - (8 * n); ok }
+;;

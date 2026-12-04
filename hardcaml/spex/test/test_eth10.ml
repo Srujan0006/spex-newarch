@@ -20,6 +20,7 @@ open! Layout
 module H = Harness
 module E = Eth_8023
 module P = Test_packet
+module M = Model
 
 let tdp, tdn = 0, 1
 let ns c = 25 * c
@@ -234,5 +235,166 @@ let%expect_test "10BASE-T TX: link test pulse period at 40 MHz (16 +- 8 ms)" =
   [%expect {|
     pulse +1, 125 ns
     pulse +1, 125 ns, 15.974 ms after the previous
+    |}]
+;;
+
+(* ---- receive (WO-3.3): Protocols.eth10_rx on lane 0, RD on pin [rd] ----
+   The line comes from Eth_8023's transmitter model: Manchester half bits placed in
+   continuous time (tenths of a cycle, 2.5 ns at 40 MHz) from a random phase, each edge
+   moved by a random offset in [-j, +j], the transmit clock [ppm] off; TP_IDL and idle
+   read 1. The chip samples RD once per cycle and at the falling edge half a cycle before
+   (harness [half]). RTL and model run in lockstep. The test acts as the host: at the eof
+   location it reads pkt_cnt bytes from the region, deframes them (Eth_8023.deframe:
+   find the SFD, check the FCS), and pushes the acknowledgement.
+   Measured (2026-12-04): every frame comes back exactly at +-10 ns of jitter, also a
+   1518-byte frame with the transmit clock +-500 ppm off and a frame with 3 preamble
+   octets; a flipped FCS bit reads FCS BAD.
+   Planted bugs (by hand in src/protocols.ml, one at a time, 2026-12-04), each killed: END
+   after 3 quiet cycles (frames cut); the frame-in-progress counter not loaded (END on an
+   idle line, frames lost); eof not waiting for the acknowledgement (LEFT eof); the quiet
+   clock not reset on a change; the lane not re-armed after a frame. The tracker's own
+   planted bugs are in mutation/mutate.py (test_lane.ml). *)
+let rd = 2
+
+let rx_cfg : int Lane_cfg.t =
+  { (lane_cfg ~bytes:0 ()) with
+    dir = 1
+  ; poly = 0
+  ; init = 0
+  ; crc_width = 0
+  ; crc_inv = 0
+  ; data_pin = rd
+  ; frame_bits = 0xFFFF
+  }
+;;
+
+let rx_chip () =
+  let d = P.create () in
+  P.load d ~spec_locs (Protocols.eth10_rx ~rd ());
+  P.set_pkt d 0 ~start:region ~len:(4096 - region);
+  Test_can.set_lane d 0 rx_cfg;
+  P.start d;
+  d
+;;
+
+let eof_loc = 2
+
+(** Send [wire] (preamble to FCS) on RD and return what the host deframes. *)
+let receive ?(j = 0) ?(ppm = 0) ~seed d wire =
+  let rs = Random.State.make [| seed |] in
+  let halves = Array.of_list (Eth_8023.manchester_halves wire) in
+  (* edges (tenths, level) of the line: idle 1, then the halves (2 cycles each), then 1 *)
+  let t0 = 10 * (d.H.cycle + 20) + Random.State.int rs 10 in
+  let edges = ref [] in
+  let level = ref 1 in
+  let place k v =
+    if v <> !level
+    then (
+      let t = 20 * k in
+      let jit = Random.State.int rs ((2 * j) + 1) - j in
+      edges := (t0 + t + (t * ppm / 1_000_000) + jit, v) :: !edges;
+      level := v)
+  in
+  Array.iteri halves ~f:(fun k v -> place k v);
+  place (Array.length halves) 1;
+  let edges = List.rev !edges in
+  let line_at t = List.fold edges ~init:1 ~f:(fun l (et, v) -> if et <= t then v else l) in
+  let pin_of v = 0xFF land lnot (1 lsl rd) lor (v lsl rd) in
+  d.device
+  <- (fun ~out:_ ~oe:_ ->
+       let k = d.cycle in
+       d.half <- Some (pin_of (line_at ((10 * k) + 4)));
+       pin_of (line_at ((10 * k) + 9)));
+  ignore (P.until ~limit:(40 * (Array.length halves + 100)) d "eof" (fun () -> d.model.cur_loc = eof_loc) : int);
+  let n = M.pkt_cnt d.model 0 in
+  let stored =
+    List.init n ~f:(fun a ->
+      ignore (P.host d ~we:false ~addr:(region + a) ~data:0 : int);
+      M.pkt_rdata d.model)
+  in
+  (* the spec holds the frame until the host acknowledges it *)
+  if d.model.cur_loc <> eof_loc then printf "  LEFT eof BEFORE THE ACKNOWLEDGEMENT\n";
+  H.cycles d 50;
+  if d.model.cur_loc <> eof_loc then printf "  LEFT eof BEFORE THE ACKNOWLEDGEMENT\n";
+  H.push_tx d [ 0x00 ];
+  ignore (P.until d "arm" (fun () -> d.model.cur_loc <> eof_loc) : int);
+  n, E.deframe stored
+;;
+
+let print_rx ~sent (n, (f : E.deframed)) =
+  let len = List.length f.octets in
+  let fr = List.take f.octets (max 0 (len - 4)) in
+  printf "  stored %d bytes; %d bits before the SFD's 11, %d octets + %d bits, FCS %s, matches sent %b\n    %s\n"
+    n f.lead_bits len f.tail_bits (if f.ok then "ok" else "BAD")
+    (List.equal Int.equal fr sent) (E.describe fr)
+;;
+
+let%expect_test "10BASE-T RX: ARP, ping and a 1518-byte frame, decoded by the host" =
+  let d = rx_chip () in
+  let frames =
+    [ "ARP request", E.arp_request ~sha:mac_b ~spa:ip_b ~tpa:ip_a
+    ; "ARP reply", E.arp_reply ~sha:mac_b ~spa:ip_b ~tha:mac_a ~tpa:ip_a
+    ; ( "ICMP echo request"
+      , E.ping ~reply:false ~src_mac:mac_b ~dst_mac:mac_a ~src_ip:ip_b ~dst_ip:ip_a ~id:0x4321 ~seq:2
+          (List.init 32 ~f:(fun i -> 0x61 + (i % 23))) )
+    ; ( "ICMP echo reply"
+      , E.ping ~reply:true ~src_mac:mac_b ~dst_mac:mac_a ~src_ip:ip_b ~dst_ip:ip_a ~id:0x4321 ~seq:2
+          (List.init 32 ~f:(fun i -> 0x61 + (i % 23))) )
+    ; ( "1518 bytes"
+      , E.ping ~reply:false ~src_mac:mac_b ~dst_mac:mac_a ~src_ip:ip_b ~dst_ip:ip_a ~id:5 ~seq:6
+          (List.init 1472 ~f:(fun i -> (i * 53) land 0xFF)) )
+    ]
+  in
+  List.iteri frames ~f:(fun k (label, f) ->
+    printf "%s (%d bytes), jitter +-10 ns:\n" label (List.length f + 4);
+    print_rx ~sent:f (receive ~j:4 ~seed:k d (E.preamble @ f @ E.fcs f)));
+  [%expect {|
+    ARP request (64 bytes), jitter +-10 ns:
+      stored 72 bytes; 62 bits before the SFD's 11, 64 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > ff:ff:ff:ff:ff:ff ARP request 192.168.1.11 (02:00:00:00:00:0b) asks/tells 192.168.1.10 (00:00:00:00:00:00)
+    ARP reply (64 bytes), jitter +-10 ns:
+      stored 72 bytes; 62 bits before the SFD's 11, 64 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > 02:00:00:00:00:0a ARP reply 192.168.1.11 (02:00:00:00:00:0b) asks/tells 192.168.1.10 (02:00:00:00:00:0a)
+    ICMP echo request (78 bytes), jitter +-10 ns:
+      stored 86 bytes; 62 bits before the SFD's 11, 78 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > 02:00:00:00:00:0a IPv4 192.168.1.11 > 192.168.1.10 (hdr cks ok) ICMP echo request id 17185 seq 2, 32 data bytes (cks ok)
+    ICMP echo reply (78 bytes), jitter +-10 ns:
+      stored 86 bytes; 62 bits before the SFD's 11, 78 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > 02:00:00:00:00:0a IPv4 192.168.1.11 > 192.168.1.10 (hdr cks ok) ICMP echo reply id 17185 seq 2, 32 data bytes (cks ok)
+    1518 bytes (1518 bytes), jitter +-10 ns:
+      stored 1526 bytes; 62 bits before the SFD's 11, 1518 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > 02:00:00:00:00:0a IPv4 192.168.1.11 > 192.168.1.10 (hdr cks ok) ICMP echo request id 5 seq 6, 1472 data bytes (cks ok)
+    |}]
+;;
+
+let%expect_test "10BASE-T RX: a bad FCS, a short preamble, clock offset" =
+  let d = rx_chip () in
+  let f = E.arp_request ~sha:mac_b ~spa:ip_b ~tpa:ip_a in
+  let bad = List.mapi (E.fcs f) ~f:(fun i b -> if i = 3 then b lxor 0x80 else b) in
+  printf "FCS with one bit flipped:\n";
+  print_rx ~sent:f (receive ~j:4 ~seed:10 d (E.preamble @ f @ bad));
+  (* a repeater may drop leading preamble bits: send only 3 preamble octets *)
+  printf "3 preamble octets instead of 7:\n";
+  print_rx ~sent:f (receive ~j:4 ~seed:11 d (List.drop E.preamble 4 @ f @ E.fcs f));
+  List.iter [ 500; -500 ] ~f:(fun ppm ->
+    let g =
+      E.ping ~reply:false ~src_mac:mac_b ~dst_mac:mac_a ~src_ip:ip_b ~dst_ip:ip_a ~id:9 ~seq:9
+        (List.init 1472 ~f:(fun i -> (i * 29) land 0xFF))
+    in
+    printf "1518 bytes, transmit clock %+d ppm, jitter +-10 ns:\n" ppm;
+    print_rx ~sent:g (receive ~j:4 ~ppm ~seed:ppm d (E.preamble @ g @ E.fcs g)));
+  [%expect {|
+    FCS with one bit flipped:
+      stored 72 bytes; 62 bits before the SFD's 11, 64 octets + 0 bits, FCS BAD, matches sent true
+        02:00:00:00:00:0b > ff:ff:ff:ff:ff:ff ARP request 192.168.1.11 (02:00:00:00:00:0b) asks/tells 192.168.1.10 (00:00:00:00:00:00)
+    3 preamble octets instead of 7:
+      stored 68 bytes; 30 bits before the SFD's 11, 64 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > ff:ff:ff:ff:ff:ff ARP request 192.168.1.11 (02:00:00:00:00:0b) asks/tells 192.168.1.10 (00:00:00:00:00:00)
+    1518 bytes, transmit clock +500 ppm, jitter +-10 ns:
+      stored 1526 bytes; 62 bits before the SFD's 11, 1518 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > 02:00:00:00:00:0a IPv4 192.168.1.11 > 192.168.1.10 (hdr cks ok) ICMP echo request id 9 seq 9, 1472 data bytes (cks ok)
+    1518 bytes, transmit clock -500 ppm, jitter +-10 ns:
+      stored 1526 bytes; 62 bits before the SFD's 11, 1518 octets + 0 bits, FCS ok, matches sent true
+        02:00:00:00:00:0b > 02:00:00:00:00:0a IPv4 192.168.1.11 > 192.168.1.10 (hdr cks ok) ICMP echo request id 9 seq 9, 1472 data bytes (cks ok)
     |}]
 ;;
