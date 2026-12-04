@@ -61,6 +61,7 @@ LANE_TARGETS = {
     "sync_hit not suppressed in residual mode": "L6 (CRC residual: crc_ok after each byte)",
     "residual mode: len_en not ignored": "L5 (RX skip and length field match the reference)",
     "RX stuff bit taken as a data bit": "L5 (RX skip and length field match the reference)",
+    "tracker: advance without its threshold (phase runs away)": "L7 (Manchester RX phase stays inside the bit)",
 }
 
 def main():

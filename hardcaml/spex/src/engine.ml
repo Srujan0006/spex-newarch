@@ -146,6 +146,8 @@ module I = struct
     { clock : 'a
     ; clear : 'a
     ; pins_in : 'a [@bits 8]
+    ; pins_hn : 'a [@bits 8]
+      (** the pads sampled on the falling clock edge, in the chip wrapper (WO-3.3) *)
     ; host : 'a Host_in.t [@rtlprefix "host_"]
     ; ram : 'a Ram_in.t [@rtlprefix "ram_"]
     }
@@ -221,6 +223,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- pin input stage: 2-flop synchroniser and change detect ---- *)
   let sync1 = reg spec i.pins_in in
   let pins_s = reg spec sync1 in
+  (* the half-cycle sample's rising-edge flop, aligned with sync1 (the lanes register
+     their data pin from both) *)
+  let hsync = reg spec i.pins_hn in
   let pins_q = reg spec pins_s in
   let chg_now = pins_s ^: pins_q in
   (* ---- state ---- *)
@@ -306,6 +311,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ; crc_cmd = cmd_is (Lane_cmd.crc l)
         ; reset = cmd_is Lane_cmd.reset |: h.stop
         ; sync1
+        ; hsync
         ; tx_head = mux2 (pkt_tx l) (List.nth_exn pkt_head l) tx_q
         ; tx_empty = mux2 (pkt_tx l) ~:(List.nth_exn pkt_hv l) tx_empty
         ; pkt_tx = pkt_tx l
@@ -1117,6 +1123,7 @@ module Top = struct
       { clock : 'a
       ; clear : 'a
       ; pins_in : 'a [@bits 8]
+      ; pins_hn : 'a [@bits 8]
       ; host : 'a Host_in.t [@rtlprefix "host_"]
       }
     [@@deriving hardcaml]
@@ -1150,7 +1157,8 @@ module Top = struct
   let create scope (i : _ I.t) : _ O.t =
     let ram_in = Ram_in.Of_signal.wires () in
     let core =
-      hierarchical scope { Core_i.clock = i.clock; clear = i.clear; pins_in = i.pins_in; host = i.host; ram = ram_in }
+      hierarchical scope
+        { Core_i.clock = i.clock; clear = i.clear; pins_in = i.pins_in; pins_hn = i.pins_hn; host = i.host; ram = ram_in }
     in
     let r = core.ram in
     Ram_in.Of_signal.assign

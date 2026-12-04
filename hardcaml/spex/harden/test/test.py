@@ -23,13 +23,15 @@ HALF_NS = 5
 
 
 async def tick(dut):
-    """Low half (inputs stable), rising edge, high half, then clk falls. Returns right at the falling edge, before
-    it takes effect: outputs read now are the ones the rising edge produced, and inputs written now change together
-    with the falling edge, half a period before the next rising edge (as tb_chip.v)."""
-    await Timer(HALF_NS, unit="ns")
+    """Low half (inputs stable), rising edge, high half, then clk falls; returns 1 ns after the falling edge.
+    Outputs read now are the ones the rising edge produced, and inputs written now change 1 ns after the falling
+    edge, so the wrapper's falling-edge flop (pins_hn) has taken the previous cycle's pins, as the Hardcaml harness
+    gives it (as tb_chip.v)."""
+    await Timer(HALF_NS - 1, unit="ns")
     dut.clk.value = 1
     await Timer(HALF_NS, unit="ns")
     dut.clk.value = 0
+    await Timer(1, unit="ns")
 
 
 def drive(dut, cs_n, sck, mosi, uio):

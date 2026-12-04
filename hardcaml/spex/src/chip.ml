@@ -19,6 +19,7 @@ module I = struct
     ; sck : 'a
     ; mosi : 'a
     ; pins_in : 'a [@bits 8]
+    ; pins_hn : 'a [@bits 8] (** the pads on the falling clock edge (wrapper flop) *)
     ; ram : 'a Engine.Ram_in.t [@rtlprefix "ram_"]
     }
   [@@deriving hardcaml]
@@ -48,7 +49,7 @@ let create scope (i : _ I.t) : _ O.t =
   let core =
     Engine.create
       scope
-      { clock = i.clock; clear = i.clear; pins_in = i.pins_in; host = spi.host; ram = i.ram }
+      { clock = i.clock; clear = i.clear; pins_in = i.pins_in; pins_hn = i.pins_hn; host = spi.host; ram = i.ram }
   in
   Engine.Status.Of_signal.assign st core.status;
   let s = core.status in
@@ -80,6 +81,7 @@ module Sim_top = struct
       ; sck : 'a
       ; mosi : 'a
       ; pins_in : 'a [@bits 8]
+      ; pins_hn : 'a [@bits 8]
       }
     [@@deriving hardcaml]
   end
@@ -108,6 +110,7 @@ module Sim_top = struct
         ; sck = i.sck
         ; mosi = i.mosi
         ; pins_in = i.pins_in
+        ; pins_hn = i.pins_hn
         ; ram = ram_in
         }
     in

@@ -23,9 +23,15 @@ module tt_um_srujan0006_newarch (
     wire [127:0] ram_rec_wdata, ram_rec_rdata;
     wire [31:0]  ram_cov_wdata, ram_cov_rdata;
 
+    // the protocol pins sampled on the falling clock edge (WO-3.3: the Manchester receive phase tracker's
+    // half-cycle sample); the core passes them through one rising-edge flop like its pin synchroniser's first
+    reg [7:0] pins_hn;
+    always @(negedge clk) pins_hn <= rst_n ? uio_in : 8'h00;
+
     // CS_n, SCK and MOSI go straight into the chip's 2-flop synchronisers
     spex_chip u_chip (
         .clock(clk), .clear(~rst_n), .cs_n(ui_in[0]), .sck(ui_in[1]), .mosi(ui_in[2]), .pins_in(uio_in),
+        .pins_hn(pins_hn),
         .ram_rec_rdata(ram_rec_rdata), .ram_cov_rdata(ram_cov_rdata),
         .miso(miso), .irq(irq), .viol(viol), .entry(entry), .dbg(dbg), .pins_out(uio_out), .pins_oe(uio_oe),
         .ram_rec_addr(ram_rec_addr), .ram_rec_re(ram_rec_re), .ram_rec_we(ram_rec_we), .ram_rec_wdata(ram_rec_wdata),

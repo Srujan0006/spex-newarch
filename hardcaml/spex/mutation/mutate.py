@@ -195,6 +195,18 @@ LANE_MUTANTS = [
     ("sync_hit not suppressed in residual mode", "(~:(c.crc_resid) &: ((sr_next ^: c.sync) &: c.sync_mask ==:. 0))",
      "(((sr_next ^: c.sync) &: c.sync_mask ==:. 0))"),
     ("residual mode: len_en not ignored", "(c.len_en &: ~:(c.crc_resid) &: (select", "(c.len_en &: (select"),
+    # Manchester RX phase tracker (WO-3.3; test_lane.ml jittered loopback, formal L7)
+    ("tracker: advance without its threshold (phase runs away)", "  let inc = at_mid &: advance &: hoff.value in",
+     "  let inc = at_mid &: hoff.value in"),
+    ("tracker: half-cycle sample ignored (every change late)", "  let early = h ==: d in", "  let early = h ==: d &: gnd in"),
+    ("tracker: the mid edge's level not used for the bit",
+     "  let mbit_use = manch &: ~:(c.clk_pin_en) &: mbit_v.value &: ~:at_mid in", "  let mbit_use = gnd in"),
+    ("tracker: grid offset not flipped by a correction", "    ; when_ corr [ hoff <-- ~:(hoff.value) ]",
+     "    ; when_ corr [ hoff <-- hoff.value ]"),
+    ("tracker: window lower bound one cycle early", "((ph.value >: tlo_m1) &: (ph.value <=: thi_m1))",
+     "((ph.value >=: tlo_m1) &: (ph.value <=: thi_m1))"),
+    ("tracker: retard threshold one late (hoff 0, early)", "let retard = mux2 c_m3 (ph.value >=: mid_p2) (ph.value >: mid) in",
+     "let retard = mux2 c_m3 (ph.value >: mid_p2) (ph.value >: mid) in"),
 ]
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)

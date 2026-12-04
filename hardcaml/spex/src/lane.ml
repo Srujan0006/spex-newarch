@@ -18,6 +18,8 @@ module I = struct
     ; crc_cmd : 'a
     ; reset : 'a
     ; sync1 : 'a [@bits 8] (** the pin synchroniser's first flop (engine) *)
+    ; hsync : 'a [@bits 8]
+      (** the half-cycle sample's rising-edge flop (engine), aligned with [sync1] *)
     ; tx_head : 'a [@bits 8]
     ; tx_empty : 'a
     ; pkt_tx : 'a
@@ -83,6 +85,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* CRC residual: a byte was pushed last cycle; compare the CRC now (registered inputs) *)
   let resid_chk = rv 1 in
   ignore (resid_chk.value -- "g_resid_chk" : Signal.t);
+  (* Manchester RX phase tracker (WO-3.3): the grid's half-cycle offset, and the level
+     after this bit's mid-bit transition *)
+  let hoff = rv 1 in
+  let mbit_v = rv 1 in
+  let mbit = rv 1 in
+  ignore (hoff.value -- "g_hoff" : Signal.t);
+  ignore (ph.value -- "g_ph" : Signal.t);
+  ignore (extra.value -- "g_extra" : Signal.t);
   (* named for the helper lemmas in formal/lane_props.sv *)
   ignore (cnt.value -- "g_cnt" : Signal.t);
   ignore (crc.value -- "g_crc" : Signal.t);
@@ -113,6 +123,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let d = reg spec (pin c.data_pin i.sync1) in
   let dq = reg spec d in
   let dedge = d ^: dq in
+  (* the data pin half a cycle before d's sample (pins_h): a change already in it came
+     in the first half of the cycle (early) *)
+  let h = reg spec (pin c.data_pin i.hsync) in
+  let early = h ==: d in
   let cs = reg spec (pin c.clk_pin i.sync1) in
   let cq = reg spec cs in
   let cedge = mux2 c.clk_edge (cq &: ~:cs) (cs &: ~:cq) in
@@ -122,31 +136,63 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* values derived from the configuration, registered: the host changes the CSRs only
      while the lane is Idle (ENGINE.md), so the adders stay off the bit-timing path *)
   let mid = reg spec (srl c.div_int 1) in
-  let quarter = reg spec (srl c.div_int 2) in
   let samp_pt = reg spec (mux2 (is_rx &: manch) (srl c.div_int 1 +: srl c.div_int 2) (srl c.div_int 1)) in
+  let samp_p1 = reg spec (mux2 (is_rx &: manch) (srl c.div_int 1 +: srl c.div_int 2) (srl c.div_int 1) +:. 1) in
   let last0 = reg spec (uresize c.div_int 17 -:. 1) in
   let last1 = reg spec (uresize c.div_int 17) in
-  (* NRZ/NRZI: an edge is a bit start; Manchester: an edge in the middle half of the
-     bit is the mid-bit transition; Armed: the first edge is a bit start *)
-  let mid_edge = edge_rx &: manch &: (ph.value >=: quarter) &: (ph.value <: samp_pt) in
+  (* Manchester RX (ENGINE.md, phase tracker): a change's grid phase in quarter cycles is
+     q = 4 ph + c with c = 2 hoff - (early ? 3 : 1), one of -3 (hoff 0, early), -1
+     (hoff 0 late, hoff 1 early), +1 (hoff 1 late). The window m - div < q < m + div
+     (m = 4 mid) is ph > tlo_c and ph <= thi_c with tlo_c = floor((m - div - c) / 4) and
+     thi_c = floor((m + div - c - 1) / 4), registered per c; err = q - m >= 2 is
+     ph >= mid + 2 (c = -3) or ph > mid, and err <= -2 is ph <= mid (c = -3) or ph < mid *)
+  let thr k =
+    let m4 = sll (uresize (srl c.div_int 1) 20) 2 in
+    let dv = uresize c.div_int 20 in
+    let lo = m4 -: dv -: of_int ~width:20 k in
+    let hi = m4 +: dv -: of_int ~width:20 k -:. 1 in
+    reg spec (select (srl lo 2) 15 0), reg spec (select (srl hi 2) 15 0)
+  in
+  let tlo_m3, thi_m3 = thr (-3) in
+  let tlo_m1, thi_m1 = thr (-1) in
+  let tlo_p1, thi_p1 = thr 1 in
+  let mid_p2 = reg spec (srl c.div_int 1 +:. 2) in
+  let c_m3 = ~:(hoff.value) &: early in
+  let c_p1 = hoff.value &: ~:early in
+  let in_win =
+    mux2 c_m3 ((ph.value >: tlo_m3) &: (ph.value <=: thi_m3))
+      (mux2 c_p1 ((ph.value >: tlo_p1) &: (ph.value <=: thi_p1))
+         ((ph.value >: tlo_m1) &: (ph.value <=: thi_m1)))
+  in
+  let retard = mux2 c_m3 (ph.value >=: mid_p2) (ph.value >: mid) in
+  let advance = mux2 c_m3 (ph.value <=: mid) (ph.value <: mid) in
+  (* NRZ/NRZI: an edge is a bit start; Armed: the first edge is a bit start; Manchester
+     in Run or Done: a change in the window is the mid-bit transition *)
   let resync = edge_rx &: (in_armed |: ~:manch) in
+  let at_mid = edge_rx &: manch &: (in_run |: in_done) &: in_win in
+  (* the grid moves half a cycle: e = ph - 1 (retard from hoff 0), ph + 1 (advance from
+     hoff 1), otherwise e = ph with hoff flipped. A correction never reaches the bit's
+     last cycle or its start (ENGINE.md), only the sample point after a retard *)
+  let dec = at_mid &: retard &: ~:(hoff.value) in
+  let inc = at_mid &: advance &: hoff.value in
+  let corr = at_mid &: (retard |: advance) in
   (* a packet TX lane leaves Armed in the cycle its head is ready; that cycle is its
      first bit start (ph = 0 since GO), as an armed RX lane's first edge *)
   let pkt_go = in_armed &: i.pkt_tx &: i.pkt_ready in
   let timing_on = in_run |: in_done |: (in_armed &: edge_rx) |: pkt_go in
-  let e = mux2 resync (zero 16) (mux2 (mid_edge &: ~:in_armed) mid ph.value) in
-  (* e is 0 (resync), mid (Manchester mid-bit edge) or ph: compare all three with each
-     target in parallel and select, instead of comparing the selected e *)
-  let at_mid = mid_edge &: ~:in_armed in
-  let e_is x0 xmid xph = mux2 resync x0 (mux2 at_mid xmid xph) in
+  let e = mux2 resync (zero 16) (mux2 dec (ph.value -:. 1) (mux2 inc (ph.value +:. 1) ph.value)) in
   let lm = mux2 extra.value last1 last0 in
   let last_cycle =
     ~:(c.clk_pin_en)
-    &: e_is (lm ==:. 0) (uresize mid 17 ==: lm) (uresize ph.value 17 ==: lm)
+    &: mux2 resync (lm ==:. 0) (~:dec &: ~:inc &: (uresize ph.value 17 ==: lm))
   in
-  let start = mux2 c.clk_pin_en cedge (e_is vdd (mid ==:. 0) (ph.value ==:. 0)) in
+  let start =
+    mux2 c.clk_pin_en cedge (mux2 resync vdd (~:dec &: ~:inc &: (ph.value ==:. 0)))
+  in
   let sample =
-    mux2 c.clk_pin_en cedge (e_is (samp_pt ==:. 0) (mid ==: samp_pt) (ph.value ==: samp_pt))
+    mux2 c.clk_pin_en cedge
+      (mux2 resync (samp_pt ==:. 0)
+         (mux2 dec (ph.value ==: samp_p1) (~:inc &: (ph.value ==: samp_pt))))
   in
   (* ---- stuffing and CRC helpers ---- *)
   let stuff_on = c.stuff <>:. 0 in
@@ -189,7 +235,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   (* ---- RX: the bit at a sample point ---- *)
   let rx_step = in_run &: is_rx &: sample in
-  let rbit = mux2 (c.code ==:. Code.nrzi) (d ==: prev.value) d in
+  (* Manchester: the level after this bit's mid-bit transition, if one came (this cycle's
+     counts), else the sample *)
+  let mbit_use = manch &: ~:(c.clk_pin_en) &: mbit_v.value &: ~:at_mid in
+  let rbit = mux2 (c.code ==:. Code.nrzi) (d ==: prev.value) (mux2 mbit_use mbit.value d) in
   let rx_stuff_bad = stuff_due &: (rbit <>: stuff_bit) in
   let rx_data = ~:stuff_due in
   let sr_next = concat_msb [ select sr.value 14 0; rbit ] in
@@ -238,6 +287,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             [ ph <-- e +:. 1 ]
         ]
     ; when_ (in_armed &: edge_rx) [ mode <--. m_run ]
+    ; (* Manchester RX phase tracker *)
+      when_ (in_armed &: edge_rx &: manch) [ hoff <-- early ]
+    ; when_ corr [ hoff <-- ~:(hoff.value) ]
+    ; if_ rx_step [ mbit_v <--. 0 ] [ when_ at_mid [ mbit_v <--. 1; mbit <-- d ] ]
     ; when_ pkt_go [ mode <--. m_run ]
     ; (* TX *)
       when_
@@ -341,6 +394,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                 (of_int ~width:2 m_armed)
                 (of_int ~width:2 m_run)
         ; ph <--. 0
+        ; hoff <--. 0
+        ; mbit_v <--. 0
         ; acc <--. 0
         ; extra <--. 0
         ; cnt <--. 0

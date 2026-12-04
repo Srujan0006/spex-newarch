@@ -42,6 +42,8 @@ let create ?(half = 3) ?(internal = false) () =
 
 let tick t =
   let pins = t.device ~out:(get t.o.pins_out) ~oe:(get t.o.pins_oe) land 0xFF in
+  (* the pads at the falling edge: the previous cycle's pins (harness.ml, [half]) *)
+  set t.i.pins_hn (get t.i.pins_in);
   set t.i.pins_in pins;
   Option.iter t.trace ~f:(fun f -> f pins);
   Cyclesim.cycle t.sim;

@@ -21,7 +21,9 @@ module tb_chip;
 `endif
     .ui_in({5'b0, mosi, sck, cs_n}), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
     .uio_oe(uio_oe), .ena(1'b1), .clk(clk), .rst_n(rst_n));
-  task tick; begin #5 clk = 1; #5 clk = 0; end endtask
+  // inputs change 1 ns after the falling edge, so the wrapper's falling-edge flop
+  // (pins_hn) takes the previous cycle's pins, as the Hardcaml harness gives it
+  task tick; begin #4 clk = 1; #5 clk = 0; #1; end endtask
   initial begin
     errors = 0; cyc = 0;
     fd = $fopen("/home/lenovo/JaneStreet/SPEX/hardcaml/spex/out/vectors_chip.txt", "r");

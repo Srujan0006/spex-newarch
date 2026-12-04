@@ -38,6 +38,8 @@ type t =
   ; mutable lim : int (* the data length the field gave, once known and below frame_bits *)
   ; mutable resid_chk : bool (* CRC residual: a byte was pushed in the previous step *)
   ; mutable end_stage : int option (* END's partial byte, pushed in the next step *)
+  ; mutable hoff : int (* Manchester RX: the bit grid's half-cycle offset *)
+  ; mutable mbit : int option (* Manchester RX: the level after this bit's mid edge *)
   }
 
 let create () =
@@ -66,6 +68,8 @@ let create () =
   ; lim = 0
   ; resid_chk = false
   ; end_stage = None
+  ; hoff = 0
+  ; mbit = None
   }
 ;;
 
@@ -102,7 +106,7 @@ let flags t =
     lane's head register. [pkt_ready] is [Some r] for a TX lane in packet mode (ENGINE.md,
     Packet mode): GO arms it, and it starts in the first cycle with [r] (its head is full,
     or no read can be made). *)
-let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
+let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx_head =
   let pkt_tx = Option.is_some pkt_ready && c.dir = 0 in
   let ready = Option.value pkt_ready ~default:false in
   let rx = c.dir = 1 in
@@ -129,11 +133,35 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
   in
   let mid = c.div_int lsr 1 in
   let samp_pt = if rx && manch then mid + (c.div_int lsr 2) else mid in
+  (* Manchester RX phase tracker (WO-3.3): [pins_h] holds the pins half a cycle before
+     [pins_s]; a change already in it came in the first half of the cycle ([early]) *)
+  let dpll = rx && manch && not clk_mode in
+  let early = dpll && edge && bit pins_h c.data_pin = d in
   let e =
-    if edge && (armed || not manch)
+    if dpll
+    then
+      if edge && armed
+      then (
+        t.hoff <- Bool.to_int early;
+        0 (* a bit start *))
+      else if edge && (equal_mode t.mode Run || equal_mode t.mode Done)
+      then (
+        (* the change's grid phase in quarter cycles *)
+        let p = (2 * t.ph) + t.hoff in
+        let q = (2 * p) - if early then 3 else 1 in
+        let m = 4 * mid in
+        if q > m - c.div_int && q < m + c.div_int
+        then (
+          (* the mid-bit transition: its level is the bit; nudge the grid half a cycle *)
+          t.mbit <- Some d;
+          let err = q - m in
+          let p' = if err >= 2 then p - 1 else if err <= -2 then p + 1 else p in
+          t.hoff <- p' land 1;
+          p' lsr 1)
+        else t.ph)
+      else t.ph
+    else if edge && (armed || not manch)
     then 0 (* a bit start *)
-    else if edge && manch && t.ph >= c.div_int lsr 2 && t.ph < samp_pt
-    then mid (* the mid-bit transition *)
     else t.ph
   in
   let start, sample, last_cycle =
@@ -234,6 +262,8 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
   if in_run && rx && sample
   then (
     let b = if c.code = Code.nrzi then Bool.to_int (d = t.prev) else d in
+    let b = if dpll then Option.value t.mbit ~default:b else b in
+    t.mbit <- None;
     if c.code = Code.nrzi then t.prev <- d;
     let finish () =
       (* Done once the frame and its CRC are in and no stuff bit is due *)
@@ -317,6 +347,8 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~tx_head =
   then (
     t.mode <- (if (rx && not clk_mode) || pkt_tx then Armed else Run);
     t.ph <- 0;
+    t.hoff <- 0;
+    t.mbit <- None;
     t.acc <- 0;
     t.extra <- 0;
     t.cnt <- 0;

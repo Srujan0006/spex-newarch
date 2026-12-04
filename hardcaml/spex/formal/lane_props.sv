@@ -62,7 +62,7 @@ module lane_tx_props (
     wire [7:0] push_data; wire [2:0] err_kind;
     wire [15:0] g_cnt; wire [31:0] g_crc; wire [2:0] g_run; wire g_last; wire [1:0] g_len;  // lemma only
     spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
-        .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
+        .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(tx_head), .tx_empty(tx_empty), .out(out), .pop(pop), .push(push),
         .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
         .error(error), .err_kind(err_kind), .active(active), .lost(lost), .g_tx_bit(g_tx_bit),
@@ -162,7 +162,7 @@ module lane_loop_props (
     always @(posedge clock) begin pins_s <= sync1; pins_q <= pins_s; end
 
     spex_lane tx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
-        .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
+        .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(tx_head), .tx_empty(1'b0), .out(t_out), .pop(t_pop), .push(t_push),
         .push_data(t_pd), .done_(t_done), .crc_ok(t_crc_ok), .sync_hit(t_sync), .error(t_err),
         .err_kind(t_kind), .active(t_active), .lost(t_lost), .g_tx_bit(t_g), .g_data_left(t_left),
@@ -170,7 +170,7 @@ module lane_loop_props (
         .g_byte(t_byte), .g_left(t_cleft), .g_crc_bad(t_crc_bad), .g_prev(t_prev), .g_mode(t_mode),
         .g_len_cap(t_len[1]), .g_len_known(t_len[0]));
     spex_lane rx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, !clk_edge, 1'b0, 1'b0), .pkt_tx(1'b0), .pkt_ready(1'b0),
-        .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
+        .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(r_out), .pop(r_pop), .push(r_push),
         .push_data(r_pd), .done_(r_done), .crc_ok(r_crc_ok), .sync_hit(r_sync), .error(r_err),
         .err_kind(r_kind), .active(r_active), .lost(r_lost), .g_tx_bit(r_g), .g_data_left(r_left),
@@ -336,7 +336,7 @@ module lane_len_props (
     wire [15:0] g_cnt; wire [2:0] g_bitpos; wire [7:0] g_byte, g_lim; wire [15:0] g_sr; wire [1:0] g_mode, g_len;
     wire [31:0] g_crc; wire g_resid_chk; wire [5:0] g_left; wire [2:0] g_run; wire g_last, g_prev;
     spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
-        .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1),
+        .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(out), .pop(pop), .push(push),
         .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
         .error(error), .err_kind(err_kind), .active(active), .lost(lost), .g_tx_bit(g_tx_bit),
@@ -492,5 +492,44 @@ module lane_len_props (
         if (run_r && crc_resid && !chk_q && !clr_q) assert (crc_ok == ok_q);  // B: only then
         if (run_r && crc_resid) assert (!sync_hit);                          // C
     end
+`endif
+endmodule
+
+// ---------------------------------------------------------------------------------------
+// L7: the Manchester receive phase tracker never runs away (WO-3.3; ENGINE.md, phase
+// tracker). One RX lane, Manchester, divider timing, any divider >= 4 and fraction, any
+// data pin and any half-cycle sample (sync1 and hsync free), any command sequence. In Run
+// and Done the phase stays inside the current bit: ph <= div_int + extra - 1. A
+// correction that crossed the bit's last cycle would let ph count on for up to 65,536
+// cycles with no bit start, sample point or last cycle.
+module lane_manch_props (
+    input clock, `LANE_CFG_PORTS,
+    input go, input end_, input crc_cmd, input reset,
+    input [7:0] sync1, input [7:0] hsync
+);
+    reg init0 = 1'b1;
+    always @(posedge clock) init0 <= 1'b0;
+    wire out, pop, push, done_, crc_ok, sync_hit, error, active, lost, g_tx_bit, g_data_left;
+    wire [7:0] push_data; wire [2:0] err_kind;
+    wire [15:0] g_ph; wire g_extra, g_hoff; wire [1:0] g_mode;
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
+        .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(hsync),
+        .tx_head(8'hFF), .tx_empty(1'b1), .out(out), .pop(pop), .push(push),
+        .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
+        .error(error), .err_kind(err_kind), .active(active), .lost(lost), .g_tx_bit(g_tx_bit),
+        .g_data_left(g_data_left), .g_ph(g_ph), .g_extra(g_extra), .g_hoff(g_hoff), .g_mode(g_mode));
+
+    // CSRs written only while the lane is Idle and not in a GO cycle; one command per cycle
+    wire idle = !active && !done_;
+    reg [$bits(`CFG_BUS)-1:0] cfg_q;
+    always @(posedge clock) cfg_q <= `CFG_BUS;
+    always @* if (!init0 && !(idle && !go)) assume (`CFG_BUS == cfg_q);
+    always @* begin
+        assume (code == 2'd2 && !clk_pin_en && div_int >= 16'd4);
+        assume (go + end_ + crc_cmd + reset <= 1);
+    end
+`ifdef L7
+    always @* if (!init0 && (g_mode == 2'd2 || g_mode == 2'd3))
+        assert ({1'b0, g_ph} <= {1'b0, div_int} + g_extra - 17'd1);
 `endif
 endmodule

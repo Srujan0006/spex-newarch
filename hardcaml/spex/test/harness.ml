@@ -16,6 +16,10 @@ type t =
   ; mutable device : out:int -> oe:int -> int
       (** what the outside world puts on the 8 protocol pins this cycle *)
   ; mutable trace : (int -> unit) option (** called with the pin levels each cycle *)
+  ; mutable half : int option
+      (** the pads at this cycle's falling clock edge ([pins_hn]), if a test sets them; else
+          the previous cycle's pins, as for a device that changes its pins half a cycle
+          before the rising edge (the Verilog test benches drive inputs that way) *)
   ; waves : Hardcaml_waveterm.Waveform.t option
   ; mutable on_cycle : (inputs:Bits.t list -> outputs:Bits.t list -> unit) option
       (** called after each cycle with the inputs applied and the outputs seen *)
@@ -51,12 +55,13 @@ and create_raw ~waves ~internal =
   i.clear := Bits.vdd;
   Cyclesim.cycle sim;
   i.clear := Bits.gnd;
-  { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; waves; on_cycle = None }
+  { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None }
 ;;
 
 let model_inputs (t : t) : Model.inputs =
   let h = t.i.host in
   { pins_in = get t.i.pins_in
+  ; pins_hn = get t.i.pins_hn
   ; start = getb h.start
   ; stop = getb h.stop
   ; role = get h.role
@@ -144,6 +149,8 @@ let rtl_outputs (t : t) : Model.outputs =
 (** One clock cycle. The pins seen this cycle come from [t.device]. *)
 let cycle t =
   let pins = t.device ~out:(get t.o.pins_out) ~oe:(get t.o.pins_oe) land 0xFF in
+  set t.i.pins_hn (match t.half with Some v -> v land 0xFF | None -> get t.i.pins_in);
+  t.half <- None;
   set t.i.pins_in pins;
   Option.iter t.trace ~f:(fun f -> f pins);
   let mi = model_inputs t in

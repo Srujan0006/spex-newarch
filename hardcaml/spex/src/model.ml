@@ -19,6 +19,7 @@ let pkt_off = { en = false; start = 0; len = 0 }
 
 type inputs =
   { pins_in : int
+  ; pins_hn : int (** the pads at the falling clock edge (chip wrapper; WO-3.3) *)
   ; start : bool
   ; stop : bool
   ; role : int
@@ -66,6 +67,7 @@ let zero_lane_cfg = Lane_cfg.map Lane_cfg.port_widths ~f:(fun _ -> 0)
 
 let idle_inputs =
   { pins_in = 0
+  ; pins_hn = 0
   ; start = false
   ; stop = false
   ; role = 0
@@ -161,6 +163,8 @@ type t =
   ; mutable rec_rdata : Hardcaml.Bits.t
   ; mutable cov_rdata : int
   ; mutable sync1 : int
+  ; mutable hsync : int (* the half-cycle sample's rising-edge flop *)
+  ; mutable pins_h : int (* aligned with pins_s *)
   ; mutable pins_s : int
   ; mutable pins_q : int
   ; mutable phase : phase
@@ -248,6 +252,8 @@ let create () =
     ; rec_rdata = Hardcaml.Bits.zero beat_bits
     ; cov_rdata = 0
     ; sync1 = 0
+    ; hsync = 0
+    ; pins_h = 0
     ; pins_s = 0
     ; pins_q = 0
     ; phase = Idle
@@ -684,8 +690,8 @@ let step t (i : inputs) =
       then
         Lane_model.step
           ~pkt_ready:(Option.is_some t.pkt_head.(l) || not (pkt_room l))
-          lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~tx_head:t.pkt_head.(l)
-      else Lane_model.step lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~tx_head)
+          lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head:t.pkt_head.(l)
+      else Lane_model.step lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head)
   in
   let lane_pop =
     Array.existsi lane_steps ~f:(fun l s -> s.Lane_model.pop && not (pkt_tx l))
@@ -1043,5 +1049,7 @@ let step t (i : inputs) =
   t.pins_q <- t.pins_s;
   t.pins_s <- t.sync1;
   t.sync1 <- i.pins_in land 0xFF;
+  t.pins_h <- t.hsync;
+  t.hsync <- i.pins_hn land 0xFF;
   t.timestamp <- (t.timestamp + 1) land 0xFFFF_FFFF
 ;;

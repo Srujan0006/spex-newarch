@@ -51,6 +51,13 @@ let () =
   Test_usb.send ~pid:Test_usb.data0 [ 0x01 ];
   Test_usb.send ~pid:Test_usb.data1 [ 0x80; 0x06; 0x00; 0x01; 0x00; 0x00; 0x40; 0x00 ];
   ignore (Test_roles.bit_widths ~role:Layout.Role.stress ~stress:Layout.Stress.random : string);
+  (* 10BASE-T: one ARP request sent, one received through a jittered line with half-cycle
+     samples (the Manchester phase tracker, WO-3.3) *)
+  (let module E = Eth_8023 in
+   let module T = Test_eth10 in
+   let f = E.arp_request ~sha:T.mac_a ~spa:T.ip_a ~tpa:T.ip_b in
+   T.send (T.chip ()) (E.preamble @ f);
+   ignore (T.receive ~j:4 ~seed:1 (T.rx_chip ()) (E.preamble @ f @ E.fcs f) : int * E.deframed));
   for seed = 1 to 40 do
     ignore (Test_lockstep.run_one ~seed ~cycles:2000 : H.t)
   done;
@@ -147,7 +154,9 @@ module tb_chip;
 `endif
     .ui_in({5'b0, mosi, sck, cs_n}), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
     .uio_oe(uio_oe), .ena(1'b1), .clk(clk), .rst_n(rst_n));
-  task tick; begin #5 clk = 1; #5 clk = 0; end endtask
+  // inputs change 1 ns after the falling edge, so the wrapper's falling-edge flop
+  // (pins_hn) takes the previous cycle's pins, as the Hardcaml harness gives it
+  task tick; begin #4 clk = 1; #5 clk = 0; #1; end endtask
   initial begin
     errors = 0; cyc = 0;
 |};

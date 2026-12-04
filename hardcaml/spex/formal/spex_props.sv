@@ -9,7 +9,7 @@ module spex_props (
     input host_vlog_pop, input [7:0] host_open_drain, input [127:0] ram_rec_rdata,
     input [5:0] host_start_loc, input [5:0] host_recover_loc, input [1:0] host_role,
     input [7:0] host_match_addr, input host_rx_pop, input [7:0] host_tx_data,
-    input host_tx_push, input [7:0] pins_in, input host_stop, input host_start,
+    input host_tx_push, input [7:0] pins_in, input [7:0] pins_hn, input host_stop, input host_start,
     input host_cov_re, input [1:0] host_lane_we, input host_err_clear,
     input host_verify, input [31:0] host_crc_expect, input host_crc_expect_we,
     input [4:0] host_rx_wm, input [4:0] host_tx_wm, input host_tx_wm_en, input host_drop_clear,
