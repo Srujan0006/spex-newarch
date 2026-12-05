@@ -203,10 +203,12 @@ LANE_MUTANTS = [
      "  let mbit_use = manch &: ~:(c.clk_pin_en) &: mbit_v.value &: ~:at_mid in", "  let mbit_use = gnd in"),
     ("tracker: grid offset not flipped by a correction", "    ; when_ corr [ hoff <-- ~:(hoff.value) ]",
      "    ; when_ corr [ hoff <-- hoff.value ]"),
-    ("tracker: window lower bound one cycle early", "((ph.value >: tlo_m1) &: (ph.value <=: thi_m1))",
-     "((ph.value >=: tlo_m1) &: (ph.value <=: thi_m1))"),
-    ("tracker: retard threshold one late (hoff 0, early)", "let retard = mux2 c_m3 (ph.value >=: mid_p2) (ph.value >: mid) in",
-     "let retard = mux2 c_m3 (ph.value >: mid_p2) (ph.value >: mid) in"),
+    ("tracker: window lower bound one cycle early", "let in_win = (q >+ win_lo) &: (q <+ win_hi) in",
+     "let in_win = (q >+ (win_lo -:. 4)) &: (q <+ win_hi) in"),
+    ("tracker: retard threshold two quarters late", "let retard = q >+ concat_msb [ gnd; mid; gnd; vdd ] in",
+     "let retard = q >+ concat_msb [ gnd; mid; vdd; vdd ] in"),
+    ("tracker: sample point not moved by a retard", "(mux2 dec (ph_m1 ==: samp_pt) (",
+     "(mux2 dec (ph.value ==: samp_pt) ("),
 ]
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)

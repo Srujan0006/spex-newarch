@@ -137,34 +137,31 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      while the lane is Idle (ENGINE.md), so the adders stay off the bit-timing path *)
   let mid = reg spec (srl c.div_int 1) in
   let samp_pt = reg spec (mux2 (is_rx &: manch) (srl c.div_int 1 +: srl c.div_int 2) (srl c.div_int 1)) in
-  let samp_p1 = reg spec (mux2 (is_rx &: manch) (srl c.div_int 1 +: srl c.div_int 2) (srl c.div_int 1) +:. 1) in
   let last0 = reg spec (uresize c.div_int 17 -:. 1) in
   let last1 = reg spec (uresize c.div_int 17) in
-  (* Manchester RX (ENGINE.md, phase tracker): a change's grid phase in quarter cycles is
-     q = 4 ph + c with c = 2 hoff - (early ? 3 : 1), one of -3 (hoff 0, early), -1
-     (hoff 0 late, hoff 1 early), +1 (hoff 1 late). The window m - div < q < m + div
-     (m = 4 mid) is ph > tlo_c and ph <= thi_c with tlo_c = floor((m - div - c) / 4) and
-     thi_c = floor((m + div - c - 1) / 4), registered per c; err = q - m >= 2 is
-     ph >= mid + 2 (c = -3) or ph > mid, and err <= -2 is ph <= mid (c = -3) or ph < mid *)
-  let thr k =
-    let m4 = sll (uresize (srl c.div_int 1) 20) 2 in
-    let dv = uresize c.div_int 20 in
-    let lo = m4 -: dv -: of_int ~width:20 k in
-    let hi = m4 +: dv -: of_int ~width:20 k -:. 1 in
-    reg spec (select (srl lo 2) 15 0), reg spec (select (srl hi 2) 15 0)
+  (* Manchester RX phase tracker: a change's grid phase in quarter cycles is q = 4 ph + c with
+     c = 2 hoff - (early ? 3 : 1), one of -3 (hoff 0, early), -1 (hoff 0 late, hoff 1 early),
+     +1 (hoff 1 late), so q is {ph - 1, 01}, {ph - 1, 11} or {ph, 01} (19 bits, signed: ph = 0
+     gives a negative q). The change is the mid-bit transition when m - div < q < m + div
+     (m = 4 mid), against the two registered bounds. err = q - m is odd: err >= 2 (retard)
+     is q > m + 1, and err <= -2 (advance) is ph <= mid (c = -3) or ph < mid *)
+  let win_lo, win_hi =
+    let m4 = sll (uresize (srl c.div_int 1) 19) 2 in
+    let dv = uresize c.div_int 19 in
+    reg spec (m4 -: dv), reg spec (m4 +: dv)
   in
-  let tlo_m3, thi_m3 = thr (-3) in
-  let tlo_m1, thi_m1 = thr (-1) in
-  let tlo_p1, thi_p1 = thr 1 in
-  let mid_p2 = reg spec (srl c.div_int 1 +:. 2) in
   let c_m3 = ~:(hoff.value) &: early in
   let c_p1 = hoff.value &: ~:early in
-  let in_win =
-    mux2 c_m3 ((ph.value >: tlo_m3) &: (ph.value <=: thi_m3))
-      (mux2 c_p1 ((ph.value >: tlo_p1) &: (ph.value <=: thi_p1))
-         ((ph.value >: tlo_m1) &: (ph.value <=: thi_m1)))
+  let ph_m1 = ph.value -:. 1 in
+  let q =
+    concat_msb
+      [ mux2 c_p1 (uresize ph.value 17) (uresize ph_m1 17 |: repeat (ph.value ==:. 0) 17)
+      ; ~:c_m3 &: ~:c_p1
+      ; vdd
+      ]
   in
-  let retard = mux2 c_m3 (ph.value >=: mid_p2) (ph.value >: mid) in
+  let in_win = (q >+ win_lo) &: (q <+ win_hi) in
+  let retard = q >+ concat_msb [ gnd; mid; gnd; vdd ] in
   let advance = mux2 c_m3 (ph.value <=: mid) (ph.value <: mid) in
   (* NRZ/NRZI: an edge is a bit start; Armed: the first edge is a bit start; Manchester
      in Run or Done: a change in the window is the mid-bit transition *)
@@ -180,7 +177,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      first bit start (ph = 0 since GO), as an armed RX lane's first edge *)
   let pkt_go = in_armed &: i.pkt_tx &: i.pkt_ready in
   let timing_on = in_run |: in_done |: (in_armed &: edge_rx) |: pkt_go in
-  let e = mux2 resync (zero 16) (mux2 dec (ph.value -:. 1) (mux2 inc (ph.value +:. 1) ph.value)) in
+  let e = mux2 resync (zero 16) (mux2 dec ph_m1 (mux2 inc (ph.value +:. 1) ph.value)) in
   let lm = mux2 extra.value last1 last0 in
   let last_cycle =
     ~:(c.clk_pin_en)
@@ -192,7 +189,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let sample =
     mux2 c.clk_pin_en cedge
       (mux2 resync (samp_pt ==:. 0)
-         (mux2 dec (ph.value ==: samp_p1) (~:inc &: (ph.value ==: samp_pt))))
+         (mux2 dec (ph_m1 ==: samp_pt) (~:inc &: (ph.value ==: samp_pt))))
   in
   (* ---- stuffing and CRC helpers ---- *)
   let stuff_on = c.stuff <>:. 0 in
