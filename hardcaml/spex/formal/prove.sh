@@ -6,6 +6,7 @@
 # PROPS = the groups to run (default: all). L1-L3 (one bit lane) are in prove_lanes.sh.
 set -e
 cd "$(dirname "$0")"
+FAILED=
 V=${1:-../out/spex_core.v}
 for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 L4 CHECK_ROLE}; do
   # Outside P10/P11 the image-check sweep counter is cut to a free input: the sweep may
@@ -25,11 +26,15 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 L4 CHECK_R
     base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $K model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $K model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     printf "%-11s " "$g"
-    case "$base$step" in *FAILED*) echo "asserted: base [$base] step [$step]" ;;
+    case "$base$step" in *FAILED*|"") echo "asserted: base [$base] step [$step]"; FAILED="$FAILED $g" ;;
       *) echo "Property proved (k-induction, K=$K).  base [$base] step [$step]" ;; esac
     continue
   fi
   yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig"
   printf "%-11s " "$g"
-  yosys-abc -c "read_aiger model.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1
+  r=$(yosys-abc -c "read_aiger model.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1)
+  echo "$r"
+  case "$r" in *"Property proved"*) ;; *) FAILED="$FAILED $g" ;; esac
 done
+# exit 1 if any group was not proved
+[ -z "$FAILED" ] || { echo "NOT PROVED:$FAILED"; exit 1; }

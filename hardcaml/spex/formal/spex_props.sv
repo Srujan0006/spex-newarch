@@ -53,7 +53,7 @@ module spex_props (
     wire f_lane0_out, f_lane1_out;  // lane outputs at the pin stage: free inputs in L4 (prove.sh)
     wire [7:0] f_pout, f_poe;
     wire f_rx_push, f_eng_push;  // RX FIFO push; engine rx_op push (P12)
-    wire [15:0] f_flags; wire [7:0] f_rx_sr;  // the data flags the guards select from; rx_sr (P16)
+    wire f_flag6; wire [7:0] f_rx_sr;  // data flag 6 at the guards' flag mux input; rx_sr (P16)
     wire f_recover_jump = f_in_eval && fires == 4'd0 && f_viol_now && f_policy == 2'd2;
 
     // internal signals, made ports of spex_core by `expose` in prove.sh
@@ -239,7 +239,7 @@ module spex_props (
 `endif
     // P16: data flag 6 is the parity of rx_sr (2026-12-05; it was lfsr[0]).
 `ifdef P16
-    always @* if (!init) assert (f_flags[6] == ^f_rx_sr);
+    always @* if (!init) assert (f_flag6 == ^f_rx_sr);
 `endif
     // P13 (packet mode (a)): in a FETCH read cycle the store port does the engine's read:
     // a read, no write, at the current location's beat, whatever the lanes and host ask.

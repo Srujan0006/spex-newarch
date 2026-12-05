@@ -7,7 +7,7 @@ hardcaml/spex/harden/sync_root.py. Edit the source, not the copy.
 
 SPEX runs a protocol **spec**, not a program. A spec is a timed automaton: up to 64 locations, each with up to 4
 guarded edges. A guard tests pin levels and pin changes, a window `lo <= c <= hi` on one of three 16-bit clocks,
-and a data flag (TX bit, RX bit, a counter, FIFO state, a bit-lane flag). The edge's action sets or releases pins,
+and a data flag (TX bit, RX bit, the parity of the RX shift register, a counter, FIFO state, a bit-lane flag). The edge's action sets or releases pins,
 sends a bit, shifts bytes in or out of the FIFOs, resets clocks and gives commands to the bit lanes. The same
 spec runs in four roles:
 
@@ -29,32 +29,22 @@ Blocks:
 - A host SPI target (mode 0, SCK up to clk / 6) for everything: CSRs, the spec image (checked by CRC before
   `start` is accepted), FIFOs, log and coverage.
 
-The protocols tested so far: UART TX and RX, SPI controller and target (modes 0 to 3), I2C controller and target
+The protocols tested so far: UART TX and RX (8N1, and 8E1/8O1 with the parity bit sent and checked in silicon), SPI controller and target (modes 0 to 3), I2C controller and target
 (clock stretching), 1-Wire, CAN 2.0A transmit and receive, a CAN to UART bridge, and USB low-speed transmit and
 receive (NRZI, stuffing, CRC-16), and 10BASE-T transmit and receive (Manchester with a phase-tracking receiver,
-802.3 frames with FCS, link pulses; tested with ARP and ping frames). A new protocol is a new spec loaded over SPI.
+802.3 frames with FCS, link pulses; tested with ARP and ping frames), JTAG host and monitor, SWD host (read, write, ACK and parity)
+and monitor, PS/2 device and host, LIN commander and monitor, and WS2812 LED data. A new protocol is a new spec loaded over SPI.
 
 10BASE-T link pulses are 100 ns at 40 MHz, the nominal width, set in single clock cycles by a timed edge. A
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
 10BASE-T MAU test suite, test 14.2.4). The pulse shape at the connector depends on the board's transmit network.
 
-Signed off in the 8x4 harden at 56.7 MHz at the slow corner (worst setup slack 3.17 ns at the 20.8 ns flow
+Signed off in the 8x4 harden at 56.9 MHz at the slow corner (worst setup slack 3.23 ns at the 20.8 ns flow
 clock, a register-to-register path). At the typical and fast corners the worst path reported is the `rst_n` input
 into the falling-edge pin register, a half-cycle path, so 1/(20.8 ns - slack) is only a lower bound there: at least
-63.0 MHz (typical) and 64.7 MHz (fast). The specs assume a 40 MHz clock.
+64.7 MHz (typical) and 65.8 MHz (fast). The specs assume a 40 MHz clock.
 
-Design-rule waiver (10BASE-T receive harden, 2026-12-05). One SRAM macro pin exceeds the macro library's own
-capacitance limit after detailed routing. The flow's constraints set no capacitance limit of their own, so the limit
-comes from the macro's library:
-
-| Pin | Check | Value | Limit | Over | Corner |
-|---|---|---|---|---|---|
-| `u_cov/A_DOUT[18]` | max capacitance | 0.0642 pF | 0.064 pF | 0.3 % | typical and fast |
-
-Sign-off prints this check to two decimals (0.06 against 0.06); the value above is OpenSTA on the signed-off netlist
-and parasitics. It is safe because the pin drives two gates over 0.057 pF of wire, the overshoot is 0.0002 pF, the
-slow corner (where the edge is slowest) has no violation, every path meets setup with at least 3.17 ns of slack at the
-slow corner, and the gate-level replay of the hardened netlist passes. There are no slew violations.
+The sign-off has no setup, hold, slew or capacitance violations at any corner, and needs no design-rule waivers.
 
 ## How to test
 
