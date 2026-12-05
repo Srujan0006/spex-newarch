@@ -909,3 +909,274 @@ let eth10_rx ~rd () =
       ]
   }
 ;;
+
+(* ---- JTAG (IEEE 1149.1) ---- *)
+
+(** JTAG host (Drive): drives [tck], [tms], [tdi] (push-pull) and samples [tdo] on each
+    rising TCK edge. [hp] = cycles per TCK half period, at least 6 (at 5 the rising edge
+    after a location change misses its window: test_jtag.ml). One scan per call: the
+    first TX FIFO byte is shifted into IR (8 bits; a shorter IR keeps the last bits
+    shifted, so put the instruction in the high bits), the remaining bytes into DR,
+    LSB first, until the TX FIFO is empty (at least one DR byte). Every 8 TDO bits go to
+    the RX FIFO (the IR capture byte first). Each scan starts with 8 TCK periods of TMS
+    high (Test-Logic-Reset) and ends in Run-Test/Idle with TCK low.
+
+    Each location is one TCK period: edge A at [hp - 1] raises TCK (a self-loop, so no
+    fetch), edge B at [2 hp - 1] lowers TCK and sets TMS and TDI for the next period.
+    TMS per period: reset 1 x 8, then 0 1 1 0 0 (Run-Test/Idle, Select-DR, Select-IR,
+    Capture-IR, Shift-IR), 8 IR bits (the last with TMS 1: Exit1-IR), 1 1 0 0
+    (Update-IR, Select-DR, Capture-DR, Shift-DR), the DR bits (the last with TMS 1),
+    then 1 0 (Update-DR, Run-Test/Idle). *)
+let jtag_host ~tck ~tms ~tdi ~tdo ~hp =
+  let rise ?(extra = fun a -> a) name =
+    edge ~goto:name (always |> at (hp - 1)) (nop |> set tck true |> extra)
+  in
+  let fall ?(g = fun g -> g) ~goto a =
+    edge ~goto (always |> at ((2 * hp) - 1) |> g) (a |> set tck false |> reset 0)
+  in
+  let period ?extra name ~tms_next ~goto =
+    loc name [ rise ?extra name; fall ~goto (nop |> set tms tms_next) ]
+  in
+  let sample a = a |> rx ~pin:tdo Rx_op.shift_lsb in
+  { name = "jtag_host"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set tck false |> set tms false |> set tdi true)
+          ~accepting:true
+          [ edge
+              ~goto:"rst"
+              (always |> not_flag Flag.tx_empty)
+              (nop |> set tms true |> cnt Cnt_op.load7 |> reset 0)
+          ]
+      ; loc
+          "rst"
+          [ rise "rst"
+          ; fall ~goto:"rst" ~g:(not_flag Flag.cnt_zero) (nop |> cnt Cnt_op.dec)
+          ; fall ~goto:"p_rti" (nop |> set tms false)
+          ]
+      ; period "p_rti" ~tms_next:true ~goto:"p_seldr"
+      ; period "p_seldr" ~tms_next:true ~goto:"p_selir"
+      ; period "p_selir" ~tms_next:false ~goto:"p_capir"
+      ; loc
+          "p_capir"
+          [ rise "p_capir"
+          ; fall ~goto:"p_shir" (nop |> set tms false |> tx Tx_op.load |> cnt Cnt_op.load7)
+          ]
+      ; loc
+          "p_shir"
+          [ rise "p_shir"; fall ~goto:"ir_bit" (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift) ]
+      ; loc
+          "ir_bit"
+          [ rise ~extra:(fun a -> a |> sample |> cnt Cnt_op.dec) "ir_bit"
+          ; fall ~goto:"ir_last" ~g:(flag Flag.cnt_zero) (nop |> set tms true |> send_bit tdi)
+          ; fall ~goto:"ir_bit" (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
+          ]
+      ; loc
+          "ir_last"
+          [ rise ~extra:sample "ir_last"; fall ~goto:"p_updir" (nop |> set tms true |> rx Rx_op.push) ]
+      ; period "p_updir" ~tms_next:true ~goto:"p_seldr2"
+      ; period "p_seldr2" ~tms_next:false ~goto:"p_capdr"
+      ; loc
+          "p_capdr"
+          [ rise "p_capdr"
+          ; fall ~goto:"p_shdr" (nop |> set tms false |> tx Tx_op.load |> cnt Cnt_op.load7)
+          ]
+      ; loc
+          "p_shdr"
+          [ rise "p_shdr"
+          ; fall
+              ~goto:"drl_bit"
+              ~g:(flag Flag.tx_empty)
+              (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
+          ; fall ~goto:"dr_bit" (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
+          ]
+      ; (* a byte with more after it: bit 7 goes out with TMS 0 *)
+        loc
+          "dr_bit"
+          [ rise ~extra:(fun a -> a |> sample |> cnt Cnt_op.dec) "dr_bit"
+          ; fall ~goto:"dr_b7" ~g:(flag Flag.cnt_zero) (nop |> set tms false |> send_bit tdi)
+          ; fall ~goto:"dr_bit" (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
+          ]
+      ; loc
+          "dr_b7"
+          [ rise ~extra:(fun a -> a |> sample |> tx Tx_op.load |> cnt Cnt_op.load7) "dr_b7"
+          ; fall
+              ~goto:"drl_bit"
+              ~g:(flag Flag.tx_empty)
+              (nop |> set tms false |> rx Rx_op.push |> send_bit tdi |> tx Tx_op.shift)
+          ; fall
+              ~goto:"dr_bit"
+              (nop |> set tms false |> rx Rx_op.push |> send_bit tdi |> tx Tx_op.shift)
+          ]
+      ; (* the last byte (the TX FIFO was empty after its load): bit 7 goes out with TMS 1 *)
+        loc
+          "drl_bit"
+          [ rise ~extra:(fun a -> a |> sample |> cnt Cnt_op.dec) "drl_bit"
+          ; fall ~goto:"dr_last" ~g:(flag Flag.cnt_zero) (nop |> set tms true |> send_bit tdi)
+          ; fall ~goto:"drl_bit" (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
+          ]
+      ; loc
+          "dr_last"
+          [ rise ~extra:sample "dr_last"; fall ~goto:"p_upddr" (nop |> set tms true |> rx Rx_op.push) ]
+      ; period "p_upddr" ~tms_next:false ~goto:"p_end"
+      ; period "p_end" ~tms_next:false ~goto:"idle"
+      ]
+  }
+;;
+
+(** JTAG bus monitor (Check): follows the TAP controller through its 16 states on rising
+    [tck] edges with [tms], and pushes every 8 [tdo] bits shifted in Shift-IR and
+    Shift-DR to the RX FIFO (a scan whose length is not a multiple of 8 leaves its last
+    bits unpushed). The capture states load the bit counter. Each state is one location;
+    a rising edge needs [tmin] cycles since the previous one (the target's fastest TCK
+    period), so a faster TCK is a watched change with no edge: UNEXPECTED. Policy
+    continue: the monitor stays in its state and the next good edge moves it on. Start
+    it in Test-Logic-Reset (location 0) before the bus starts, or after 5 TCK periods
+    with TMS high. *)
+let jtag_monitor ~tck ~tms ~tdo ~tmin =
+  let lo = tmin - 1 in
+  let rise_to ?(shift = false) m goto =
+    let g = always |> rises tck |> after lo in
+    let g = if m then g |> pin_hi tms else g |> pin_lo tms in
+    let a = nop |> reset 0 in
+    let a = if shift then a |> rx ~pin:tdo Rx_op.shift_lsb |> cnt Cnt_op.dec else a in
+    edge ~goto g a
+  in
+  let fall name = edge ~goto:name (always |> falls tck) nop in
+  let push name = edge ~goto:name (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8) in
+  let st ?entry ?(pre = []) ?(shift = false) name ~t0 ~t1 =
+    loc
+      name
+      ?entry
+      ~watch:(bit tck)
+      ~policy:Policy.continue
+      ~accepting:true
+      (pre @ [ rise_to ~shift true t1; rise_to ~shift false t0; fall name ])
+  in
+  let load8 = nop |> cnt Cnt_op.load8 in
+  { name = "jtag_monitor"
+  ; locs =
+      [ st "tlr" ~t0:"rti" ~t1:"tlr"
+      ; st "rti" ~t0:"rti" ~t1:"sel_dr"
+      ; st "sel_dr" ~t0:"cap_dr" ~t1:"sel_ir"
+      ; st "cap_dr" ~entry:load8 ~t0:"sh_dr" ~t1:"ex1_dr"
+      ; st "sh_dr" ~pre:[ push "sh_dr" ] ~shift:true ~t0:"sh_dr" ~t1:"ex1_dr"
+      ; st "ex1_dr" ~pre:[ push "ex1_dr" ] ~t0:"pause_dr" ~t1:"upd_dr"
+      ; st "pause_dr" ~t0:"pause_dr" ~t1:"ex2_dr"
+      ; st "ex2_dr" ~t0:"sh_dr" ~t1:"upd_dr"
+      ; st "upd_dr" ~t0:"rti" ~t1:"sel_dr"
+      ; st "sel_ir" ~t0:"cap_ir" ~t1:"tlr"
+      ; st "cap_ir" ~entry:load8 ~t0:"sh_ir" ~t1:"ex1_ir"
+      ; st "sh_ir" ~pre:[ push "sh_ir" ] ~shift:true ~t0:"sh_ir" ~t1:"ex1_ir"
+      ; st "ex1_ir" ~pre:[ push "ex1_ir" ] ~t0:"pause_ir" ~t1:"upd_ir"
+      ; st "pause_ir" ~t0:"pause_ir" ~t1:"ex2_ir"
+      ; st "ex2_ir" ~t0:"sh_ir" ~t1:"upd_ir"
+      ; st "upd_ir" ~t0:"rti" ~t1:"sel_dr"
+      ]
+  }
+;;
+
+(* ---- PS/2 (device to host) ---- *)
+
+(** PS/2 device (Drive, a keyboard): sends each TX FIFO byte to the host as an 11-bit
+    frame, start 0, 8 data bits LSB first, odd parity, stop 1, on [clk] and [data]
+    (both open-drain). [h] = cycles per clock half period (30 to 50 us). The data line
+    changes when the clock rises, so it is stable for [h] cycles before each fall (the
+    host samples on falls). A frame starts only when both lines have been high for
+    [h] cycles (the host is not inhibiting). Parity: there is no parity flag, so the
+    data bits run in two locations, an even or odd number of ones so far, and each bit
+    picks the next one from its own value (flag [tx_sr[0]] before the shift). The host
+    to device direction (request to send) is not implemented. *)
+let ps2_device ~clk ~data ~h =
+  let fall name = edge ~goto:name (always |> at (h - 1)) (nop |> set clk false) in
+  let rise ?(g = fun g -> g) ~goto a =
+    edge ~goto (always |> at ((2 * h) - 1) |> g) (a |> set clk true |> reset 0)
+  in
+  let send = nop |> send_bit data |> tx Tx_op.shift |> cnt Cnt_op.dec in
+  let bits name ~other ~parity =
+    loc
+      name
+      [ fall name
+      ; rise ~goto:"par" ~g:(flag Flag.cnt_zero) (nop |> set data parity)
+      ; rise ~goto:other ~g:(flag Flag.tx_bit) send
+      ; rise ~goto:name send
+      ]
+  in
+  { name = "ps2_device"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set clk true |> set data true |> reset 0)
+          ~accepting:true
+          [ edge
+              ~goto:"start"
+              (always |> not_flag Flag.tx_empty |> pin_hi clk |> pin_hi data |> after h)
+              (nop |> set data false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+          ; edge ~goto:"idle" (always |> pin_lo clk) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> pin_lo data) (nop |> reset 0)
+          ]
+      ; loc
+          "start"
+          [ fall "start"
+          ; rise ~goto:"bits_o" ~g:(flag Flag.tx_bit) send
+          ; rise ~goto:"bits_e" send
+          ]
+      ; bits "bits_e" ~other:"bits_o" ~parity:true
+      ; bits "bits_o" ~other:"bits_e" ~parity:false
+      ; loc "par" [ fall "par"; rise ~goto:"stop" (nop |> set data true) ]
+      ; loc "stop" [ fall "stop"; rise ~goto:"idle" nop ]
+      ]
+  }
+;;
+
+(** PS/2 host receiver and bus monitor (device to host): samples [data] on each fall of
+    [clk], checks the start bit, odd parity and the stop bit, and pushes each good byte
+    to the RX FIFO. Never drives a pin, so Drive (a host that only listens) and Check
+    are the same spec. Inside a frame each fall must come [pmin] to [pmax] cycles after
+    the previous one: an early fall is UNEXPECTED, a late one (or a clock that stops)
+    TIMEOUT. A wrong parity or stop bit is a fall that no edge takes: UNEXPECTED. A
+    frame starts only on a fall with data low after the clock has been high for
+    [pmax / 2] cycles, longer than any high phase inside a frame; other falls in idle
+    are ignored. Policy recover: set the recover location to 0 (idle), so the rest of a
+    bad frame logs nothing more and the monitor picks up the next frame. Parity runs in
+    two locations, as in [ps2_device]. *)
+let ps2_monitor ~clk ~data ~pmin ~pmax =
+  let win g = g |> falls clk |> window (pmin - 1) (pmax - 1) in
+  let shift = nop |> rx ~pin:data Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0 in
+  let rise name = edge ~goto:name (always |> rises clk) nop in
+  let frame_loc name edges =
+    loc name ~watch:(bit clk) ~policy:Policy.recover ~inv:(0, pmax - 1) edges
+  in
+  (* [hi] / [lo]: the data level that keeps / flips the parity location *)
+  let bits name ~other ~parity_ok =
+    let ok_par g = if parity_ok then g |> pin_hi data else g |> pin_lo data in
+    frame_loc
+      name
+      [ edge ~goto:"stop" (always |> win |> ok_par |> flag Flag.cnt_zero) (nop |> reset 0)
+      ; edge ~goto:other (always |> win |> pin_hi data |> not_flag Flag.cnt_zero) shift
+      ; edge ~goto:name (always |> win |> pin_lo data |> not_flag Flag.cnt_zero) shift
+      ; rise name
+      ]
+  in
+  { name = "ps2_monitor"
+  ; locs =
+      [ loc
+          "idle"
+          ~watch:(bit clk)
+          ~accepting:true
+          [ edge
+              ~goto:"bits_e"
+              (always |> falls clk |> pin_lo data |> after (pmax / 2))
+              (nop |> cnt Cnt_op.load8 |> reset 0)
+          ; edge ~goto:"idle" (always |> falls clk) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> rises clk) (nop |> reset 0)
+          ]
+      ; bits "bits_e" ~other:"bits_o" ~parity_ok:true
+      ; bits "bits_o" ~other:"bits_e" ~parity_ok:false
+      ; frame_loc
+          "stop"
+          [ edge ~goto:"idle" (always |> win |> pin_hi data) (nop |> rx Rx_op.push); rise "stop" ]
+      ]
+  }
+;;
