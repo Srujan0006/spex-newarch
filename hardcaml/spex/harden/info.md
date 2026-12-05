@@ -31,31 +31,26 @@ Blocks:
 
 The protocols tested so far: UART TX and RX, SPI controller and target (modes 0 to 3), I2C controller and target
 (clock stretching), 1-Wire, CAN 2.0A transmit and receive, a CAN to UART bridge, and USB low-speed transmit and
-receive (NRZI, stuffing, CRC-16). A new protocol is a new spec loaded over SPI.
+receive (NRZI, stuffing, CRC-16), and 10BASE-T transmit and receive (Manchester with a phase-tracking receiver,
+802.3 frames with FCS, link pulses; tested with ARP and ping frames). A new protocol is a new spec loaded over SPI.
 
-Signed off in the 8x4 harden at 60.9 MHz (slow corner), 96.4 MHz (typical), 126.9 MHz (fast). The specs assume a
-40 MHz clock.
+Signed off in the 8x4 harden at 56.7 MHz at the slow corner (worst setup slack 3.17 ns at the 20.8 ns flow
+clock, a register-to-register path). At the typical and fast corners the worst path reported is the `rst_n` input
+into the falling-edge pin register, a half-cycle path, so 1/(20.8 ns - slack) is only a lower bound there: at least
+63.0 MHz (typical) and 64.7 MHz (fast). The specs assume a 40 MHz clock.
 
-Design-rule waivers (packet-mode harden, 2026-12-03). Four SRAM macro pins exceed the macro library's own limits
-after detailed routing. The flow's constraints set no slew or capacitance limits of their own, so these limits come
-from the macro's library:
+Design-rule waiver (10BASE-T receive harden, 2026-12-05). One SRAM macro pin exceeds the macro library's own
+capacitance limit after detailed routing. The flow's constraints set no capacitance limit of their own, so the limit
+comes from the macro's library:
 
 | Pin | Check | Value | Limit | Over | Corner |
 |---|---|---|---|---|---|
-| `u_rec0/A_DIN[63]` | max slew | 0.697 ns | 0.595 ns | 17.1 % | slow only |
-| `u_rec0/A_DIN[62]` | max slew | 0.645 ns | 0.595 ns | 8.3 % | slow only |
-| `u_cov/A_DOUT[21]` | max capacitance | 0.0674 pF | 0.064 pF | 5.2 % | all |
-| `u_rec1/A_DOUT[6]` | max capacitance | 0.0836 pF | 0.064 pF | 30.6 % | all |
+| `u_cov/A_DOUT[18]` | max capacitance | 0.0642 pF | 0.064 pF | 0.3 % | typical and fast |
 
-They are safe for these reasons:
-
-- Three of the pins are less than 20 % over their limit.
-- `u_rec1/A_DOUT[6]` drives a single buffer. Its excess comes from a detour in the detailed route, not from the
-  macro's drive strength.
-- Every path through these pins meets setup with at least 4.38 ns of slack at the slow corner.
-- The gate-level replay of the hardened netlist passes.
-
-The effect is a slower edge at the macro pin, not a timing failure.
+Sign-off prints this check to two decimals (0.06 against 0.06); the value above is OpenSTA on the signed-off netlist
+and parasitics. It is safe because the pin drives two gates over 0.057 pF of wire, the overshoot is 0.0002 pF, the
+slow corner (where the edge is slowest) has no violation, every path meets setup with at least 3.17 ns of slack at the
+slow corner, and the gate-level replay of the hardened netlist passes. There are no slew violations.
 
 ## How to test
 
