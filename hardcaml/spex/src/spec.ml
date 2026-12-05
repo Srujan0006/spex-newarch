@@ -379,6 +379,9 @@ let compile
   : Bits.t array
   =
   if List.length t.locs > num_locs then raise_s [%message "too many locations" t.name];
+  (match List.find_a_dup (List.map t.locs ~f:(fun l -> l.name)) ~compare:String.compare with
+   | Some name -> raise_s [%message "duplicate location name (an edge to it goes to the first)" t.name name]
+   | None -> ());
   List.iter (warnings t) ~f:warn;
   if lane_check
   then (

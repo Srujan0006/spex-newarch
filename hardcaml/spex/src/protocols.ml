@@ -1180,3 +1180,432 @@ let ps2_monitor ~clk ~data ~pmin ~pmax =
       ]
   }
 ;;
+
+(* ---- WS2812 (one-wire LED data) ---- *)
+
+(** WS2812 driver (Drive): sends the TX FIFO bytes MSB first on [pin] (push-pull), each
+    bit a high pulse of [t0h] (0) or [t1h] (1) cycles in a bit period of [period]
+    cycles, then holds the line low for [reset_len] cycles (the latch). Three bytes per
+    LED, in the order the LED takes them (G, R, B). One location per bit position: the
+    rise of the next bit is a location change (its FETCH is inside the high phase),
+    the fall is a self-loop picked by [tx_sr[0]], so every pulse is exact. *)
+let ws2812_tx ~pin ~t0h ~t1h ~period ~reset_len =
+  let b k = Printf.sprintf "b%d" k in
+  let fall k =
+    [ edge ~goto:(b k) (always |> at (t0h - 1) |> not_flag Flag.tx_bit) (nop |> set pin false)
+    ; edge ~goto:(b k) (always |> at (t1h - 1) |> flag Flag.tx_bit) (nop |> set pin false)
+    ]
+  in
+  let rise_next k =
+    if k < 7
+    then [ edge ~goto:(b (k + 1)) (always |> at (period - 1)) (nop |> set pin true |> tx Tx_op.shift |> reset 0) ]
+    else
+      [ edge
+          ~goto:(b 0)
+          (always |> at (period - 1) |> not_flag Flag.tx_empty)
+          (nop |> set pin true |> tx Tx_op.load_rev |> reset 0)
+      ; edge ~goto:"latch" (always |> at (period - 1)) (nop |> reset 0)
+      ]
+  in
+  { name = "ws2812_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set pin false)
+          ~accepting:true
+          [ edge
+              ~goto:(b 0)
+              (always |> not_flag Flag.tx_empty)
+              (nop |> set pin true |> tx Tx_op.load_rev |> reset 0)
+          ]
+      ]
+      @ List.init 8 ~f:(fun k -> loc (b k) (fall k @ rise_next k))
+      @ [ loc "latch" [ edge ~goto:"idle" (always |> at (reset_len - 1)) nop ] ]
+  }
+;;
+
+(** WS2812 line monitor (Check, or a receiver in Drive): decodes bits as the LED does,
+    by the line level [sample] cycles after each rise (between the two pulse widths),
+    shifting MSB first and pushing each byte to the RX FIFO. A fall must come within
+    [tol] cycles of [t0h] (when the line is low at [sample]) or of [t1h] (when high);
+    the next rise [pmin] to [pmax] cycles after the previous one. A fall or rise outside
+    its window is UNEXPECTED, a high phase that does not end TIMEOUT. A low of
+    [reset_min] cycles ends the frame. Policy recover: set the recover location to 0. *)
+let ws2812_monitor ~pin ~t0h ~t1h ~tol ~sample ~pmin ~pmax ~reset_min =
+  let fall_in t g = g |> falls pin |> window (t - tol - 1) (t + tol - 1) in
+  let shift = nop |> rx ~pin Rx_op.shift_msb |> cnt Cnt_op.dec in
+  let watched name edges = loc name ~watch:(bit pin) ~policy:Policy.recover edges in
+  { name = "ws2812_monitor"
+  ; locs =
+      [ loc
+          "idle"
+          ~accepting:true
+          [ edge ~goto:"hi" (always |> rises pin) (nop |> cnt Cnt_op.load8 |> reset 0) ]
+      ; watched
+          "hi"
+          [ edge ~goto:"lo" (always |> fall_in t0h) shift
+          ; edge ~goto:"hi1" (always |> at (sample - 1) |> pin_hi pin) shift
+          ]
+      ; watched "hi1" [ edge ~goto:"lo" (always |> fall_in t1h) nop ]
+      ; watched
+          "lo"
+          [ edge ~goto:"lo" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+          ; edge ~goto:"hi" (always |> rises pin |> window (pmin - 1) (pmax - 1)) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> at (reset_min - 1)) nop
+          ]
+      ]
+  }
+;;
+
+(* ---- LIN (LIN 2.x / ISO 17987) ---- *)
+
+(* UART-style byte reception shared by the LIN specs: [start] checks the start bit at
+   its centre and loads the bit counter, [data] samples the 8 data bits LSB first at
+   bit centres and checks the stop bit, pushing the byte and going to [next]. A low stop
+   bit is a TIMEOUT (the invariant). *)
+let lin_rx_byte ~pin ~n ~start ~data ~next ?(policy = Policy.recover) () =
+  let half = (n / 2) - 1 in
+  [ loc
+      start
+      ~inv:(0, half)
+      ~watch:(bit pin)
+      ~policy
+      [ edge ~goto:data (always |> pin_lo pin |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+  ; loc
+      data
+      ~inv:(0, n - 1)
+      ~policy
+      [ edge ~goto:next (always |> at (n - 1) |> flag Flag.cnt_zero |> pin_hi pin) (nop |> rx Rx_op.push |> reset 0)
+      ; edge
+          ~goto:data
+          (always |> at (n - 1) |> not_flag Flag.cnt_zero)
+          (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+      ]
+  ]
+;;
+
+(** LIN commander (Drive): on [pin] (open-drain, recessive high), [n] cycles per bit.
+    When the TX FIFO has bytes: a break of 13 bits low, a 1-bit delimiter, then every
+    TX FIFO byte as an 8N1 byte. The host pushes the sync byte (0x55), the protected
+    ID and, when the commander publishes the data, the data and the checksum (the
+    engine has no adder: PID parity and checksum are host work). Then it listens:
+    bytes a responder sends go to the RX FIFO, and [idle_end] cycles without a start
+    bit end the frame. A response byte with a low stop bit is a TIMEOUT; set the
+    recover location to 0. *)
+let lin_commander ~pin ~n ~idle_end =
+  { name = "lin_commander"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set pin true)
+          ~accepting:true
+          [ edge ~goto:"brk" (always |> not_flag Flag.tx_empty) (nop |> set pin false |> reset 0) ]
+      ; loc "brk" [ edge ~goto:"delim" (always |> at ((13 * n) - 1)) (nop |> set pin true |> reset 0) ]
+      ; loc
+          "delim"
+          [ edge
+              ~goto:"tx_data"
+              (always |> at (n - 1))
+              (nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+          ]
+      ; loc
+          "tx_data"
+          [ edge ~goto:"tx_stop" (always |> at (n - 1) |> flag Flag.cnt_zero) (nop |> set pin true |> reset 0)
+          ; edge
+              ~goto:"tx_data"
+              (always |> at (n - 1))
+              (nop |> send_bit pin |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc
+          "tx_stop"
+          [ edge
+              ~goto:"tx_data"
+              (always |> at (n - 1) |> not_flag Flag.tx_empty)
+              (nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+          ; edge ~goto:"listen" (always |> at (n - 1)) (nop |> reset 0)
+          ]
+      ; loc
+          "listen"
+          [ edge ~goto:"rx_start" (always |> falls pin) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> at (idle_end - 1)) nop
+          ]
+      ]
+      @ lin_rx_byte ~pin ~n ~start:"rx_start" ~data:"rx_data" ~next:"listen" ()
+  }
+;;
+
+(** LIN bus monitor (Check): finds the break (a low of at least 11 bits; a low of up to
+    9.5 bits is a data byte and is ignored while waiting for a break, so the monitor can
+    pick up a bus mid-frame; a low in between is UNEXPECTED), the delimiter (at least one bit high), checks the sync byte in the
+    engine (rx_sr[7:1] against [match_addr], which the host sets to 0x2A, then rx_sr[0]
+    = 1: a wrong sync byte is a TIMEOUT) and pushes it, then pushes every byte of the
+    frame (PID, data, checksum) until [idle_end] cycles pass without a start bit. The
+    host checks the PID parity and the checksum. Policy recover: set the recover
+    location to 0. *)
+let lin_monitor ~pin ~n ~idle_end =
+  { name = "lin_monitor"
+  ; locs =
+      [ loc "idle" ~accepting:true [ edge ~goto:"brk" (always |> falls pin) (nop |> reset 0) ]
+      ; loc
+          "brk"
+          ~watch:(bit pin)
+          ~policy:Policy.recover
+          [ edge ~goto:"delim" (always |> rises pin |> after ((11 * n) - 1)) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> rises pin |> window 0 ((9 * n) + (n / 2) - 1)) nop
+          ]
+      ; loc
+          "delim"
+          ~watch:(bit pin)
+          ~policy:Policy.recover
+          [ edge ~goto:"s_start" (always |> falls pin |> after (n - 1)) (nop |> reset 0) ]
+      ; loc
+          "s_start"
+          ~inv:(0, (n / 2) - 1)
+          ~watch:(bit pin)
+          ~policy:Policy.recover
+          [ edge ~goto:"s_data" (always |> pin_lo pin |> at ((n / 2) - 1)) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ; loc
+          "s_data"
+          ~inv:(0, n - 1)
+          ~policy:Policy.recover
+          [ edge ~goto:"s_stop" (always |> at (n - 1) |> flag Flag.cnt_zero) nop
+          ; edge
+              ~goto:"s_data"
+              (always |> at (n - 1) |> not_flag Flag.cnt_zero)
+              (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; (* the stop bit's centre was the cycle before this location's fetch *)
+        loc
+          "s_stop"
+          ~inv:(0, n - 1)
+          ~policy:Policy.recover
+          [ edge ~goto:"s_ok" (always |> pin_hi pin |> flag Flag.addr_match) (nop |> reset 0) ]
+      ; loc
+          "s_ok"
+          ~inv:(0, 5)
+          ~policy:Policy.recover
+          [ edge ~goto:"gap" (always |> flag Flag.rx_bit0) (nop |> rx Rx_op.push |> reset 0) ]
+      ; loc
+          "gap"
+          [ edge ~goto:"b_start" (always |> falls pin) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> at (idle_end - 1)) nop
+          ]
+      ]
+      @ lin_rx_byte ~pin ~n ~start:"b_start" ~data:"b_data" ~next:"gap" ()
+  }
+;;
+
+(* ---- SWD (Arm Serial Wire Debug, ADIv5) ---- *)
+
+(** SWD host (Drive): drives [clk] (SWCLK, push-pull) and [dio] (SWDIO, released during
+    the target's turn); [hp] = cycles per SWCLK half period (>= 6). Both sides sample on
+    the rising edge; the host changes SWDIO on the fall, the target after a rise. The
+    host pushes whole commands into the TX FIFO:
+    - raw: 0x00, then one byte clocked out LSB first with the host driving (line reset
+      = 0xFF x 7; JTAG-to-SWD = 0x9E 0xE7; idle cycles = 0x00);
+    - read: 0x01, the request byte (Start 1, APnDP, RnW 1, A[2], A[3], even parity, Stop
+      0, Park 1, LSB first; parity is host work). The RX FIFO gets the 4 data bytes (LSB
+      first) and a byte whose bit 7 is the data parity bit (the host checks it);
+    - write: 0x03, the request byte, the 4 data bytes and a byte whose bit 0 is the
+      data parity bit.
+    A rise that needs the next TX byte waits for it, so a host that pushes slowly only
+    stretches SWCLK (the host may stop SWCLK at any time). The engine checks the ACK
+    bit by bit: anything but OK (1, 0, 0) still samples all three ACK bits and pushes
+    them (bits 5, 6, 7 of an RX byte: WAIT reads 0x40, FAULT 0x80), discards a write's
+    5 data bytes, clocks the turnaround, takes SWDIO back and stops in location "nak"
+    (IRQ); the host restarts the engine. SWCLK needs a pull-down (SWDIO a pull-up): a
+    restart releases the engine's pins for the entry fetch, and a pulled-up SWCLK would
+    make a rising edge. One location per
+    SWCLK period from rise to rise: the fall is a self-loop at [hp - 1], the next rise
+    at [2 hp - 1] (location changes happen at either edge). *)
+let swd_host ~clk ~dio ~hp =
+  let fall ?(g = fun g -> g) ?goto name a =
+    edge ~goto:(Option.value goto ~default:name) (always |> at (hp - 1) |> g) (a |> set clk false)
+  in
+  let rise ?(g = fun g -> g) ~goto a = edge ~goto (always |> at ((2 * hp) - 1) |> g) (a |> set clk true |> reset 0) in
+  let send = nop |> send_bit dio |> tx Tx_op.shift in
+  (* a rise that loads the next TX byte waits for it (SWCLK stretches): [after], not [at] *)
+  let stretch_load ~goto =
+    edge
+      ~goto
+      (always |> after ((2 * hp) - 1) |> not_flag Flag.tx_empty)
+      (nop |> set clk true |> reset 0 |> tx Tx_op.load |> cnt Cnt_op.load8)
+  in
+  let sample a = a |> rx ~pin:dio Rx_op.shift_lsb in
+  (* the request: bit 0 goes out before the first rise, bits 1-7 on the falls; after
+     Park, the host releases SWDIO for the turnaround *)
+  let request p ~after_ack =
+    let n s = p ^ "_" ^ s in
+    [ loc (n "go") [ edge ~goto:(n "q0") always (send |> cnt Cnt_op.load7 |> reset 0) ]
+    ; loc (n "q0") [ edge ~goto:(n "rq") (always |> at (hp - 1)) (nop |> set clk true |> reset 0) ]
+    ; loc
+        (n "rq")
+        [ fall ~g:(flag Flag.cnt_zero) ~goto:(n "trn") (n "rq") (nop |> release dio)
+        ; fall (n "rq") (send |> cnt Cnt_op.dec)
+        ; rise ~goto:(n "rq") nop
+        ]
+    ; loc (n "trn") [ rise ~goto:(n "a0") nop ]
+    ; loc
+        (n "a0")
+        [ fall (n "a0") nop
+        ; rise ~g:(pin_hi dio) ~goto:(n "a1") (sample nop)
+        ; rise ~goto:(n "a1b") (sample nop)
+        ]
+    ; loc
+        (n "a1")
+        [ fall (n "a1") nop
+        ; rise ~g:(pin_lo dio) ~goto:(n "a2") (sample nop)
+        ; rise ~goto:(n "a2b") (sample nop)
+        ]
+      (* a bad ACK: the remaining ACK bits are still sampled, so the host gets all three *)
+    ; loc (n "a1b") [ fall (n "a1b") nop; rise ~goto:(n "a2b") (sample nop) ]
+    ; loc (n "a2b") [ fall (n "a2b") nop; rise ~goto:(n "nak") (sample nop) ]
+    ; loc
+        (n "a2")
+        [ fall (n "a2") nop
+        ; rise ~g:(pin_lo dio) ~goto:(fst after_ack) (sample nop |> snd after_ack)
+        ; rise ~goto:(n "nak") (sample nop)
+        ]
+    ]
+  in
+  let rd k =
+    let name = Printf.sprintf "r_d%d" k in
+    let next = if k = 3 then "r_par" else Printf.sprintf "r_d%d" (k + 1) in
+    loc
+      name
+      [ fall ~g:(flag Flag.cnt_zero) ~goto:next name (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+      ; fall name nop
+      ; rise ~goto:name (sample nop |> cnt Cnt_op.dec)
+      ]
+  in
+  let wd k =
+    let name = Printf.sprintf "w_d%d" k in
+    let next = if k = 3 then "w_par" else Printf.sprintf "w_d%d" (k + 1) in
+    loc
+      name
+      [ fall ~g:(not_flag Flag.cnt_zero) name (send |> cnt Cnt_op.dec)
+      ; rise ~g:(not_flag Flag.cnt_zero) ~goto:name nop
+      ; stretch_load ~goto:next
+      ]
+  in
+  let skip k =
+    loc
+      (Printf.sprintf "w_skip%d" k)
+      [ edge ~goto:(if k = 5 then "nak_trn" else Printf.sprintf "w_skip%d" (k + 1)) always (nop |> tx Tx_op.load) ]
+  in
+  { name = "swd_host"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set clk false |> set dio false)
+          ~accepting:true
+          [ edge ~goto:"hdr" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
+      ; loc
+          "hdr"
+          [ edge ~goto:"hdr2" (always |> flag Flag.tx_bit) (nop |> tx Tx_op.shift)
+          ; edge ~goto:"raw_go" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load)
+          ]
+      ; loc "hdr2" [ edge ~goto:"hdr_w" (always |> flag Flag.tx_bit) nop; edge ~goto:"hdr_r" always nop ]
+      ; loc "hdr_w" [ edge ~goto:"w_go" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
+      ; loc "hdr_r" [ edge ~goto:"r_go" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
+      ; loc "raw_go" [ edge ~goto:"raw_q0" always (send |> cnt Cnt_op.load7 |> reset 0) ]
+      ; loc "raw_q0" [ edge ~goto:"raw" (always |> at (hp - 1)) (nop |> set clk true |> reset 0) ]
+      ; loc
+          "raw"
+          [ fall ~g:(flag Flag.cnt_zero) ~goto:"idle" "raw" nop
+          ; fall "raw" (send |> cnt Cnt_op.dec)
+          ; rise ~goto:"raw" nop
+          ]
+      ]
+      @ request "r" ~after_ack:("r_d0", cnt Cnt_op.load8)
+      @ [ rd 0; rd 1; rd 2; rd 3 ]
+      @ [ loc "r_par" [ rise ~goto:"r_end" (sample nop) ]
+        ; loc "r_end" [ fall ~goto:"r_tail" "r_end" (nop |> rx Rx_op.push) ]
+        ; loc "r_tail" [ rise ~goto:"r_fin" nop ]
+        ; loc "r_fin" [ fall ~goto:"idle" "r_fin" (nop |> set dio false) ]
+        ]
+      @ request "w" ~after_ack:("w_dtrn", fun a -> a)
+      @ [ loc "w_dtrn" [ fall "w_dtrn" nop; stretch_load ~goto:"w_d0" ] ]
+      @ [ wd 0; wd 1; wd 2; wd 3 ]
+      @ [ loc "w_par" [ fall "w_par" send; rise ~goto:"w_fin" nop ]
+        ; loc "w_fin" [ fall ~goto:"idle" "w_fin" (nop |> set dio false) ]
+        ; loc "r_nak" [ fall ~goto:"nak_trn" "r_nak" (nop |> rx Rx_op.push) ]
+        ; loc "w_nak" [ fall ~goto:"w_skip1" "w_nak" (nop |> rx Rx_op.push) ]
+        ]
+      @ List.init 5 ~f:(fun k -> skip (k + 1))
+      @ [ (* the turnaround after the ACK, then the host takes SWDIO back and stops *)
+          loc "nak_trn" [ edge ~goto:"nak_fin" (always |> after ((2 * hp) - 1)) (nop |> set clk true |> reset 0) ]
+        ; loc "nak_fin" [ fall ~goto:"nak" "nak_fin" (nop |> set dio false) ]
+        ; loc "nak" ~irq:true []
+        ]
+  }
+;;
+
+(** SWD bus monitor (Check): samples [dio] on each rising edge of [clk] and follows the
+    transactions. RX FIFO, per transaction: the request byte (the host checks its
+    parity), then for OK the 4 data bytes and a byte whose bit 7 is the data parity bit
+    (the host checks it), or for WAIT / FAULT one byte with the ACK in bits 5-7. The
+    engine checks: a Stop bit of 1 is not a request (a line reset or the JTAG-to-SWD
+    sequence: wait for a 0); Park must be 1; the ACK must be OK, WAIT or FAULT (no
+    answer, 1 1 1, is what a target does with a bad request). A failed check is a rising
+    edge no edge takes: UNEXPECTED. Policy recover: set the recover location to 0. Start
+    it with the bus idle (SWDIO low at the rises) or anywhere in a line reset. *)
+let swd_monitor ~clk ~dio =
+  let shift = nop |> rx ~pin:dio Rx_op.shift_lsb in
+  let r ?(lvl = fun g -> g) ~goto a = edge ~goto (always |> rises clk |> lvl) a in
+  let hi = pin_hi dio
+  and lo = pin_lo dio in
+  let fall name = edge ~goto:name (always |> falls clk) nop in
+  let per name edges = loc name ~watch:(bit clk) ~policy:Policy.recover (edges @ [ fall name ]) in
+  let per_nf name edges = loc name ~watch:(bit clk) ~policy:Policy.recover edges in
+  let bytes p ~last =
+    List.init 4 ~f:(fun k ->
+      let name = Printf.sprintf "%s_d%d" p k in
+      let next = if k = 3 then last else Printf.sprintf "%s_d%d" p (k + 1) in
+      per_nf
+        name
+        [ edge ~goto:next (always |> falls clk |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+        ; fall name
+        ; r ~goto:name (shift |> cnt Cnt_op.dec)
+        ])
+  in
+  (* the request after RnW, then turnaround and ACK, for path [p] *)
+  let req p ~ok =
+    let n s = p ^ "_" ^ s in
+    [ per (n "a2") [ r ~goto:(n "a3") shift ]
+    ; per (n "a3") [ r ~goto:(n "par") shift ]
+    ; per (n "par") [ r ~goto:(n "stop") shift ]
+    ; per (n "stop") [ r ~lvl:lo ~goto:(n "park") shift; r ~lvl:hi ~goto:"m_lr" nop ]
+    ; per (n "park") [ r ~lvl:hi ~goto:(n "trn") shift ]
+    ; per_nf (n "trn") [ edge ~goto:(n "trn") (always |> falls clk) (nop |> rx Rx_op.push); r ~goto:(n "k0") nop ]
+    ; per (n "k0") [ r ~lvl:hi ~goto:(n "k1ok") shift; r ~lvl:lo ~goto:(n "k1x") shift ]
+    ; per (n "k1ok") [ r ~lvl:lo ~goto:(n "k2ok") shift ]
+    ; per (n "k1x") [ r ~lvl:hi ~goto:"k2w" shift; r ~lvl:lo ~goto:"k2f" shift ]
+    ; per (n "k2ok") [ r ~lvl:lo ~goto:ok (shift |> cnt Cnt_op.load8) ]
+    ]
+  in
+  { name = "swd_monitor"
+  ; locs =
+      [ per "m_idle" [ r ~lvl:lo ~goto:"m_idle" nop; r ~lvl:hi ~goto:"q_ap" shift ]
+      ; per "q_ap" [ r ~goto:"q_rnw" shift ]
+      ; per "q_rnw" [ r ~lvl:hi ~goto:"r_a2" shift; r ~lvl:lo ~goto:"w_a2" shift ]
+      ; per "m_lr" [ r ~lvl:hi ~goto:"m_lr" nop; r ~lvl:lo ~goto:"m_idle" nop ]
+      ; per "k2w" [ r ~lvl:lo ~goto:"ack_end" shift ]
+      ; per "k2f" [ r ~lvl:hi ~goto:"ack_end" shift ]
+      ; per_nf "ack_end" [ edge ~goto:"ack_t" (always |> falls clk) (nop |> rx Rx_op.push) ]
+      ; per "ack_t" [ r ~goto:"m_idle" nop ]
+      ]
+      @ req "r" ~ok:"r_d0"
+      @ bytes "r" ~last:"r_dpar"
+      @ [ per_nf "r_dpar" [ r ~goto:"r_end" shift; fall "r_dpar" ]
+        ; per_nf "r_end" [ edge ~goto:"r_tl" (always |> falls clk) (nop |> rx Rx_op.push) ]
+        ; per "r_tl" [ r ~goto:"m_idle" nop ]
+        ]
+      @ req "w" ~ok:"w_dtrn"
+      @ [ per "w_dtrn" [ r ~goto:"w_d0" (nop |> cnt Cnt_op.load8) ] ]
+      @ bytes "w" ~last:"w_dpar"
+      @ [ per_nf "w_dpar" [ r ~goto:"w_end" shift; fall "w_dpar" ]
+        ; per_nf "w_end" [ edge ~goto:"m_idle" (always |> falls clk) (nop |> rx Rx_op.push) ]
+        ]
+  }
+;;
