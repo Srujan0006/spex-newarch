@@ -4,15 +4,18 @@
    lane. Clock 40 MHz: a cycle is 25 ns, a bit 4 cycles.
    Measured (2026-12-03): every frame decodes with 62 bits before the SFD's final 11 (the
    full preamble and SFD), FCS ok, no positive level before the first cell, TP_IDL 300 ns
-   (last bit 0) or 350 ns (last bit 1); link pulses 125 ns wide (the location change is the
-   shortest dwell, 5 cycles), every 15.974 ms at 40 MHz. 125 ns is 1.25 BT, inside the
-   0.6 BT to 2.0 BT pulse widths a receiver must accept [Source: UNH-IOL 10BASE-T Embedded
-   MAU Test Suite v5.3, test 14.2.4, citing IEEE 802.3-2008 14.3.1.3.2 and Figure 14-12].
+   (last bit 0) or 350 ns (last bit 1); link pulses every 15.974 ms at 40 MHz.
+   Link pulse width (2026-12-05): nlp's entry action turns the pulse on and a timed
+   self-loop edge (no fetch) turns it off, so the width is set per cycle by [lpw]: lpw 5,
+   6, 7 measured 75, 100, 125 ns; lpw 6 gives the nominal 100 ns. (Before, idle's edge
+   turned it on and nlp's entry turned it off: one location change, 125 ns.) Receivers
+   must accept 0.6 BT to 2.0 BT [Source: UNH-IOL 10BASE-T Embedded MAU Test Suite v5.3,
+   test 14.2.4, citing IEEE 802.3-2008 14.3.1.3.2 and Figure 14-12].
    Planted bugs (by hand in src/protocols.ml, one at a time, 2026-12-03), each killed: the
    CRC not armed (no FCS: FCS BAD); TP_IDL held 4 cycles (SHORT); the FCS init's target 0
    instead of all ones (FCS BAD); the doorbell not popped (frames repeat: tail BAD); the
    link pulse period halved; the enable one cycle early (25 ns positive before the
-   preamble). The receiver itself: the CRC-32 check value and RFC 1071's checksum example,
+   preamble); 2026-12-05: lpw 5 (75 ns pulses) and lpw 7 (125 ns). The receiver itself: the CRC-32 check value and RFC 1071's checksum example,
    and the two bad-FCS frames below. *)
 
 open! Base
@@ -62,9 +65,9 @@ type chip =
   ; samples : (int * int) Queue.t
   }
 
-let chip ?nlp ?idl () =
+let chip ?nlp ?lpw ?idl () =
   let d = P.create () in
-  P.load d ~spec_locs (Protocols.eth10_tx ?nlp ?idl ~tdp ~tdn ());
+  P.load d ~spec_locs (Protocols.eth10_tx ?nlp ?lpw ?idl ~tdp ~tdn ());
   H.set d.i.host.pin_src (Pin_src.lane0_and_engine lor (Pin_src.not_lane0_and_engine lsl 3));
   P.set_pkt d 0 ~start:region ~len:(4096 - region);
   let samples = Queue.create () in
@@ -222,11 +225,11 @@ let%expect_test "10BASE-T TX: link test pulses (period scaled to 8 x 512 cycles)
   H.cycles c.d (4 * 8 * 512);
   print_pulses (pulses c);
   [%expect {|
-    pulse +1, 125 ns
-    pulse +1, 125 ns, 0.077 ms after the previous
-    pulse +1, 125 ns, 0.077 ms after the previous
-    pulse +1, 125 ns, 0.077 ms after the previous
-    pulse +1, 125 ns, 0.077 ms after the previous
+    pulse +1, 100 ns
+    pulse +1, 100 ns, 0.077 ms after the previous
+    pulse +1, 100 ns, 0.077 ms after the previous
+    pulse +1, 100 ns, 0.077 ms after the previous
+    pulse +1, 100 ns, 0.077 ms after the previous
     |}]
 ;;
 
@@ -235,8 +238,8 @@ let%expect_test "10BASE-T TX: link test pulse period at 40 MHz (16 +- 8 ms)" =
   H.cycles c.d 1_300_000;
   print_pulses (pulses c);
   [%expect {|
-    pulse +1, 125 ns
-    pulse +1, 125 ns, 15.974 ms after the previous
+    pulse +1, 100 ns
+    pulse +1, 100 ns, 15.974 ms after the previous
     |}]
 ;;
 

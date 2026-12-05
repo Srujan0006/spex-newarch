@@ -836,11 +836,13 @@ let eth10_crc_init = lane_crc_before ~poly:eth10_poly ~width:32 ~target:0xFFFF_F
     (TD+, source "lane 0 AND engine") and [tdn] (TD-, "NOT lane 0 AND engine"): the
     engine value is the transmit enable. The host writes preamble, SFD and frame (no FCS)
     into the lane's packet region, sets [frame_bits], and pushes a doorbell byte into the
-    TX FIFO. [nlp] = link pulse period in /512 clock ticks (1250: 16 ms at 40 MHz); the
-    pulse lasts from idle's edge to nlp's entry action (the location change: 5 cycles, 125 ns
-    at 40 MHz, within the 0.6 to 2.0 bit times IEEE 802.3 14.3.1.3.2 receivers accept); [idl] =
+    TX FIFO. [nlp] = link pulse period in /512 clock ticks (1250: 16 ms at 40 MHz). nlp's
+    entry action turns the link pulse on and a self-loop edge at clock [lpw] (an internal
+    transition: no fetch) turns it off, so the width is set in single cycles: [lpw] 6 is
+    100 ns at 40 MHz, 802.3's nominal, measured in test_eth10.ml (the clock is reset on idle's
+    edge and counts through the FETCH); [idl] =
     cycles the tp_idl location holds the positive level. *)
-let eth10_tx ?(nlp = 1250) ?(idl = 10) ~tdp ~tdn () =
+let eth10_tx ?(nlp = 1250) ?(lpw = 6) ?(idl = 10) ~tdp ~tdn () =
   let off a = a |> set tdp false |> set tdn false in
   let on_ a = a |> set tdp true |> set tdn true in
   { name = "eth10_tx"
@@ -854,9 +856,14 @@ let eth10_tx ?(nlp = 1250) ?(idl = 10) ~tdp ~tdn () =
               ~goto:"arm"
               (always |> not_flag Flag.tx_empty)
               (nop |> tx Tx_op.load |> lane (Lane_cmd.go 0) |> reset 0)
-          ; edge ~goto:"nlp" (always |> at nlp) (on_ nop |> reset 0)
+          ; edge ~goto:"nlp" (always |> at nlp) (nop |> reset 0)
           ]
-      ; loc "nlp" ~entry:(off nop) [ edge ~goto:"idle" always (nop |> reset 0) ]
+      ; loc
+          "nlp"
+          ~entry:(on_ nop)
+          [ edge ~goto:"nlp" (always |> at lpw) (off nop)
+          ; edge ~goto:"idle" (always |> after lpw) (nop |> reset 0)
+          ]
       ; (* the lane starts its first cell 7 cycles after GO (its head fills after this
            location's FETCH, as packet mode starts a TX lane). The doorbell edge resets clock 0, which
            counts through the FETCH, so [at 4] turns the enable on in step with the first
