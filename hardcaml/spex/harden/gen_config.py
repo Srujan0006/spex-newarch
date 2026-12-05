@@ -89,12 +89,8 @@ def main():
     # harden 7 (2026-12-03): place-and-route SDC = default SDC + a 0.010 pF limit on u_rec1/A_DOUT[6] only (harden 6:
     # 30.6 % over after a ~350 um detour to its one buffer); sign-off STA keeps the default SDC
     d["PNR_SDC_FILE"] = "dir::pnr.sdc"
-    # WO-3.3 harden 8b (2026-12-04): harden 8 (Manchester receive tracker, +8 % cells) left 413 hold endpoints for the
-    # post-GRT repair (harden 7: 3); its buffers took routing demand from 39.2 % to 43.1 % and global routing overflowed
-    # (GRT-0116, 2131). Fix hold with more margin before routing (post-CTS 0.1 -> 0.2 ns) and ask less of the post-GRT
-    # hold repair (0.05 -> 0.02 ns)
-    d["PL_RESIZER_HOLD_SLACK_MARGIN"] = 0.2
-    d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.02
+    # WO-3.3 harden 8b (2026-12-04, reverted): hold margins 0.2 ns post-CTS / 0.02 ns post-GRT inserted 7184 hold
+    # buffers after CTS (4438 at the template's 0.1 ns) and detailed placement failed (DPL-0036); template values kept
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
