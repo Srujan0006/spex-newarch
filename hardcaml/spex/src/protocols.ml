@@ -837,7 +837,8 @@ let eth10_crc_init = lane_crc_before ~poly:eth10_poly ~width:32 ~target:0xFFFF_F
     engine value is the transmit enable. The host writes preamble, SFD and frame (no FCS)
     into the lane's packet region, sets [frame_bits], and pushes a doorbell byte into the
     TX FIFO. [nlp] = link pulse period in /512 clock ticks (1250: 16 ms at 40 MHz); the
-    pulse lasts from idle's edge to nlp's entry action (the location change); [idl] =
+    pulse lasts from idle's edge to nlp's entry action (the location change: 5 cycles, 125 ns
+    at 40 MHz, within the 0.6 to 2.0 bit times IEEE 802.3 14.3.1.3.2 receivers accept); [idl] =
     cycles the tp_idl location holds the positive level. *)
 let eth10_tx ?(nlp = 1250) ?(idl = 10) ~tdp ~tdn () =
   let off a = a |> set tdp false |> set tdn false in

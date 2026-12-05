@@ -35,6 +35,12 @@ The protocols tested so far: UART TX and RX, SPI controller and target (modes 0 
 receive (NRZI, stuffing, CRC-16), and 10BASE-T transmit and receive (Manchester with a phase-tracking receiver,
 802.3 frames with FCS, link pulses; tested with ARP and ping frames). A new protocol is a new spec loaded over SPI.
 
+Known limit: the shortest pulse a spec can make is one location change, 5 clock cycles. 10BASE-T link pulses are
+therefore 125 ns at 40 MHz, not the nominal 100 ns. That is inside the 0.6 to 2.0 bit times (60 to 200 ns) a
+10BASE-T receiver must accept (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL 10BASE-T MAU test
+suite, test 14.2.4), and stays inside it for clocks from 25 to 83 MHz. The pulse shape at the connector depends on
+the board's transmit network.
+
 Signed off in the 8x4 harden at 56.7 MHz at the slow corner (worst setup slack 3.17 ns at the 20.8 ns flow
 clock, a register-to-register path). At the typical and fast corners the worst path reported is the `rst_n` input
 into the falling-edge pin register, a half-cycle path, so 1/(20.8 ns - slack) is only a lower bound there: at least

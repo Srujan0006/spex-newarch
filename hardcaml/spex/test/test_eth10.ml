@@ -5,7 +5,9 @@
    Measured (2026-12-03): every frame decodes with 62 bits before the SFD's final 11 (the
    full preamble and SFD), FCS ok, no positive level before the first cell, TP_IDL 300 ns
    (last bit 0) or 350 ns (last bit 1); link pulses 125 ns wide (the location change is the
-   shortest dwell: 802.3's nominal is 100 ns [Memory]), every 15.974 ms at 40 MHz.
+   shortest dwell, 5 cycles), every 15.974 ms at 40 MHz. 125 ns is 1.25 BT, inside the
+   0.6 BT to 2.0 BT pulse widths a receiver must accept [Source: UNH-IOL 10BASE-T Embedded
+   MAU Test Suite v5.3, test 14.2.4, citing IEEE 802.3-2008 14.3.1.3.2 and Figure 14-12].
    Planted bugs (by hand in src/protocols.ml, one at a time, 2026-12-03), each killed: the
    CRC not armed (no FCS: FCS BAD); TP_IDL held 4 cycles (SHORT); the FCS init's target 0
    instead of all ones (FCS BAD); the doorbell not popped (frames repeat: tail BAD); the
