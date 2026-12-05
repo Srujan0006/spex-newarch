@@ -468,7 +468,7 @@ let step t (i : inputs) =
     | 3 -> bit t.rx_sr 0
     | 4 -> tx_empty
     | 5 -> rx_full
-    | 6 -> bit t.lfsr 0
+    | 6 -> Int.popcount (t.rx_sr land 0xFF) % 2 = 1
     | 7 -> (t.rx_sr lsr 1) land 0x7F = i.match_addr land 0x7F
     | f ->
       (* lane (f - 8) / 4: done, crc_ok, sync_hit, error *)

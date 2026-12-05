@@ -332,6 +332,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     small_fifo spec ~depth:vlog_depth ~push:vlog_push ~pop:h.vlog_pop ~d:vlog_d
   in
   (* ---- guard evaluation ---- *)
+  (* flag 6: the parity of rx_sr (ENGINE.md, 2026-12-05; was lfsr[0]) *)
+  let rx_parity = reduce ~f:( ^: ) (bits_lsb rx_sr.value) in
+  ignore (rx_sr.value -- "f_rx_sr" : Signal.t);
   let flags =
     [ vdd
     ; cnt.value ==:. 0
@@ -339,11 +342,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; rx_sr.value.:(0)
     ; tx_empty
     ; rx_full
-    ; lfsr.value.:(0)
+    ; rx_parity
     ; select rx_sr.value 7 1 ==: select h.match_addr 6 0
     ]
     @ lane_flags
   in
+  ignore (concat_lsb flags -- "f_flags" : Signal.t);
   let changed_all = changed.value |: chg_now in
   let is_stress = role.value ==:. Role.stress in
   (* each pin keeps the age of its latched change (cycles since it was seen) *)

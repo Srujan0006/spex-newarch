@@ -1609,3 +1609,101 @@ let swd_monitor ~clk ~dio =
         ]
   }
 ;;
+
+(* ---- UART with a parity bit (8E1 / 8O1), using data flag 6 (the parity of rx_sr) ---- *)
+
+(** UART transmitter with a parity bit: start, 8 data bits LSB first, parity ([odd] or
+    even), stop; [n] cycles per bit. The parity bit comes from flag 6: at the middle of
+    each bit the spec shifts its own pin into [rx_sr], so after bit 7 [rx_sr] holds the
+    data byte and flag 6 is its parity. The pin must read back what the engine drives
+    (push-pull or open-drain with a pull-up). *)
+let uart_tx_parity ~odd ~pin ~n =
+  let half = (n / 2) - 1 in
+  let par_one = if odd then not_flag Flag.rx_parity else flag Flag.rx_parity in
+  { name = (if odd then "uart_tx_8o1" else "uart_tx_8e1")
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set pin true)
+          [ edge
+              ~goto:"data"
+              (always |> not_flag Flag.tx_empty)
+              (nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+          ]
+      ; loc
+          "data"
+          [ (* the middle of bit 7 (all data bits sent): shift it in, then the parity *)
+            edge ~goto:"b7" (always |> at half |> flag Flag.cnt_zero) (nop |> rx ~pin Rx_op.shift_lsb)
+          ; edge ~goto:"data" (always |> at half) (nop |> rx ~pin Rx_op.shift_lsb)
+          ; edge
+              ~goto:"data"
+              (always |> at (n - 1))
+              (nop |> send_bit pin |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc
+          "b7"
+          [ edge ~goto:"par" (always |> at (n - 1) |> par_one) (nop |> set pin true |> reset 0)
+          ; edge ~goto:"par" (always |> at (n - 1)) (nop |> set pin false |> reset 0)
+          ]
+      ; loc "par" [ edge ~goto:"stop" (always |> at (n - 1)) (nop |> set pin true |> reset 0) ]
+      ; loc
+          "stop"
+          ~accepting:true
+          [ edge
+              ~goto:"data"
+              (always |> at (n - 1) |> not_flag Flag.tx_empty)
+              (nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+          ; edge ~goto:"idle" (always |> at (n - 1)) nop
+          ]
+      ]
+  }
+;;
+
+(** UART receiver and line monitor with a parity bit (8E1 / 8O1): the same spec in
+    Drive and Check. Bits are sampled at their centres; at the parity bit's centre the
+    spec moves to "par" (without resetting the clock), which takes the bit only if it
+    matches flag 6 (the parity of the 8 data bits in [rx_sr]): a parity error is a
+    TIMEOUT in "par", a low stop bit a TIMEOUT in "stop". A glitch inside the start bit
+    is UNEXPECTED. Policy recover: set the recover location to 0. *)
+let uart_rx_parity ~odd ~pin ~n =
+  let half = (n / 2) - 1 in
+  let ok_hi, ok_lo =
+    if odd then not_flag Flag.rx_parity, flag Flag.rx_parity else flag Flag.rx_parity, not_flag Flag.rx_parity
+  in
+  { name = (if odd then "uart_rx_8o1" else "uart_rx_8e1")
+  ; locs =
+      [ loc "idle" ~policy:Policy.recover [ edge ~goto:"start" (always |> falls pin) (nop |> reset 0) ]
+      ; loc
+          "start"
+          ~inv:(0, half)
+          ~watch:(bit pin)
+          ~policy:Policy.recover
+          [ edge ~goto:"data" (always |> pin_lo pin |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ; loc
+          "data"
+          ~inv:(0, n - 1)
+          ~policy:Policy.recover
+          [ edge ~goto:"par" (always |> at (n - 1) |> flag Flag.cnt_zero) nop
+          ; edge
+              ~goto:"data"
+              (always |> at (n - 1) |> not_flag Flag.cnt_zero)
+              (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; (* entered 5 cycles after the parity bit's centre (the clock was not reset), and
+           judged at once: the bound is the first EVAL cycle, so a wrong bit cannot be
+           taken later when the line rises for the stop bit *)
+        loc
+          "par"
+          ~inv:(0, n + 4)
+          ~policy:Policy.recover
+          [ edge ~goto:"stop" (always |> pin_hi pin |> ok_hi) nop
+          ; edge ~goto:"stop" (always |> pin_lo pin |> ok_lo) nop
+          ]
+      ; loc
+          "stop"
+          ~inv:(0, (2 * n) - 1)
+          ~policy:Policy.recover
+          [ edge ~goto:"idle" (always |> at ((2 * n) - 1) |> pin_hi pin) (nop |> rx Rx_op.push) ]
+      ]
+  }
+;;

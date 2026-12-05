@@ -105,7 +105,7 @@ module Flag = struct
   let rx_bit0 = 3 (* rx_sr[0] *)
   let tx_empty = 4
   let rx_full = 5
-  let random = 6 (* lfsr[0] *)
+  let rx_parity = 6 (* ^rx_sr: 1 = an odd number of ones (was lfsr[0] until 2026-12-05) *)
   let addr_match = 7 (* rx_sr[7:1] = match_addr[6:0] (I2C target) *)
   (* lane l (0, 1): 8 + 4l done, 9 + 4l crc_ok, 10 + 4l sync_hit, 11 + 4l error *)
   let lane_done l = 8 + (4 * l)

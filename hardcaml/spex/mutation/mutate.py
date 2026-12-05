@@ -96,6 +96,10 @@ MUTANTS = [
 
 # bit lanes in the engine (test_lockstep.ml lane push collisions, test_can.ml)
 MUTANTS += [
+    # data flag 6 = parity of rx_sr (2026-12-05; test_uart_parity.ml, formal P16)
+    ("flag 6: parity of rx_sr[6:0] only", "let rx_parity = reduce ~f:( ^: ) (bits_lsb rx_sr.value) in",
+     "let rx_parity = reduce ~f:( ^: ) (bits_lsb (select rx_sr.value 6 0)) in"),
+    ("flag 6: back to lfsr[0]", "    ; rx_parity\n", "    ; lfsr.value.:(0) |: (rx_parity &: gnd)\n"),
     ("RX FIFO: lane 0 data replaced when the engine waits",
      "rx_push_d <== mux2 l0_push l0_data (mux2 acc1 (dat b1) (dat b2));",
      "rx_push_d <== mux2 (l0_push &: ~:(req b2)) l0_data (mux2 acc1 (dat b1) (dat b2));"),

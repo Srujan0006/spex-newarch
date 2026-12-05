@@ -40,6 +40,7 @@ TARGETS = {
     "write-back replaces the next byte": "P14 (a lane write lands at its accepted, in-region address)",
     "spec_locs write keeps a waiting lane byte": "P8 (nothing written inside the spec region while running)",
     "lane write register overwritten while full": "P15 (each accepted lane byte is written once)",
+    "flag 6: parity of rx_sr[6:0] only": "P16 (flag 6 is the parity of rx_sr)",
 }
 # bit-lane mutants (src/lane.ml) -> property
 LANE_TARGETS = {
