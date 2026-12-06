@@ -185,6 +185,8 @@ type t =
   ; mutable poe : int
   ; mutable tx_sr : int
   ; mutable rx_sr : int
+  ; mutable rx_n : int (* shifts into rx_sr since the last push, saturating at 8 (R2) *)
+  ; mutable rx_msb : bool (* the last shift was MSB-first (shift_msb) *)
   ; mutable cnt : int
   ; mutable lfsr : int
   ; mutable to_logged : bool
@@ -275,6 +277,8 @@ let create () =
     ; poe = 0
     ; tx_sr = 0
     ; rx_sr = 0
+    ; rx_n = 0
+    ; rx_msb = false
     ; cnt = 0
     ; lfsr = 0xACE1
     ; to_logged = false
@@ -590,7 +594,25 @@ let step t (i : inputs) =
       | 2 -> ((t.rx_sr lsl 1) land 0xFF) lor rx_bit
       | _ -> t.rx_sr)
   in
-  let rx_push = act_en && a_rx_op = Rx_op.push in
+  (* R2 (2026-12-06): a push with rx_pin bit 0 set is a partial push: the bits shifted
+     in since the last push, as if zeros were shifted in until the byte was complete;
+     nothing when there are none *)
+  let partial = act_en && a_rx_op = Rx_op.push && (not entry_now) && we.rx_pin land 1 = 1 in
+  let aligned =
+    let k = 8 - t.rx_n in
+    if t.rx_msb then (t.rx_sr lsl k) land 0xFF else t.rx_sr lsr k
+  in
+  let rx_push = act_en && a_rx_op = Rx_op.push && ((not partial) || t.rx_n > 0) in
+  let n_rx_n, n_rx_msb =
+    if not act_en
+    then t.rx_n, t.rx_msb
+    else (
+      match a_rx_op with
+      | 1 -> Int.min 8 (t.rx_n + 1), false
+      | 2 -> Int.min 8 (t.rx_n + 1), true
+      | 3 -> 0, t.rx_msb
+      | _ -> t.rx_n, t.rx_msb)
+  in
   let n_cnt =
     if not act_en
     then t.cnt
@@ -868,7 +890,7 @@ let step t (i : inputs) =
      one-entry buffer, a push into a full buffer is dropped *)
   (* the engine's push enters one cycle late, whatever stop or start do this cycle *)
   let news = [| lane_push 1; t.rx_stage |] in
-  t.rx_stage <- (if rx_push then Some t.rx_sr else None);
+  t.rx_stage <- (if rx_push then Some (if partial then aligned else t.rx_sr) else None);
   let reqs = Array.mapi news ~f:(fun s n -> if Option.is_some t.rx_wait.(s) then t.rx_wait.(s) else n) in
   let accepted =
     match lane_push 0 with
@@ -940,6 +962,8 @@ let step t (i : inputs) =
   t.poe <- n_poe;
   t.tx_sr <- n_tx_sr;
   t.rx_sr <- n_rx_sr;
+  t.rx_n <- n_rx_n;
+  t.rx_msb <- n_rx_msb;
   t.cnt <- n_cnt;
   if entry_now && h.irq_on_entry = 1 then t.irq_flag <- true;
   if i.irq_ack then t.irq_flag <- false;

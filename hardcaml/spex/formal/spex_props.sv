@@ -53,6 +53,7 @@ module spex_props (
     wire f_lane0_out, f_lane1_out;  // lane outputs at the pin stage: free inputs in L4 (prove.sh)
     wire [7:0] f_pout, f_poe;
     wire f_rx_push, f_eng_push;  // RX FIFO push; engine rx_op push (P12)
+    wire [2:0] f_adjage0, f_adjage1, f_adjage2, f_adjage3;  // each edge's registered tick age (P18 lemma)
     wire [2:0] f_tage0, f_tage1, f_tage2, f_tage3, f_tage4, f_tage5, f_tage6, f_tage7;  // tick ages (P17, P18)
     wire [15:0] f_clk0; wire f_tick, f_act_en, f_entry_now; wire [7:0] f_changed; wire [2:0] f_a_rst;
     wire f_flag6; wire [7:0] f_rx_sr;  // data flag 6 at the guards' flag mux input; rx_sr (P16)
@@ -267,10 +268,47 @@ module spex_props (
     end
     reg p18_was; reg [2:0] p18_age;
     always @(posedge clock) begin
-        p18_was <= !clear && f_in_eval && f_act_en && !f_entry_now && f_a_rst[0];
+        // a host start in the same cycle resets the clocks to 0 instead (it overrides)
+        p18_was <= !clear && !host_start && f_in_eval && f_act_en && !f_entry_now && f_a_rst[0];
         p18_age <= wage;
     end
     always @* if (!init && p18_was) assert (f_clk0 == {13'd0, p18_age});
+    // lemma: in EVAL each edge's registered age is the largest tick age among the latched
+    // changes on its change pins (it strengthens the induction for P18; not in FETCH,
+    // where the edge registers still hold the old record's change masks)
+    function [2:0] emax(input [7:0] m);
+        integer r; begin emax = 3'd0;
+        for (r = 0; r < 8; r = r + 1) if (m[r] && f_changed[r] && tage[r] > emax) emax = tage[r]; end
+    endfunction
+    always @* if (!init && f_in_eval) begin
+        assert (f_adjage0 == emax(f_chgmask0)); assert (f_adjage1 == emax(f_chgmask1));
+        assert (f_adjage2 == emax(f_chgmask2)); assert (f_adjage3 == emax(f_chgmask3));
+    end
+`endif
+    // P19 (R2, 2026-12-06): rx_n counts the shifts into rx_sr since the last push
+    // (saturating at 8) and rx_msb is the last shift's direction (ghost copies); a
+    // partial push stages the bits shifted in since the last push, aligned as if zeros
+    // were shifted in until the byte was complete, and stages nothing when there are none.
+    wire [3:0] f_rx_n; wire f_rx_msb, f_partial; wire [7:0] f_eng_d; wire [1:0] f_a_rx_op;
+`ifdef P19
+    reg [3:0] g_n; reg g_msb;
+    always @(posedge clock)
+        if (clear) begin g_n <= 4'd0; g_msb <= 1'b0; end
+        else if (f_act_en) case (f_a_rx_op)
+            2'd1: begin g_msb <= 1'b0; if (g_n != 4'd8) g_n <= g_n + 4'd1; end
+            2'd2: begin g_msb <= 1'b1; if (g_n != 4'd8) g_n <= g_n + 4'd1; end
+            2'd3: g_n <= 4'd0;
+            default: ;
+        endcase
+    always @* if (!init) assert (f_rx_n == g_n && (g_n == 4'd0 || f_rx_msb == g_msb));
+    reg was_partial, was_empty; reg [7:0] want;
+    wire [3:0] k = 4'd8 - g_n;
+    always @(posedge clock) begin
+        was_partial <= !clear && f_act_en && f_a_rx_op == 2'd3 && f_partial;
+        was_empty <= g_n == 4'd0;
+        want <= g_msb ? (f_rx_sr << k) : (f_rx_sr >> k);
+    end
+    always @* if (!init && was_partial) assert (was_empty ? !f_eng_push : (f_eng_push && f_eng_d == want));
 `endif
     // P16: data flag 6 is the parity of rx_sr (2026-12-05; it was lfsr[0]).
 `ifdef P16

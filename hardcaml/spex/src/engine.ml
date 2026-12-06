@@ -240,6 +240,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let poe = rv 8 in
   let tx_sr = rv 8 in
   let rx_sr = rv 8 in
+  let rx_n = rv 4 in
+  let rx_msb = rv 1 in
   let cnt = rv 8 in
   let lfsr =
     Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:16 0xACE1)) ~width:16
@@ -573,7 +575,29 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      slots; a staged push is always delivered. The byte needs no stage: a push action
      leaves rx_sr as it is, so rx_sr in the next cycle is the byte of the action cycle.
      f_eng_push (formal P12) is the staged request, the push the arbitration sees. *)
-  let eng_push = reg spec (act_en &: (a_rx_op ==:. Rx_op.push)) -- "f_eng_push" in
+  (* R2 (2026-12-06): a push with rx_pin bit 0 set is a partial push: the bits shifted in
+     since the last push (rx_n, saturating at 8), as if zeros were shifted in until the
+     byte was complete; nothing when rx_n is 0. The staged byte is registered (for a full
+     push it equals rx_sr in the next cycle, as before) *)
+  let partial = ~:entry_now &: we.rx_pin.:(0) in
+  let rx_k = of_int ~width:4 8 -: rx_n.value in
+  let aligned =
+    mux
+      (select rx_k 2 0)
+      (List.init 8 ~f:(fun k ->
+         mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)))
+  in
+  let push_now = act_en &: (a_rx_op ==:. Rx_op.push) in
+  let eng_push =
+    reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) -- "f_eng_push"
+  in
+  let eng_d = reg spec (mux2 partial aligned rx_sr.value) in
+  (* names for formal P19 *)
+  ignore (rx_n.value -- "f_rx_n" : Signal.t);
+  ignore (rx_msb.value -- "f_rx_msb" : Signal.t);
+  ignore (eng_d -- "f_eng_d" : Signal.t);
+  ignore (a_rx_op -- "f_a_rx_op" : Signal.t);
+  ignore (partial -- "f_partial" : Signal.t);
   let lane_push l =
     match List.nth lanes l with
     | Some (o : _ Lane.O.t) -> o.push &: ~:(pkt_rx l), o.push_data
@@ -581,7 +605,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let l0_push, l0_data = lane_push 0 in
   let bufs =
-    List.map [ lane_push 1; eng_push, rx_sr.value ] ~f:(fun (n, nd) ->
+    List.map [ lane_push 1; eng_push, eng_d ] ~f:(fun (n, nd) ->
       let bv = Always.Variable.reg spec ~width:1 in
       let bd = Always.Variable.reg spec ~width:8 in
       n, nd, bv, bd)
@@ -757,6 +781,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   (* names for formal P17 / P18 (formal/spex_props.sv) *)
   List.iteri tages ~f:(fun p a -> ignore (a.value -- Printf.sprintf "f_tage%d" p : Signal.t));
+  List.iteri adj ~f:(fun k (a, _, _) -> ignore (a -- Printf.sprintf "f_adjage%d" k : Signal.t));
   ignore ((List.hd_exn clocks).value -- "f_clk0" : Signal.t);
   ignore (tick -- "f_tick" : Signal.t);
   ignore (changed.value -- "f_changed" : Signal.t);
@@ -783,6 +808,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (act_en &: drive)
         [ pout <-- p2; poe <-- o2 ]
     ; when_ act_en [ tx_sr <-- tx_next; rx_sr <-- rx_next; cnt <-- cnt_next ]
+    ; when_
+        act_en
+        [ switch
+            a_rx_op
+            [ c2 Rx_op.shift_lsb, [ rx_msb <--. 0; when_ (rx_n.value <>:. 8) [ rx_n <-- rx_n.value +:. 1 ] ]
+            ; c2 Rx_op.shift_msb, [ rx_msb <--. 1; when_ (rx_n.value <>:. 8) [ rx_n <-- rx_n.value +:. 1 ] ]
+            ; c2 Rx_op.push, [ rx_n <--. 0 ]
+            ; c2 Rx_op.none, []
+            ]
+        ]
     ; when_ (entry_now &: hdr.irq_on_entry) [ irq_flag <--. 1 ]
     ; when_ h.irq_ack [ irq_flag <--. 0 ]
     ; when_

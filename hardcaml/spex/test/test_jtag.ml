@@ -368,7 +368,7 @@ let%expect_test "JTAG monitor (Check): IDCODE scan, then a TCK period below tmin
     expected TDO bytes [05 79 56 34 12]
     RX [05 79 56 34 12]
     engine drove the pins: false
-    RX [05 39 2b 1a]
+    RX [05 39 2b 1a 09]
     UNEXPECTED at cycle 4789 (bus cycle 625) in sh_dr
     engine drove the pins: false
     the short period's rising edge: bus cycle 623, + 2 synchroniser = 625
@@ -376,7 +376,8 @@ let%expect_test "JTAG monitor (Check): IDCODE scan, then a TCK period below tmin
 ;;
 
 let%expect_test "JTAG monitor (Check): a 4-bit IR scan, a paused DR scan, a reset through Select-IR" =
-  (* the IR scan is the IR's length (4 bits): those bits stay unpushed, and Capture-DR
+  (* the IR scan is the IR's length (4 bits): since R2 (2026-12-06) its captured bits are
+     pushed right-aligned when the scan ends (05; before, they stayed unpushed), and Capture-DR
      reloads the bit counter so the DR bytes still line up. The DR scan pauses after
      bit 11 (Exit1-DR, Pause-DR, Exit2-DR, back to Shift-DR). Then 5 periods of TMS high
      from Run-Test/Idle (Select-DR, Select-IR, Test-Logic-Reset, which holds) and a
@@ -394,7 +395,7 @@ let%expect_test "JTAG monitor (Check): a 4-bit IR scan, a paused DR scan, a rese
   monitor ~hp ~tmin ps;
   [%expect {|
     expected: IDCODE [79 56 34 12], then BYPASS [05 4a 79]
-    RX [79 56 34 12 05 4a 79]
+    RX [05 79 56 34 12 05 4a 79]
     engine drove the pins: false
     |}]
 ;;

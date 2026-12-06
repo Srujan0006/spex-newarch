@@ -1027,8 +1027,9 @@ let jtag_host ~tck ~tms ~tdi ~tdo ~hp =
 
 (** JTAG bus monitor (Check): follows the TAP controller through its 16 states on rising
     [tck] edges with [tms], and pushes every 8 [tdo] bits shifted in Shift-IR and
-    Shift-DR to the RX FIFO (a scan whose length is not a multiple of 8 leaves its last
-    bits unpushed). The capture states load the bit counter. Each state is one location;
+    Shift-DR to the RX FIFO; when a scan ends (Exit1 or Exit2 to Update) it pushes the
+    scan's last bits (fewer than 8) right-aligned, as a partial push (R2); a pause keeps
+    the byte count. The capture states load the bit counter. Each state is one location;
     a rising edge needs [tmin] cycles since the previous one (the target's fastest TCK
     period), so a faster TCK is a watched change with no edge: UNEXPECTED. Policy
     continue: the monitor stays in its state and the next good edge moves it on. Start
@@ -1036,23 +1037,26 @@ let jtag_host ~tck ~tms ~tdi ~tdo ~hp =
     with TMS high. *)
 let jtag_monitor ~tck ~tms ~tdo ~tmin =
   let lo = tmin - 1 in
-  let rise_to ?(shift = false) m goto =
+  let rise_to ?(shift = false) ?(tail = false) m goto =
     let g = always |> rises tck |> after lo in
     let g = if m then g |> pin_hi tms else g |> pin_lo tms in
     let a = nop |> reset 0 in
     let a = if shift then a |> rx ~pin:tdo Rx_op.shift_lsb |> cnt Cnt_op.dec else a in
+    (* the scan ends (Exit1 or Exit2 to Update): its last bits as a partial push (R2), and
+       a new byte; a pause (Exit1 to Pause, Exit2 back to Shift) keeps the byte count *)
+    let a = if tail then rx_push_partial a |> cnt Cnt_op.load8 else a in
     edge ~goto g a
   in
   let fall name = edge ~goto:name (always |> falls tck) nop in
   let push name = edge ~goto:name (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8) in
-  let st ?entry ?(pre = []) ?(shift = false) name ~t0 ~t1 =
+  let st ?entry ?(pre = []) ?(shift = false) ?(tail = false) name ~t0 ~t1 =
     loc
       name
       ?entry
       ~watch:(bit tck)
       ~policy:Policy.continue
       ~accepting:true
-      (pre @ [ rise_to ~shift true t1; rise_to ~shift false t0; fall name ])
+      (pre @ [ rise_to ~shift ~tail true t1; rise_to ~shift false t0; fall name ])
   in
   let load8 = nop |> cnt Cnt_op.load8 in
   { name = "jtag_monitor"
@@ -1062,16 +1066,16 @@ let jtag_monitor ~tck ~tms ~tdo ~tmin =
       ; st "sel_dr" ~t0:"cap_dr" ~t1:"sel_ir"
       ; st "cap_dr" ~entry:load8 ~t0:"sh_dr" ~t1:"ex1_dr"
       ; st "sh_dr" ~pre:[ push "sh_dr" ] ~shift:true ~t0:"sh_dr" ~t1:"ex1_dr"
-      ; st "ex1_dr" ~pre:[ push "ex1_dr" ] ~t0:"pause_dr" ~t1:"upd_dr"
+      ; st "ex1_dr" ~tail:true ~t0:"pause_dr" ~t1:"upd_dr"
       ; st "pause_dr" ~t0:"pause_dr" ~t1:"ex2_dr"
-      ; st "ex2_dr" ~t0:"sh_dr" ~t1:"upd_dr"
+      ; st "ex2_dr" ~tail:true ~t0:"sh_dr" ~t1:"upd_dr"
       ; st "upd_dr" ~t0:"rti" ~t1:"sel_dr"
       ; st "sel_ir" ~t0:"cap_ir" ~t1:"tlr"
       ; st "cap_ir" ~entry:load8 ~t0:"sh_ir" ~t1:"ex1_ir"
       ; st "sh_ir" ~pre:[ push "sh_ir" ] ~shift:true ~t0:"sh_ir" ~t1:"ex1_ir"
-      ; st "ex1_ir" ~pre:[ push "ex1_ir" ] ~t0:"pause_ir" ~t1:"upd_ir"
+      ; st "ex1_ir" ~tail:true ~t0:"pause_ir" ~t1:"upd_ir"
       ; st "pause_ir" ~t0:"pause_ir" ~t1:"ex2_ir"
-      ; st "ex2_ir" ~t0:"sh_ir" ~t1:"upd_ir"
+      ; st "ex2_ir" ~tail:true ~t0:"sh_ir" ~t1:"upd_ir"
       ; st "upd_ir" ~t0:"rti" ~t1:"sel_dr"
       ]
   }
@@ -1520,7 +1524,7 @@ let swd_host ~clk ~dio ~hp =
       @ request "r" ~after_ack:("r_d0", cnt Cnt_op.load8)
       @ [ rd 0; rd 1; rd 2; rd 3 ]
       @ [ loc "r_par" [ rise ~goto:"r_end" (sample nop) ]
-        ; loc "r_end" [ fall ~goto:"r_tail" "r_end" (nop |> rx Rx_op.push) ]
+        ; loc "r_end" [ fall ~goto:"r_tail" "r_end" (rx_push_partial nop) ]
         ; loc "r_tail" [ rise ~goto:"r_fin" nop ]
         ; loc "r_fin" [ fall ~goto:"idle" "r_fin" (nop |> set dio false) ]
         ]
@@ -1529,8 +1533,8 @@ let swd_host ~clk ~dio ~hp =
       @ [ wd 0; wd 1; wd 2; wd 3 ]
       @ [ loc "w_par" [ fall "w_par" send; rise ~goto:"w_fin" nop ]
         ; loc "w_fin" [ fall ~goto:"idle" "w_fin" (nop |> set dio false) ]
-        ; loc "r_nak" [ fall ~goto:"nak_trn" "r_nak" (nop |> rx Rx_op.push) ]
-        ; loc "w_nak" [ fall ~goto:"w_skip1" "w_nak" (nop |> rx Rx_op.push) ]
+        ; loc "r_nak" [ fall ~goto:"nak_trn" "r_nak" (rx_push_partial nop) ]
+        ; loc "w_nak" [ fall ~goto:"w_skip1" "w_nak" (rx_push_partial nop) ]
         ]
       @ List.init 5 ~f:(fun k -> skip (k + 1))
       @ [ (* the turnaround after the ACK, then the host takes SWDIO back and stops *)
@@ -1592,20 +1596,20 @@ let swd_monitor ~clk ~dio =
       ; per "m_lr" [ r ~lvl:hi ~goto:"m_lr" nop; r ~lvl:lo ~goto:"m_idle" nop ]
       ; per "k2w" [ r ~lvl:lo ~goto:"ack_end" shift ]
       ; per "k2f" [ r ~lvl:hi ~goto:"ack_end" shift ]
-      ; per_nf "ack_end" [ edge ~goto:"ack_t" (always |> falls clk) (nop |> rx Rx_op.push) ]
+      ; per_nf "ack_end" [ edge ~goto:"ack_t" (always |> falls clk) (rx_push_partial nop) ]
       ; per "ack_t" [ r ~goto:"m_idle" nop ]
       ]
       @ req "r" ~ok:"r_d0"
       @ bytes "r" ~last:"r_dpar"
       @ [ per_nf "r_dpar" [ r ~goto:"r_end" shift; fall "r_dpar" ]
-        ; per_nf "r_end" [ edge ~goto:"r_tl" (always |> falls clk) (nop |> rx Rx_op.push) ]
+        ; per_nf "r_end" [ edge ~goto:"r_tl" (always |> falls clk) (rx_push_partial nop) ]
         ; per "r_tl" [ r ~goto:"m_idle" nop ]
         ]
       @ req "w" ~ok:"w_dtrn"
       @ [ per "w_dtrn" [ r ~goto:"w_d0" (nop |> cnt Cnt_op.load8) ] ]
       @ bytes "w" ~last:"w_dpar"
       @ [ per_nf "w_dpar" [ r ~goto:"w_end" shift; fall "w_dpar" ]
-        ; per_nf "w_end" [ edge ~goto:"m_idle" (always |> falls clk) (nop |> rx Rx_op.push) ]
+        ; per_nf "w_end" [ edge ~goto:"m_idle" (always |> falls clk) (rx_push_partial nop) ]
         ]
   }
 ;;
@@ -2011,10 +2015,10 @@ let wiegand_tx ?(prescale = Prescale.div1) ~d0 ~d1 ~bits ~pw ~pi ~frame_gap () =
     8 bits a byte goes to the RX FIFO. A pulse must last [pw_min] to [pw_max] cycles and
     falls must be at least [pi_min] cycles apart: an edge outside is UNEXPECTED, as is
     the other line falling during a pulse; a pulse that does not end is a TIMEOUT.
-    [end_gap] cycles after the last fall the frame ends and [rx_sr] is pushed: for a
-    frame that is not a multiple of 8 bits this byte holds the last bits in its low
-    bits; for a multiple of 8 it repeats the last byte. The host knows the format and
-    checks the parity bits. Policy recover: set the recover location to 0. *)
+    [end_gap] cycles after the last fall the frame ends with a partial push: a frame that
+    is not a multiple of 8 bits ends with a byte holding its last bits left-aligned (the
+    rest 0), a frame of whole bytes ends with nothing more (R2). The host checks the
+    parity bits. Policy recover: set the recover location to 0. *)
 let wiegand_rx ?(prescale = Prescale.div1) ~d0 ~d1 ~pw_min ~pw_max ~pi_min ~end_gap () =
   let both = bit d0 lor bit d1 in
   let shift = nop |> rx ~pin:d0 Rx_op.shift_msb |> reset 0 in
@@ -2039,7 +2043,7 @@ let wiegand_rx ?(prescale = Prescale.div1) ~d0 ~d1 ~pw_min ~pw_max ~pi_min ~end_
           [ edge ~goto:"gap" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
           ; edge ~goto:"pl" (always |> falls d0 |> after (ticks ~prescale pi_min)) (shift |> cnt Cnt_op.dec)
           ; edge ~goto:"pl" (always |> falls d1 |> after (ticks ~prescale pi_min)) (shift |> cnt Cnt_op.dec)
-          ; edge ~goto:"idle" (always |> at (ticks ~prescale end_gap)) (nop |> rx Rx_op.push)
+          ; edge ~goto:"idle" (always |> at (ticks ~prescale end_gap)) (rx_push_partial nop)
           ]
       ]
   }

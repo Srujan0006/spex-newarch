@@ -12,7 +12,8 @@
    with good parity, and 32-bit frames bit for bit; pulses exactly 48 us, intervals 400
    us, never both lines low, 5.4 ms between frames pushed together (the 5 ms gap, then
    the first interval). The receiver pushes the bench's 26-bit frame as 09 1a 2b and,
-   at the frame end, ac (the last 2 bits in its low bits), without driving a pin; a
+   at the frame end, 00 (the last 2 bits left-aligned, by a partial push since R2,
+   2026-12-06; before, ac: rx_sr with the bits in its low bits), without driving a pin; a
    10 us pulse, a 150 us interval and D1 falling during a D0 pulse each give one
    UNEXPECTED at the predicted cycle.
    Planted bugs (by hand in src/protocols.ml, one at a time, 2026-12-06), each killed:
@@ -213,15 +214,15 @@ let%expect_test "Wiegand panel (Check): a good frame, a 10 us pulse, a 150 us in
     (f2 + (3 * 400) + 24 + 2);
   [%expect {|
     frame bytes left-aligned: 09 1a 2b 00
-    RX [09 1a 2b ac]
+    RX [09 1a 2b 00]
       engine drove the pins: false
-    RX [09 1a 2b ac 46 8a ac]
+    RX [09 1a 2b 00 46 8a c0]
       UNEXPECTED at line cycle 18412 in pl
       engine drove the pins: false
-    RX [09 1a 2b ac 09 34 56 ac]
+    RX [09 1a 2b 00 09 34 56 00]
       UNEXPECTED at line cycle 19352 in gap
       engine drove the pins: false
-    RX [09 1a 2b ac 91 a2 ac]
+    RX [09 1a 2b 00 91 a2 b0]
       UNEXPECTED at line cycle 17626 in pl
       engine drove the pins: false
     predicted: the 10 us pulse's rise 18412; bit 8's fall 150 us after bit 7's 19352; D1's fall in bit 3 17626
@@ -231,7 +232,7 @@ let%expect_test "Wiegand panel (Check): a good frame, a 10 us pulse, a 150 us in
 let%expect_test "Wiegand panel (Drive): the same spec as a panel's receiver" =
   monitor ~role:Layout.Role.drive [ wave card ];
   [%expect {|
-    RX [09 1a 2b ac]
+    RX [09 1a 2b 00]
       engine drove the pins: false
     |}]
 ;;

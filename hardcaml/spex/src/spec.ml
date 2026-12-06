@@ -121,6 +121,12 @@ let lane c a = { a with lane_cmd = c }
 let reset c a = { a with reset = c :: a.reset }
 let tx op a = { a with tx_op = op }
 let rx ?(pin = 0) op a = { a with rx_op = op; rx_pin = pin }
+
+(** Partial push (R2, 2026-12-06): push the bits shifted into rx_sr since the last push,
+    as if zeros were shifted in until the byte was complete (MSB-first: left-aligned;
+    LSB-first: right-aligned); nothing if none were shifted. Encoded as a push with
+    rx_pin bit 0 set. *)
+let rx_push_partial a = { a with rx_op = Rx_op.push; rx_pin = 1 }
 let cnt op a = { a with cnt_op = op }
 let edge ?(stress = Stress.asap) ~goto guard action = { guard; action; stress; goto }
 

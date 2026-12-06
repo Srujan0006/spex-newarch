@@ -12,12 +12,14 @@
    Measured (2026-12-05): connect (line reset, JTAG-to-SWD, line reset, idle), DPIDR,
    a write and read-back of CTRL/STAT all match the target; SWCLK period exactly 2 hp
    inside a transaction, no SWDIO contention, the host never changes SWDIO while SWCLK
-   is high; a WAIT stops the engine with the ACK (0x40) pushed and the FIFO consumed,
+   is high; a WAIT stops the engine with the ACK pushed (0x02, right-aligned by a partial
+   push since R2, 2026-12-06; 0x40 before) and the FIFO consumed,
    and after a restart the retry succeeds; ACK 0 0 0 also stops it; write data pushed
    2000 cycles late stretches SWCLK (1794-cycle period) and arrives intact; hp 6 works.
    SWCLK needs a pull-down: a restart releases the pins (with a pull-up the restart
    made a rising edge and the retry failed). The monitor decodes the same traffic
-   (connect quietly, then request, data and parity bytes) and logs a bad-parity read
+   (connect quietly, then request, data and parity bytes; since R2 the read parity and
+   the ACK arrive right-aligned, 0x00 or 0x01) and logs a bad-parity read
    (no ACK) and a low Park bit at the predicted cycle.
    Planted bugs (by hand in src/protocols.ml, one at a time, 2026-12-05), each killed:
    host: ACK bit 0 not checked; no turnaround before write data; SWDIO not released
@@ -267,10 +269,10 @@ let%expect_test "SWD host (Drive): connect, read DPIDR, write and read back CTRL
     RX []
       target: SWD selected
       target: line reset
-    RX [77 14 a0 2b 15]
+    RX [77 14 a0 2b 00]
       target: read DP 0x0 = 2ba01477
     expected DPIDR bytes [77 14 a0 2b], parity bit 0 (bit 7 of the fifth byte)
-    RX [00 00 00 50 28]
+    RX [00 00 00 50 00]
       target: write DP 0x4 = 50000000
       target: read DP 0x4 = 50000000
     SWCLK period 16..46 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
@@ -297,10 +299,10 @@ let%expect_test "SWD host (Drive): a WAIT answer stops the engine; a restart ret
     RX []
       target: SWD selected
       target: line reset
-    RX [40]
+    RX [02]
       target: WAIT
     engine in nak, IRQ true, TX FIFO empty true
-    RX [78 56 34 12 89]
+    RX [78 56 34 12 01]
       target: write DP 0x4 = 12345678
       target: read DP 0x4 = 12345678
     SWCLK period 16..46 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
@@ -340,7 +342,7 @@ let%expect_test "SWD host (Drive): write data pushed late stretches SWCLK" =
     RX []
       target: SWD selected
       target: line reset
-    RX [0d f0 fe ca 65]
+    RX [0d f0 fe ca 00]
       target: write DP 0x4 = cafef00d
       target: read DP 0x4 = cafef00d
     longest SWCLK period 1794 cycles (the turnaround waiting for the data)
@@ -352,7 +354,7 @@ let%expect_test "SWD host (Drive) at the fastest SWCLK (half period 6)" =
   let t, d = host ~hp:6 () in
   run t d (connect @ read_cmd ~ap:0 ~a:0x0);
   [%expect {|
-    RX [77 14 a0 2b 15]
+    RX [77 14 a0 2b 00]
       target: SWD selected
       target: line reset
       target: read DP 0x0 = 2ba01477
@@ -440,7 +442,7 @@ let%expect_test "SWD monitor (Check): connect, read DPIDR, write and read CTRL/S
     (20 + ((c + 10) * 2 * hp) + hp + 2)
     (20 + ((c + 7) * 2 * hp) + hp + 2);
   [%expect {|
-    RX [a5 77 14 a0 2b 15 a9 00 00 00 50 28 8d 00 00 00 50 28]
+    RX [a5 77 14 a0 2b 00 a9 00 00 00 50 00 8d 00 00 00 50 00]
       target: SWD selected
       target: line reset
       target: read DP 0x0 = 2ba01477
