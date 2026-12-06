@@ -381,3 +381,25 @@ let%expect_test "CAN -> UART bridge set up and run through SPI only" =
     host TX push while bridging: FLAGS 1e (host_err, cause 6)
     |}]
 ;;
+
+let%expect_test "frame-end mark through SPI (R3): only TX address bit 15 marks a byte" =
+  let pulses push =
+    let t = S.create () in
+    (* a restart releases the pins (pin 1 reads high through its pull-up): count rises
+       only after the spec has driven it low *)
+    let n = ref 0 and prev = ref 1 in
+    t.trace <- Some (fun pins -> let m = (pins lsr 1) land 1 in if !prev = 0 && m = 1 then Int.incr n; prev := m);
+    S.load t Test_tx_mark.spec;
+    S.start t ();
+    push t;
+    S.ticks t 2000;
+    !n
+  in
+  (* a 6-byte burst at 0 writes addresses 0..5 (odd ones too): no byte is marked *)
+  printf "burst at 0: %d pulses\n" (pulses (fun t -> S.push_tx t [ 1; 2; 3; 4; 5; 6 ]));
+  printf "two frames, each ending at 0x8000: %d pulses\n" (pulses (fun t -> S.push_frame t [ 1; 2; 3 ]; S.push_frame t [ 4; 5 ]));
+  [%expect {|
+    burst at 0: 0 pulses
+    two frames, each ending at 0x8000: 2 pulses
+    |}]
+;;

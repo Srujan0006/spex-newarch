@@ -8,7 +8,7 @@ set -e
 cd "$(dirname "$0")"
 FAILED=
 V=${1:-../out/spex_core.v}
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 L4 CHECK_ROLE}; do
   # Outside P10/P11 the image-check sweep counter is cut to a free input: the sweep may
   # end on any cycle. This only adds behaviours, so a proof still holds for the design,
   # and counterexamples need not first run the 4097-cycle sweep.
@@ -31,9 +31,13 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
       *) echo "Property proved (k-induction, K=$KG).  base [$base] step [$step]" ;; esac
     continue
   fi
-  yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig"
+  yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig" 2> yosys_$g.err
+  # an f_ name the core does not drive becomes a free input and proves nothing (P16 and
+  # P20 both hit this, 2026-12-06): fail unless it is one of the intentional cuts
+  und=$(grep -o "spex_props\.\\f_[A-Za-z0-9_]*" yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "^f_(sw_cnt|lane[01]_out|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$" | tr '\n' ' ')
   printf "%-11s " "$g"
   r=$(yosys-abc -c "read_aiger model.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1)
+  [ -n "$und" ] && r="UNDRIVEN $und($r)"
   echo "$r"
   case "$r" in *"Property proved"*) ;; *) FAILED="$FAILED $g" ;; esac
 done

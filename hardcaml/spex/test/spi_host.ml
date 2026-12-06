@@ -128,6 +128,16 @@ let start t ?(loc = 0) ?(recover = 0) ?(role = Layout.Role.drive) ?(cover = fals
 let stop t = write t ~space:Space.csr ~addr:csr_ctrl [ 2 ]
 let push_tx t bytes = write t ~space:Space.tx ~addr:0 bytes
 
+(** Push a frame (R3): its body as a burst at address 0, its last byte as a one-byte write
+    at 0x8000 (TX address bit 15 marks a frame's last byte) *)
+let push_frame t bytes =
+  match List.rev bytes with
+  | [] -> ()
+  | last :: rbody ->
+    if not (List.is_empty rbody) then push_tx t (List.rev rbody);
+    write t ~space:Space.tx ~addr:0x8000 [ last ]
+;;
+
 (** Lane configuration bytes, as the host writes them to space 6 (Host_spi). *)
 let lane_bytes (c : int Layout.Lane_cfg.t) =
   let le v n = List.init n ~f:(fun k -> (v lsr (8 * k)) land 0xFF) in

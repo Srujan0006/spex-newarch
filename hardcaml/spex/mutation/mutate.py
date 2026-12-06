@@ -120,6 +120,11 @@ MUTANTS += [
      "c2 Rx_op.shift_lsb, [ rx_msb <--. 0; when_ (rx_n.value <>:. 8)", "c2 Rx_op.shift_lsb, [ rx_msb <--. 0; when_ (rx_n.value <>:. 15)"),
     ("R2: the partial push stages rx_sr, not the aligned byte",
      "let eng_d = reg spec (mux2 partial aligned rx_sr.value) in", "let eng_d = reg spec (mux2 (partial &: gnd) aligned rx_sr.value) in"),
+    # frame-end mark (R3, 2026-12-06; test_tx_mark.ml, test_spi_host.ml, formal P20)
+    ("R3: an empty-FIFO load keeps the old mark", "[ tx_last <-- (~:tx_empty &: tx_head_mark) ]", "[ tx_last <-- tx_head_mark ]"),
+    ("R3: the mark is not stored (FIFO bit 8 from tx_data)", "(concat_msb [ h.tx_mark; h.tx_data ])", "(concat_msb [ h.tx_data.:(0); h.tx_data ])"),
+    ("R3: flag 0 inverted reads never (the old meaning)", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value))", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value &: gnd))"),
+    ("R3: always (flag 0) reads the mark", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value))", "(~:((e.flag ==:. 0) &: tx_last.value))"),
     ("R1b: the reset takes edge 0's age, not the winner's",
      "(mux winner (List.map adj ~f:(fun (a, _, _) -> a)))",
      "(mux (zero 2 |: (winner &: zero 2)) (List.map adj ~f:(fun (a, _, _) -> a)))"),
@@ -240,6 +245,7 @@ LANE_MUTANTS = [
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
+    ("R3: the TX mark from address bit 0 (odd addresses)", "tx_mark <-- a.:(15)", "tx_mark <-- a.:(0)"),
     ("SPI samples MOSI on the falling edge", "let rise = active &: sck &: ~:sck_q in",
      "let rise = active &: ~:sck &: sck_q in"),
     ("SPI address does not auto-increment", "; when_ in_data [ addr <-- next_addr ]", "; when_ gnd [ addr <-- next_addr ]"),

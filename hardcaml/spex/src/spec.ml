@@ -86,6 +86,11 @@ let after ?clk n g = window ?clk n max_clock g
 let flag f g = { g with flag = f; flag_inv = false }
 let not_flag f g = { g with flag = f; flag_inv = true }
 
+(** R3 (2026-12-06): the byte in tx_sr was marked by the host as its frame's last. Encoded
+    as flag 0 inverted (otherwise "never"); there is no negated form: put this edge
+    before the one for the other case. *)
+let last_byte g = { g with flag = Flag.true_; flag_inv = true }
+
 (* ---- actions ---- *)
 
 let nop =

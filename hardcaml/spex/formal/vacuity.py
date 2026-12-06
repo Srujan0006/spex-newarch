@@ -44,6 +44,7 @@ TARGETS = {
     "R1: tick ages count every cycle (the old cycle age)": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
     "R1: a new change's tick age starts at 1 whatever the tick": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
     "R1b: a reset by a change-waiting edge gives 0": "P18 (a reset by the winning edge gives its tick age)",
+    "R3: an empty-FIFO load keeps the old mark": "P20 (tx_last: the mark of the last engine load)",
     "R2: a partial push with nothing shifted pushes rx_sr": "P19 (partial push: rx_n, alignment, nothing when empty)",
     "R2: alignment ignores the direction (always left)": "P19 (partial push: rx_n, alignment, nothing when empty)",
     "R2: a push does not clear rx_n": "P19 (partial push: rx_n, alignment, nothing when empty)",

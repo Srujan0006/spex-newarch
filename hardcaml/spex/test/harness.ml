@@ -76,6 +76,7 @@ let model_inputs (t : t) : Model.inputs =
   ; rec_wdata = !(h.rec_wdata)
   ; tx_push = getb h.tx_push
   ; tx_data = get h.tx_data
+  ; tx_mark = getb h.tx_mark
   ; rx_pop = getb h.rx_pop
   ; vlog_pop = getb h.vlog_pop
   ; cov_addr = get h.cov_addr
@@ -221,6 +222,15 @@ let push_tx t bytes =
   List.iter bytes ~f:(fun b ->
     set t.i.host.tx_data b;
     pulse t t.i.host.tx_push 1)
+;;
+
+(** Push a frame: its last byte marked as the frame's last (R3). *)
+let push_frame t bytes =
+  List.iteri bytes ~f:(fun k b ->
+    set t.i.host.tx_data b;
+    set t.i.host.tx_mark (if k = List.length bytes - 1 then 1 else 0);
+    pulse t t.i.host.tx_push 1);
+  set t.i.host.tx_mark 0
 ;;
 
 (** Run until [f ()] holds, or fail after [limit] cycles. *)

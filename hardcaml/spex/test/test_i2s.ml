@@ -180,3 +180,31 @@ let%expect_test "I2S spec sizes and compiler warnings" =
     i2s_rx: 8 locations, warnings []
     |}]
 ;;
+
+let%expect_test "I2S controller-transmitter (Drive): a marked frame ends the stream, the next one restarts it (R3)" =
+  let t = H.create () in
+  H.load t (Protocols.i2s_tx ~sck ~ws ~sd ~hp);
+  let samples = ref [] and rises = ref 0 and prev = ref 0 in
+  t.device <- (fun ~out ~oe ->
+    let lv p = H.pin_level ~out ~oe p in
+    if !prev = 0 && lv sck = 1 then Int.incr rises;
+    prev := lv sck;
+    samples := (lv sck, lv ws, lv sd) :: !samples; H.pullups ~out ~oe);
+  H.start t ();
+  H.push_frame t [ 0x12; 0x34; 0xAB; 0xCD ];
+  H.push_tx t [ 0x80; 0x00; 0x7F; 0xFF ];
+  H.cycles t (4 * 32 * 2 * hp);
+  let fs, _, _, _ = decode (List.rev !samples) in
+  List.iter fs ~f:(printf "%s\n");
+  (* one stream: 2 lead-in periods and 32 bits per frame. Here the stream stops after the
+     marked frame (a stop period) and restarts with its own lead-in, which the oracle
+     shows as two 1-bit words: 3 more rising edges *)
+  printf "SCK rising edges: %d (one stream of two frames would be %d)\n" !rises (2 + 64);
+  [%expect {|
+    L 1234 R abcd
+    left word of 1 bits (0)
+    right word of 1 bits (0)
+    L 8000 R 7fff
+    SCK rising edges: 69 (one stream of two frames would be 66)
+    |}]
+;;

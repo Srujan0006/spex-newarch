@@ -34,6 +34,7 @@ type inputs =
   ; rec_wdata : Hardcaml.Bits.t
   ; tx_push : bool
   ; tx_data : int
+  ; tx_mark : bool (** R3: the pushed byte is its frame's last *)
   ; rx_pop : bool
   ; vlog_pop : bool
   ; cov_addr : int
@@ -82,6 +83,7 @@ let idle_inputs =
   ; rec_wdata = Hardcaml.Bits.zero beat_bits
   ; tx_push = false
   ; tx_data = 0
+  ; tx_mark = false
   ; rx_pop = false
   ; vlog_pop = false
   ; cov_addr = 0
@@ -196,7 +198,8 @@ type t =
   ; mutable vlog_ovf : bool
   ; mutable cov_ovr : bool
   ; mutable timestamp : int
-  ; tx_fifo : int Queue.t
+  ; tx_fifo : int Queue.t (* entries: bit 8 the frame-end mark (R3), bits 7:0 the byte *)
+  ; mutable tx_last : bool (* R3: the last engine load's mark *)
   ; rx_fifo : int Queue.t
   ; vlog_fifo : int Queue.t
   ; mutable vlog_stage : int option
@@ -289,6 +292,7 @@ let create () =
     ; cov_ovr = false
     ; timestamp = 0
     ; tx_fifo = Queue.create ()
+    ; tx_last = false
     ; rx_fifo = Queue.create ()
     ; vlog_fifo = Queue.create ()
     ; vlog_stage = None
@@ -508,7 +512,9 @@ let step t (i : inputs) =
     && (e.chg_mask = 0 || changed_all land e.chg_mask <> 0)
     && c >= e.lo
     && c <= e.hi
-    && Bool.( <> ) (flag e.flag) (e.flag_inv = 1)
+    && (if e.flag = 0 && e.flag_inv = 1
+        then t.tx_last (* R3: flag 0 inverted reads tx_last *)
+        else Bool.( <> ) (flag e.flag) (e.flag_inv = 1))
     && ((not stress)
         ||
         match e.stress with
@@ -573,7 +579,10 @@ let step t (i : inputs) =
     else t.pout, t.poe
   in
   let tx_pop = act_en && (a_tx_op = Tx_op.load || a_tx_op = Tx_op.load_rev) in
-  let loaded = Option.value (Queue.peek t.tx_fifo) ~default:0xFF in
+  let loaded = Option.value (Queue.peek t.tx_fifo) ~default:0xFF land 0xFF in
+  let n_tx_last =
+    if tx_pop then Option.value_map (Queue.peek t.tx_fifo) ~default:false ~f:(fun v -> v lsr 8 = 1) else t.tx_last
+  in
   let n_tx_sr =
     if not act_en
     then t.tx_sr
@@ -678,7 +687,7 @@ let step t (i : inputs) =
   if i.err_clear then t.tx_collision <- false;
   (* bit lanes: the winning edge's tx_pin field is the command when tx_pin_en = 0 *)
   let cmd = if any_fire && we.tx_pin_en = 0 then we.tx_pin else 0 in
-  let tx_head = Queue.peek t.tx_fifo in
+  let tx_head = Option.map (Queue.peek t.tx_fifo) ~f:(fun v -> v land 0xFF) in
   (* packet mode: per lane, a TX lane reads its next byte into its head register, an RX
      lane's byte waits in its write register (ENGINE.md, Packet mode) *)
   let lane_cfg l = if l = 0 then i.lane0 else i.lane1 in
@@ -884,7 +893,8 @@ let step t (i : inputs) =
     (log_ts lsl 16) lor (t.cur_loc lsl 10) lor (viol_kind_now lsl 8) lor t.pins_s
   in
   if tx_pop_now then ignore (Queue.dequeue_exn t.tx_fifo : int);
-  if i.tx_push && (not i.rx_to_tx) && not tx_full_now then Queue.enqueue t.tx_fifo i.tx_data;
+  if i.tx_push && (not i.rx_to_tx) && not tx_full_now
+  then Queue.enqueue t.tx_fifo (i.tx_data lor if i.tx_mark then 0x100 else 0);
   if rx_pop_now then ignore (Queue.dequeue_exn t.rx_fifo : int);
   (* RX FIFO: lane 0, then lane 1, then the engine; a push that loses waits in its
      one-entry buffer, a push into a full buffer is dropped *)
@@ -962,6 +972,7 @@ let step t (i : inputs) =
   t.poe <- n_poe;
   t.tx_sr <- n_tx_sr;
   t.rx_sr <- n_rx_sr;
+  t.tx_last <- n_tx_last;
   t.rx_n <- n_rx_n;
   t.rx_msb <- n_rx_msb;
   t.cnt <- n_cnt;

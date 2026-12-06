@@ -21,7 +21,8 @@
       the word. Engine must be idle.
     - 3 violation log, read only: bytes 0..5 of the head entry, little-endian; reading
       byte 5 pops it and the address wraps to byte 0 of the next entry. 0 when empty.
-    - 4 TX FIFO, write only: each data byte is pushed.
+    - 4 TX FIFO, write only: each data byte is pushed; with address bit 15 set it is
+      marked as its frame's last (R3; write a frame's body at 0, its last byte at 0x8000).
     - 5 RX FIFO, read only: each data byte read pops the head (0 when empty).
     - 6 bit-lane configuration, write only: lane l at 32 l. Bytes 0-1 div_int, 2 div_frac,
       3 {crc_inv, readback, lsb_first, code 2, clk_edge, clk_pin_en, dir}, 4 {data_pin 3,
@@ -212,6 +213,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let cov_w = rv 32 in
   let tx_push_p = rv 1 in
   let tx_data = rv 8 in
+  let tx_mark = rv 1 in
   let rx_pop_p = rv 1 in
   let vlog_pop_p = rv 1 in
   let spec_locs_r = rv 7 in
@@ -389,7 +391,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ cov_w <-- concat_msb [ byte; select cov_w.value 31 8 ]
         ; when_ (select a 1 0 ==:. 3) [ cov_we_p <--. 1; cov_waddr <-- select a 9 2 ]
         ]
-    ; when_ (wr_data &: sp Space.tx) [ tx_push_p <--. 1; tx_data <-- byte ]
+    ; (* R3: address bit 15 marks the byte as its frame's last (the address auto-increments,
+         so a burst from 0 never sets it) *)
+      when_ (wr_data &: sp Space.tx) [ tx_push_p <--. 1; tx_data <-- byte; tx_mark <-- a.:(15) ]
     ; (* packet bytes: a write per data byte; reads requested one byte ahead *)
       when_
         (wr_data &: sp Space.pkt)
@@ -441,6 +445,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; rec_wdata = rec_w.value
     ; tx_push = tx_push_p.value
     ; tx_data = tx_data.value
+    ; tx_mark = tx_mark.value
     ; rx_pop = rx_pop_p.value
     ; vlog_pop = vlog_pop_p.value
     ; cov_addr = mux2 cov_we_p.value cov_waddr.value (select a 9 2)

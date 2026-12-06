@@ -277,3 +277,19 @@ let%expect_test "DMX512 spec sizes and compiler warnings (40 MHz: 160 cycles per
     dmx_rx: 6 locations, warnings []
     |}]
 ;;
+
+let%expect_test "DMX512 transmitter (Drive): two packets pushed back to back, each marked (R3)" =
+  let t = H.create () in
+  H.load t (Protocols.dmx_tx ~pin ~n ~brk:(us 92) ~mab:(us 12) ~mtbs:(us 100));
+  let levels = ref [] in
+  t.device <- (fun ~out ~oe -> levels := H.pin_level ~out ~oe pin :: !levels; H.pullups ~out ~oe);
+  H.start t ();
+  H.push_frame t [ 0x00; 0x11; 0x22 ];
+  H.push_frame t [ 0x00; 0x33 ];
+  H.cycles t (us 800);
+  print_frames (decode (List.rev !levels));
+  [%expect {|
+    packet: break 92 us, MAB 12 us, slots [00 11 22]
+    packet: break 92 us, MAB 12 us, slots [00 33]
+    |}]
+;;

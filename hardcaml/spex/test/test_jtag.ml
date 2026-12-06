@@ -410,3 +410,16 @@ let%expect_test "JTAG spec sizes and compiler warnings" =
     jtag_monitor: 16 locations, warnings []
     |}]
 ;;
+
+let%expect_test "JTAG host: two scans pushed back to back, each marked as a frame (R3)" =
+  let t, d = host () in
+  (* the first scan's last DR byte is marked, so the second scan's IR byte, already in
+     the FIFO, is not shifted into the first scan's DR *)
+  H.push_frame t [ idcode_instr lsl 4; 0xFF; 0xFF; 0xFF; 0xFF ];
+  H.push_frame t [ bypass_instr lsl 4; 0xA5; 0x3C ];
+  H.cycles t 12000;
+  let got = H.drain_rx t in
+  let exp = expected ~ir_byte:(idcode_instr lsl 4) ~dr:[ 0xFF; 0xFF; 0xFF; 0xFF ] @ expected ~ir_byte:(bypass_instr lsl 4) ~dr:[ 0xA5; 0x3C ] in
+  printf "RX [%s] %s; %d DR updates\n" (hex got) (if List.equal Int.equal got exp then "= the two scans" else "EXPECTED [" ^ hex exp ^ "]") d.updates_dr;
+  [%expect {| RX [05 79 56 34 12 05 4a 79] = the two scans; 2 DR updates |}]
+;;

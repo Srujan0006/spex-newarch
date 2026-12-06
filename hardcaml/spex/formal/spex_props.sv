@@ -8,7 +8,7 @@ module spex_props (
     input host_cover_en, input host_irq_ack, input [31:0] ram_cov_rdata,
     input host_vlog_pop, input [7:0] host_open_drain, input [127:0] ram_rec_rdata,
     input [5:0] host_start_loc, input [5:0] host_recover_loc, input [1:0] host_role,
-    input [7:0] host_match_addr, input host_rx_pop, input [7:0] host_tx_data,
+    input [7:0] host_match_addr, input host_rx_pop, input [7:0] host_tx_data, input host_tx_mark,
     input host_tx_push, input [7:0] pins_in, input [7:0] pins_hn, input host_stop, input host_start,
     input host_cov_re, input [1:0] host_lane_we, input host_err_clear,
     input host_verify, input [31:0] host_crc_expect, input host_crc_expect_we,
@@ -309,6 +309,18 @@ module spex_props (
         want <= g_msb ? (f_rx_sr << k) : (f_rx_sr >> k);
     end
     always @* if (!init && was_partial) assert (was_empty ? !f_eng_push : (f_eng_push && f_eng_d == want));
+`endif
+    // P20 (R3, 2026-12-06): tx_last changes only on an engine load (TX op 1 or 2), which
+    // takes the head entry's frame-end mark, or 0 from an empty TX FIFO.
+    wire f_tx_last, f_tx_head_mark, f_tx_empty; wire [1:0] f_a_tx_op;
+`ifdef P20
+    reg was_load, was_mark, was_empty, was_last, p20_ok;
+    always @(posedge clock) begin
+        p20_ok <= !clear;
+        was_load <= f_act_en && (f_a_tx_op == 2'd1 || f_a_tx_op == 2'd2);
+        was_mark <= f_tx_head_mark; was_empty <= f_tx_empty; was_last <= f_tx_last;
+    end
+    always @* if (!init && p20_ok) assert (f_tx_last == (was_load ? (!was_empty && was_mark) : was_last));
 `endif
     // P16: data flag 6 is the parity of rx_sr (2026-12-05; it was lfsr[0]).
 `ifdef P16

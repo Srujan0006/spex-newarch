@@ -40,6 +40,7 @@ module Host_in = struct
     ; rec_wdata : 'a [@bits 128]
     ; tx_push : 'a
     ; tx_data : 'a [@bits 8]
+    ; tx_mark : 'a (** R3: the pushed byte is its frame's last (host SPI: TX address bit 15) *)
     ; rx_pop : 'a
     ; vlog_pop : 'a
     ; cov_addr : 'a [@bits 8] (** {loc, edge}; read data appears next cycle *)
@@ -272,14 +273,20 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      refused then *)
   let br_push = wire 1 in
   let br_d = wire 8 in
-  let tx_q, tx_empty, tx_full, _, tx_used =
+  (* R3: 9-bit entries, bit 8 the frame-end mark (bridge pushes are unmarked) *)
+  let tx_q9, tx_empty, tx_full, _, tx_used =
     small_fifo
       spec
       ~depth:data_fifo_depth
       ~push:(br_push |: (h.tx_push &: ~:(h.rx_to_tx)))
       ~pop:tx_pop
-      ~d:(mux2 br_push br_d h.tx_data)
+      ~d:(mux2 br_push (concat_msb [ gnd; br_d ]) (concat_msb [ h.tx_mark; h.tx_data ]))
   in
+  let tx_q = select tx_q9 7 0 in
+  let tx_last = rv 1 in
+  (* names for formal P20 *)
+  let tx_head_mark = tx_q9.:(8) -- "f_tx_head_mark" in
+  ignore (tx_empty -- "f_tx_empty" : Signal.t);
   let rx_push = wire 1 in
   let rx_push_d = wire 8 in
   let rx_q, rx_empty, rx_full, rx_drop, rx_used =
@@ -425,7 +432,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     let win_ok =
       mux2 sat (e.hi ==:. 0xFFFF) ((c17 >=: lo_adj |: (e.lo ==:. 0)) &: (c17 <=: hi_adj))
     in
-    let dat_ok = mux e.flag flags ^: e.flag_inv in
+    (* R3: flag 0 inverted reads tx_last; input 0 is ~(that code & tx_last), from
+       registers, so the flag mux and its inversion stay as they were *)
+    let flags_e =
+      (~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value)) :: List.tl_exn flags
+    in
+    let dat_ok = mux e.flag flags_e ^: e.flag_inv in
     let str_ok =
       ~:is_stress
       |: mux
@@ -788,6 +800,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (act_en -- "f_act_en" : Signal.t);
   ignore (a_rst -- "f_a_rst" : Signal.t);
   ignore (entry_now -- "f_entry_now" : Signal.t);
+  ignore (tx_last.value -- "f_tx_last" : Signal.t);
+  ignore (a_tx_op -- "f_a_tx_op" : Signal.t);
   let incr_clocks =
     List.mapi clocks ~f:(fun k c ->
       if_
@@ -808,6 +822,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (act_en &: drive)
         [ pout <-- p2; poe <-- o2 ]
     ; when_ act_en [ tx_sr <-- tx_next; rx_sr <-- rx_next; cnt <-- cnt_next ]
+    ; (* R3: an engine load takes the head's mark (0 from an empty FIFO) *)
+      when_
+        (act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))
+        [ tx_last <-- (~:tx_empty &: tx_head_mark) ]
     ; when_
         act_en
         [ switch

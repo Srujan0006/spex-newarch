@@ -256,3 +256,22 @@ let%expect_test "SENT spec sizes and compiler warnings (40 MHz: a 3 us tick is 1
     sent_monitor: 23 locations, warnings []
     |}]
 ;;
+
+let%expect_test "SENT transmitter (Drive): two marked frames pushed together stay two frames (R3)" =
+  let tr = H.create () in
+  H.load tr (Protocols.sent_tx ~pin ~t ());
+  let levels = ref [] in
+  tr.device <- (fun ~out ~oe -> levels := H.pin_level ~out ~oe pin :: !levels; H.pullups ~out ~oe);
+  H.start tr ();
+  H.push_frame tr fa;
+  H.push_frame tr fb;
+  H.cycles tr (500 * t);
+  let fs, _ = decode (List.rev !levels @ [ 0 ]) in
+  List.iter fs ~f:print_endline;
+  [%expect {|
+    frame: tick 10.00, status 1, data 987654, CRC d good
+    pulse of 20.0 ticks
+    frame: tick 10.00, status 2, data 3210fe, CRC e good
+    pulse of 72.2 ticks
+    |}]
+;;

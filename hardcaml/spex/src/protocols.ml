@@ -917,7 +917,8 @@ let eth10_rx ~rd () =
     after a location change misses its window: test_jtag.ml). One scan per call: the
     first TX FIFO byte is shifted into IR (8 bits; a shorter IR keeps the last bits
     shifted, so put the instruction in the high bits), the remaining bytes into DR,
-    LSB first, until the TX FIFO is empty (at least one DR byte). Every 8 TDO bits go to
+    LSB first, until a byte the host marked as its frame's last (R3) or until the TX
+    FIFO is empty (at least one DR byte). Every 8 TDO bits go to
     the RX FIFO (the IR capture byte first). Each scan starts with 8 TCK periods of TMS
     high (Test-Logic-Reset) and ends in Run-Test/Idle with TCK low.
 
@@ -985,6 +986,8 @@ let jtag_host ~tck ~tms ~tdi ~tdo ~hp =
       ; loc
           "p_shdr"
           [ rise "p_shdr"
+          ; (* the last DR byte: marked by the host (R3), or the TX FIFO empty after it *)
+            fall ~goto:"drl_bit" ~g:last_byte (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
           ; fall
               ~goto:"drl_bit"
               ~g:(flag Flag.tx_empty)
@@ -1001,6 +1004,10 @@ let jtag_host ~tck ~tms ~tdi ~tdo ~hp =
       ; loc
           "dr_b7"
           [ rise ~extra:(fun a -> a |> sample |> tx Tx_op.load |> cnt Cnt_op.load7) "dr_b7"
+          ; fall
+              ~goto:"drl_bit"
+              ~g:last_byte
+              (nop |> set tms false |> rx Rx_op.push |> send_bit tdi |> tx Tx_op.shift)
           ; fall
               ~goto:"drl_bit"
               ~g:(flag Flag.tx_empty)
@@ -1720,7 +1727,8 @@ let uart_rx_parity ~odd ~pin ~n =
     code. Between slots the line may stay marking (MTBS, allowed by E1.11): when the TX
     FIFO is empty at the end of a slot, the spec waits up to [mtbs] cycles for the next
     byte; after that the frame ends, and the next byte starts a new frame with a break.
-    The host ends a frame by pausing its pushes. *)
+    A slot the host marked as its packet's last (R3) ends the packet at once, so packets
+    can be pushed back to back; an unmarked host ends a packet by pausing its pushes. *)
 let dmx_tx ~pin ~n ~brk ~mab ~mtbs =
   let start_slot = nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0 in
   { name = "dmx_tx"
@@ -1742,7 +1750,9 @@ let dmx_tx ~pin ~n ~brk ~mab ~mtbs =
           ]
       ; loc
           "stop"
-          [ edge ~goto:"data" (always |> at ((2 * n) - 1) |> not_flag Flag.tx_empty) start_slot
+          [ (* a slot the host marked as its packet's last ends the packet (R3) *)
+            edge ~goto:"idle" (always |> at ((2 * n) - 1) |> last_byte) nop
+          ; edge ~goto:"data" (always |> at ((2 * n) - 1) |> not_flag Flag.tx_empty) start_slot
           ; edge ~goto:"mtbs" (always |> at ((2 * n) - 1)) (nop |> reset 0)
           ]
       ; loc
@@ -2202,7 +2212,8 @@ let mdio_monitor ~mdc ~mdio ~tmin =
     SCK falls (the receiver samples on rises); WS changes one bit before each word's MSB,
     so it is already high for the left word's LSB and low for the right word's LSB. WS
     idles high; the first frame starts after one SCK period with WS high and one with WS
-    low; when the TX FIFO is empty at the end of a frame, SCK stops. *)
+    low; SCK stops at the end of a frame whose last byte the host marked (R3), or when the
+    TX FIFO is empty at the end of a frame. *)
 let i2s_tx ~sck ~ws ~sd ~hp =
   let rise_at = hp - 1
   and fall_at = (2 * hp) - 1 in
@@ -2254,7 +2265,9 @@ let i2s_tx ~sck ~ws ~sd ~hp =
       @ byte "r1" ~last_ws:(Some false)
       @ [ loc
             "r1x"
-            [ edge ~goto:"l0" (always |> at rise_at |> not_flag Flag.tx_empty) (load |> set sck true)
+            [ (* a frame whose last byte the host marked ends the stream (R3) *)
+              edge ~goto:"stop" (always |> at rise_at |> last_byte) (nop |> set sck true)
+            ; edge ~goto:"l0" (always |> at rise_at |> not_flag Flag.tx_empty) (load |> set sck true)
             ; edge ~goto:"stop" (always |> at rise_at) (nop |> set sck true)
             ]
         ; loc "stop" [ edge ~goto:"idle" (always |> at fall_at) (nop |> set sck false |> set sd false) ]
@@ -2310,9 +2323,10 @@ let i2s_rx ~sck ~ws ~sd =
     the bytes the host pushed together (status, data and CRC: the host computes the CRC).
     The value picks the period through a tree of 15 locations that read the nibble's
     bits during the low phase (one FETCH each, so 5 ticks must exceed 25 cycles), and one
-    of 16 leaf locations times the period on clock 1. When the TX FIFO is empty after a
-    byte the frame ends with a pause pulse of [pause] ticks; the next frame starts when
-    the host pushes again. *)
+    of 16 leaf locations times the period on clock 1. After a byte the host marked as its
+    frame's last (R3), or when the TX FIFO is empty after a byte, the frame ends with a
+    pause pulse of [pause] ticks; the next frame starts at the pause's end if the host
+    has pushed one (frames can be pushed back to back when marked). *)
 let sent_tx ?(prescale = Prescale.div1) ?(pause = 20) ~pin ~t () =
   let tk k = ticks ~prescale (k * t) in
   let loc' ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
@@ -2348,7 +2362,9 @@ let sent_tx ?(prescale = Prescale.div1) ?(pause = 20) ~pin ~t () =
       @ List.init 16 ~f:leaf
       @ [ loc'
             "bytex"
-            [ edge ~goto:"n" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8)
+            [ (* the byte the host marked as its frame's last ends the frame (R3) *)
+              edge ~goto:"pause" (always |> last_byte) nop
+            ; edge ~goto:"n" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8)
             ; edge ~goto:"pause" always nop
             ]
         ; loc'

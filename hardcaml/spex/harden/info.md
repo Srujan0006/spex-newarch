@@ -53,7 +53,8 @@ The sign-off has no setup, hold, slew or capacitance violations at any corner, a
 
 1. Give the chip a clock (40 MHz for the shipped specs) and release `rst_n`.
 2. Over the host SPI (ui[0..2], uo[0]): write the spec image (a 16-byte header with a CRC, then 64 bytes per spec location, up to 64; the rest of the store is the packet area), wait for
-   `image_valid`, set the role and the start location, and `start`.
+   `image_valid`, set the role and the start location, and `start`. Push TX bytes into space 4; write a frame's last byte at
+   address 0x8000 (address bit 15) to mark the end of the frame.
 3. Connect the device or bus under test to the protocol pins uio[0..7]. In Check the chip never drives them.
 4. Read the violation log, the RX FIFO and the coverage over SPI. IRQ (uo[1]) goes high when the log is not
    empty, a FIFO crosses its watermark, the engine halted on a violation, or a flagged location is entered.
