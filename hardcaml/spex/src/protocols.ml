@@ -2044,3 +2044,487 @@ let wiegand_rx ?(prescale = Prescale.div1) ~d0 ~d1 ~pw_min ~pw_max ~pi_min ~end_
       ]
   }
 ;;
+
+(* ---- MDIO (IEEE 802.3 Clause 22): management frames on MDC / MDIO, MSB first ---- *)
+
+(** MDIO station (Drive): generates MDC ([hp] cycles per half period; clock 0 restarts
+    at each fall, so a rise comes at [hp] and the next fall at [2 hp]) and runs one frame
+    per command. The station changes MDIO after MDC falls; the PHY samples on rises. A
+    command is the TX FIFO's first byte: 0x03 write, 0x01 read (bit 1 decides). Then
+    two header bytes: 1 1 ST(01) OP P4 P3 / P2 P1 P0 R4 R3 R2 R1 R0 (the two leading
+    ones extend the preamble so that the turnaround starts on a byte boundary). The
+    spec sends 32 preamble ones, the header, then for a write the turnaround 10 and the
+    two data bytes from the TX FIFO; for a read it releases MDIO for the turnaround and
+    pushes the 16 bits sampled on MDC rises as two bytes (an absent PHY reads 0xFFFF
+    through the pull-up). MDC stops low between frames. *)
+let mdio_station ~mdc ~mdio ~hp =
+  let rise_at = hp - 1
+  and fall_at = (2 * hp) - 1 in
+  let fall_self name a = edge ~goto:name (always |> at fall_at) (a |> set mdc false |> reset 0) in
+  let rise_self name a = edge ~goto:name (always |> at rise_at) (a |> set mdc true) in
+  let rise_to ?(g = Fn.id) goto a = edge ~goto (always |> at rise_at |> g) (a |> set mdc true) in
+  let load = nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in
+  (* a byte location, entered at a rise with the byte in tx_sr (bit-reversed) and cnt 8:
+     each fall puts the next bit out; the rise after the eighth moves on (and loads the
+     next byte there, so that the following fall can send its first bit) *)
+  let byte_loc name ~next ~next_a =
+    loc
+      name
+      [ fall_self name (nop |> send_bit mdio |> tx Tx_op.shift |> cnt Cnt_op.dec)
+      ; rise_to ~g:(flag Flag.cnt_zero) next next_a
+      ; rise_self name nop
+      ]
+  in
+  (* preamble: 8 ones per location; the first is entered between bits (cnt 7: its eighth
+     rise moves on), the others at a rise (cnt 8: the rise after the eighth fall) *)
+  let pre p k ~next ~next_a =
+    let name = Printf.sprintf "%spre%d" p k in
+    loc
+      name
+      [ fall_self name (nop |> set mdio true |> cnt Cnt_op.dec)
+      ; rise_to ~g:(flag Flag.cnt_zero) next next_a
+      ; rise_self name nop
+      ]
+  in
+  let path p ~after_hdr =
+    let n s = p ^ s in
+    [ pre p 0 ~next:(n "pre1") ~next_a:(nop |> cnt Cnt_op.load8)
+    ; pre p 1 ~next:(n "pre2") ~next_a:(nop |> cnt Cnt_op.load8)
+    ; pre p 2 ~next:(n "pre3") ~next_a:(nop |> cnt Cnt_op.load8)
+    ; pre p 3 ~next:(n "hA") ~next_a:load
+    ; byte_loc (n "hA") ~next:(n "hB") ~next_a:load
+    ; byte_loc (n "hB") ~next:after_hdr ~next_a:nop
+    ]
+  in
+  { name = "mdio_station"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set mdc false |> release mdio)
+          ~accepting:true
+          [ edge ~goto:"cmd" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
+      ; loc "cmd" [ edge ~goto:"cmd2" always (nop |> tx Tx_op.shift) ]
+      ; loc
+          "cmd2"
+          [ edge ~goto:"wpre0" (always |> flag Flag.tx_bit) (nop |> set mdio true |> cnt Cnt_op.load7 |> reset 0)
+          ; edge ~goto:"rpre0" always (nop |> set mdio true |> cnt Cnt_op.load7 |> reset 0)
+          ]
+      ]
+      @ path "w" ~after_hdr:"ta1"
+      @ [ loc "ta1" [ fall_self "ta1" (nop |> set mdio true); rise_to "ta2" nop ]
+        ; loc "ta2" [ fall_self "ta2" (nop |> set mdio false); rise_to "d0" load ]
+        ; byte_loc "d0" ~next:"d1" ~next_a:load
+        ; byte_loc "d1" ~next:"wend" ~next_a:nop
+        ; loc "wend" [ edge ~goto:"idle" (always |> at fall_at) (nop |> set mdc false |> release mdio) ]
+        ]
+      @ path "r" ~after_hdr:"tz1"
+      @ [ loc "tz1" [ fall_self "tz1" (nop |> release mdio); rise_to "tz2" nop ]
+        ; loc "tz2" [ fall_self "tz2" nop; rise_to "r0" (nop |> cnt Cnt_op.load8) ]
+        ]
+      @ List.map [ "r0", "r1"; "r1", "idle" ] ~f:(fun (name, next) ->
+        loc
+          name
+          [ edge
+              ~goto:next
+              (always |> at fall_at |> flag Flag.cnt_zero)
+              (nop |> set mdc false |> rx Rx_op.push |> cnt Cnt_op.load8 |> reset 0)
+          ; fall_self name nop
+          ; rise_self name (nop |> rx ~pin:mdio Rx_op.shift_msb |> cnt Cnt_op.dec)
+          ])
+  }
+;;
+
+(** MDIO monitor (Check): samples MDIO on each MDC rise. 32 ones (a low bit restarts the
+    count) then ST = 01 (00, Clause 45, is UNEXPECTED), an OP of 01 or 10 (flag 6 over
+    the last preamble ones, ST and OP: 11 or 00 is UNEXPECTED at OP0's fall, in "opchk"), PHYAD and REGAD,
+    a turnaround of 1 then 0 (written by the station on a write, Z then the PHY's 0 on a
+    read: a 1 means no PHY answered, UNEXPECTED in "ta2"), 16 data bits. Pushes four
+    bytes per frame: ST OP P4..P1 / P0 R4..R0 TA / D15..D8 / D7..D0. MDC must stay high
+    and low at least [tmin] cycles (an earlier edge is UNEXPECTED). Policy recover: set
+    the recover location to 0. *)
+let mdio_monitor ~mdc ~mdio ~tmin =
+  let rise ?(g = Fn.id) goto a = edge ~goto (always |> rises mdc |> after (tmin - 1) |> g) (a |> reset 1) in
+  let fall ?(g = Fn.id) ?(a = nop) goto = edge ~goto (always |> falls mdc |> after ~clk:1 (tmin - 1) |> g) (a |> reset 0) in
+  let w ?entry ?inv name edges = loc ?entry ?inv name ~watch:(bit mdc) ~policy:Policy.recover edges in
+  let shift = nop |> rx ~pin:mdio Rx_op.shift_msb in
+  let sd = shift |> cnt Cnt_op.dec in
+  let pre k =
+    let name = Printf.sprintf "pre%d" k in
+    let next = if k < 3 then Printf.sprintf "pre%d" (k + 1) else "pz" in
+    w
+      name
+      ?entry:(if k = 0 then Some (nop |> cnt Cnt_op.load7) else None)
+      [ rise ~g:(pin_lo mdio) "pre0" (nop |> cnt Cnt_op.load7)
+      ; rise ~g:(fun g -> g |> pin_hi mdio |> flag Flag.cnt_zero) next (shift |> cnt Cnt_op.load7)
+      ; rise ~g:(pin_hi mdio) name sd
+      ; fall name
+      ]
+  in
+  let b2 j =
+    let name = Printf.sprintf "b2_%d" j in
+    w name [ rise (if j < 5 then Printf.sprintf "b2_%d" (j + 1) else "ta1") sd; fall name ]
+  in
+  let data name next ~load =
+    w name [ fall ~g:(flag Flag.cnt_zero) ~a:(nop |> rx Rx_op.push |> cnt load) next; fall name; rise name sd ]
+  in
+  { name = "mdio_monitor"
+  ; locs =
+      List.init 4 ~f:pre
+      @ [ w "pz" [ rise ~g:(pin_lo mdio) "st1" (shift |> cnt Cnt_op.load7); rise ~g:(pin_hi mdio) "pz" shift; fall "pz" ]
+        ; w "st1" [ rise ~g:(pin_hi mdio) "op1" sd; fall "st1" ]
+        ; w "op1" [ rise "op0" sd; fall "op1" ]
+        ; w "op0" [ rise "opchk" sd; fall "op0" ]
+        ; (* rx_sr = 1111 0 1 OP1 OP0: even parity exactly when OP is 01 or 10. Judged at
+             OP0's fall, not at once: a move on at once would put the fall in the next
+             location's FETCH, and its clock reset would come late (ENGINE.md) *)
+          w "opchk" [ fall ~g:(not_flag Flag.rx_parity) "b1" ]
+        ; w "b1" [ fall ~g:(flag Flag.cnt_zero) ~a:(nop |> rx Rx_op.push |> cnt Cnt_op.load8) "b2_0"; fall "b1"; rise "b1" sd ]
+        ]
+      @ List.init 6 ~f:b2
+      @ [ w "ta1" [ rise ~g:(pin_hi mdio) "ta2" sd; fall "ta1" ]
+        ; w "ta2" [ rise ~g:(pin_lo mdio) "d0" sd; fall "ta2" ]
+        ; data "d0" "d1" ~load:Cnt_op.load8
+        ; data "d1" "d2" ~load:Cnt_op.load8
+        ; data "d2" "pre0" ~load:Cnt_op.load7
+        ]
+  }
+;;
+
+(* ---- I2S (Philips I2S bus): SCK, WS (0 left, 1 right), SD MSB first ---- *)
+
+(** I2S controller-transmitter, 16-bit stereo (Drive): generates SCK ([hp] cycles per
+    half period; clock 0 restarts at each fall) and WS, and sends four TX FIFO bytes per
+    frame (left high, left low, right high, right low) MSB first. SD and WS change after
+    SCK falls (the receiver samples on rises); WS changes one bit before each word's MSB,
+    so it is already high for the left word's LSB and low for the right word's LSB. WS
+    idles high; the first frame starts after one SCK period with WS high and one with WS
+    low; when the TX FIFO is empty at the end of a frame, SCK stops. *)
+let i2s_tx ~sck ~ws ~sd ~hp =
+  let rise_at = hp - 1
+  and fall_at = (2 * hp) - 1 in
+  let load = nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7 in
+  let send = nop |> send_bit sd |> tx Tx_op.shift in
+  (* a byte: entered at a rise with the byte loaded and cnt 7; seven falls send bits 7-1,
+     the eighth (cnt 0) sends bit 0 (and turns WS for the last byte of a word) and moves
+     to the byte's "x" location, whose rise loads the next byte *)
+  let byte name ~last_ws =
+    let x = name ^ "x" in
+    [ loc
+        name
+        [ edge
+            ~goto:x
+            (always |> at fall_at |> flag Flag.cnt_zero)
+            ((match last_ws with
+              | None -> send
+              | Some v -> send |> set ws v)
+             |> set sck false
+             |> reset 0)
+        ; edge ~goto:name (always |> at fall_at) (send |> cnt Cnt_op.dec |> set sck false |> reset 0)
+        ; edge ~goto:name (always |> at rise_at) (nop |> set sck true)
+        ]
+    ]
+  in
+  let x_to name next = loc (name ^ "x") [ edge ~goto:next (always |> at rise_at) (load |> set sck true) ] in
+  { name = "i2s_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set sck false |> set ws true |> set sd false)
+          ~accepting:true
+          [ edge ~goto:"s0" (always |> not_flag Flag.tx_empty) (nop |> reset 0) ]
+      ; (* one period with WS high, then one with WS low before the first MSB: a receiver
+           locks on the WS change *)
+        loc
+          "s0"
+          [ edge ~goto:"s0" (always |> at rise_at) (nop |> set sck true)
+          ; edge ~goto:"s1" (always |> at fall_at) (nop |> set sck false |> set ws false |> reset 0)
+          ]
+      ; loc "s1" [ edge ~goto:"l0" (always |> at rise_at) (load |> set sck true) ]
+      ]
+      @ byte "l0" ~last_ws:None
+      @ [ x_to "l0" "l1" ]
+      @ byte "l1" ~last_ws:(Some true)
+      @ [ x_to "l1" "r0" ]
+      @ byte "r0" ~last_ws:None
+      @ [ x_to "r0" "r1" ]
+      @ byte "r1" ~last_ws:(Some false)
+      @ [ loc
+            "r1x"
+            [ edge ~goto:"l0" (always |> at rise_at |> not_flag Flag.tx_empty) (load |> set sck true)
+            ; edge ~goto:"stop" (always |> at rise_at) (nop |> set sck true)
+            ]
+        ; loc "stop" [ edge ~goto:"idle" (always |> at fall_at) (nop |> set sck false |> set sd false) ]
+        ]
+  }
+;;
+
+(** I2S receiver and monitor, 16-bit stereo (Drive or Check): samples SD on SCK rises and
+    pushes four bytes per frame (left high, left low, right high, right low). It locks on
+    the first rise that sees WS low after a rise that saw it high (that rise carries the
+    right word's LSB); from then on WS must change exactly one bit before each MSB: a
+    rise with the wrong WS level (a word shorter or longer than 16 bits) is UNEXPECTED.
+    Policy recover: set the recover location to 0 (it locks again). *)
+let i2s_rx ~sck ~ws ~sd =
+  let w name edges = loc name ~watch:(bit sck) ~policy:Policy.recover edges in
+  let rise ?(g = Fn.id) goto a = edge ~goto (always |> rises sck |> g) a in
+  let fall ?(g = Fn.id) ?(a = nop) goto = edge ~goto (always |> falls sck |> g) a in
+  let sd_ = nop |> rx ~pin:sd Rx_op.shift_msb |> cnt Cnt_op.dec in
+  let push load = nop |> rx Rx_op.push |> cnt load in
+  (* the first byte of a word: 8 bits with WS at [lvl] *)
+  let first name ~lvl ~next =
+    w name [ fall ~g:(flag Flag.cnt_zero) ~a:(push Cnt_op.load7) next; fall name; rise ~g:(lvl ws) name sd_ ]
+  in
+  (* the second byte: 7 bits with WS at [lvl], the LSB with WS at [other] *)
+  let second name ~lvl ~other =
+    w
+      name
+      [ rise ~g:(fun g -> g |> other ws |> flag Flag.cnt_zero) (name ^ "x") (nop |> rx ~pin:sd Rx_op.shift_msb)
+      ; rise ~g:(fun g -> g |> lvl ws |> not_flag Flag.cnt_zero) name sd_
+      ; fall name
+      ]
+  in
+  { name = "i2s_rx"
+  ; locs =
+      [ loc "hunt" ~policy:Policy.recover [ rise ~g:(pin_hi ws) "hunt_hi" nop ]
+      ; loc "hunt_hi" ~policy:Policy.recover [ rise ~g:(pin_lo ws) "l0" (nop |> cnt Cnt_op.load8); rise ~g:(pin_hi ws) "hunt_hi" nop ]
+      ; first "l0" ~lvl:pin_lo ~next:"l1"
+      ; second "l1" ~lvl:pin_lo ~other:pin_hi
+      ; w "l1x" [ fall ~a:(push Cnt_op.load8) "r0" ]
+      ; first "r0" ~lvl:pin_hi ~next:"r1"
+      ; second "r1" ~lvl:pin_hi ~other:pin_lo
+      ; w "r1x" [ fall ~a:(push Cnt_op.load8) "l0" ]
+      ]
+  }
+;;
+
+(* ---- SENT (SAE J2716): nibbles coded in the period between falling edges ---- *)
+
+(** SENT transmitter (Drive, a sensor): [t] clock ticks per SENT tick ([prescale] for
+    long ticks). Every pulse starts with a fall and is low for 5 ticks; a sync pulse
+    lasts 56 ticks and a nibble pulse 12 + its value ticks, fall to fall. Each TX FIFO
+    byte is two nibbles, high nibble first; a frame is a sync pulse and the nibbles of
+    the bytes the host pushed together (status, data and CRC: the host computes the CRC).
+    The value picks the period through a tree of 15 locations that read the nibble's
+    bits during the low phase (one FETCH each, so 5 ticks must exceed 25 cycles), and one
+    of 16 leaf locations times the period on clock 1. When the TX FIFO is empty after a
+    byte the frame ends with a pause pulse of [pause] ticks; the next frame starts when
+    the host pushes again. *)
+let sent_tx ?(prescale = Prescale.div1) ?(pause = 20) ~pin ~t () =
+  let tk k = ticks ~prescale (k * t) in
+  let loc' ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
+  let high_at_5 name = edge ~goto:name (always |> at ~clk:1 (tk 5)) (nop |> set pin true) in
+  let start_frame = nop |> set pin false |> reset 1 |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in
+  let node prefix =
+    let name = "n" ^ prefix in
+    let child b = if String.length prefix = 3 then Printf.sprintf "v%d" (Int.of_string ("0b" ^ prefix ^ b)) else "n" ^ prefix ^ b in
+    loc'
+      name
+      [ edge ~goto:(child "1") (always |> flag Flag.tx_bit) (nop |> tx Tx_op.shift |> cnt Cnt_op.dec)
+      ; edge ~goto:(child "0") always (nop |> tx Tx_op.shift |> cnt Cnt_op.dec)
+      ]
+  in
+  let prefixes = List.concat_map [ 0; 1; 2; 3 ] ~f:(fun d ->
+    List.init (1 lsl d) ~f:(fun k -> String.init d ~f:(fun i -> if (k lsr (d - 1 - i)) land 1 = 1 then '1' else '0')))
+  in
+  let leaf v =
+    let name = Printf.sprintf "v%d" v in
+    loc'
+      name
+      [ high_at_5 name
+      ; edge ~goto:"bytex" (always |> at ~clk:1 (tk (12 + v)) |> flag Flag.cnt_zero) (nop |> set pin false |> reset 1)
+      ; edge ~goto:"n" (always |> at ~clk:1 (tk (12 + v))) (nop |> set pin false |> reset 1)
+      ]
+  in
+  { name = "sent_tx"
+  ; locs =
+      [ loc' "idle" ~entry:(nop |> set pin true) ~accepting:true [ edge ~goto:"sync" (always |> not_flag Flag.tx_empty) start_frame ]
+      ; loc' "sync" [ high_at_5 "sync"; edge ~goto:"n" (always |> at ~clk:1 (tk 56)) (nop |> set pin false |> reset 1) ]
+      ]
+      @ List.map prefixes ~f:node
+      @ List.init 16 ~f:leaf
+      @ [ loc'
+            "bytex"
+            [ edge ~goto:"n" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8)
+            ; edge ~goto:"pause" always nop
+            ]
+        ; loc'
+            "pause"
+            ~accepting:true
+            [ high_at_5 "pause"
+            ; edge ~goto:"sync" (always |> at ~clk:1 (tk pause) |> not_flag Flag.tx_empty) start_frame
+            ; edge ~goto:"wait" (always |> at ~clk:1 (tk pause)) nop
+            ]
+        ; loc' "wait" ~accepting:true [ edge ~goto:"sync" (always |> not_flag Flag.tx_empty) start_frame ]
+        ]
+  }
+;;
+
+(** SENT monitor (Check): checks the timing of a sensor's frames against a tick of [t]
+    clock ticks, [tol] clock ticks of tolerance on each period: a sync pulse of 56 ticks,
+    [nibbles] nibble pulses of 12 to 27 ticks, then either the next sync pulse or a pause
+    pulse (12 to 768 ticks) and a sync; every pulse low for at least 4 ticks. A period or
+    low phase outside its window is UNEXPECTED (an early edge) or TIMEOUT (a late one).
+    The nibble values are not decoded: the engine cannot turn a period into a value
+    (ENGINE.md, Protocol limits). It locks on the first pulse of sync length without
+    checking what comes before (also after a violation); from then on every pulse is
+    checked. Policy recover: set the recover location to 0. *)
+let sent_monitor ?(prescale = Prescale.div1) ?(nibbles = 8) ~pin ~t ~tol () =
+  let tk k = ticks ~prescale (k * t) in
+  let w name edges = loc name ~prescale ~watch:(bit pin) ~policy:Policy.recover edges in
+  let low name ~max next = w name [ edge ~goto:next (always |> rises pin |> window (tk 4) (tk max)) nop ] in
+  let per lo hi g = g |> falls pin |> window (ticks ~prescale ((lo * t) - tol)) (ticks ~prescale ((hi * t) + tol)) in
+  let k_lo k = Printf.sprintf "k%d_lo" k
+  and k_hi k = Printf.sprintf "k%d_hi" k in
+  { name = "sent_monitor"
+  ; locs =
+      [ (* hunt (start and recovery): lock on the first pulse in the sync window, quietly *)
+        loc "hunt" ~prescale ~accepting:true ~policy:Policy.recover [ edge ~goto:"h_lo" (always |> falls pin) (nop |> reset 0) ]
+      ; loc "h_lo" ~prescale ~policy:Policy.recover [ edge ~goto:"h_hi" (always |> rises pin) nop ]
+      ; loc
+          "h_hi"
+          ~prescale
+          ~policy:Policy.recover
+          [ edge ~goto:(k_lo 0) (always |> per 56 56) (nop |> reset 0); edge ~goto:"h_lo" (always |> falls pin) (nop |> reset 0) ]
+      ; low "s_lo" ~max:56 "s_hi"
+      ; w "s_hi" [ edge ~goto:(k_lo 0) (always |> per 56 56) (nop |> reset 0) ]
+      ]
+      @ List.concat_map (List.init nibbles ~f:Fn.id) ~f:(fun k ->
+        [ low (k_lo k) ~max:27 (k_hi k)
+        ; w (k_hi k) [ edge ~goto:(if k + 1 < nibbles then k_lo (k + 1) else "x_lo") (always |> per 12 27) (nop |> reset 0) ]
+        ])
+      @ [ low "x_lo" ~max:768 "x_hi"
+        ; (* the pulse after the last nibble: a sync (a new frame) or a pause *)
+          w
+            "x_hi"
+            [ edge ~goto:(k_lo 0) (always |> per 56 56) (nop |> reset 0)
+            ; edge ~goto:"s_lo" (always |> per 12 768) (nop |> reset 0)
+            ]
+        ]
+  }
+;;
+
+(* ---- HDLC (ISO/IEC 13239): flags 0x7E, zero insertion after five ones, CRC-16 FCS ---- *)
+
+(** HDLC lane settings (host CSRs) for a synchronous line clocked on [clk]: NRZ, LSB
+    first, a 0 inserted after five ones, CRC-16 x^16 + x^12 + x^5 + 1 from all ones,
+    sent inverted (the FCS). TX changes data on clock falls, RX samples on rises. RX
+    uses the CRC residual 0x1D0F (the X.25 good-frame residue 0xF0B8, bit-reversed:
+    the lane's register runs in wire order) [Measured: test_hdlc.ml against a
+    byte-wise X.25 CRC]. [frame_bits] is the TX frame's data bits (8 per byte, address
+    to information); RX takes up to 65535. *)
+let hdlc_lane_cfg ~dir ~clk ~data ~frame_bits : int Layout.Lane_cfg.t =
+  { dir
+  ; div_int = 4
+  ; div_frac = 0
+  ; clk_pin_en = 1
+  ; clk_pin = clk
+  ; clk_edge = (if dir = 0 then 1 else 0)
+  ; code = Layout.Code.nrz
+  ; stuff = 2
+  ; stuff_len = 5
+  ; poly = 0x1021 lsl 16
+  ; init = 0xFFFF lsl 16
+  ; crc_width = (if dir = 0 then 16 else 0)
+  ; crc_inv = 1
+  ; sync = (if dir = 0 then 0 else 0x1D0F)
+  ; sync_mask = (if dir = 0 then 0 else 0xFFFF)
+  ; data_pin = data
+  ; lsb_first = 1
+  ; readback = 0
+  ; frame_bits
+  ; skip = 0
+  ; len_en = 0
+  ; len_pos = 0
+  ; len_max = 0
+  ; crc_resid = dir
+  }
+;;
+
+let hdlc_flag_bits = [ 0; 1; 1; 1; 1; 1; 1; 0 ] (* 0x7E, LSB first *)
+
+(** HDLC transmitter on lane 0 (Drive), clocked by the line clock [clk] (from the DCE):
+    the pin [txd] must be "lane 0 AND engine" (pin source). On a clock fall with the TX
+    FIFO not empty the engine sends the opening flag; on the flag's last bit it starts
+    the lane (GO, then CRC), and from the next fall the lane sends the frame's bytes with
+    zero insertion and the FCS; when the lane is done the engine sends the closing flag
+    and the line idles at 1. The host sets the lane's [frame_bits] before each frame.
+    The closing flag's first bit comes two cycles after the fall (the lane's done flag is
+    registered); the line is sampled at the rise, half a bit later. *)
+let hdlc_tx ?lane:(l = 0) ~clk ~txd () =
+  let bitloc name k next ~final =
+    loc name [ edge ~goto:next (always |> falls clk) (final (nop |> set txd (List.nth_exn hdlc_flag_bits k = 1))) ]
+  in
+  let flag_locs p ~last_goto ~last_a =
+    List.init 7 ~f:(fun i ->
+      let k = i + 1 in
+      let name = Printf.sprintf "%s%d" p k in
+      if k < 7 then bitloc name k (Printf.sprintf "%s%d" p (k + 1)) ~final:Fn.id else bitloc name k last_goto ~final:last_a)
+  in
+  { name = "hdlc_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set txd true)
+          ~accepting:true
+          [ edge ~goto:"f1" (always |> falls clk |> not_flag Flag.tx_empty) (nop |> set txd false) ]
+      ]
+      @ flag_locs "f" ~last_goto:"arm" ~last_a:(fun a -> a |> lane (Lane_cmd.go l))
+      @ [ loc "arm" [ edge ~goto:"frame" always (nop |> lane (Lane_cmd.crc l)) ]
+        ; loc "frame" [ edge ~goto:"run" (always |> falls clk) (nop |> set txd true) ]
+        ; (* the lane goes done at the fall after its last CRC bit, seen a cycle later; a
+             fall is not kept for the next cycle, so the closing flag starts on the done
+             flag alone, one cycle after that fall (the line is sampled at the rise) *)
+          loc "run" [ edge ~goto:"c1" (always |> flag (Flag.lane_done l)) (nop |> set txd false) ]
+        ]
+      @ flag_locs "c" ~last_goto:"cend" ~last_a:Fn.id
+      @ [ loc "cend" [ edge ~goto:"idle" (always |> falls clk) (nop |> set txd true) ] ]
+  }
+;;
+
+(** HDLC receiver and monitor on lane 0 (RX, Drive or Check), clocked by [clk]: the engine
+    finds an opening flag on clock rises and starts the lane at its last bit; the lane
+    removes inserted zeros and pushes the frame's bytes (address to FCS) to the RX FIFO.
+    Six ones stop the lane (a stuffing error); the next bit decides: a 0 completes a
+    closing flag, a 1 is an abort (discarded quietly, back to the hunt). After a closing
+    flag a frame of at least 8 bits is "good" if the FCS residual holds, else "bad" (a
+    TIMEOUT); both raise the IRQ on entry, as does "abort", so the host can take the
+    frame from the RX FIFO. The closing flag's last 0 starts the lane for the next frame
+    (flags may be shared), and flags repeated between frames are taken in stride.
+    Policy recover: set the recover location to "run0" (index 8), so the frame after a
+    bad one is still received. *)
+let hdlc_rx ?lane:(l = 0) ~clk ~rxd () =
+  let rise ?(g = Fn.id) goto a = edge ~goto (always |> rises clk |> g) a in
+  let ones k = Printf.sprintf "o%d" k in
+  let go = nop |> lane (Lane_cmd.go l) |> cnt Cnt_op.load7 in
+  let r ?irq ?inv name edges = loc ?irq ?inv name ~policy:Policy.recover edges in
+  { name = "hdlc_rx"
+  ; locs =
+      [ r "hunt" [ rise ~g:(pin_lo rxd) "z" nop; rise ~g:(pin_hi rxd) "hunt" nop ]
+      ; r "z" [ rise ~g:(pin_lo rxd) "z" nop; rise ~g:(pin_hi rxd) (ones 1) nop ]
+      ]
+      @ List.init 5 ~f:(fun i ->
+        let k = i + 1 in
+        r (ones k) [ rise ~g:(pin_hi rxd) (ones (k + 1)) nop; rise ~g:(pin_lo rxd) "z" nop ])
+      @ [ (* six ones: a 0 completes the flag (start the lane), a 1 is an abort or idle *)
+          r (ones 6) [ rise ~g:(pin_lo rxd) "run0" go; rise ~g:(pin_hi rxd) "hunt" nop ]
+        ; (* the first 8 bits: six ones here (the lane stops) are a repeated flag *)
+          r
+            "run0"
+            [ edge ~goto:(ones 6) (always |> flag (Flag.lane_error l)) nop
+            ; rise ~g:(flag Flag.cnt_zero) "run1" nop
+            ; rise "run0" (nop |> cnt Cnt_op.dec)
+            ]
+        ; r "run1" [ edge ~goto:"end" (always |> flag (Flag.lane_error l)) nop ]
+        ; r
+            "end"
+            [ rise ~g:(fun g -> g |> pin_lo rxd |> flag (Flag.lane_crc_ok l)) "good" go
+            ; rise ~g:(pin_lo rxd) "bad" (go |> reset 0)
+            ; rise ~g:(pin_hi rxd) "abort" nop
+            ]
+        ; r "good" ~irq:true [ edge ~goto:"run0" always nop ]
+        ; (* no edge: a TIMEOUT at the first EVAL cycle, then the recovery into run0 *)
+          r "bad" ~irq:true ~inv:(0, 5) []
+        ; r "abort" ~irq:true [ edge ~goto:"hunt" always nop ]
+        ]
+  }
+;;
