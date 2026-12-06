@@ -41,6 +41,10 @@ TARGETS = {
     "spec_locs write keeps a waiting lane byte": "P8 (nothing written inside the spec region while running)",
     "lane write register overwritten while full": "P15 (each accepted lane byte is written once)",
     "flag 6: parity of rx_sr[6:0] only": "P16 (flag 6 is the parity of rx_sr)",
+    "R1: tick ages count every cycle (the old cycle age)": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
+    "R1: a new change's tick age starts at 1 whatever the tick": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
+    "R1b: a reset by a change-waiting edge gives 0": "P18 (a reset by the winning edge gives its tick age)",
+    "R1b: the reset takes edge 0's age, not the winner's": "P18 (a reset by the winning edge gives its tick age)",
 }
 # bit-lane mutants (src/lane.ml) -> property
 LANE_TARGETS = {

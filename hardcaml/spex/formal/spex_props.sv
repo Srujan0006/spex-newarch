@@ -53,6 +53,8 @@ module spex_props (
     wire f_lane0_out, f_lane1_out;  // lane outputs at the pin stage: free inputs in L4 (prove.sh)
     wire [7:0] f_pout, f_poe;
     wire f_rx_push, f_eng_push;  // RX FIFO push; engine rx_op push (P12)
+    wire [2:0] f_tage0, f_tage1, f_tage2, f_tage3, f_tage4, f_tage5, f_tage6, f_tage7;  // tick ages (P17, P18)
+    wire [15:0] f_clk0; wire f_tick, f_act_en, f_entry_now; wire [7:0] f_changed; wire [2:0] f_a_rst;
     wire f_flag6; wire [7:0] f_rx_sr;  // data flag 6 at the guards' flag mux input; rx_sr (P16)
     wire f_recover_jump = f_in_eval && fires == 4'd0 && f_viol_now && f_policy == 2'd2;
 
@@ -236,6 +238,39 @@ module spex_props (
         else if (f_rx_push && !f_eng_push && p12_d != 3'd7) p12_d <= p12_d + 3'd1;
         else if (!f_rx_push && f_eng_push && p12_d != 3'd0) p12_d <= p12_d - 3'd1;
     always @(posedge clock) if (!init && $past(host_rx_to_tx) && host_rx_to_tx) assert (p12_d <= 3'd1);
+`endif
+    // P17 (R1, 2026-12-06): a latched pin change's tick age is the clock-0 increments since
+    // it was seen: clock 0 minus the tick age is clock 0 when the change was seen (a ghost
+    // snapshot), while the change is latched, clock 0 was not reset and is not saturated.
+    // P18 (R1b): a clock-0 reset by the winning edge (not an entry action) leaves clock 0
+    // at the largest tick age among the latched changes on that edge's change pins.
+    wire [2:0] tage [0:7];
+    assign tage[0] = f_tage0; assign tage[1] = f_tage1; assign tage[2] = f_tage2; assign tage[3] = f_tage3;
+    assign tage[4] = f_tage4; assign tage[5] = f_tage5; assign tage[6] = f_tage6; assign tage[7] = f_tage7;
+`ifdef P17
+    genvar gp;
+    generate for (gp = 0; gp < 8; gp = gp + 1) begin : p17
+        reg [15:0] snap; reg ok;
+        always @(posedge clock)
+            if (clear || (f_act_en && f_a_rst[0]) || f_clk0 == 16'hFFFF || f_in_eval) ok <= 1'b0;
+            else if (f_in_fetch && f_chg_now[gp] && !f_changed[gp]) begin snap <= f_clk0; ok <= 1'b1; end
+        always @* if (!init && ok && f_changed[gp] && f_clk0 != 16'hFFFF && (f_in_fetch || f_in_eval))
+            assert (f_clk0 - {13'd0, tage[gp]} == snap);
+    end endgenerate
+`endif
+`ifdef P18
+    wire [7:0] wmask = f_winner == 2'd0 ? f_chgmask0 : f_winner == 2'd1 ? f_chgmask1 : f_winner == 2'd2 ? f_chgmask2 : f_chgmask3;
+    reg [2:0] wage; integer q;
+    always @* begin
+        wage = 3'd0;
+        for (q = 0; q < 8; q = q + 1) if (wmask[q] && f_changed[q] && tage[q] > wage) wage = tage[q];
+    end
+    reg p18_was; reg [2:0] p18_age;
+    always @(posedge clock) begin
+        p18_was <= !clear && f_in_eval && f_act_en && !f_entry_now && f_a_rst[0];
+        p18_age <= wage;
+    end
+    always @* if (!init && p18_was) assert (f_clk0 == {13'd0, p18_age});
 `endif
     // P16: data flag 6 is the parity of rx_sr (2026-12-05; it was lfsr[0]).
 `ifdef P16

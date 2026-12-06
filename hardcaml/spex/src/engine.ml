@@ -351,8 +351,29 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let changed_all = changed.value |: chg_now in
   let is_stress = role.value ==:. Role.stress in
+  (* prescaler: a free-running 9-bit counter, 0 at start; with /N the clocks count in
+     cycles where its low log2 N bits are all 1 *)
+  let pre = rv 9 in
+  let tick =
+    mux
+      hdr.prescale
+      [ vdd
+      ; select pre.value 2 0 ==:. 7
+      ; select pre.value 5 0 ==:. 63
+      ; pre.value ==:. 511
+      ]
+  in
   (* each pin keeps the age of its latched change (cycles since it was seen) *)
   let ages = List.init 8 ~f:(fun _ -> rv 3) in
+  (* and its tick age: the clock increments since then (R1, 2026-12-06; = age at /1) *)
+  let tages = List.init 8 ~f:(fun _ -> rv 3) in
+  let tage_fetch =
+    List.mapi tages ~f:(fun p a ->
+      mux2
+        (chg_now.:(p) &: ~:(changed.value.:(p)))
+        (uresize tick 3)
+        (mux2 (changed.value.:(p) &: (a.value <>:. 7) &: tick) (a.value +:. 1) a.value))
+  in
   let max3 l =
     tree l ~arity:2 ~f:(function
       | [ a ] -> a
@@ -379,21 +400,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       let lo = header_bits + (edge_bits * k) in
       Edge.Of_signal.unpack (select record_next (lo + edge_bits - 1) lo))
   in
-  (* in FETCH a latched change ages by one and a new one starts at 1; EVAL clears them *)
-  let aged_next =
-    List.mapi ages ~f:(fun p a ->
-      let age_next =
-        mux2
-          (chg_now.:(p) &: ~:(changed.value.:(p)))
-          (of_int ~width:3 1)
-          (mux2 (a.value ==:. 7) a.value (a.value +:. 1))
-      in
-      mux2 (in_fetch &: changed_all.:(p)) age_next (zero 3))
-  in
+  (* in FETCH a latched change ages, a new one starts; EVAL clears them *)
+  let taged_next = List.mapi tage_fetch ~f:(fun p a -> mux2 (in_fetch &: changed_all.:(p)) a (zero 3)) in
   let adj =
     List.map edges_next ~f:(fun (e : Signal.t Edge.t) ->
       let age_next =
-        List.mapi aged_next ~f:(fun p a -> mux2 e.chg_mask.:(p) a (zero 3)) |> max3
+        List.mapi taged_next ~f:(fun p a -> mux2 e.chg_mask.:(p) a (zero 3)) |> max3
       in
       let a17 = uresize age_next (clock_bits + 1) in
       ( reg spec age_next
@@ -738,23 +750,24 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let err_now = err_cause <>:. 0 in
   (* ---- sequential logic ---- *)
-  (* prescaler: a free-running 9-bit counter, 0 at start; with /N the clocks count in
-     cycles where its low log2 N bits are all 1 *)
-  let pre = rv 9 in
-  let tick =
-    mux
-      hdr.prescale
-      [ vdd
-      ; select pre.value 2 0 ==:. 7
-      ; select pre.value 5 0 ==:. 63
-      ; pre.value ==:. 511
-      ]
+  (* R1b (2026-12-06): a clock the winning edge resets reads that edge's tick age (0
+     for an edge without a change, and for an entry action) *)
+  let rst_val =
+    mux2 entry_now (zero 3) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))
   in
+  (* names for formal P17 / P18 (formal/spex_props.sv) *)
+  List.iteri tages ~f:(fun p a -> ignore (a.value -- Printf.sprintf "f_tage%d" p : Signal.t));
+  ignore ((List.hd_exn clocks).value -- "f_clk0" : Signal.t);
+  ignore (tick -- "f_tick" : Signal.t);
+  ignore (changed.value -- "f_changed" : Signal.t);
+  ignore (act_en -- "f_act_en" : Signal.t);
+  ignore (a_rst -- "f_a_rst" : Signal.t);
+  ignore (entry_now -- "f_entry_now" : Signal.t);
   let incr_clocks =
     List.mapi clocks ~f:(fun k c ->
       if_
         (act_en &: a_rst.:(k))
-        [ c <--. 0 ]
+        [ c <-- uresize rst_val clock_bits ]
         [ when_ (tick &: (c.value <>:. 0xFFFF)) [ c <-- c.value +:. 1 ] ])
   in
   compile
@@ -808,6 +821,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                      (chg_now.:(p) &: ~:(changed.value.:(p)))
                      [ a <--. 1 ]
                      [ when_ (changed.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))
+            ; proc (List.map2_exn tages tage_fetch ~f:(fun a n -> a <-- n))
             ; proc
                 (List.mapi rec_b ~f:(fun k b ->
                    when_ (beat.value ==:. k + 1) [ b <-- i.ram.rec_rdata ]))
@@ -817,6 +831,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           , [ changed <--. 0
             ; multi <--. 0
             ; proc (List.map ages ~f:(fun a -> a <--. 0))
+            ; proc (List.map tages ~f:(fun a -> a <--. 0))
             ; if_
                 any_fire
                 [ when_

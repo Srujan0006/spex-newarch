@@ -177,6 +177,9 @@ type t =
   ; mutable multi : int (* pins that changed again before EVAL (AMBIGUOUS) *)
   ; ages2 : int array (* age of each pin's second change *)
   ; ages : int array
+  ; tages : int array
+      (* prescaler ticks since each pin's latched change (R1, 2026-12-06): the clock
+         increments since the change was seen; equals [ages] at /1 *)
   ; clocks : int array
   ; mutable pout : int
   ; mutable poe : int
@@ -266,6 +269,7 @@ let create () =
     ; multi = 0
     ; ages2 = Array.create ~len:8 0
     ; ages = Array.create ~len:8 0
+    ; tages = Array.create ~len:8 0
     ; clocks = Array.create ~len:3 0
     ; pout = 0
     ; poe = 0
@@ -477,18 +481,15 @@ let step t (i : inputs) =
   in
   let stress = t.role = Role.stress in
   (* ENGINE.md: a pin change is judged against the clocks as they were when it was
-     seen. The earliest latched change on the edge's change pins sets the age. *)
+     seen. The earliest latched change on the edge's change pins sets the age, counted
+     in prescaler ticks (the clocks' increments since the change; R1, 2026-12-06) *)
+  let tick_age (e : int Edge.t) =
+    List.init 8 ~f:(fun p -> if bit t.changed p && bit e.chg_mask p then t.tages.(p) else 0)
+    |> List.fold ~init:0 ~f:max
+  in
   let clock_seen (e : int Edge.t) =
     let c = clock_sel t e.clk in
-    if c = 0xFFFF
-    then c
-    else (
-      let age =
-        List.init 8 ~f:(fun p ->
-          if bit t.changed p && bit e.chg_mask p then t.ages.(p) else 0)
-        |> List.fold ~init:0 ~f:max
-      in
-      max 0 (c - age))
+    if c = 0xFFFF then c else max 0 (c - tick_age e)
   in
   let multi_eff = t.multi lor (t.changed land chg_now) in
   let relevant =
@@ -608,9 +609,13 @@ let step t (i : inputs) =
     | 2 -> t.pre land 63 = 63
     | _ -> t.pre = 511
   in
+  (* R1b (2026-12-06): a clock that an edge resets reads that edge's tick age, so it
+     counts from the change the edge waited on (0 for an edge without a change, and for
+     an entry action) *)
+  let rst_val = if any_fire then tick_age we else 0 in
   let n_clocks =
     Array.mapi t.clocks ~f:(fun k c ->
-      if act_en && bit a_rst k then 0 else if c = 0xFFFF || not tick then c else c + 1)
+      if act_en && bit a_rst k then rst_val else if c = 0xFFFF || not tick then c else c + 1)
   in
   (* ENGINE.md, Host access rules: a refused access sets host_err, first cause kept *)
   let running = not (in_idle t) in
@@ -950,6 +955,13 @@ let step t (i : inputs) =
        else if bit t.changed p && t.ages.(p) < 7
        then t.ages.(p) <- t.ages.(p) + 1
      done;
+     (* tick ages: a new change starts at this cycle's tick, a latched one adds it *)
+     for p = 0 to 7 do
+       if bit chg_now p && not (bit t.changed p)
+       then t.tages.(p) <- (if tick then 1 else 0)
+       else if bit t.changed p && t.tages.(p) < 7 && tick
+       then t.tages.(p) <- t.tages.(p) + 1
+     done;
      for p = 0 to 7 do
        if bit chg_now p && bit t.changed p && not (bit t.multi p)
        then t.ages2.(p) <- 1
@@ -964,6 +976,7 @@ let step t (i : inputs) =
      t.changed <- 0;
      t.multi <- 0;
      Array.fill t.ages ~pos:0 ~len:8 0;
+     Array.fill t.tages ~pos:0 ~len:8 0;
      if any_fire
      then (
        if we.target <> t.cur_loc
