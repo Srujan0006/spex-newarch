@@ -121,6 +121,9 @@ MUTANTS += [
     ("R2: the partial push stages rx_sr, not the aligned byte",
      "let eng_d = reg spec (mux2 partial aligned rx_sr.value) in", "let eng_d = reg spec (mux2 (partial &: gnd) aligned rx_sr.value) in"),
     # frame-end mark (R3, 2026-12-06; test_tx_mark.ml, test_spi_host.ml, formal P20)
+    ("R3: a bit-reversed load does not take the mark",
+     "(act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))\n        [ tx_last",
+     "(act_en &: (a_tx_op ==:. Tx_op.load))\n        [ tx_last"),
     ("R3: an empty-FIFO load keeps the old mark", "[ tx_last <-- (~:tx_empty &: tx_head_mark) ]", "[ tx_last <-- tx_head_mark ]"),
     ("R3: the mark is not stored (FIFO bit 8 from tx_data)", "(concat_msb [ h.tx_mark; h.tx_data ])", "(concat_msb [ h.tx_data.:(0); h.tx_data ])"),
     ("R3: flag 0 inverted reads never (the old meaning)", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value))", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value &: gnd))"),
