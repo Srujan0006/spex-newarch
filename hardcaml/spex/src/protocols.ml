@@ -1707,3 +1707,340 @@ let uart_rx_parity ~odd ~pin ~n =
       ]
   }
 ;;
+
+(* ---- DMX512 (ANSI E1.11): a break, a mark after break, then 8N2 slots at 250 kbit/s ---- *)
+
+(** DMX512 transmitter: when the TX FIFO has a byte, a break ([brk] cycles low), a mark
+    after break ([mab] cycles high), then one 8N2 slot per TX FIFO byte (start, 8 data
+    bits LSB first, 2 stop bits; [n] cycles per bit), the first byte being the start
+    code. Between slots the line may stay marking (MTBS, allowed by E1.11): when the TX
+    FIFO is empty at the end of a slot, the spec waits up to [mtbs] cycles for the next
+    byte; after that the frame ends, and the next byte starts a new frame with a break.
+    The host ends a frame by pausing its pushes. *)
+let dmx_tx ~pin ~n ~brk ~mab ~mtbs =
+  let start_slot = nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0 in
+  { name = "dmx_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set pin true)
+          ~accepting:true
+          [ edge ~goto:"brk" (always |> not_flag Flag.tx_empty) (nop |> set pin false |> reset 0) ]
+      ; loc "brk" [ edge ~goto:"mab" (always |> at (brk - 1)) (nop |> set pin true |> reset 0) ]
+      ; loc "mab" [ edge ~goto:"data" (always |> at (mab - 1)) start_slot ]
+      ; loc
+          "data"
+          [ edge ~goto:"stop" (always |> at (n - 1) |> flag Flag.cnt_zero) (nop |> set pin true |> reset 0)
+          ; edge
+              ~goto:"data"
+              (always |> at (n - 1))
+              (nop |> send_bit pin |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc
+          "stop"
+          [ edge ~goto:"data" (always |> at ((2 * n) - 1) |> not_flag Flag.tx_empty) start_slot
+          ; edge ~goto:"mtbs" (always |> at ((2 * n) - 1)) (nop |> reset 0)
+          ]
+      ; loc
+          "mtbs"
+          ~accepting:true
+          [ edge ~goto:"data" (always |> not_flag Flag.tx_empty) start_slot
+          ; edge ~goto:"idle" (always |> at mtbs) nop
+          ]
+      ]
+  }
+;;
+
+(** DMX512 receiver and line monitor (Drive or Check). Slots are sampled at their bit
+    centres; a slot whose first stop bit is low is a break in progress, timed on clock 1
+    from the start bit's fall: the line must rise no earlier than [brk_min] cycles after
+    the fall (an earlier rise, a framing error or a short break, is UNEXPECTED), and the
+    mark after break must last [mab_min] cycles (an earlier fall is UNEXPECTED). A low
+    second stop bit is a TIMEOUT in "stop2". Each good slot, the start code first, is
+    pushed to the RX FIFO. "mab" raises the IRQ on entry: the previous frame's slots are
+    then all in the RX FIFO and the next frame's first slot is at least 11 bit times
+    away. Start on an idle line or in a break. Policy recover: set the recover location
+    to 0. *)
+let dmx_rx ~pin ~n ~brk_min ~mab_min =
+  let half = (n / 2) - 1 in
+  let fall_start = nop |> reset 0 |> reset 1 in
+  { name = "dmx_rx"
+  ; locs =
+      [ loc "gap" ~accepting:true ~policy:Policy.recover [ edge ~goto:"start" (always |> falls pin) fall_start ]
+      ; loc
+          "start"
+          ~inv:(0, half)
+          ~watch:(bit pin)
+          ~policy:Policy.recover
+          [ edge ~goto:"data" (always |> pin_lo pin |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ; loc
+          "data"
+          ~inv:(0, n - 1)
+          ~policy:Policy.recover
+          [ edge ~goto:"stop2" (always |> at (n - 1) |> flag Flag.cnt_zero |> pin_hi pin) (nop |> reset 0)
+          ; edge ~goto:"brk" (always |> at (n - 1) |> flag Flag.cnt_zero) nop
+          ; edge
+              ~goto:"data"
+              (always |> at (n - 1))
+              (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc
+          "stop2"
+          ~inv:(0, n - 1)
+          ~policy:Policy.recover
+          [ edge ~goto:"gap" (always |> at (n - 1) |> pin_hi pin) (nop |> rx Rx_op.push) ]
+      ; loc
+          "brk"
+          ~watch:(bit pin)
+          ~policy:Policy.recover
+          [ edge ~goto:"mab" (always |> rises pin |> after ~clk:1 (brk_min - 1)) (nop |> reset 0) ]
+      ; loc
+          "mab"
+          ~watch:(bit pin)
+          ~policy:Policy.recover
+          ~irq:true
+          [ edge ~goto:"start" (always |> falls pin |> after (mab_min - 1)) fall_start ]
+      ]
+  }
+;;
+
+(** The window value for an interval of [k] ticks after a clock reset. At /1 the clock
+    reads v in the (v + 1)th cycle after its reset; at /N it reads v after v ticks, v * N
+    cycles when the reset came on a tick-aligned cycle (any edge that fired on a window
+    did) and up to N - 1 cycles fewer after a reset at a pin change (ENGINE.md,
+    Prescaler) [Measured: test_nec.ml]. *)
+let ticks ~prescale k = if prescale = Prescale.div1 then k - 1 else k
+
+(* ---- NEC infrared remote control: pulse-distance code, all times multiples of 562.5 us ---- *)
+
+(** NEC IR transmitter. [u] = clock ticks per 562.5 us (the [prescale] of every location
+    applies). A frame: a 16u mark, an 8u space, 32 bits LSB first from four TX FIFO
+    bytes (address, inverted address, command, inverted command, or 16-bit extended
+    address and command: the host chooses), each a 1u mark then a 1u (0) or 3u (1)
+    space, then a 1u stop mark and [gap]u of space before the next frame. Without
+    [carrier] the pin is the demodulated receiver-module output (active low, idle high);
+    with [carrier] (ticks per half period) the pin drives an IR LED (active high), each
+    mark a 50 % duty square wave. Repeat codes are not sent. *)
+let nec_tx ?carrier ?(prescale = Prescale.div1) ?(gap = 72) ~pin ~u () =
+  let dclk = if Option.is_some carrier then 1 else 0 in
+  let mark a =
+    match carrier with
+    | None -> a |> set pin false |> reset 0
+    | Some _ -> a |> set pin true |> reset 0 |> reset 1
+  in
+  let space a = (if Option.is_some carrier then set pin false a else set pin true a) |> reset dclk in
+  let at_ k g = g |> at ~clk:dclk (ticks ~prescale (k * u)) in
+  let loc' ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
+  let mark_loc name edges =
+    let toggles =
+      match carrier with
+      | None -> []
+      | Some h ->
+        [ edge ~goto:name (always |> at (ticks ~prescale h)) (nop |> set pin false)
+        ; edge ~goto:name (always |> at (ticks ~prescale (2 * h))) (nop |> set pin true |> reset 0)
+        ]
+    in
+    loc' name (edges @ toggles)
+  in
+  let bm k = Printf.sprintf "bm%d" k
+  and sp0 k = Printf.sprintf "sp0_%d" k
+  and sp1 k = Printf.sprintf "sp1_%d" k in
+  let next_bit k units =
+    if k < 3
+    then
+      [ edge ~goto:(bm (k + 1)) (always |> at_ units |> flag Flag.cnt_zero) (mark nop |> tx Tx_op.load |> cnt Cnt_op.load7)
+      ; edge ~goto:(bm k) (always |> at_ units) (mark nop |> tx Tx_op.shift |> cnt Cnt_op.dec)
+      ]
+    else
+      [ edge ~goto:"stop" (always |> at_ units |> flag Flag.cnt_zero) (mark nop)
+      ; edge ~goto:(bm k) (always |> at_ units) (mark nop |> tx Tx_op.shift |> cnt Cnt_op.dec)
+      ]
+  in
+  { name = "nec_tx"
+  ; locs =
+      [ loc'
+          "idle"
+          ~entry:(space nop)
+          ~accepting:true
+          [ edge ~goto:"lead" (always |> not_flag Flag.tx_empty) (mark nop |> tx Tx_op.load |> cnt Cnt_op.load7) ]
+      ; mark_loc "lead" [ edge ~goto:"lsp" (always |> at_ 16) (space nop) ]
+      ; loc' "lsp" [ edge ~goto:(bm 0) (always |> at_ 8) (mark nop) ]
+      ]
+      @ List.concat_map [ 0; 1; 2; 3 ] ~f:(fun k ->
+        [ mark_loc
+            (bm k)
+            [ edge ~goto:(sp1 k) (always |> at_ 1 |> flag Flag.tx_bit) (space nop)
+            ; edge ~goto:(sp0 k) (always |> at_ 1) (space nop)
+            ]
+        ; loc' (sp0 k) (next_bit k 1)
+        ; loc' (sp1 k) (next_bit k 3)
+        ])
+      @ [ mark_loc "stop" [ edge ~goto:"gap" (always |> at_ 1) (space nop) ]
+        ; loc' "gap" [ edge ~goto:"idle" (always |> at_ gap) nop ]
+        ]
+  }
+;;
+
+(** NEC IR receiver and monitor on the demodulated line (active low, idle high: a
+    receiver module's output), Drive or Check. [u] ticks per 562.5 us, [tol] ticks of
+    tolerance on every edge. Each mark and space must end within [tol] of its nominal
+    length (an edge outside is UNEXPECTED, a missing one TIMEOUT); a bit is 0 when its
+    space ends near 1u and 1 when the line is still high at 2u. Each of the four bytes
+    is pushed to the RX FIFO, LSB first as sent; the host checks the inverted bytes. A
+    repeat code (16u mark, 4u space, 1u mark) pushes nothing and raises the IRQ on entry
+    to "rpt". Policy recover: set the recover location to 0. *)
+let nec_rx ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
+  let near k g = g |> window (ticks ~prescale ((k * u) - tol)) (ticks ~prescale ((k * u) + tol)) in
+  let w ?irq ?inv name edges = loc ?irq ?inv name ~prescale ~watch:(bit pin) ~policy:Policy.recover edges in
+  let bm k = Printf.sprintf "bm%d" k
+  and bs k = Printf.sprintf "bs%d" k in
+  let next k = if k < 3 then bm (k + 1) else "stop" in
+  { name = "nec_rx"
+  ; locs =
+      [ (* a leader only after [idle]u of high line, so that after a violation the rest
+           of the frame is not taken for leaders: the clock restarts on entry (also by
+           recovery) and at each rise *)
+        loc
+          "idle"
+          ~prescale
+          ~entry:(nop |> reset 0)
+          ~accepting:true
+          ~policy:Policy.recover
+          [ edge ~goto:"lead" (always |> falls pin |> after (ticks ~prescale (idle * u))) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> rises pin) (nop |> reset 0)
+          ]
+      ; w "lead" [ edge ~goto:"lsp" (always |> rises pin |> near 16) (nop |> reset 0) ]
+      ; w
+          "lsp"
+          [ edge ~goto:(bm 0) (always |> falls pin |> near 8) (nop |> reset 0 |> cnt Cnt_op.load8)
+          ; edge ~goto:"rpt" (always |> falls pin |> near 4) (nop |> reset 0)
+          ]
+      ; w "rpt" ~irq:true [ edge ~goto:"idle" (always |> rises pin |> near 1) nop ]
+      ]
+      @ List.concat_map [ 0; 1; 2; 3 ] ~f:(fun k ->
+        [ (* entered at a mark's fall; a full byte moves on at once to the next byte's
+             mark location (the clock keeps running from the fall) *)
+          w
+            (bm k)
+            [ edge ~goto:(next k) (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+            ; edge ~goto:(bs k) (always |> rises pin |> near 1) (nop |> reset 0 |> reset 1)
+            ]
+        ; (* the 2u sample is a self-loop, not a move to another location: a fall that
+             came during a FETCH would be judged by its age in cycles against a clock
+             counting ticks. It is timed on clock 1 and resets it: at /N a window value
+             lasts N cycles, and a self-loop would fire in each (ENGINE.md, Prescaler) *)
+          w
+            (bs k)
+            ~inv:(0, ticks ~prescale ((3 * u) + tol))
+            [ edge ~goto:(bm k) (always |> falls pin |> near 1) (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+            ; edge
+                ~goto:(bs k)
+                (always |> at ~clk:1 (ticks ~prescale (2 * u)) |> pin_hi pin)
+                (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 1)
+            ; edge ~goto:(bm k) (always |> falls pin |> near 3) (nop |> reset 0)
+            ]
+        ])
+      @ [ w "stop" [ edge ~goto:"idle" (always |> rises pin |> near 1) nop ] ]
+  }
+;;
+
+(* ---- Wiegand (SIA AC-01): a 0 is a low pulse on D0, a 1 a low pulse on D1 ---- *)
+
+(** Wiegand reader (Drive): sends [bits] bits MSB first from the TX FIFO (the host packs
+    them left-aligned into ceil(bits/8) bytes), each a low pulse of [pw] cycles on [d0]
+    (a 0) or [d1] (a 1), pulses [pi] cycles apart (fall to fall), then holds both lines
+    high for [frame_gap] cycles. The first pulse comes [pi] cycles after the first byte
+    arrives. Both lines open-drain with pull-ups. The parity bits are the host's. *)
+let wiegand_tx ?(prescale = Prescale.div1) ~d0 ~d1 ~bits ~pw ~pi ~frame_gap () =
+  let full = bits / 8
+  and rem = bits % 8 in
+  let loc' ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
+  let release a = a |> set d0 true |> set d1 true in
+  (* a gap location: at [pi] from the last fall, a pulse on the line tx_bit selects *)
+  let pulse_from name =
+    [ edge ~goto:name (always |> at (ticks ~prescale pi) |> flag Flag.tx_bit) (nop |> set d1 false |> reset 0)
+    ; edge ~goto:name (always |> at (ticks ~prescale pi)) (nop |> set d0 false |> reset 0)
+    ]
+  in
+  let g k = Printf.sprintf "g%d" k
+  and p k = Printf.sprintf "p%d" k
+  and rg j = Printf.sprintf "rg%d" j
+  and rp j = Printf.sprintf "rp%d" j in
+  let after_byte k =
+    (* where the last bit of full byte k goes *)
+    if k + 1 < full then g (k + 1) else if rem > 0 then rg 0 else "end"
+  in
+  let byte_locs k =
+    [ loc' (g k) (pulse_from (p k))
+    ; loc'
+        (p k)
+        [ edge
+            ~goto:(after_byte k)
+            (always |> at (ticks ~prescale pw) |> flag Flag.cnt_zero)
+            (if String.equal (after_byte k) "end"
+             then release nop (* the last byte: no load, or it would take the next frame's *)
+             else release nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7)
+        ; edge ~goto:(g k) (always |> at (ticks ~prescale pw)) (release nop |> tx Tx_op.shift |> cnt Cnt_op.dec)
+        ]
+    ]
+  in
+  let rem_locs j =
+    [ loc' (rg j) (pulse_from (rp j))
+    ; loc'
+        (rp j)
+        [ edge ~goto:(if j + 1 < rem then rg (j + 1) else "end") (always |> at (ticks ~prescale pw)) (release nop |> tx Tx_op.shift) ]
+    ]
+  in
+  let first = if full > 0 then g 0 else rg 0 in
+  { name = "wiegand_tx"
+  ; locs =
+      [ loc'
+          "idle"
+          ~entry:(release nop)
+          ~accepting:true
+          [ edge ~goto:first (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7 |> reset 0) ]
+      ]
+      @ List.concat_map (List.init full ~f:Fn.id) ~f:byte_locs
+      @ List.concat_map (List.init rem ~f:Fn.id) ~f:rem_locs
+      @ [ loc' "end" [ edge ~goto:"idle" (always |> at (ticks ~prescale frame_gap)) nop ] ]
+  }
+;;
+
+(** Wiegand panel receiver and monitor (Drive or Check). Each pulse's fall shifts the
+    bit in MSB first (D0's level at the fall: 0 on a D0 pulse, 1 on a D1 pulse); every
+    8 bits a byte goes to the RX FIFO. A pulse must last [pw_min] to [pw_max] cycles and
+    falls must be at least [pi_min] cycles apart: an edge outside is UNEXPECTED, as is
+    the other line falling during a pulse; a pulse that does not end is a TIMEOUT.
+    [end_gap] cycles after the last fall the frame ends and [rx_sr] is pushed: for a
+    frame that is not a multiple of 8 bits this byte holds the last bits in its low
+    bits; for a multiple of 8 it repeats the last byte. The host knows the format and
+    checks the parity bits. Policy recover: set the recover location to 0. *)
+let wiegand_rx ?(prescale = Prescale.div1) ~d0 ~d1 ~pw_min ~pw_max ~pi_min ~end_gap () =
+  let both = bit d0 lor bit d1 in
+  let shift = nop |> rx ~pin:d0 Rx_op.shift_msb |> reset 0 in
+  let w name edges = loc name ~prescale ~watch:both ~policy:Policy.recover edges in
+  { name = "wiegand_rx"
+  ; locs =
+      [ loc
+          "idle"
+          ~prescale
+          ~accepting:true
+          ~policy:Policy.recover
+          [ edge ~goto:"pl" (always |> falls d0) (shift |> cnt Cnt_op.load7)
+          ; edge ~goto:"pl" (always |> falls d1) (shift |> cnt Cnt_op.load7)
+          ]
+      ; w
+          "pl"
+          [ edge ~goto:"gap" (always |> rises d0 |> window (ticks ~prescale pw_min) (ticks ~prescale pw_max)) nop
+          ; edge ~goto:"gap" (always |> rises d1 |> window (ticks ~prescale pw_min) (ticks ~prescale pw_max)) nop
+          ]
+      ; w
+          "gap"
+          [ edge ~goto:"gap" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+          ; edge ~goto:"pl" (always |> falls d0 |> after (ticks ~prescale pi_min)) (shift |> cnt Cnt_op.dec)
+          ; edge ~goto:"pl" (always |> falls d1 |> after (ticks ~prescale pi_min)) (shift |> cnt Cnt_op.dec)
+          ; edge ~goto:"idle" (always |> at (ticks ~prescale end_gap)) (nop |> rx Rx_op.push)
+          ]
+      ]
+  }
+;;

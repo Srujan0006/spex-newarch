@@ -34,7 +34,8 @@ The protocols tested so far: UART TX and RX (8N1, and 8E1/8O1 with the parity bi
 (clock stretching), 1-Wire, CAN 2.0A transmit and receive, a CAN to UART bridge, and USB low-speed transmit and
 receive (NRZI, stuffing, CRC-16), and 10BASE-T transmit and receive (Manchester with a phase-tracking receiver,
 802.3 frames with FCS, link pulses; tested with ARP and ping frames), JTAG host and monitor, SWD host (read, write, ACK and parity)
-and monitor, PS/2 device and host, LIN commander and monitor, and WS2812 LED data. A new protocol is a new spec loaded over SPI.
+and monitor, PS/2 device and host, LIN commander and monitor, WS2812 LED data, DMX512 transmit and receive,
+NEC infrared transmit (demodulated or on a 38 kHz carrier) and receive, and Wiegand reader and panel. A new protocol is a new spec loaded over SPI.
 
 10BASE-T link pulses are 100 ns at 40 MHz, the nominal width, set in single clock cycles by a timed edge. A
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
