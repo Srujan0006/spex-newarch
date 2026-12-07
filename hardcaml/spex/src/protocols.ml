@@ -4082,3 +4082,83 @@ let mw_monitor ~cs ~sk ~di ~do_ =
         ]
   }
 ;;
+
+(* ---- N64 / GameCube Joybus: one open-drain line, 4 us bit cells ---- *)
+
+(* the receive half shared by the console and the monitor: after a fall ("r_lo", clock 0 from
+   it), a rise within [u/2, 3u/2] is a 1 (the pin is high when the rise is taken: shifted), a
+   rise within [3u/2, 5u/2) a controller's stop bit (2u low), and the line still low at 5u/2
+   a 0 (shifted while low), its rise then within [5u/2, 7u/2]; the next fall comes 4u after
+   the last, within [tol]. [u] = cycles per microsecond. *)
+let joybus_rx_locs ~pin ~u ~tol ~stop ~gap =
+  let w ?inv name edges = loc ?inv name ~watch:(bit pin) ~policy:Policy.recover edges in
+  let shift = nop |> rx ~pin Rx_op.shift_msb |> cnt Cnt_op.dec in
+  [ w "r_lo" ~inv:(0, (7 * u / 2) + tol)
+      [ edge ~goto:"r_hi" (always |> rises pin |> window ((u / 2) - 1) ((3 * u / 2) - 1)) shift
+      ; edge ~goto:stop (always |> rises pin |> window ((3 * u / 2) - 1) ((5 * u / 2) - 2)) nop
+      ; edge ~goto:"r_0" (always |> at ((5 * u / 2) - 1) |> pin_lo pin) shift
+      ]
+  ; w "r_0" ~inv:(0, (7 * u / 2) + tol) [ edge ~goto:"r_hi" (always |> rises pin |> window ((5 * u / 2) - 1) ((7 * u / 2) - 1)) nop ]
+  ; w "r_hi"
+      [ edge ~goto:"r_hi" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+      ; edge ~goto:"r_lo" (always |> falls pin |> window ((4 * u) - tol - 1) ((4 * u) + tol - 1)) (nop |> reset 0)
+      ; (* the line stays high: the frame has ended; the bits left (a console's stop bit) are
+           pushed on the way, before the IRQ *)
+        edge ~goto:gap (always |> at ((4 * u) + tol) |> pin_hi pin) (rx_push_partial nop)
+      ]
+  ]
+;;
+
+(** Joybus console (Drive; WO-4.2 batch 2, 2026-12-07), N64 or GameCube: one line [pin], open
+    drain (set the pin's bit in the host's open-drain mask), [u] cycles per microsecond. A
+    command is TX FIFO bytes, the last marked (TX address bit 15, R3), each bit MSB first: low
+    for 1 us (a 1) or 3 us (a 0) in a 4 us cell; then the console's stop bit (1 us low). Then
+    the controller's response is received ([joybus_rx_locs]) into the RX FIFO until its stop
+    bit (2 us low): the IRQ. No response within [reply] cycles is a TIMEOUT in "listen"; a bit
+    outside its windows is UNEXPECTED or a TIMEOUT. Between bytes the cell is one location
+    entry (5 cycles) longer. *)
+let joybus_console ~pin ~u ~tol ~reply =
+  let low a = a |> set pin false |> reset 0 in
+  { name = "joybus_console"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> set pin true) ~accepting:true
+          [ edge ~goto:"bit" (always |> not_flag Flag.tx_empty) (low nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7) ]
+      ; loc
+          "bit"
+          [ edge ~goto:"rest" (always |> at (u - 1) |> flag Flag.tx_bit) (nop |> set pin true)
+          ; edge ~goto:"rest" (always |> at ((3 * u) - 1) |> not_flag Flag.tx_bit) (nop |> set pin true)
+          ]
+      ; loc "rest" [ edge ~goto:"bend" (always |> at ((4 * u) - 1) |> flag Flag.cnt_zero) nop; edge ~goto:"bit" (always |> at ((4 * u) - 1)) (low nop |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+      ; loc "bend" [ edge ~goto:"stop" (always |> last_byte) (low nop); edge ~goto:"bit" always (low nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7) ]
+      ; loc "stop" [ edge ~goto:"listen" (always |> at (u - 1)) (nop |> set pin true |> reset 0) ]
+      ; loc "listen" ~inv:(0, reply) ~policy:Policy.recover [ edge ~goto:"r_lo" (always |> falls pin) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ]
+      @ joybus_rx_locs ~pin ~u ~tol ~stop:"done" ~gap:"nostop"
+      @ [ loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
+        ; (* the response ended without the controller's stop bit *)
+          loc "nostop" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+  }
+;;
+
+(** Joybus line monitor (Check): frames of bits ([joybus_rx_locs]) after an idle line of
+    [idle_min] cycles; the bytes are pushed as they complete. A frame ends with the
+    controller's stop bit (2 us low: nothing more is pushed) or, after the console's stop bit
+    (a 1, 1 us low), with the line staying high: the stop bit is then pushed by the R2 partial
+    push, as 0x80, so a console frame ends with 0x80 in the RX FIFO; the controller's answer
+    may follow at once. The IRQ rises per frame. A cell longer than 4 us + [tol] cannot be told
+    from a frame's end. Policy recover: set the recover location to 0. *)
+let joybus_monitor ~pin ~u ~tol ~idle_min =
+  { name = "joybus_monitor"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> reset 0) ~accepting:true ~policy:Policy.recover
+          [ edge ~goto:"r_lo" (always |> falls pin |> after idle_min) (nop |> reset 0 |> cnt Cnt_op.load8); edge ~goto:"idle" (always |> falls pin) (nop |> reset 0) ]
+      ]
+      @ joybus_rx_locs ~pin ~u ~tol ~stop:"cstop" ~gap:"gap"
+      @ [ loc "cstop" ~irq:true [ edge ~goto:"idle" always nop ]
+        ; (* after a console frame the controller's answer comes at once (no idle time) *)
+          loc "gap" ~irq:true ~entry:(nop |> reset 0) ~policy:Policy.recover
+            [ edge ~goto:"r_lo" (always |> falls pin) (nop |> reset 0 |> cnt Cnt_op.load8); edge ~goto:"idle" (always |> at idle_min) nop ]
+        ]
+  }
+;;
