@@ -5048,3 +5048,82 @@ let cec_monitor ~d ~u =
       @ [ loc "done" ~irq:true ~prescale:Prescale.div64 ~policy:Policy.recover [ edge ~goto:"idle" always nop ] ]
   }
 ;;
+
+(* ---- Modbus RTU: 8E1 characters on an RS-485 line, frames delimited by silence ---- *)
+
+(* the receive half shared by the master and the monitor: 8E1 characters on [rxd] ([n]
+   cycles per bit; the parity checked with flag 6 as in [uart_rx_parity]), pushed; after a
+   character's stop bit, at /8, a start within [t15] ticks is the next character, a start
+   later than that but before [t35] is a gap error (a TIMEOUT in "gap_bad"),
+   and [t35] ticks of silence end the frame ("done") *)
+let modbus_rx_locs ~rxd ~n ~t15 ~t35 =
+  let half = (n / 2) - 1 in
+  let r ?inv ?irq ?watch ?prescale name edges = loc ?inv ?irq ?watch ?prescale ~policy:Policy.recover name edges in
+  [ r "rstart" ~inv:(0, half) ~watch:(bit rxd) [ edge ~goto:"rdata" (always |> pin_lo rxd |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+  ; r "rdata" ~inv:(0, n - 1)
+      [ edge ~goto:"rpar" (always |> at (n - 1) |> flag Flag.cnt_zero) nop; edge ~goto:"rdata" (always |> at (n - 1) |> not_flag Flag.cnt_zero) (nop |> rx ~pin:rxd Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0) ]
+  ; (* even parity: the bit equals the data's parity *)
+    r "rpar" ~inv:(0, n + 4) [ edge ~goto:"rstop" (always |> pin_hi rxd |> flag Flag.rx_parity) nop; edge ~goto:"rstop" (always |> pin_lo rxd |> not_flag Flag.rx_parity) nop ]
+  ; r "rstop" ~inv:(0, (2 * n) - 1) [ edge ~goto:"between" (always |> at ((2 * n) - 1) |> pin_hi rxd) (nop |> rx Rx_op.push |> reset 0) ]
+  ; (* from the stop bit's middle *)
+    r "between" ~prescale:Prescale.div8 ~watch:(bit rxd)
+      [ edge ~goto:"rstart" (always |> falls rxd |> window 0 t15) (nop |> reset 0); edge ~goto:"gap_bad" (always |> falls rxd) nop; edge ~goto:"done" (always |> at t35 |> pin_hi rxd) nop ]
+  ; loc "gap_bad" ~inv:(0, 0) ~policy:Policy.recover []
+  ]
+;;
+
+(** Modbus RTU master (Drive; WO-4.2 batch 2, 2026-12-07): [txd] / [de] to an RS-485
+    transceiver's driver, [rxd] from its receiver; [n] cycles per bit; [t15] / [t35] the 1.5
+    and 3.5 character times in /8 ticks; [tresp] the response timeout in /512 ticks. A request
+    is TX FIFO bytes (address, function, data and the CRC-16, low byte first, made by the host:
+    a lane's CRC would take in the start, parity and stop bits), the last one marked (R3): DE
+    rises a bit time before the first start bit, the characters go 8E1 back to back, DE falls
+    after the last stop bit. Then the response: its first start bit within [tresp] (else a
+    TIMEOUT in "wait"), characters 8E1 (a parity error is a TIMEOUT in "rpar", a low stop bit
+    in "rstop"), gaps of at most 1.5 characters (else "gap_bad"); 3.5 characters of silence
+    end it: the IRQ rises, the bytes are in the RX FIFO for the host's CRC check. Policy
+    recover: set the recover location to 0. *)
+let modbus_master ~txd ~rxd ~de ~n ~t15 ~t35 ~tresp =
+  let half = (n / 2) - 1 in
+  let l ?inv ?irq ?accepting ?entry ?prescale name edges = loc ?inv ?irq ?accepting ?entry ?prescale ~policy:Policy.recover name edges in
+  let start = nop |> set txd false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0 in
+  { name = "modbus_master"
+  ; locs =
+      [ l "idle" ~entry:(nop |> set txd true |> set de false) ~accepting:true [ edge ~goto:"pre" (always |> not_flag Flag.tx_empty) (nop |> set de true |> reset 0) ]
+      ; l "pre" [ edge ~goto:"data" (always |> at (n - 1)) start ]
+      ; (* as [uart_tx_parity]: the pin shifted into rx_sr at each bit's middle gives flag 6 *)
+        l "data"
+          [ edge ~goto:"b7" (always |> at half |> flag Flag.cnt_zero) (nop |> rx ~pin:txd Rx_op.shift_lsb)
+          ; edge ~goto:"data" (always |> at half) (nop |> rx ~pin:txd Rx_op.shift_lsb)
+          ; edge ~goto:"data" (always |> at (n - 1)) (nop |> send_bit txd |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; l "b7" [ edge ~goto:"par" (always |> at (n - 1) |> flag Flag.rx_parity) (nop |> set txd true |> reset 0); edge ~goto:"par" (always |> at (n - 1)) (nop |> set txd false |> reset 0) ]
+      ; l "par" [ edge ~goto:"stop" (always |> at (n - 1)) (nop |> set txd true |> reset 0) ]
+      ; l "stop"
+          [ edge ~goto:"wait" (always |> at (n - 1) |> last_byte) (nop |> set de false |> reset 0)
+          ; edge ~goto:"data" (always |> at (n - 1) |> not_flag Flag.tx_empty) start
+          ; edge ~goto:"under" (always |> at (n - 1)) nop
+          ]
+      ; l "wait" ~prescale:Prescale.div512 ~inv:(0, tresp) [ edge ~goto:"rstart" (always |> falls rxd) (nop |> reset 0) ]
+      ]
+      @ modbus_rx_locs ~rxd ~n ~t15 ~t35
+      @ [ l "done" ~irq:true [ edge ~goto:"idle" always nop ]; l "under" ~inv:(0, 0) [] ]
+  }
+;;
+
+(** Modbus RTU line monitor (Check) on [rxd] (the bus as a logic level), parameters as for
+    [modbus_master]: a frame starts after at least 3.5 characters of silence; its characters
+    are checked and pushed as in the master's receive half; 3.5 characters of silence end it
+    and raise the IRQ (the host checks the CRC). Policy recover: set the recover location
+    to 0. *)
+let modbus_monitor ~rxd ~n ~t15 ~t35 =
+  { name = "modbus_monitor"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> reset 0) ~prescale:Prescale.div8 ~policy:Policy.recover
+          [ edge ~goto:"idle" (always |> changes rxd) (nop |> reset 0); edge ~goto:"ready" (always |> at t35 |> pin_hi rxd) nop ]
+      ; loc "ready" ~accepting:true ~policy:Policy.recover [ edge ~goto:"rstart" (always |> falls rxd) (nop |> reset 0) ]
+      ]
+      @ modbus_rx_locs ~rxd ~n ~t15 ~t35
+      @ [ loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"ready" always nop ] ]
+  }
+;;
