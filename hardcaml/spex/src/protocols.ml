@@ -3508,3 +3508,141 @@ let sd_cmd_monitor ~clk ~cmd =
       ]
   }
 ;;
+
+(* ---- Intel LPC: I/O read and write cycles on LCLK, LFRAME#, LAD[3:0] ---- *)
+
+(** LPC host, I/O cycles (Drive; WO-4.2 batch 2, 2026-12-07). Pins [lclk], [lframe] and
+    LAD0..LAD3 at [lad0] .. [lad0 + 3]; [hp] cycles per LCLK half period (at least 30: a
+    nibble is four one-pin edges; LPC's 33 MHz is far beyond the engine, so the engine is
+    the clock source). LAD changes while LCLK is low, the target samples it on the rise.
+    The host packs nibbles two per TX FIFO byte, the high nibble first: START and CYCTYPE
+    (0x02 write, 0x00 read), the address high and low bytes, and for a write the data byte
+    with its nibbles swapped (data go low nibble first). LFRAME# is low for the START
+    nibble. A read's last byte (the address low byte) is marked (TX address bit 15, R3); a
+    write ends when the TX FIFO is empty (the host pushes the cycle whole). Then TAR (LAD
+    1111, then released: two clocks), SYNC from the target (0000 ready; 0101 / 0110 wait, at
+    most [waits] clocks: else a TIMEOUT in "sync"; anything else is UNEXPECTED... a TIMEOUT
+    in "sync_err"), for a read the data (two nibbles, pushed as one byte, low nibble first:
+    the host swaps), and TAR (two clocks). The IRQ rises per cycle. *)
+let lpc_host ~lclk ~lframe ~lad0 ~hp ~waits =
+  let lad k = lad0 + k in
+  let lads f a = List.fold [ 0; 1; 2; 3 ] ~init:a ~f:(fun a k -> f (lad k) a) in
+  let lad_is v g = List.fold [ 0; 1; 2; 3 ] ~init:g ~f:(fun g k -> if (v lsr k) land 1 = 1 then pin_hi (lad k) g else pin_lo (lad k) g) in
+  let tw ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at (hp - 1)) (a |> reset 0) in
+  let hi = nop |> set lclk true
+  and lo = nop |> set lclk false in
+  let l ?inv ?irq ?accepting ?entry name edges = loc ?inv ?irq ?accepting ?entry ~policy:Policy.recover name edges in
+  let send k next = edge ~goto:next always (nop |> send_bit (lad k) |> tx Tx_op.shift |> cnt Cnt_op.dec) in
+  let shift k next = edge ~goto:next always (nop |> rx ~pin:(lad k) Rx_op.shift_msb |> cnt Cnt_op.dec) in
+  (* a clock with LAD as it is: low phase, then high *)
+  let clock name next ?(at_rise = nop) () = [ l name [ tw (name ^ "_h") (hi |> fun a -> { a with drive_mask = a.drive_mask lor at_rise.drive_mask; out_val = a.out_val lor at_rise.out_val; out_oe = a.out_oe lor at_rise.out_oe }) ]; l (name ^ "_h") [ tw next lo ] ] in
+  { name = "lpc_host"
+  ; locs =
+      [ l "idle" ~entry:(nop |> set lclk false |> set lframe true |> lads release) ~accepting:true
+          [ edge ~goto:"o3" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8 |> set lframe false) ]
+      ; (* a nibble out: LAD3..LAD0 from tx_sr, then a clock *)
+        l "o3" [ send 3 "o2" ]
+      ; l "o2" [ send 2 "o1" ]
+      ; l "o1" [ send 1 "o0" ]
+      ; l "o0" [ edge ~goto:"o_lo" always (nop |> send_bit (lad 0) |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; l "o_lo" [ tw "o_hi" hi ]
+      ; l "o_hi" [ tw ~g:(flag Flag.cnt_zero) "o_byte" (lo |> set lframe true); tw "o3" (lo |> set lframe true) ]
+      ; l "o_byte"
+          [ edge ~goto:"tar_r" (always |> last_byte) (nop |> lads (fun p -> set p true))
+          ; edge ~goto:"tar_w" (always |> flag Flag.tx_empty) (nop |> lads (fun p -> set p true))
+          ; edge ~goto:"o3" always (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8)
+          ]
+      ]
+      @ (* TAR: one clock with LAD 1111, one released *)
+      clock "tar_r" "tar_r2" ()
+      @ [ l "tar_r2" [ tw "tar_r2_h" (hi |> lads release) ]; l "tar_r2_h" [ tw "sync" (lo |> reset 1) ] ]
+      @ clock "tar_w" "tar_w2" ()
+      @ [ l "tar_w2" [ tw "tar_w2_h" (hi |> lads release) ]; l "tar_w2_h" [ tw "sync_w" (lo |> reset 1) ] ]
+      @ (* SYNC, sampled late in LCLK high; [sync] for reads, [sync_w] for writes *)
+      List.concat_map [ "sync", "rd"; "sync_w", "end" ] ~f:(fun (s, next) ->
+        [ l s ~inv:(1, 2 * hp * waits) [ tw (s ^ "_h") hi ]
+        ; l
+            (s ^ "_h")
+            ~inv:(1, 2 * hp * waits)
+            [ tw ~g:(lad_is 0b0000) next (lo |> cnt Cnt_op.load8)
+            ; tw ~g:(lad_is 0b0101) s lo
+            ; tw ~g:(lad_is 0b0110) s lo
+            ; tw "sync_err" lo
+            ]
+        ])
+      @ [ l "sync_err" ~inv:(0, 0) []
+        ; (* read data: two nibbles, one byte *)
+          l "rd" [ tw "r3" hi ]
+        ; l "r3" [ shift 3 "r2" ]
+        ; l "r2" [ shift 2 "r1" ]
+        ; l "r1" [ shift 1 "r0" ]
+        ; l "r0" [ shift 0 "rd_h" ]
+        ; l "rd_h" [ tw ~g:(flag Flag.cnt_zero) "end" (lo |> rx Rx_op.push); tw "rd" lo ]
+        ]
+      @ clock "end" "end2" ()
+      @ clock "end2" "done" ()
+      @ [ l "done" ~irq:true [ edge ~goto:"idle" always nop ] ]
+  }
+;;
+
+(** LPC I/O-cycle monitor (Check), for an LCLK slow enough to take LAD3..LAD0 one pin per
+    location after each rise (LCLK high at least about 30 cycles; LCLK falling sooner is a
+    TIMEOUT in "fast"). A cycle starts at an LCLK rise with LFRAME# low and LAD 0000; the
+    CYCTYPE nibble must be 0010 (I/O write) or 0000 (I/O read). Pushed per cycle: LAD1 of
+    CYCTYPE (0x80 write, 0x00 read, R2 partial push), the address (two bytes), the data byte
+    as on the bus (low nibble first). SYNC must be 0000, or 0101 / 0110 for at most [waits]
+    clocks (else a TIMEOUT in "sync_w" / "sync_r"); any other SYNC is UNEXPECTED. The IRQ
+    rises after the final TAR. Policy recover: set the recover location to 0. *)
+let lpc_monitor ~lclk ~lframe ~lad0 ~waits =
+  let lad k = lad0 + k in
+  let lad_is v g = List.fold [ 0; 1; 2; 3 ] ~init:g ~f:(fun g k -> if (v lsr k) land 1 = 1 then pin_hi (lad k) g else pin_lo (lad k) g) in
+  let w ?inv ?irq ?(watch = 0) name edges = loc ?inv ?irq ~watch ~policy:Policy.recover name edges in
+  let rise g = g |> rises lclk
+  and fall g = g |> falls lclk in
+  let cap name next =
+    let s k nx = w (Printf.sprintf "%s%d" name k) [ edge ~goto:"fast" (always |> fall) nop; edge ~goto:nx always (nop |> rx ~pin:(lad k) Rx_op.shift_msb |> cnt Cnt_op.dec) ] in
+    [ w name [ edge ~goto:next (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:(name ^ "3") (always |> rise) nop; edge ~goto:name (always |> fall) nop ]
+    ; s 3 (name ^ "2")
+    ; s 2 (name ^ "1")
+    ; s 1 (name ^ "0")
+    ; s 0 name
+    ]
+  in
+  let wait_rise name next ?(a = nop) () = w name [ edge ~goto:next (always |> rise) a; edge ~goto:name (always |> fall) nop ] in
+  let sync name next =
+    w
+      name
+      ~watch:(bit lclk)
+      ~inv:(1, waits)
+      [ edge ~goto:next (always |> rise |> lad_is 0b0000) (nop |> cnt Cnt_op.load8)
+      ; edge ~goto:name (always |> rise |> lad_is 0b0101) nop
+      ; edge ~goto:name (always |> rise |> lad_is 0b0110) nop
+      ; edge ~goto:name (always |> fall) nop
+      ]
+  in
+  { name = "lpc_monitor"
+  ; locs =
+      [ loc "idle" ~accepting:true ~policy:Policy.recover [ edge ~goto:"cyc" (always |> rise |> pin_lo lframe |> lad_is 0b0000) nop ]
+      ; w
+          "cyc"
+          ~watch:(bit lclk)
+          [ edge ~goto:"typ" (always |> rise |> lad_is 0b0010) (nop |> rx ~pin:(lad 1) Rx_op.shift_msb)
+          ; edge ~goto:"typ" (always |> rise |> lad_is 0b0000) (nop |> rx ~pin:(lad 1) Rx_op.shift_msb)
+          ; edge ~goto:"cyc" (always |> fall) nop
+          ]
+      ; w "typ" [ edge ~goto:"wtyp" (always |> pin_hi (lad 1)) (rx_push_partial nop |> cnt Cnt_op.load8); edge ~goto:"rtyp" always (rx_push_partial nop |> cnt Cnt_op.load8) ]
+      ; (* addresses: the write and the read path each have their own *)
+        w "wtyp" [ edge ~goto:"wa1" always nop ]
+      ; w "rtyp" [ edge ~goto:"ra1" always nop ]
+      ]
+      @ cap "wa1" "wa2" @ cap "wa2" "wd" @ cap "wd" "wt1"
+      @ [ wait_rise "wt1" "wt2" (); wait_rise "wt2" "sync_w" ~a:(nop |> reset 1) (); sync "sync_w" "we1"; wait_rise "we1" "we2" (); wait_rise "we2" "done" () ]
+      @ cap "ra1" "ra2" @ cap "ra2" "rt1"
+      @ [ wait_rise "rt1" "rt2" (); wait_rise "rt2" "sync_r" ~a:(nop |> reset 1) (); sync "sync_r" "rd" ]
+      @ cap "rd" "re1"
+      @ [ wait_rise "re1" "re2" (); wait_rise "re2" "done" ()
+        ; loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
+        ; loc "fast" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+  }
+;;
