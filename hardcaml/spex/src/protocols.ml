@@ -3123,3 +3123,143 @@ let sirc_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () 
       @ [ w "done" ~irq:true [ edge ~goto:"idle" always nop ] ]
   }
 ;;
+
+(* ---- HD44780 character LCD: 4-bit parallel bus (RS, R/W, E, D4-D7) ---- *)
+
+(** HD44780 writer, 4-bit mode (Drive; WO-4.2 held-out, 2026-12-07), after the display
+    has been initialised to 4-bit mode. Pins [rs], [rw], [e] and [d4] .. [d4 + 3]. Each TX
+    FIFO byte is one write: RS high for a byte the host marked (TX address bit 15, R3:
+    display data), low for an unmarked one (an instruction); the high nibble then the low
+    nibble, each on D7..D4 (sent bit by bit from tx_sr: one pin per edge) and latched by
+    an E pulse: E rises [tas] cycles after the last data pin is set, stays high [pweh]
+    cycles and low at least [tlo]. After each byte the writer reads the busy flag (RS low,
+    R/W high, data released; two E pulses, D7 sampled late in the first, [pweh] cycles
+    after E rises) until it is 0, then takes the next byte. *)
+let hd44780_writer ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo =
+  let d k = d4 + k in
+  let datapins f a = List.fold [ 0; 1; 2; 3 ] ~init:a ~f:(fun a k -> f (d k) a) in
+  let send k next ?(extra = Fn.id) () = edge ~goto:next always (nop |> send_bit (d k) |> tx Tx_op.shift |> cnt Cnt_op.dec |> extra) in
+  let pulse_lo name next = loc name [ edge ~goto:next (always |> at (tlo - 1)) (nop |> set e true |> reset 0) ] in
+  let pulse_hi name next = loc name [ edge ~goto:next (always |> at (pweh - 1)) (nop |> set e false |> reset 0) ] in
+  let write_setup v = nop |> set rs v |> set rw false |> datapins (fun p -> set p false) in
+  { name = "hd44780_writer"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> set e false |> set rw false) ~accepting:true
+          [ edge ~goto:"ld" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8) ]
+      ; loc "ld" [ edge ~goto:"n7" (always |> last_byte) (write_setup true); edge ~goto:"n7" always (write_setup false) ]
+      ; loc "n7" [ send 3 "n6" () ]
+      ; loc "n6" [ send 2 "n5" () ]
+      ; loc "n5" [ send 1 "n4" () ]
+      ; loc "n4" [ send 0 "eh" ~extra:(reset 0) () ]
+      ; (* [after], not [at]: entering a location takes 5 cycles, longer than tAS *)
+        loc "eh" [ edge ~goto:"ehold" (always |> after (tas - 1)) (nop |> set e true |> reset 0) ]
+      ; loc "ehold" [ edge ~goto:"el" (always |> at (pweh - 1)) (nop |> set e false |> reset 0) ]
+      ; loc
+          "el"
+          [ edge ~goto:"pe" (always |> at (tlo - 1) |> flag Flag.cnt_zero) (nop |> datapins release |> set rs false |> set rw true |> reset 0)
+          ; edge ~goto:"n7" (always |> at (tlo - 1)) nop
+          ]
+      ; (* the busy flag: two E pulses per read (4-bit mode), D7 of the first *)
+        loc "pe" [ edge ~goto:"pr" (always |> after (tas - 1)) (nop |> set e true |> reset 0) ]
+      ; loc
+          "pr"
+          [ edge ~goto:"pbl" (always |> at (pweh - 1) |> pin_hi (d 3)) (nop |> set e false |> reset 0)
+          ; edge ~goto:"pfl" (always |> at (pweh - 1)) (nop |> set e false |> reset 0)
+          ]
+      ; pulse_lo "pbl" "pb2"
+      ; pulse_hi "pb2" "pb3"
+      ; loc "pb3" [ edge ~goto:"pe" (always |> at (tlo - 1)) nop ]
+      ; pulse_lo "pfl" "pf2"
+      ; pulse_hi "pf2" "pf3"
+      ; loc "pf3" [ edge ~goto:"idle" (always |> at (tlo - 1)) nop ]
+      ]
+  }
+;;
+
+(** HD44780 bus monitor, 4-bit mode (Check). Checks, in cycles: E rises at least [tcyc]
+    after the previous rise (clock 1) and stays high at least [pweh]; RS, R/W and the data
+    pins are stable for [tas] before E rises (a rise sooner after a change is a TIMEOUT in
+    "bad_as", a change in the same cycle as the rise makes its fall UNEXPECTED; stricter
+    than the datasheet for data, which need only be set [tDSW] before E falls), while E is high (data: writes only) and while the
+    monitor samples a write nibble after E falls (D7..D4, one pin per location: about 25
+    cycles; the datasheet needs 10 ns); a write must come at least [exec] cycles after the
+    previous write unless a busy-flag read in between returned 0 (D7 at the first read
+    pulse's fall); a read that returns 1 keeps the writer waiting. Each write is pushed as
+    two RX FIFO bytes: RS (0x80 or 0x00, R2 partial push), then the byte. Policy recover:
+    set the recover location to "resync" (index 0): it waits for [gap] cycles without an
+    E rise before taking the next E pulse as a high nibble; the bits of a write cut short
+    by the violation then come out as one RX FIFO byte (R2 partial push). *)
+let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
+  (* "at least n cycles after the edge that reset the clock" is the clock reading n - 1 *)
+  let tas = tas - 1 and pweh = pweh - 1 and tcyc = tcyc - 1 and exec = exec - 1 in
+  let d k = d4 + k in
+  let dmask = List.fold [ 0; 1; 2; 3 ] ~init:0 ~f:(fun m k -> m lor bit (d k)) in
+  let ctrl = bit rs lor bit rw in
+  let any_change g = { g with changed = g.changed lor dmask lor ctrl } in
+  let w ?inv name watch edges = loc ?inv name ~watch ~policy:Policy.recover edges in
+  let e_rise g = g |> rises e in
+  let e_fall g = g |> falls e in
+  let wr_rise ~clk ~lo next a = edge ~goto:next (always |> e_rise |> pin_lo rw |> window ~clk lo max_clock) a in
+  let rd_rise ~clk ~lo next a = edge ~goto:next (always |> e_rise |> pin_hi rw |> window ~clk lo max_clock) a in
+  let start_write = nop |> reset 0 |> reset 1 |> rx ~pin:rs Rx_op.shift_msb |> cnt Cnt_op.load8 in
+  let start_read = nop |> reset 2 |> reset 1 in
+  (* after a change of RS, R/W or data the monitor waits here for E. Edge order (the
+     lowest edge that can fire wins, and a change is judged in one EVAL only): a further
+     change first (restart the wait; a rise in the same cycle is thereby lost, and its E
+     fall is UNEXPECTED), then a rise before [tas] (clock 2, from the change: to
+     "bad_as", a TIMEOUT there), then the rises that are taken, which use their one clock
+     window for tcycE (clock 1) or, for a write after "busy", the busy time (clock 0) *)
+  let setup ?(write_clk = 1) ?(write_lo = tcyc) ?(read = true) name ~wr ~wr_act =
+    w
+      name
+      (bit e)
+      ([ edge ~goto:name (always |> any_change) (nop |> reset 2)
+       ; edge ~goto:"bad_as" (always |> e_rise |> window ~clk:2 0 (tas - 1)) nop
+       ; wr_rise ~clk:write_clk ~lo:write_lo wr wr_act
+       ]
+       @ if read then [ rd_rise ~clk:1 ~lo:tcyc "er" start_read ] else [])
+  in
+  let shift k next = edge ~goto:next always (nop |> rx ~pin:(d k) Rx_op.shift_msb |> cnt Cnt_op.dec) in
+  let hold_watch = dmask lor ctrl lor bit e in
+  { name = "hd44780_monitor"
+  ; locs =
+      [ (* the partial push flushes the bits of a write cut short by a violation (nothing
+           if there are none), so that the next write's RS byte starts clean *)
+        loc "resync" ~entry:(nop |> reset 0) ~policy:Policy.recover
+          [ edge ~goto:"lo" (always |> at gap) (rx_push_partial nop); edge ~goto:"resync" (always |> rises e) (nop |> reset 0) ]
+      ; w "lo" (bit e)
+          [ edge ~goto:"setup" (always |> any_change) (nop |> reset 2)
+          ; wr_rise ~clk:1 ~lo:tcyc "ew" start_write
+          ; rd_rise ~clk:1 ~lo:tcyc "er" start_read
+          ]
+      ; setup "setup" ~wr:"ew" ~wr_act:start_write
+      ; w "ew" (bit e lor ctrl lor dmask) [ edge ~goto:"s7" (always |> e_fall |> window ~clk:0 pweh max_clock) (rx_push_partial nop) ]
+      ; w "s7" hold_watch [ shift 3 "s6" ]
+      ; w "s6" hold_watch [ shift 2 "s5" ]
+      ; w "s5" hold_watch [ shift 1 "s4" ]
+      ; w "s4" hold_watch [ shift 0 "nx" ]
+      ; w "nx" hold_watch [ edge ~goto:"busy" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> reset 0); edge ~goto:"lo2" always nop ]
+      ; w "lo2" (bit e lor ctrl) [ edge ~goto:"setup2" (always |> any_change) (nop |> reset 2); wr_rise ~clk:1 ~lo:tcyc "ew2" (nop |> reset 0 |> reset 1) ]
+      ; setup "setup2" ~read:false ~wr:"ew2" ~wr_act:(nop |> reset 0 |> reset 1)
+      ; w "ew2" (bit e lor ctrl lor dmask) [ edge ~goto:"s7" (always |> e_fall |> window ~clk:0 pweh max_clock) nop ]
+      ; (* after a write: clock 0 counts from its end *)
+        w "busy" (bit e)
+          [ edge ~goto:"setupb" (always |> any_change) (nop |> reset 2)
+          ; wr_rise ~clk:0 ~lo:exec "ew" start_write
+          ; rd_rise ~clk:1 ~lo:tcyc "er" start_read
+          ]
+      ; setup "setupb" ~write_clk:0 ~write_lo:exec ~wr:"ew" ~wr_act:start_write
+      ; (* busy-flag reads: the pulse width on clock 2 (clock 0 keeps the write's time) *)
+        w "er" (bit e lor ctrl)
+          [ edge ~goto:"lr_b" (always |> e_fall |> pin_hi (d 3) |> window ~clk:2 pweh max_clock) nop
+          ; edge ~goto:"lr_f" (always |> e_fall |> window ~clk:2 pweh max_clock) nop
+          ]
+      ; w "lr_b" (bit e lor ctrl) [ rd_rise ~clk:1 ~lo:tcyc "er2_b" start_read ]
+      ; w "lr_f" (bit e lor ctrl) [ rd_rise ~clk:1 ~lo:tcyc "er2_f" start_read ]
+      ; w "er2_b" (bit e lor ctrl) [ edge ~goto:"busy" (always |> e_fall |> window ~clk:2 pweh max_clock) nop ]
+      ; w "er2_f" (bit e lor ctrl) [ edge ~goto:"lo" (always |> e_fall |> window ~clk:2 pweh max_clock) nop ]
+      ; (* E rose less than tAS after RS, R/W or data changed *)
+        w "bad_as" 0 ~inv:(0, 0) []
+      ]
+  }
+;;
