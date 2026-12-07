@@ -43,10 +43,10 @@ HDLC transmit and receive on a bit lane (zero insertion, X.25 FCS). A new protoc
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
 10BASE-T MAU test suite, test 14.2.4). The pulse shape at the connector depends on the board's transmit network.
 
-Signed off in the 8x4 harden at 56.9 MHz at the slow corner (worst setup slack 3.23 ns at the 20.8 ns flow
+Signed off in the 8x4 harden at 55.5 MHz at the slow corner (worst setup slack 2.79 ns at the 20.8 ns flow
 clock, a register-to-register path). At the typical and fast corners the worst path reported is the `rst_n` input
 into the falling-edge pin register, a half-cycle path, so 1/(20.8 ns - slack) is only a lower bound there: at least
-64.7 MHz (typical) and 65.8 MHz (fast). The specs assume a 40 MHz clock.
+64.2 MHz (typical) and 65.6 MHz (fast). The specs assume a 40 MHz clock.
 
 The sign-off has no setup, hold, slew or capacitance violations at any corner, and needs no design-rule waivers.
 
