@@ -3646,3 +3646,81 @@ let lpc_monitor ~lclk ~lframe ~lad0 ~waits =
         ]
   }
 ;;
+
+(* ---- RMII at 10 Mb/s: dibits on TXD[1:0] / RXD[1:0], each held 200 ns (8 cycles at 40 MHz) ---- *)
+
+(** Lane settings for [rmii10_tx]: a TX lane per TXD pin, NRZ, 8 cycles per bit (5 Mb/s
+    each, 10 Mb/s together), LSB first; [frame_bits] is set per frame by the host. *)
+let rmii_lane_cfg ~pin ~frame_bits : int Layout.Lane_cfg.t =
+  { dir = 0; div_int = 8; div_frac = 0; clk_pin_en = 0; clk_pin = 0; clk_edge = 0; code = Layout.Code.nrz; stuff = 0; stuff_len = 0; poly = 0; init = 0
+  ; crc_width = 0; crc_inv = 0; sync = 0; sync_mask = 0; data_pin = pin; lsb_first = 1; readback = 0; frame_bits; skip = 0; len_en = 0; len_pos = 0; len_max = 0
+  ; crc_resid = 0 }
+;;
+
+(** RMII MAC transmitter at 10 Mb/s (Drive; WO-4.2 batch 2, 2026-12-07). TXD0 from lane 0,
+    TXD1 from lane 1 (pin sources lane0 / lane1; the engine enables the pins), TX_EN from the
+    engine. An action drives one pin from data, so the two TXD pins come from two lanes, and
+    one lane command per edge starts them apart: lane 1 (TXD1) first, with a leading 0, and
+    lane 0 (TXD0) and TX_EN exactly one dibit (8 cycles) later. During that first dibit TXD0
+    is idle (1): a PHY that samples it sees 1, 0, preamble. For a frame of D dibits (preamble,
+    SFD, data and FCS: all the host's), the host sets lane 1's [frame_bits] to D + 1 and lane
+    0's to D, and pushes the two bit streams packed LSB first (a 0 then the odd bits; the even
+    bits), a byte of each in turn, lane 1 first (the lanes pop the TX FIFO 8 cycles apart).
+    TX_EN rises one cycle before TXD0's first bit (the lanes start the cycle after their GO)
+    and falls about two cycles after the last dibit (when the engine sees lane 0 done; TXD is
+    then 1, 1: dribble bits for a PHY that samples there), then [ipg] cycles of gap. A frame
+    longer than the 32-byte TX FIFO needs the host to keep it fed (a byte every 32 cycles)
+    or the lanes' packet mode. *)
+let rmii10_tx ~txen ~txd0 ~txd1 ~ipg =
+  { name = "rmii10_tx"
+  ; locs =
+      [ (* the lanes give TXD's levels; the engine enables the pins *)
+        loc "idle" ~entry:(nop |> set txen false |> set txd0 true |> set txd1 true) ~accepting:true
+          [ edge ~goto:"go0" (always |> not_flag Flag.tx_empty) (nop |> lane (Lane_cmd.go 1) |> reset 0) ]
+      ; (* lane 0 and TX_EN eight cycles after lane 1 (one lane command per edge) *)
+        loc "go0" [ edge ~goto:"run" (always |> at 7) (nop |> lane (Lane_cmd.go 0) |> set txen true) ]
+      ; loc "run" [ edge ~goto:"end0" (always |> flag (Flag.lane_done 0)) (nop |> set txen false |> lane (Lane_cmd.end_ 0) |> reset 0) ]
+      ; loc "end0" [ edge ~goto:"gap" always (nop |> lane (Lane_cmd.end_ 1)) ]
+      ; loc "gap" [ edge ~goto:"idle" (always |> at (ipg - 1)) nop ]
+      ]
+  }
+;;
+
+(** RMII receive monitor at 10 Mb/s (Check, or a MAC receiver in Drive). After CRS_DV rises
+    the SFD's last dibit (RXD1 and RXD0 both 1, the first 1 on RXD1) must come within [sfd]
+    cycles (else a TIMEOUT in "pre"); from it the engine samples RXD0 and RXD1 one cycle apart
+    in the middle of every following dibit, 8 cycles apart, all in one location (its edges
+    are self-loops: one cycle each), and pushes the bytes (LSB first); CRS_DV falling ends the
+    frame: the IRQ rises (the host checks the FCS). The sampling runs on the engine's clock:
+    a PHY at the other end of a 100 ppm crystal difference drifts half a dibit in 1.25 ms
+    (about 1500 bytes). *)
+let rmii10_monitor ~crs_dv ~rxd0 ~rxd1 ~sfd =
+  { name = "rmii10_monitor"
+  ; locs =
+      [ loc "idle" ~accepting:true ~policy:Policy.recover [ edge ~goto:"pre" (always |> rises crs_dv) (nop |> reset 0) ]
+      ; loc
+          "pre"
+          ~inv:(0, sfd)
+          ~policy:Policy.recover
+          [ edge ~goto:"half" (always |> rises rxd1 |> pin_hi rxd0) (nop |> reset 0 |> cnt Cnt_op.load8); edge ~goto:"idle" (always |> falls crs_dv) nop ]
+      ; (* the first data dibit, here: the SFD edge's reset counts from when the rise was seen
+           (2 cycles after the pin), so clocks 9 and 10 are the dibit's cycles 3 and 4; then
+           "cap" every 8 cycles (a location entry is 5 cycles: too long for a nearer start) *)
+        loc
+          "half"
+          ~policy:Policy.recover
+          [ edge ~goto:"half" (always |> at 9) (nop |> rx ~pin:rxd0 Rx_op.shift_lsb |> cnt Cnt_op.dec)
+          ; edge ~goto:"cap" (always |> at 10) (nop |> rx ~pin:rxd1 Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc
+          "cap"
+          ~policy:Policy.recover
+          [ edge ~goto:"cap" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+          ; edge ~goto:"cap" (always |> at 6) (nop |> rx ~pin:rxd0 Rx_op.shift_lsb |> cnt Cnt_op.dec)
+          ; edge ~goto:"cap" (always |> at 7) (nop |> rx ~pin:rxd1 Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ; edge ~goto:"done" (always |> falls crs_dv) nop
+          ]
+      ; loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
