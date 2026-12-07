@@ -3263,3 +3263,134 @@ let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
       ]
   }
 ;;
+
+(* ---- QSPI flash reads: 1-1-4 (0x6B) and 1-4-4 (0xEB), SPI mode 0 ---- *)
+
+(** QSPI controller, reads (Drive; WO-4.2 batch 2, 2026-12-07). Pins [cs], [sck] and IO0..IO3
+    at [io0] .. [io0 + 3]; [hp] cycles per SCK half period (at least 30: a nibble is four
+    one-pin edges, one location each). The phases end on bytes the host marks (TX address
+    bit 15, R3):
+    - [`O114] (Fast Read Quad Output, 0x6B): command, 3 address bytes and a dummy byte on IO0
+      (the dummy byte marked: its 8 clocks are the dummy cycles);
+    - [`IO144] (Fast Read Quad I/O, 0xEB): the command on IO0 (marked), then the 3 address bytes
+      and the mode byte on IO3..IO0 (the mode byte marked), then dummy bytes of 2 clocks each
+      with IO released (the last marked; 2 bytes for the usual 4 dummy clocks).
+    Then one quad byte is read (2 clocks, IO3..IO0 sampled after SCK rises, high nibble first)
+    for each further TX byte, until the TX FIFO is empty: CS rises. Data are pushed. *)
+let qspi_read ~mode ~cs ~sck ~io0 ~hp =
+  let io k = io0 + k in
+  let ios f a = List.fold [ 0; 1; 2; 3 ] ~init:a ~f:(fun a k -> f (io k) a) in
+  let wait ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at (hp - 1)) (a |> reset 0) in
+  let sck_hi = nop |> set sck true
+  and sck_lo = nop |> set sck false in
+  let load = nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in
+  let after_single, after_quad_out = match mode with `O114 -> "q_start", "q_start" | `IO144 -> "o3", "d1lo" in
+  let single =
+    [ (* 1-1-4: the marked byte is the dummy byte: IO0 is released for its clocks, since the
+         flash drives IO3..IO0 from the last one's falling edge *)
+      loc
+        "s_set"
+        ((match mode with
+          | `O114 -> [ edge ~goto:"s_lo" (always |> last_byte) (nop |> release (io 0) |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+          | `IO144 -> [])
+         @ [ edge ~goto:"s_lo" always (nop |> send_bit (io 0) |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ])
+    ; loc "s_lo" [ wait "s_hi" sck_hi ]
+    ; loc "s_hi" [ wait ~g:(flag Flag.cnt_zero) "s_end" sck_lo; wait "s_set" sck_lo ]
+    ; (* 1-1-4: the quad phase loads its own bytes; 1-4-4: the first address byte *)
+      loc "s_end"
+        [ edge ~goto:after_single (always |> last_byte) (match mode with `O114 -> nop |> release (io 0) | `IO144 -> load)
+        ; edge ~goto:"s_set" always load
+        ]
+    ]
+  in
+  let quad_out =
+    match mode with
+    | `O114 -> []
+    | `IO144 ->
+      [ loc "o3" [ edge ~goto:"o2" always (nop |> send_bit (io 3) |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+      ; loc "o2" [ edge ~goto:"o1" always (nop |> send_bit (io 2) |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+      ; loc "o1" [ edge ~goto:"o0" always (nop |> send_bit (io 1) |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+      ; loc "o0" [ edge ~goto:"o_lo" always (nop |> send_bit (io 0) |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; loc "o_lo" [ wait "o_hi" sck_hi ]
+      ; loc "o_hi" [ wait ~g:(flag Flag.cnt_zero) "o_end" sck_lo; wait "o3" sck_lo ]
+      ; loc "o_end" [ edge ~goto:after_quad_out (always |> last_byte) (load |> ios release); edge ~goto:"o3" always load ]
+        (* dummy bytes: 2 clocks each, IO released *)
+      ; loc "d1lo" [ wait "d1hi" sck_hi ]
+      ; loc "d1hi" [ wait "d2lo" sck_lo ]
+      ; loc "d2lo" [ wait "d2hi" sck_hi ]
+      ; loc "d2hi" [ wait "d_end" sck_lo ]
+      ; loc "d_end" [ edge ~goto:"q_start" (always |> last_byte) nop; edge ~goto:"d1lo" always (nop |> tx Tx_op.load) ]
+      ]
+  in
+  let shift k next ?(extra = Fn.id) () = edge ~goto:next always (nop |> rx ~pin:(io k) Rx_op.shift_msb |> cnt Cnt_op.dec |> extra) in
+  let quad_in =
+    [ loc "q_start" [ edge ~goto:"end" (always |> flag Flag.tx_empty) nop; edge ~goto:"q_lo" always (load |> reset 0) ]
+    ; loc "q_lo" [ wait "q3" sck_hi ]
+    ; loc "q3" [ shift 3 "q2" () ]
+    ; loc "q2" [ shift 2 "q1" () ]
+    ; loc "q1" [ shift 1 "q0" () ]
+    ; loc "q0" [ shift 0 "q_hi" () ]
+    ; loc "q_hi" [ wait ~g:(flag Flag.cnt_zero) "q_byte" (sck_lo |> rx Rx_op.push); wait "q_lo" sck_lo ]
+    ; loc "q_byte" [ edge ~goto:"end" (always |> flag Flag.tx_empty) nop; edge ~goto:"q_lo" always load ]
+    ; loc "end" [ edge ~goto:"idle" (always |> at (hp - 1)) (nop |> set cs true) ]
+    ]
+  in
+  { name = (match mode with `O114 -> "qspi_read_114" | `IO144 -> "qspi_read_144")
+  ; locs =
+      [ loc "idle" ~entry:(nop |> set cs true |> set sck false) ~accepting:true
+          [ edge ~goto:"s_set" (always |> not_flag Flag.tx_empty) (load |> set cs false |> set (io 0) false) ]
+      ]
+      @ single @ quad_out @ quad_in
+  }
+;;
+
+(** QSPI 1-1-4 read monitor (Check, mode 0). Each SCK rise while CS is low takes IO0 for the
+    command, the 3 address bytes and the dummy byte (pushed: 5 bytes), then IO3..IO0 for the
+    data (one pin per location after the rise, so SCK must stay high at least about 30
+    cycles: a monitor of a fast bus cannot capture the quad phase). A rise of CS ends the
+    transaction: the IRQ rises; CS rising before the data phase is a TIMEOUT in "cut". Policy recover: set the recover location to 0. *)
+let qspi_monitor_114 ~cs ~sck ~io0 =
+  let io k = io0 + k in
+  let w ?irq name edges = loc ?irq name ~watch:(bit cs) ~policy:Policy.recover edges in
+  (* a watched change in the same cycle as a taken edge is not UNEXPECTED (that needs no
+     edge to fire): CS rising with SCK falling would be missed, so CS has its own edge,
+     first, to a violation location *)
+  let phase name next =
+    w
+      name
+      [ edge ~goto:"cut" (always |> rises cs) nop
+      ; edge ~goto:next (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+      ; edge ~goto:name (always |> rises sck) (nop |> rx ~pin:(io 0) Rx_op.shift_msb |> cnt Cnt_op.dec)
+      ; edge ~goto:name (always |> falls sck) nop
+      ]
+  in
+  (* SCK falling while IO3..IO0 are taken one by one: too fast to capture (its own edge,
+     first, for the reason above) *)
+  let shift k next = [ edge ~goto:"fast" (always |> falls sck) nop; edge ~goto:next always (nop |> rx ~pin:(io k) Rx_op.shift_msb |> cnt Cnt_op.dec) ] in
+  { name = "qspi_monitor_114"
+  ; locs =
+      [ loc "idle" ~accepting:true ~policy:Policy.recover [ edge ~goto:"p0" (always |> falls cs) (nop |> cnt Cnt_op.load8) ]
+      ; phase "p0" "p1"
+      ; phase "p1" "p2"
+      ; phase "p2" "p3"
+      ; phase "p3" "p4"
+      ; phase "p4" "q"
+      ; w
+          "q"
+          [ edge ~goto:"q" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+          ; edge ~goto:"q3" (always |> rises sck) nop
+          ; edge ~goto:"q" (always |> falls sck) nop
+          ; edge ~goto:"done" (always |> rises cs) nop
+          ]
+      ; loc "q3" ~watch:(bit cs lor bit sck) ~policy:Policy.recover (shift 3 "q2")
+      ; loc "q2" ~watch:(bit cs lor bit sck) ~policy:Policy.recover (shift 2 "q1")
+      ; loc "q1" ~watch:(bit cs lor bit sck) ~policy:Policy.recover (shift 1 "q0")
+      ; loc "q0" ~watch:(bit cs lor bit sck) ~policy:Policy.recover (shift 0 "q")
+      ; loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ; (* CS rose before the dummy byte ended *)
+        loc "cut" ~inv:(0, 0) ~policy:Policy.recover []
+      ; (* SCK fell before IO3..IO0 were all taken *)
+        loc "fast" ~inv:(0, 0) ~policy:Policy.recover []
+      ]
+  }
+;;
