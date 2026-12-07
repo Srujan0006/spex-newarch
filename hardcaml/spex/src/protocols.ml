@@ -4952,3 +4952,99 @@ let smbus_monitor ~scl ~sda ~u =
       ]
   }
 ;;
+
+(* ---- HDMI-CEC: one open-drain line, bit periods of 2.4 ms ---- *)
+
+(** HDMI-CEC initiator (Drive; WO-4.2 batch 2, 2026-12-07) on the open-drain line [d], [u]
+    cycles per microsecond; every location runs at /64 (a 2.4 ms bit is 1500 ticks at 40 MHz).
+    A frame is TX FIFO bytes, the header block first (initiator and destination nibbles), the
+    last byte marked (TX address bit 15, R3): the start bit (low 3.7 ms, period 4.5 ms), then
+    per block 8 data bits MSB first (a 1 low 0.6 ms, a 0 low 1.5 ms, period 2.4 ms), the EOM
+    bit (1 on the marked byte) and the ACK bit: the initiator sends a 1 and reads the line at
+    1.05 ms: low is the follower's ACK (directly addressed frames; a broadcast frame's
+    inverted sense is not handled: one spec per sense), high a NAK: a TIMEOUT in "nak", the
+    rest of the frame is dropped from the FIFO up to its marked byte, and the host
+    retransmits. After a frame or a NAK the line is left free for 7 bit periods. The IRQ
+    rises per frame (not after a NAK). Policy recover: set the recover location to 0. *)
+let cec_initiator ~d ~u =
+  let tk us = (us * u / 64) - 1 in
+  let l ?inv ?irq ?accepting ?entry name edges = loc ?inv ?irq ?accepting ?entry ~prescale:Prescale.div64 ~policy:Policy.recover name edges in
+  let low = nop |> set d false and rel = nop |> release d in
+  (* a bit's low part: a 1 releases at 0.6 ms, a 0 at 1.5 ms; [one] the guard for a 1 *)
+  let bit_lo name ~one ~next = l name [ edge ~goto:next (always |> at (tk 600) |> one) rel; edge ~goto:next (always |> at (tk 1500)) rel ] in
+  { name = "cec_initiator"
+  ; locs =
+      [ l "idle" ~entry:rel ~accepting:true [ edge ~goto:"sl" (always |> not_flag Flag.tx_empty) (low |> tx Tx_op.load_rev |> cnt Cnt_op.load7 |> reset 0) ]
+      ; l "sl" [ edge ~goto:"sh" (always |> at (tk 3700)) rel ]
+      ; l "sh" [ edge ~goto:"b" (always |> at (tk 4500)) (low |> reset 0) ]
+      ; bit_lo "b" ~one:(flag Flag.tx_bit) ~next:"bh"
+      ; l "bh" [ edge ~goto:"eom" (always |> at (tk 2400) |> flag Flag.cnt_zero) (low |> reset 0); edge ~goto:"b" (always |> at (tk 2400)) (low |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; bit_lo "eom" ~one:last_byte ~next:"eh"
+      ; l "eh" [ edge ~goto:"ack" (always |> at (tk 2400)) (low |> reset 0) ]
+      ; (* the ACK bit: a 1 from the initiator; the follower may hold the line to 1.5 ms *)
+        l "ack" [ edge ~goto:"as" (always |> at (tk 600)) rel ]
+      ; l "as" [ edge ~goto:"ah" (always |> at (tk 1050) |> pin_lo d) nop; edge ~goto:"nak" (always |> at (tk 1050)) nop ]
+      ; l "ah"
+          [ edge ~goto:"done" (always |> at (tk 2400) |> last_byte) nop
+          ; edge ~goto:"b" (always |> at (tk 2400) |> not_flag Flag.tx_empty) (low |> tx Tx_op.load_rev |> cnt Cnt_op.load7 |> reset 0)
+          ; edge ~goto:"under" (always |> at (tk 2400)) nop
+          ]
+      ; l "done" ~irq:true [ edge ~goto:"free" always (nop |> reset 0) ]
+      ; l "free" [ edge ~goto:"idle" (always |> at (tk (7 * 2400))) nop ]
+      ; (* a NAK is logged (a TIMEOUT: the window has passed), then the ACK bit ends, the rest
+           of the frame is dropped from the FIFO up to its marked byte, and the line is left
+           free; the host retransmits *)
+        loc "nak" ~inv:(0, 0) ~prescale:Prescale.div64 ~policy:Policy.continue [ edge ~goto:"drop" (always |> at (tk 2400)) nop ]
+      ; l "drop" [ edge ~goto:"free" (always |> last_byte) (nop |> reset 0); edge ~goto:"drop" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev); edge ~goto:"free" always (nop |> reset 0) ]
+      ; (* the host was late with the next block *)
+        l "under" ~inv:(0, 0) []
+      ]
+  }
+;;
+
+(** HDMI-CEC line monitor (Check) on [d], [u] cycles per microsecond, every location at
+    /64. A start bit is low 3.5 to 3.9 ms with the next fall 4.3 to 4.7 ms after its own;
+    then bits: a rise 0.4 to 0.8 ms after the fall is a 1, 1.3 to 1.7 ms a 0 (sampled at
+    1.05 ms), the next fall 2.05 to 2.75 ms after the last (other changes UNEXPECTED, missing
+    ones TIMEOUT). Per block the 8 data bits are pushed as a byte (MSB first), then the EOM
+    bit and the ACK bit each as a 1-bit partial byte (left-aligned: 0x80 is a 1). The line
+    staying high 2.75 ms after an ACK bit ends the frame: the IRQ rises (the host checks that
+    the last EOM was 1). A start is taken only after the line has been high 2.8 ms. Policy
+    recover: set the recover location to 0. *)
+let cec_monitor ~d ~u =
+  let tk us = (us * u / 64) - 1 in
+  let w ?inv ?irq name edges = loc ?inv ?irq name ~prescale:Prescale.div64 ~watch:(bit d) ~policy:Policy.recover edges in
+  let next_fall = window (tk 2050) (tk 2750) in
+  (* one bit's family: "l" low (from the fall), "h1" high after a 1, "m0" low past the sample
+     of a 0, "w" high until the next fall; [act] at the sample, [fall] the next fall's edges *)
+  let fam p ~fall =
+    [ w (p ^ "l") ~inv:(0, tk 1700) [ edge ~goto:(p ^ "h1") (always |> rises d |> window (tk 400) (tk 800)) nop; edge ~goto:(p ^ "m0") (always |> at (tk 1050) |> pin_lo d) (nop |> rx ~pin:d Rx_op.shift_msb) ]
+    ; w (p ^ "h1") [ edge ~goto:(p ^ "w") (always |> at (tk 1050)) (nop |> rx ~pin:d Rx_op.shift_msb) ]
+    ; w (p ^ "m0") ~inv:(0, tk 1700) [ edge ~goto:(p ^ "w") (always |> rises d |> window (tk 1300) (tk 1700)) nop ]
+    ; (if String.equal p "a" then w (p ^ "w") fall else w (p ^ "w") ~inv:(0, tk 2750) fall)
+    ]
+  in
+  let fall_to g p act = edge ~goto:(p ^ "l") (always |> falls d |> next_fall |> g) (act |> reset 0) in
+  { name = "cec_monitor"
+  ; locs =
+      [ (* a start only after the line has been high 2.8 ms (longer than any high within a
+           frame: after a violation the rest of it is not taken for starts) *)
+        loc "idle" ~entry:(nop |> reset 0) ~prescale:Prescale.div64 ~policy:Policy.recover
+          [ edge ~goto:"idle" (always |> changes d) (nop |> reset 0); edge ~goto:"ready" (always |> at (tk 2800) |> pin_hi d) nop ]
+      ; loc "ready" ~prescale:Prescale.div64 ~accepting:true ~policy:Policy.recover [ edge ~goto:"stl" (always |> falls d) (nop |> reset 0) ]
+      ; w "stl" ~inv:(0, tk 3900) [ edge ~goto:"sth" (always |> rises d |> window (tk 3500) (tk 3900)) nop ]
+      ; w "sth" ~inv:(0, tk 4700) [ edge ~goto:"dl" (always |> falls d |> window (tk 4300) (tk 4700)) (nop |> cnt Cnt_op.load7 |> reset 0) ]
+      ]
+      @ (* data bits: dec at the falls after bits 1 to 7 (loaded with 7); the fall after the
+           8th pushes the byte *)
+      fam "d" ~fall:[ fall_to (flag Flag.cnt_zero) "e" (nop |> rx Rx_op.push); fall_to Fn.id "d" (nop |> cnt Cnt_op.dec) ]
+      @ fam "e" ~fall:[ fall_to Fn.id "a" (rx_push_partial nop) ]
+      @ fam "a"
+          ~fall:
+            [ fall_to Fn.id "d" (rx_push_partial nop |> cnt Cnt_op.load7)
+            ; (* no next fall: the frame has ended *)
+              edge ~goto:"done" (always |> at (tk 2750) |> pin_hi d) (rx_push_partial nop)
+            ]
+      @ [ loc "done" ~irq:true ~prescale:Prescale.div64 ~policy:Policy.recover [ edge ~goto:"idle" always nop ] ]
+  }
+;;
