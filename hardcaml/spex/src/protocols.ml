@@ -4391,3 +4391,87 @@ let iso7816_monitor ~io ~etu ~idle =
       ]
   }
 ;;
+
+(* ---- 1-Wire device (slave), standard speed ---- *)
+
+(** 1-Wire device (Drive; WO-4.2 batch 2, 2026-12-07), standard speed, one line [pin] (open
+    drain: set its bit in the host's open-drain mask); [u] cycles per microsecond. A low of at
+    least 400 us is a reset: 30 us after the line rises the device answers with a presence pulse
+    (120 us low). Then it receives [cmd_bytes] (1 or 2) bytes, LSB first, sampling each slot 30
+    us after the master's fall, and pushes them; then it answers read slots from the TX FIFO
+    (the host pushes the answer before the command comes: a device cannot tell a read slot from a
+    write slot): for a 0 it holds the line low until 30 us after the fall, for a 1 it leaves it;
+    when the TX FIFO is empty it receives again (bytes pushed) until the next reset. The IRQ rises
+    at each presence pulse. *)
+let onewire_device ~pin ~u ~cmd_bytes =
+  let us n = (n * u) - 1 in
+  let l ?inv ?irq ?accepting ?entry name edges = loc ?inv ?irq ?accepting ?entry ~policy:Policy.recover name edges in
+  (* any slot location: a low that lasts 400 us is a reset *)
+  let reset_edge = edge ~goto:"rst_lo" (always |> pin_lo pin |> at (us 400)) nop in
+  (* receive a byte: [p] waits for the fall, [p]s samples 30 us after it, [p]u waits for the rise *)
+  let rx_byte p ~next =
+    [ l p [ edge ~goto:next (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:(p ^ "s") (always |> falls pin) (nop |> reset 0) ]
+    ; l (p ^ "s") [ edge ~goto:(p ^ "u") (always |> at (us 30)) (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec) ]
+    ; (* the line high again (a write 1 rose long before the sample: a level, not a rise) *)
+      l (p ^ "u") [ edge ~goto:p (always |> pin_hi pin) nop; reset_edge ]
+    ]
+  in
+  let phases = List.init cmd_bytes ~f:(fun k -> Printf.sprintf "c%d" k) in
+  { name = "onewire_device"
+  ; locs =
+      [ l "idle" ~entry:(nop |> release pin) ~accepting:true [ edge ~goto:"rst_lo" (always |> falls pin) (nop |> reset 0) ]
+      ; (* a reset: the line low for 400 us; a shorter low (a slot of nobody's) back to idle *)
+        l "rst_lo" [ edge ~goto:"pres_w" (always |> rises pin |> after (us 400)) (nop |> reset 0); edge ~goto:"idle" (always |> rises pin) nop ]
+      ; l "pres_w" [ edge ~goto:"pres" (always |> at (us 30)) (nop |> set pin false |> reset 0) ]
+      ; l "pres" ~irq:true [ edge ~goto:"pres_up" (always |> at (us 120)) (nop |> release pin |> cnt Cnt_op.load8) ]
+      ; (* the presence pulse ends; the line must come up (else another reset is going on) *)
+        l "pres_up" [ edge ~goto:(List.hd_exn phases) (always |> pin_hi pin) nop ]
+      ]
+      @ List.concat (List.mapi phases ~f:(fun k p -> rx_byte p ~next:(if k = cmd_bytes - 1 then "t_ld" else List.nth_exn phases (k + 1))))
+      @ [ (* the answer from the TX FIFO, bit by bit *)
+          l "t_ld" [ edge ~goto:"r" (always |> flag Flag.tx_empty) (nop |> cnt Cnt_op.load8); edge ~goto:"t" always (nop |> tx Tx_op.load |> cnt Cnt_op.load8) ]
+        ; l "t"
+            [ edge ~goto:"t_ld" (always |> flag Flag.cnt_zero) nop
+            ; edge ~goto:"t0" (always |> falls pin |> not_flag Flag.tx_bit) (nop |> set pin false |> reset 0)
+            ; edge ~goto:"t1" (always |> falls pin) (nop |> reset 0)
+            ]
+        ; l "t0" [ edge ~goto:"t1" (always |> at (us 30)) (nop |> release pin) ]
+        ; l "t1" [ edge ~goto:"t" (always |> pin_hi pin) (nop |> tx Tx_op.shift |> cnt Cnt_op.dec); reset_edge ]
+        ]
+      @ rx_byte "r" ~next:"r"
+  }
+;;
+
+(** 1-Wire bus monitor (Check), standard speed, [u] cycles per microsecond. Reset: low at least
+    480 us (a low of 120 to 480 us is UNEXPECTED); presence: its fall 15 to 60 us after the reset's
+    rise (none within 60 us is a TIMEOUT in "nopres"), low 60 to 240 us. Slots: low at least 1 us,
+    taken 30 us after the fall (low there is a 0), 60 to 120 us long in all (a low of more than
+    120 us that is not a reset is UNEXPECTED), a recovery of at least 1 us before the next fall.
+    Bytes are pushed LSB first; the IRQ rises at each presence. Policy recover: set the recover
+    location to 0. *)
+let onewire_monitor ~pin ~u =
+  let us n = (n * u) - 1 in
+  let w ?inv ?irq name edges = loc ?inv ?irq name ~watch:(bit pin) ~policy:Policy.recover edges in
+  { name = "onewire_monitor"
+  ; locs =
+      [ loc "idle" ~accepting:true ~policy:Policy.recover [ edge ~goto:"lo" (always |> falls pin) (nop |> reset 0) ]
+      ; (* a low: a reset if it lasts 480 us *)
+        w "lo" [ edge ~goto:"rst_up" (always |> rises pin |> after (us 480)) (nop |> reset 0); edge ~goto:"idle" (always |> rises pin |> window 0 (us 120)) nop ]
+      ; w "rst_up" ~inv:(0, us 60) [ edge ~goto:"pres" (always |> falls pin |> window (us 15) (us 60)) (nop |> reset 0) ]
+      ; w "pres" ~irq:true [ edge ~goto:"slots" (always |> rises pin |> window (us 60) (us 240)) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ; (* slots *)
+        loc "slots" ~policy:Policy.recover
+          [ edge ~goto:"slots" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+          ; edge ~goto:"s_lo" (always |> falls pin |> after (us 1)) (nop |> reset 0)
+          ]
+      ; w "s_lo" [ edge ~goto:"s_hi" (always |> rises pin |> window (us 1) (us 30)) nop; edge ~goto:"s_0" (always |> at (us 30) |> pin_lo pin) (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec) ]
+      ; (* a 1 (or the master's 1): shifted at 30 us while high *)
+        w "s_hi" [ edge ~goto:"s_end" (always |> at (us 30) |> pin_hi pin) (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec) ]
+      ; w "s_0" [ edge ~goto:"s_end" (always |> rises pin |> window (us 30) (us 120)) nop; edge ~goto:"rst_lo2" (always |> at (us 120) |> pin_lo pin) nop ]
+      ; (* the slot's end: at least 60 us from its fall *)
+        w "s_end" [ edge ~goto:"slots" (always |> after (us 60)) (nop |> reset 0) ]
+      ; (* a long low in the slots: a reset if it reaches 480 us *)
+        w "rst_lo2" [ edge ~goto:"rst_up" (always |> rises pin |> after (us 480)) (nop |> reset 0) ]
+      ]
+  }
+;;
