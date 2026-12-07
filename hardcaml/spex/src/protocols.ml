@@ -4556,3 +4556,110 @@ let ps2_h2d_monitor ~clk ~data ~u =
       ]
   }
 ;;
+
+(* ---- ARINC 429: bipolar return-to-zero on a differential pair, seen as two logic lines ---- *)
+
+(** ARINC 429 word transmitter (Drive; WO-4.2 batch 2, 2026-12-07). Pins [a] / [b] are the
+    two halves of the bipolar line at a logic-level line driver: a 1 is A high, B low for the
+    first half of its bit time, a 0 is B high, A low; both are low (null) for the second half
+    and between words. [h] cycles per half bit; [gap] bit times of null after each word (at
+    least 4). A word is 4 TX FIFO bytes, each sent LSB first (bit 1 is byte 0's bit 0); the
+    host marks the 4th byte (TX address bit 15, R3) and the engine sends only its low 7 bits:
+    bit 32 is the odd parity over the word, made by the engine (two location families, by
+    the parity of the bits sent so far). The ARINC label is sent MSB first: the host
+    bit-reverses it into byte 0. If the FIFO has no next byte within a word, the load gives
+    0xFF (not caught). *)
+let a429_tx ~a ~b ~h ~gap =
+  let t ?g goto act = edge ~goto (always |> (match g with Some g -> g | None -> Fn.id) |> at (h - 1)) (act |> reset 0) in
+  let one = nop |> set a true |> set b false
+  and zero = nop |> set a false |> set b true
+  and null = nop |> set a false |> set b false in
+  let l ?entry ?accepting name edges = loc ?entry ?accepting ~policy:Policy.halt name edges in
+  let s k = Int.to_string k in
+  (* s: the parity of the bits sent so far, including the one being sent *)
+  let fam k =
+    [ l ("h1_" ^ s k) [ t ~g:(flag Flag.cnt_zero) ("nl_" ^ s k) null; t ("n_" ^ s k) (null |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+    ; l ("h0_" ^ s k) [ t ~g:(flag Flag.cnt_zero) ("nl_" ^ s k) null; t ("n_" ^ s k) (null |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+    ; l ("n_" ^ s k) [ t ~g:(flag Flag.tx_bit) ("h1_" ^ s (1 - k)) one; t ("h0_" ^ s k) zero ]
+    ; (* a byte's last null half: the next byte is loaded, then its first bit at the half's end *)
+      l ("nl_" ^ s k) [ edge ~goto:("nld_" ^ s k) (always |> after 2) (nop |> tx Tx_op.load |> cnt Cnt_op.load7) ]
+    ; l ("nld_" ^ s k) [ edge ~goto:("nldL_" ^ s k) (always |> after 3 |> last_byte) nop; t ~g:(flag Flag.tx_bit) ("h1_" ^ s (1 - k)) one; t ("h0_" ^ s k) zero ]
+    ; (* the marked byte: 7 bits, then the parity bit *)
+      l ("nldL_" ^ s k) [ t ~g:(flag Flag.tx_bit) ("hL1_" ^ s (1 - k)) one; t ("hL0_" ^ s k) zero ]
+    ; l ("hL1_" ^ s k) [ t ("nL_" ^ s k) (null |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+    ; l ("hL0_" ^ s k) [ t ("nL_" ^ s k) (null |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+    ; l ("nL_" ^ s k) [ t ~g:(flag Flag.cnt_zero) "hP" (if k = 0 then one else zero); t ~g:(flag Flag.tx_bit) ("hL1_" ^ s (1 - k)) one; t ("hL0_" ^ s k) zero ]
+    ]
+  in
+  { name = "a429_tx"
+  ; locs =
+      [ l "idle" ~entry:null ~accepting:true [ edge ~goto:"ld" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load |> cnt Cnt_op.load7 |> reset 0) ]
+      ; l "ld" [ edge ~goto:"h1_1" (always |> flag Flag.tx_bit) (one |> reset 0); edge ~goto:"h0_0" always (zero |> reset 0) ]
+      ]
+      @ fam 0
+      @ fam 1
+      @ [ l "hP" [ t "gap" null ]
+        ; (* the parity bit's null half and the gap *)
+          l "gap" [ edge ~goto:"idle" (always |> at (((1 + (2 * gap)) * h) - 1)) nop ]
+        ]
+  }
+;;
+
+(** ARINC 429 word monitor (Check), on [a] / [b] as for [a429_tx]; [h] cycles per half bit,
+    [tol] cycles of tolerance on every transition. A bit starts with A rising (1) or B rising
+    (0) while the other line is low; that line falls half a bit later; the next bit starts one
+    bit time after this one's start (each within [tol]; any other change is UNEXPECTED, a
+    missing one a TIMEOUT). The 4 bytes of a word are pushed as received (bit 1 in byte 0's
+    bit 0). The odd parity over all 32 bits is checked in the engine although flag 6 covers 8:
+    each byte's parity picks one of two location families for the next (a parity error is a
+    TIMEOUT in "par_bad", the word still pushed). After a word the line must stay null for 4
+    bit times (else UNEXPECTED in "gap"); from reset or after a violation a word is taken only
+    after a bit time of NULL. The IRQ rises per good word. Policy recover: set the
+    recover location to 0. *)
+let a429_monitor ~a ~b ~h ~tol =
+  let near k g = g |> window ((k * h) - tol - 1) ((k * h) + tol - 1) in
+  let w ?inv ?irq name edges = loc ?inv ?irq name ~watch:(bit a lor bit b) ~policy:Policy.recover edges in
+  let inv k = 0, (k * h) + tol in
+  let shift = nop |> rx ~pin:a Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0 in
+  (* family f: the bits of one byte; [d] the decision after its last bit *)
+  let fam f d =
+    [ w ("z" ^ f) ~inv:(inv 2)
+        [ edge ~goto:("hA" ^ f) (always |> rises a |> pin_lo b |> near 2) shift; edge ~goto:("hB" ^ f) (always |> rises b |> pin_lo a |> near 2) shift ]
+    ; w ("hA" ^ f) ~inv:(inv 1) [ edge ~goto:d (always |> falls a |> near 1 |> flag Flag.cnt_zero) nop; edge ~goto:("z" ^ f) (always |> falls a |> near 1) nop ]
+    ; w ("hB" ^ f) ~inv:(inv 1) [ edge ~goto:d (always |> falls b |> near 1 |> flag Flag.cnt_zero) nop; edge ~goto:("z" ^ f) (always |> falls b |> near 1) nop ]
+    ]
+  in
+  let next ~odd ~even = [ edge ~goto:odd (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:even always (nop |> rx Rx_op.push |> cnt Cnt_op.load8) ] in
+  { name = "a429_monitor"
+  ; locs =
+      [ (* a word from an idle line only after a bit time of NULL (so that after a violation
+           the rest of a word is not taken for a new one) *)
+        loc "idle" ~entry:(nop |> reset 0) ~policy:Policy.recover
+          [ edge ~goto:"idle" (always |> changes a) (nop |> reset 0); edge ~goto:"idle" (always |> changes b) (nop |> reset 0); edge ~goto:"quiet" (always |> at (2 * h) |> pin_lo a |> pin_lo b) nop ]
+      ; loc "quiet" ~accepting:true ~policy:Policy.recover
+          [ edge ~goto:"hA0" (always |> rises a |> pin_lo b) (nop |> rx ~pin:a Rx_op.shift_lsb |> cnt Cnt_op.load7 |> reset 0)
+          ; edge ~goto:"hB0" (always |> rises b |> pin_lo a) (nop |> rx ~pin:a Rx_op.shift_lsb |> cnt Cnt_op.load7 |> reset 0)
+          ]
+      ]
+      @ fam "0" "d0"
+      @ fam "1e" "d1e"
+      @ fam "1o" "d1o"
+      @ fam "2e" "d2e"
+      @ fam "2o" "d2o"
+      @ fam "3e" "d3e"
+      @ fam "3o" "d3o"
+      @ [ (* e / o: the parity of the bytes before this one *)
+          w "d0" (next ~odd:"z1o" ~even:"z1e")
+        ; w "d1e" (next ~odd:"z2o" ~even:"z2e")
+        ; w "d1o" (next ~odd:"z2e" ~even:"z2o")
+        ; w "d2e" (next ~odd:"z3o" ~even:"z3e")
+        ; w "d2o" (next ~odd:"z3e" ~even:"z3o")
+        ; w "d3e" [ edge ~goto:"done" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push); edge ~goto:"par_bad" always (nop |> rx Rx_op.push) ]
+        ; w "d3o" [ edge ~goto:"par_bad" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push); edge ~goto:"done" always (nop |> rx Rx_op.push) ]
+        ; w "done" ~irq:true [ edge ~goto:"gap" always nop ]
+        ; (* 4 bit times of null after the last bit's end (the clock runs from its start) *)
+          w "gap" [ edge ~goto:"quiet" (always |> at ((10 * h) - tol - 1)) nop ]
+        ; loc "par_bad" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+  }
+;;
