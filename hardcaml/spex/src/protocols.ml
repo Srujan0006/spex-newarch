@@ -3982,3 +3982,103 @@ let m1553_monitor ~p ~n ~h ~tol =
         ]
   }
 ;;
+
+(* ---- MicroWire serial EEPROM (93C46, x16): CS, SK, DI, DO ---- *)
+
+(** MicroWire controller for a 93C46 in x16 organisation (Drive; WO-4.2 batch 2, 2026-12-07).
+    Pins [cs], [sk], [di], [do_]; [hp] cycles per SK half period. Each instruction is TX FIFO
+    bytes sent MSB first on DI, changed while SK is low (the EEPROM takes DI as SK rises): the
+    host pads the start bit, opcode, 6-bit address (and the 16 data bits of a WRITE) with
+    leading zeros to whole bytes (the EEPROM waits for the first 1 after CS rises), and pushes
+    two more bytes for a READ's 16 data clocks. DO is sampled at the end of every SK high (the
+    EEPROM changes it after the rise) and every byte pushed: a READ's last two bytes are the
+    data. The instruction ends when the TX FIFO is empty (the host pushes it whole): CS falls.
+    If its last byte is marked (TX address bit 15, R3: WRITE, ERASE, ERAL, WRAL), CS then rises
+    again after [tcs] cycles and the controller waits (at /512) for DO to go high (ready) within
+    [twc] ticks, else a TIMEOUT in "busy". The IRQ rises per instruction. *)
+let mw_controller ~cs ~sk ~di ~do_ ~hp ~tcs ~twc =
+  let tw ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at (hp - 1)) (a |> reset 0) in
+  let l ?inv ?irq ?accepting ?entry ?prescale name edges = loc ?inv ?irq ?accepting ?entry ?prescale ~policy:Policy.recover name edges in
+  { name = "mw_controller"
+  ; locs =
+      [ l "idle" ~entry:(nop |> set cs false |> set sk false |> set di false) ~accepting:true
+          [ edge ~goto:"lo" (always |> not_flag Flag.tx_empty) (nop |> set cs true |> tx Tx_op.load_rev |> cnt Cnt_op.load8 |> reset 0) ]
+      ; l "lo" [ tw "lo2" (nop |> send_bit di |> tx Tx_op.shift) ]
+      ; l "lo2" [ tw "hi" (nop |> set sk true) ]
+      ; l "hi" [ tw "nx" (nop |> set sk false |> rx ~pin:do_ Rx_op.shift_msb |> cnt Cnt_op.dec) ]
+      ; l "nx" [ edge ~goto:"byte" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push); edge ~goto:"lo" always (nop |> reset 0) ]
+      ; l "byte"
+          [ edge ~goto:"lo" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8 |> reset 0)
+          ; edge ~goto:"poll" (always |> last_byte) (nop |> set cs false |> set di false |> reset 0)
+          ; edge ~goto:"done" always (nop |> set cs false |> set di false)
+          ]
+      ; (* the ready status: CS low for tCS, then high: DO low while the write runs *)
+        l "poll" [ edge ~goto:"busy" (always |> at (tcs - 1)) (nop |> set cs true |> reset 0) ]
+      ; (* DO shows the status only tSV after CS rises: the first look is at least 512 cycles
+           later. Entering a /512 location from a /1 one, the clock has already counted 2 at
+           /1 (the edge's cycle and the first fetch cycle) [Measured: test_microwire.ml], and
+           the prescaler runs free: [after 4] is 2 to 3 ticks *)
+        l "busy" ~prescale:Prescale.div512 ~inv:(0, twc) [ edge ~goto:"rdy" (always |> pin_hi do_ |> after 4) nop ]
+      ; l "rdy" [ edge ~goto:"done" always (nop |> set cs false) ]
+      ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
+
+(** MicroWire monitor for a 93C46 x16 (Check). After CS rises, DI's first 1 at an SK rise is
+    the start bit; the opcode (2 bits) picks the path by pin guards at its two SK rises, and the
+    opcode and address (8 bits at SK rises) are pushed as one byte. READ (10): DO must be 0 at
+    the address's last SK fall (the dummy bit; else a TIMEOUT in "dummy"), then 16 data bits
+    taken from DO at SK falls are pushed (two bytes). WRITE (01): 16 data bits from DI at SK
+    rises are pushed. Other opcodes push nothing more. DI must not change while SK is high
+    (else UNEXPECTED). CS falling ends the instruction: the IRQ rises. Policy recover: set the
+    recover location to 0. *)
+let mw_monitor ~cs ~sk ~di ~do_ =
+  let w ?inv ?irq ?(watch = 0) name edges = loc ?inv ?irq ~watch ~policy:Policy.recover name edges in
+  let r g = g |> rises sk
+  and f g = g |> falls sk in
+  let end_ = edge ~goto:"done" (always |> falls cs) nop in
+  let sh pin = nop |> rx ~pin Rx_op.shift_msb |> cnt Cnt_op.dec in
+  (* bits from [pin] at SK rises (DI) or falls (DO) until the byte is full, then [next];
+     [last_fall] is an extra edge for the high location (first) *)
+  let bits ?(at_fall = false) ?(last_fall = []) name ~pin ~next =
+    let take, other = if at_fall then f, r else r, f in
+    let full = edge ~goto:next (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8) in
+    [ w name [ full; edge ~goto:(name ^ "h") (always |> take) (sh pin); end_ ]
+    ; (* a byte taken at falls completes here: its last bit has no rise after it *)
+      w (name ^ "h") ~watch:(if at_fall then 0 else bit di) (last_fall @ (if at_fall then [ full ] else []) @ [ edge ~goto:name (always |> other) nop; end_ ])
+    ]
+  in
+  (* the opcode bit at an SK rise: one high location per value *)
+  let op name ~one ~zero = w name [ edge ~goto:one (always |> r |> pin_hi di) (sh di); edge ~goto:zero (always |> r |> pin_lo di) (sh di); end_ ] in
+  let high name next = w name ~watch:(bit di) [ edge ~goto:next (always |> f) nop; end_ ] in
+  { name = "mw_monitor"
+  ; locs =
+      [ loc "idle" ~accepting:true ~policy:Policy.recover [ edge ~goto:"wst" (always |> rises cs) nop ]
+      ; (* leading zeros, then the start bit *)
+        w "wst" [ edge ~goto:"sth" (always |> r |> pin_hi di) (nop |> cnt Cnt_op.load8); edge ~goto:"wst" (always |> r) nop; edge ~goto:"wst" (always |> f) nop; end_ ]
+      ; high "sth" "o1"
+      ; op "o1" ~one:"o1h1" ~zero:"o1h0"
+      ; high "o1h1" "o2_1"
+      ; high "o1h0" "o2_0"
+      ; op "o2_1" ~one:"o2h_ot" ~zero:"o2h_rd"
+      ; op "o2_0" ~one:"o2h_wr" ~zero:"o2h_ot"
+      ; high "o2h_rd" "ard"
+      ; high "o2h_wr" "awr"
+      ; high "o2h_ot" "aot"
+      ]
+      @ (* READ: at the address's last fall (the byte full) DO must be the dummy 0 *)
+      bits "ard" ~pin:di ~next:"rd1" ~last_fall:[ edge ~goto:"dummy" (always |> f |> flag Flag.cnt_zero |> pin_hi do_) nop ]
+      @ bits "rd1" ~at_fall:true ~pin:do_ ~next:"rd2"
+      @ bits "rd2" ~at_fall:true ~pin:do_ ~next:"tail"
+      @ bits "awr" ~pin:di ~next:"wr1"
+      @ bits "wr1" ~pin:di ~next:"wr2"
+      @ bits "wr2" ~pin:di ~next:"tail"
+      @ bits "aot" ~pin:di ~next:"tail"
+      @ [ (* the byte just completed is pushed on the way in; then until CS falls *)
+          w "tail" [ edge ~goto:"tail" (always |> r) nop; edge ~goto:"tail" (always |> f) nop; end_ ]
+        ; loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
+        ; loc "dummy" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+  }
+;;
