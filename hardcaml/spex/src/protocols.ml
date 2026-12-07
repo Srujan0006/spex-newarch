@@ -3394,3 +3394,117 @@ let qspi_monitor_114 ~cs ~sck ~io0 =
       ]
   }
 ;;
+
+(* ---- SD / SDIO, SD mode: CMD with CRC7, R1 responses, 4-bit data ---- *)
+
+(* the CRC7 of SD commands and responses, x^7 + x^3 + 1, left-aligned for a lane *)
+let sd_crc7_poly = 0x09 lsl 25
+
+(** Lane settings for SD's CMD line: lane 0 transmits a command's 40 bits (start, direction,
+    index, argument: five TX FIFO bytes) and its CRC7 on CLK falling edges (the lane's line is
+    1 after the CRC: the end bit); lane 1 receives the 48 bits after a start bit on CLK rising
+    edges (direction, index, 32 bits, CRC7, end bit and one idle bit) into six RX FIFO bytes,
+    checking the CRC in residual mode: the CRC field leaves 0 and the end and idle bits (1, 1)
+    leave x^4 + x^3 + x + 1. *)
+let sd_cmd_lane_cfg ~dir ~clk ~cmd : int Layout.Lane_cfg.t =
+  { dir
+  ; div_int = 4
+  ; div_frac = 0
+  ; clk_pin_en = 1
+  ; clk_pin = clk
+  ; clk_edge = (if dir = 0 then 1 else 0)
+  ; code = Layout.Code.nrz
+  ; stuff = 0
+  ; stuff_len = 0
+  ; poly = sd_crc7_poly
+  ; init = 0
+  ; crc_width = (if dir = 0 then 7 else 0)
+  ; crc_inv = 0
+  ; sync = (if dir = 0 then 0 else 0b0011011 lsl 9)
+  ; sync_mask = (if dir = 0 then 0 else 0xFE00)
+  ; data_pin = cmd
+  ; lsb_first = 0
+  ; readback = 0
+  ; frame_bits = (if dir = 0 then 40 else 48)
+  ; skip = 0
+  ; len_en = 0
+  ; len_pos = 0
+  ; len_max = 0
+  ; crc_resid = dir
+  }
+;;
+
+(** SD host, SD mode (Drive; WO-4.2 batch 2, 2026-12-07). Pins [clk], [cmd] (pin source
+    lane 0 AND engine) and DAT0..DAT3 at [dat0] .. [dat0 + 3]; lanes by [sd_cmd_lane_cfg]
+    (0 TX, 1 RX); [hp] cycles per CLK half period (at least 30 for the 4-bit data). A
+    command is the five TX FIFO bytes the lane takes; one more CLK cycle sends the end bit,
+    then CMD is released and the response's start bit must come within [ncr] clocks (else a
+    TIMEOUT in "r_hi"); its 48 further bits go to the RX FIFO, and a bad CRC is a TIMEOUT in
+    "bad". If the TX FIFO still has bytes, a 4-bit data block follows: the start bit on
+    DAT0 within [nac] clocks (else a TIMEOUT), then one byte (DAT3..DAT0, high nibble first,
+    sampled after CLK rises) per TX byte until the TX FIFO is empty (the host pushes the
+    block's bytes and 8 more for the four CRC16s, which it checks), then the end bit's clock.
+    The IRQ rises when a command (and its block) is done. *)
+let sd_host ~clk ~cmd ~dat0 ~hp ~ncr ~nac =
+  let dat k = dat0 + k in
+  let tw ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at (hp - 1)) (a |> reset 0) in
+  let hi = nop |> set clk true
+  and lo = nop |> set clk false in
+  (* recover only where a violation can happen: the compiler takes a recover location as
+     able to jump anywhere, and the command locations run while TX lane 0 pops the FIFO *)
+  let l ?inv ?irq ?accepting ?entry ?(policy = Policy.recover) name edges = loc ?inv ?irq ?accepting ?entry ~policy name edges in
+  let shift k next = edge ~goto:next always (nop |> rx ~pin:(dat k) Rx_op.shift_msb |> cnt Cnt_op.dec) in
+  let halt = Policy.halt in
+  { name = "sd_host"
+  ; locs =
+      [ l "idle" ~policy:halt ~entry:(nop |> set clk false) ~accepting:true
+          [ edge ~goto:"c_crc" (always |> not_flag Flag.tx_empty) (nop |> lane (Lane_cmd.go 0) |> set cmd true) ]
+      ; (* the CRC command arms the lane's CRC7 after the 40 bits (one lane command per edge) *)
+        l "c_crc" ~policy:halt [ edge ~goto:"c_lo" always (nop |> lane (Lane_cmd.crc 0) |> reset 0) ]
+      ; (* the command: the lane sends a bit after each CLK fall *)
+        l "c_lo" ~policy:halt [ tw "c_hi" hi ]
+      ; l "c_hi" ~policy:halt [ tw ~g:(flag (Flag.lane_done 0)) "e_lo" lo; tw "c_lo" lo ]
+      ; l "e_lo" ~policy:halt [ tw "e_hi" hi ]
+      ; l "e_hi" ~policy:halt [ tw "r_lo" (lo |> release cmd |> lane (Lane_cmd.end_ 0) |> reset 1) ]
+      ; (* the response's start bit, sampled late in CLK high *)
+        l "r_lo" ~inv:(1, 2 * hp * ncr) [ tw "r_hi" hi ]
+      ; l "r_hi" ~inv:(1, 2 * hp * ncr) [ tw ~g:(pin_lo cmd) "rr_lo" (lo |> lane (Lane_cmd.go 1)); tw "r_lo" lo ]
+      ; l "rr_lo" [ tw "rr_hi" hi ]
+      ; l "rr_hi" [ tw ~g:(flag (Flag.lane_done 1)) "chk" (lo |> lane (Lane_cmd.end_ 1)); tw "rr_lo" lo ]
+      ; l "chk" [ edge ~goto:"resp_ok" (always |> flag (Flag.lane_crc_ok 1)) nop; edge ~goto:"bad" always nop ]
+      ; l "bad" ~inv:(0, 0) []
+      ; l "resp_ok" [ edge ~goto:"done" (always |> flag Flag.tx_empty) nop; edge ~goto:"d_lo" always (nop |> reset 0 |> reset 1) ]
+      ; (* the data block's start bit on DAT0 *)
+        l "d_lo" ~inv:(1, 2 * hp * nac) [ tw "d_hi" hi ]
+      ; l "d_hi" ~inv:(1, 2 * hp * nac) [ tw ~g:(pin_lo (dat 0)) "b_ld" lo; tw "d_lo" lo ]
+      ; l "b_ld" [ edge ~goto:"b_end" (always |> flag Flag.tx_empty) nop; edge ~goto:"b_lo" always (nop |> tx Tx_op.load |> cnt Cnt_op.load8) ]
+      ; l "b_lo" [ tw "b3" hi ]
+      ; l "b3" [ shift 3 "b2" ]
+      ; l "b2" [ shift 2 "b1" ]
+      ; l "b1" [ shift 1 "b0" ]
+      ; l "b0" [ shift 0 "b_hi" ]
+      ; l "b_hi" [ tw ~g:(flag Flag.cnt_zero) "b_ld" (lo |> rx Rx_op.push); tw "b_lo" lo ]
+      ; (* the end bit's clock *)
+        l "b_end" [ tw "b_end_hi" hi ]
+      ; l "b_end_hi" [ tw "done" lo ]
+      ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
+
+(** SD CMD-line monitor (Check, lane 1 by [sd_cmd_lane_cfg] ~dir:1): a CLK rise with CMD low
+    starts a frame (a command or a response: the direction bit tells), lane 1 takes its next
+    48 bits into six RX FIFO bytes and checks its CRC7; a bad CRC is a TIMEOUT in "bad"; the
+    IRQ rises per frame. *)
+let sd_cmd_monitor ~clk ~cmd =
+  let l ?inv ?irq name edges = loc ?inv ?irq ~policy:Policy.recover name edges in
+  { name = "sd_cmd_monitor"
+  ; locs =
+      [ l "idle" [ edge ~goto:"run" (always |> rises clk |> pin_lo cmd) (nop |> lane (Lane_cmd.go 1)) ]
+      ; l "run" [ edge ~goto:"chk" (always |> flag (Flag.lane_done 1)) (nop |> lane (Lane_cmd.end_ 1)) ]
+      ; l "chk" [ edge ~goto:"ok" (always |> flag (Flag.lane_crc_ok 1)) nop; edge ~goto:"bad" always nop ]
+      ; l "bad" ~inv:(0, 0) []
+      ; l "ok" ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
