@@ -2665,3 +2665,121 @@ let dali_monitor ?(prescale = Prescale.div1) ~pin ~u ~tol () =
       ]
   }
 ;;
+
+(* ---- SDI-12 (v1.4): 1200 bit/s, 7E1, negative logic on one line, break-initiated ---- *)
+
+(** SDI-12 data recorder (Drive; WO-4.2 held-out, 2026-12-07). [u] = clock ticks per bit
+    (833.33 us; the [prescale] of every location applies), [brk] ticks of break, [mark]
+    ticks of marking after it, [resp] ticks within which the sensor's first start bit
+    must come after the command's last stop bit, [gap] ticks after a response
+    character's stop-bit centre within which the next start bit must come (or the
+    response has ended). Negative logic: the line idles low (marking, a 1), a start bit
+    is high. The host does the character coding: each TX FIFO byte is a 7-bit character
+    with its even parity bit in bit 7, inverted (so that the line levels come straight
+    from tx_sr); the command is the TX FIFO bytes up to the first pause. Each response
+    character is pushed to the RX FIFO as received: inverted, parity in bit 7 (the even
+    parity is checked: an error is a TIMEOUT in "rpar"); the IRQ rises when the response
+    has ended. No response is a TIMEOUT in "wait". *)
+let sdi12_recorder ?(prescale = Prescale.div1) ~pin ~u ~brk ~mark ~resp ~gap () =
+  let tk k = ticks ~prescale k in
+  let half = tk (u / 2) in
+  let l ?entry ?inv ?accepting ?irq ?watch name edges =
+    loc ?entry ?inv ?accepting ?irq ?watch ~policy:Policy.recover ~prescale name edges
+  in
+  let start_bit = nop |> set pin true |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0 in
+  { name = "sdi12_recorder"
+  ; locs =
+      [ l "idle" ~entry:(nop |> set pin false) ~accepting:true
+          [ edge ~goto:"brk" (always |> not_flag Flag.tx_empty) (nop |> set pin true |> reset 0) ]
+      ; l "brk" [ edge ~goto:"mrk" (always |> at (tk brk)) (nop |> set pin false |> reset 0) ]
+      ; l "mrk" [ edge ~goto:"data" (always |> at (tk mark)) start_bit ]
+      ; l
+          "data"
+          [ edge ~goto:"stop" (always |> at (tk u) |> flag Flag.cnt_zero) (nop |> set pin false |> reset 0)
+          ; edge ~goto:"data" (always |> at (tk u)) (nop |> send_bit pin |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; l
+          "stop"
+          [ edge ~goto:"data" (always |> at (tk u) |> not_flag Flag.tx_empty) start_bit
+          ; edge ~goto:"wait" (always |> at (tk u)) (nop |> release pin |> reset 0)
+          ]
+      ; l "wait" ~inv:(0, tk resp) ~watch:(bit pin) [ edge ~goto:"rstart" (always |> rises pin) (nop |> reset 0) ]
+      ; l "rstart" ~inv:(0, half) ~watch:(bit pin)
+          [ edge ~goto:"rdata" (always |> pin_hi pin |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ; l
+          "rdata"
+          ~inv:(0, tk u)
+          [ edge ~goto:"rpar" (always |> at (tk u) |> flag Flag.cnt_zero) nop
+          ; edge ~goto:"rdata" (always |> at (tk u)) (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; (* at the stop bit's centre (the clock not reset): judged at once *)
+        l "rpar" ~inv:(0, tk u + 1)
+          [ edge ~goto:"rgap" (always |> pin_lo pin |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push |> reset 0) ]
+      ; l "rgap" ~watch:(bit pin)
+          [ edge ~goto:"rstart" (always |> rises pin |> window 0 (tk gap)) (nop |> reset 0)
+          ; edge ~goto:"done" (always |> at (tk gap + 1)) nop
+          ]
+      ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
+
+(** SDI-12 line monitor (Check). The same character timing as [sdi12_recorder]; a
+    transaction is a break of at least [brk_min] ticks (a fall after 9.5 bits and before
+    that is UNEXPECTED; a shorter high run is a character outside a transaction, ignored),
+    marking of at least [mark_min] (an earlier start bit is UNEXPECTED), the command's
+    characters, each start bit within [gap] ticks of the previous stop-bit centre (else
+    a TIMEOUT in "cgap"), up to '!' (found by flag 7: set [match_addr] to 0x6F, the
+    inverted '!' with its parity, shifted down a bit), then the sensor's first start bit
+    within [resp] ticks (else a TIMEOUT in "rwait"), and the response characters until a
+    pause longer than [gap]: then the IRQ. Every character is pushed (inverted, parity
+    in bit 7; a parity error or a high stop bit is a TIMEOUT in "cpar" / "rpar"). Policy
+    recover: set the recover location to 0. *)
+let sdi12_monitor ?(prescale = Prescale.div1) ~pin ~u ~brk_min ~mark_min ~resp ~gap () =
+  let tk k = ticks ~prescale k in
+  let half = tk (u / 2) in
+  let l ?entry ?inv ?accepting ?irq ?watch name edges =
+    loc ?entry ?inv ?accepting ?irq ?watch ~policy:Policy.recover ~prescale name edges
+  in
+  (* a character: start bit check, 8 bits (7 data, parity), the stop bit with parity *)
+  let char p ~after =
+    [ l (p ^ "start") ~inv:(0, half) ~watch:(bit pin)
+        [ edge ~goto:(p ^ "data") (always |> pin_hi pin |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+    ; l
+        (p ^ "data")
+        ~inv:(0, tk u)
+        [ edge ~goto:(p ^ "par") (always |> at (tk u) |> flag Flag.cnt_zero) nop
+        ; edge ~goto:(p ^ "data") (always |> at (tk u)) (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+        ]
+    ; l (p ^ "par") ~inv:(0, tk u + 1)
+        [ edge ~goto:after (always |> pin_lo pin |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push |> reset 0) ]
+    ]
+  in
+  { name = "sdi12_monitor"
+  ; locs =
+      [ l "idle" ~accepting:true [ edge ~goto:"brk" (always |> rises pin) (nop |> reset 0) ]
+      ; (* a high run of up to 9.5 bits is a character's (seen out of a transaction, for
+           instance after a violation): back to idle; a longer one shorter than a break is
+           UNEXPECTED *)
+        l
+          "brk"
+          ~watch:(bit pin)
+          [ edge ~goto:"mrk" (always |> falls pin |> after (tk brk_min)) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> falls pin |> window 0 (tk ((19 * u) / 2))) nop
+          ]
+      ; l "mrk" ~watch:(bit pin) [ edge ~goto:"cstart" (always |> rises pin |> after (tk mark_min)) (nop |> reset 0) ]
+      ]
+      @ char "c" ~after:"cstop"
+      @ [ l "cstop" [ edge ~goto:"rwait" (always |> flag Flag.addr_match) nop; edge ~goto:"cgap" always nop ]
+        ; l "cgap" ~inv:(0, tk gap) ~watch:(bit pin) [ edge ~goto:"cstart" (always |> rises pin) (nop |> reset 0) ]
+        ; l "rwait" ~inv:(0, tk resp) ~watch:(bit pin) [ edge ~goto:"rstart" (always |> rises pin) (nop |> reset 0) ]
+        ]
+      @ char "r" ~after:"rgap"
+      @ [ l "rgap" ~watch:(bit pin)
+            [ edge ~goto:"rstart" (always |> rises pin |> window 0 (tk gap)) (nop |> reset 0)
+            ; edge ~goto:"done" (always |> at (tk gap + 1)) nop
+            ]
+        ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
+        ]
+  }
+;;
