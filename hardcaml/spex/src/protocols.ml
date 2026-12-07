@@ -3842,3 +3842,143 @@ let i3c_monitor ~scl ~sda =
         ]
   }
 ;;
+
+(* ---- MIL-STD-1553B: 1 Mb/s Manchester II words with 3-bit syncs, logic-level P / N ---- *)
+
+(** MIL-STD-1553B word transmitter (Drive; WO-4.2 batch 2, 2026-12-07), at a logic-level
+    transceiver interface: [p] and [n], complementary while transmitting, both low when idle.
+    [h] cycles per half bit (20 at 40 MHz). Each word is three TX FIFO bytes: the 16 bits MSB
+    first, then the odd parity bit in bit 7 of the third (the host's: flag 6 covers 8 bits). A
+    first byte the host marked (TX address bit 15, R3) starts a data word (sync: P low 1.5
+    bits, then high 1.5), else a command or status word (P high, then low). Bits are Manchester
+    II (a 1 is P high then low). Words pushed together follow without a gap; after the last
+    the bus goes idle. *)
+let m1553_tx ~p ~n ~h =
+  let at_ k g = g |> at ((k * h) - 1) in
+  let lv v a = a |> set p v |> set n (not v) |> reset 0 in
+  let idle a = a |> set p false |> set n false in
+  let load = nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7 in
+  let first_half ?(g = Fn.id) k extra =
+    [ edge ~goto:(Printf.sprintf "one%d" k) (always |> g |> flag Flag.tx_bit) (lv true extra); edge ~goto:(Printf.sprintf "zero%d" k) (always |> g) (lv false extra) ]
+  in
+  (* the first half of a bit of byte k (2 = the parity byte: one bit) *)
+  let bit_loc k v =
+    let second = lv (not v) nop in
+    loc
+      (Printf.sprintf "%s%d" (if v then "one" else "zero") k)
+      (match k with
+       | 0 -> [ edge ~goto:"mid1" (always |> at_ 1 |> flag Flag.cnt_zero) (second |> tx Tx_op.load_rev |> cnt Cnt_op.load7); edge ~goto:"mid0" (always |> at_ 1) (second |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+       | 1 -> [ edge ~goto:"midp" (always |> at_ 1 |> flag Flag.cnt_zero) (second |> tx Tx_op.load_rev); edge ~goto:"mid1" (always |> at_ 1) (second |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+       | _ ->
+         (* the next word's first byte is loaded now, so that its sync starts exactly at
+            this bit's end *)
+         [ edge ~goto:"wend_n" (always |> at_ 1 |> not_flag Flag.tx_empty) (second |> tx Tx_op.load_rev |> cnt Cnt_op.load7)
+         ; edge ~goto:"wend_i" (always |> at_ 1) second
+         ])
+  in
+  { name = "m1553_tx"
+  ; locs =
+      [ loc "idle" ~entry:(idle nop) ~accepting:true [ edge ~goto:"ld" (always |> not_flag Flag.tx_empty) load ]
+      ; (* the sync's type from the first byte's mark *)
+        loc "ld" [ edge ~goto:"ds1" (always |> last_byte) (lv false nop); edge ~goto:"cs1" always (lv true nop) ]
+      ; loc "cs1" [ edge ~goto:"s2" (always |> at_ 3) (lv false nop) ]
+      ; loc "ds1" [ edge ~goto:"s2" (always |> at_ 3) (lv true nop) ]
+      ; loc "s2" (first_half ~g:(at_ 3) 0 nop)
+      ; bit_loc 0 true
+      ; bit_loc 0 false
+      ; loc "mid0" (first_half ~g:(at_ 1) 0 nop)
+      ; bit_loc 1 true
+      ; bit_loc 1 false
+      ; loc "mid1" (first_half ~g:(at_ 1) 1 nop)
+      ; bit_loc 2 true
+      ; bit_loc 2 false
+      ; loc "midp" (first_half ~g:(at_ 1) 2 nop)
+      ; (* the parity bit's second half ends: the next word's sync, or idle *)
+        loc "wend_n" [ edge ~goto:"ds1" (always |> at_ 1 |> last_byte) (lv false nop); edge ~goto:"cs1" (always |> at_ 1) (lv true nop) ]
+      ; (* the idle levels on the edge (an entry action comes 5 cycles after it) *)
+        loc "wend_i" [ edge ~goto:"idle" (always |> at_ 1) (idle nop) ]
+      ]
+  }
+;;
+
+(** MIL-STD-1553B word monitor (Check), on [p] / [n] as for [m1553_tx]; [h] cycles per half
+    bit, [tol] cycles of tolerance on every transition. A command / status sync starts with P
+    rising from idle, a data sync with N rising; each half of the sync must last 3 half bits,
+    then Manchester bits: a transition 1 or 2 half bits after the last mid-bit one, within
+    [tol] (else UNEXPECTED, or TIMEOUT when missing). Pushed per word: the sync type (0x00
+    command / status, 0x80 data, R2 partial push), then the two data bytes inverted (P is low
+    after a 1's middle: the host inverts). The odd parity over 16 bits and the parity bit is
+    checked in the engine although flag 6 covers 8: the first byte's parity picks one of two
+    location families for the second byte (a parity error is UNEXPECTED at the parity bit's
+    middle). The IRQ rises per word. Policy recover: set the recover location to 0. *)
+let m1553_monitor ~p ~n ~h ~tol =
+  let near k g = g |> window ((k * h) - tol - 1) ((k * h) + tol - 1) in
+  let past k g = g |> at ((k * h) + tol) in
+  let w ?inv ?irq name edges = loc ?inv ?irq name ~watch:(bit p) ~policy:Policy.recover edges in
+  let inv k = 0, (k * h) + tol in
+  let shift = nop |> rx ~pin:p Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0 in
+  let ch g = g |> changes p in
+  (* byte k after a middle ("m") or a boundary ("b"); [full] leaves at the 8th bit *)
+  let byte_locs m b ~full ~full_act =
+    [ w m ~inv:(inv 2) [ edge ~goto:full (always |> flag Flag.cnt_zero) full_act; edge ~goto:b (always |> ch |> near 1) (nop |> reset 0); edge ~goto:m (always |> ch |> near 2) shift ]
+    ; w b ~inv:(inv 1) [ edge ~goto:m (always |> ch |> near 1) shift ]
+    ]
+  in
+  (* the parity bit: a 1 leaves P low after its middle; [ok_lo] / [ok_hi] the flag 6 guard
+     that makes the total odd *)
+  let parity_locs m b ~ok_lo ~ok_hi =
+    [ w m ~inv:(inv 2)
+        [ edge ~goto:"pend" (always |> ch |> near 2 |> pin_lo p |> ok_lo) (nop |> reset 0)
+        ; edge ~goto:"pend" (always |> ch |> near 2 |> pin_hi p |> ok_hi) (nop |> reset 0)
+        ; edge ~goto:b (always |> ch |> near 1) (nop |> reset 0)
+        ]
+    ; w b ~inv:(inv 1)
+        [ edge ~goto:"pend" (always |> ch |> near 1 |> pin_lo p |> ok_lo) (nop |> reset 0)
+        ; edge ~goto:"pend" (always |> ch |> near 1 |> pin_hi p |> ok_hi) (nop |> reset 0)
+        ]
+    ]
+  in
+  let odd_flag g = g |> flag Flag.rx_parity
+  and even_flag g = g |> not_flag Flag.rx_parity in
+  { name = "m1553_monitor"
+  ; locs =
+      [ (* a sync from an idle bus only after a bit time of quiet (so that after a violation the
+           rest of a word is not taken for syncs) *)
+        loc "idle" ~entry:(nop |> reset 0) ~policy:Policy.recover
+          [ edge ~goto:"idle" (always |> changes p |> changes n) (nop |> reset 0); edge ~goto:"quiet" (always |> at (2 * h) |> pin_lo p |> pin_lo n) nop ]
+      ; loc "quiet" ~accepting:true ~policy:Policy.recover
+          [ edge ~goto:"cs" (always |> rises p |> pin_lo n) (nop |> reset 0); edge ~goto:"ds" (always |> rises n |> pin_lo p) (nop |> reset 0) ]
+      ; (* the sync's middle: P is low after a command sync's, high after a data sync's *)
+        w "cs" ~inv:(inv 3) [ edge ~goto:"smid" (always |> ch |> near 3) (nop |> reset 0 |> rx ~pin:p Rx_op.shift_msb) ]
+      ; w "ds" ~inv:(inv 3) [ edge ~goto:"smid" (always |> ch |> near 3) (nop |> reset 0 |> rx ~pin:p Rx_op.shift_msb) ]
+      ; w "smid" [ edge ~goto:"sm" always (rx_push_partial nop |> cnt Cnt_op.load8) ]
+      ; (* after the sync's middle: the first bit's boundary at 3 half bits, or its middle at 4 *)
+        w "sm" ~inv:(inv 4) [ edge ~goto:"b1" (always |> ch |> near 3) (nop |> reset 0); edge ~goto:"m1" (always |> ch |> near 4) shift ]
+      ]
+      @ byte_locs "m1" "b1" ~full:"p1" ~full_act:nop
+      @ [ (* the first byte's parity picks the family; the clock keeps running *)
+          w "p1" [ edge ~goto:"m2o" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:"m2e" always (nop |> rx Rx_op.push |> cnt Cnt_op.load8) ]
+        ]
+      @ byte_locs "m2e" "b2e" ~full:"pme" ~full_act:(nop |> rx Rx_op.push)
+      @ byte_locs "m2o" "b2o" ~full:"pmo" ~full_act:(nop |> rx Rx_op.push)
+      @ (* byte 1 even: the parity bit's value is NOT (byte 2's parity); odd: equal to it. A
+           value of 1 is P low; flag 6 is the parity of the inverted byte, the same *)
+      parity_locs "pme" "pbe" ~ok_lo:even_flag ~ok_hi:odd_flag
+      @ parity_locs "pmo" "pbo" ~ok_lo:odd_flag ~ok_hi:even_flag
+      @ [ (* the parity bit's end, half a bit after its middle: the bus goes idle, or the next
+           word's sync has started there (contiguous words: a data sync keeps N high, a command
+           sync keeps P high, so there may be no change to see) *)
+          w
+            "pend"
+            [ edge ~goto:"done" (always |> past 1 |> pin_lo p |> pin_lo n) nop
+            ; edge ~goto:"ds_c" (always |> past 1 |> pin_lo p |> pin_hi n) nop
+            ; edge ~goto:"cs_c" (always |> past 1 |> pin_hi p |> pin_lo n) nop
+            ; edge ~goto:"pend" (always |> ch |> near 1) nop
+            ]
+        ; loc "done" ~irq:true [ edge ~goto:"quiet" always nop ]
+        ; (* a contiguous word's sync: its middle 4 half bits after the parity bit's middle *)
+          w "cs_c" ~irq:true ~inv:(inv 4) [ edge ~goto:"smid" (always |> ch |> near 4) (nop |> reset 0 |> rx ~pin:p Rx_op.shift_msb) ]
+        ; w "ds_c" ~irq:true ~inv:(inv 4) [ edge ~goto:"smid" (always |> ch |> near 4) (nop |> reset 0 |> rx ~pin:p Rx_op.shift_msb) ]
+        ]
+  }
+;;
