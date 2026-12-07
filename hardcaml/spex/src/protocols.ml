@@ -4293,3 +4293,101 @@ let unio_monitor ~pin ~q ~thdr_min =
         ]
   }
 ;;
+
+(* ---- ISO/IEC 7816-3 T=0: characters on the I/O line, direct convention ---- *)
+
+(** ISO 7816-3 T=0 reader, character layer (Drive; WO-4.2 batch 2, 2026-12-07). Pins [io]
+    (open drain: set its bit in the host's open-drain mask) and [rst]; the card's CLK comes
+    from the board; [etu] engine cycles per elementary time unit. RST is low for [trst] cycles,
+    then high; then the engine receives characters (the ATR, and later every card answer) and
+    sends the TX FIFO's bytes when there are any. A character: start bit (low), 8 data bits LSB
+    first, even parity, guard time (2 ETU high). Sending: the parity comes from the bits sent,
+    read back into rx_sr (flag 6); a card that signals an error (I/O low at 11 ETU) is a
+    TIMEOUT in "tx_err" and the reader halts (the byte has left tx_sr and the next ones are
+    queued: the host recovers). Receiving: bits
+    sampled at their middles; a parity error is signalled to the card (I/O low from 10.5 ETU for
+    1 ETU) and the character is not pushed; a good one is. The IRQ rises when the line has been
+    idle for [idle] cycles after characters came. *)
+let iso7816_reader ~io ~rst ~etu ~trst ~idle =
+  let h = etu / 2 in
+  let l ?inv ?irq ?accepting ?entry name edges = loc ?inv ?irq ?accepting ?entry ~policy:Policy.recover name edges in
+  { name = "iso7816_reader"
+  ; locs =
+      [ l "reset" ~entry:(nop |> set rst false |> set io true |> reset 0) [ edge ~goto:"wait" (always |> at (trst - 1)) (nop |> set rst true |> reset 0) ]
+      ; (* waiting: a start bit from the card, or a byte to send *)
+        l "wait" ~accepting:true
+          [ edge ~goto:"r_st" (always |> falls io) (nop |> reset 0)
+          ; edge ~goto:"t_bit" (always |> not_flag Flag.tx_empty) (nop |> set io false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+          ]
+      ; (* ---- receive ---- *)
+        l "r_st" [ edge ~goto:"r_bit" (always |> at (h - 1) |> pin_lo io) (nop |> reset 0 |> cnt Cnt_op.load8); edge ~goto:"wait" (always |> at (h - 1)) nop ]
+      ; l "r_bit" [ edge ~goto:"r_par" (always |> at (etu - 1) |> flag Flag.cnt_zero) (nop |> reset 0); edge ~goto:"r_bit" (always |> at (etu - 1)) (nop |> rx ~pin:io Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0) ]
+      ; (* the parity bit's middle (clock 0 from the last data bit's middle) *)
+        l "r_par"
+          [ edge ~goto:"r_ok" (always |> pin_hi io |> flag Flag.rx_parity) (nop |> rx Rx_op.push)
+          ; edge ~goto:"r_ok" (always |> pin_lo io |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push)
+          ; edge ~goto:"r_bad" always nop
+          ]
+      ; (* a good character: the guard time, then the next one or idle *)
+        l "r_ok" [ edge ~goto:"gap" (always |> at etu) (nop |> reset 0) ]
+      ; (* a parity error: I/O low from 10.5 ETU (one ETU after the parity bit's middle) *)
+        l "r_bad" [ edge ~goto:"r_sig" (always |> at (etu - 1)) (nop |> set io false |> reset 0) ]
+      ; l "r_sig" [ edge ~goto:"gap" (always |> at (etu - 1)) (nop |> set io true |> reset 0) ]
+      ; l "gap" ~irq:false
+          [ edge ~goto:"r_st" (always |> falls io) (nop |> reset 0)
+          ; edge ~goto:"t_bit" (always |> after etu |> not_flag Flag.tx_empty) (nop |> set io false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+          ; edge ~goto:"done" (always |> at idle) nop
+          ]
+      ; l "done" ~irq:true [ edge ~goto:"wait" always nop ]
+      ; (* ---- send: start bit already low ---- *)
+        l "t_bit" [ edge ~goto:"t_rb" (always |> at (etu - 1)) (nop |> send_bit io |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; (* read the bit back half an ETU later, for the parity *)
+        l "t_rb" [ edge ~goto:"t_nx" (always |> at (h - 1)) (nop |> rx ~pin:io Rx_op.shift_lsb) ]
+      ; l "t_nx" [ edge ~goto:"t_par" (always |> at (etu - 1) |> flag Flag.cnt_zero) (nop |> reset 0); edge ~goto:"t_rb" (always |> at (etu - 1)) (nop |> send_bit io |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; (* the parity bit: 1 when the 8 bits have an odd number of ones (a location entry late) *)
+        l "t_par" [ edge ~goto:"t_g2" (always |> flag Flag.rx_parity) (nop |> set io true |> reset 0); edge ~goto:"t_g2" always (nop |> set io false |> reset 0) ]
+      ; (* the guard time: released; the card may pull I/O low at 10.5 ETU *)
+        l "t_g2" [ edge ~goto:"t_chk" (always |> at (etu - 1)) (nop |> set io true |> reset 0) ]
+      ; (* sampled at 11 ETU, inside the error signal's window (10.5 to 11.5 at least) *)
+        l "t_chk" [ edge ~goto:"tx_err" (always |> at (etu - 1) |> pin_lo io) nop; edge ~goto:"gap" (always |> at (etu - 1)) (nop |> reset 0) ]
+      ; (* halt: the bytes after this one are already queued, so the host decides *)
+        loc "tx_err" ~inv:(0, 0) ~policy:Policy.halt []
+      ]
+  }
+;;
+
+(** ISO 7816-3 T=0 I/O-line monitor (Check), direct convention, [etu] engine cycles per ETU.
+    Characters in either direction: start bit, 8 bits LSB first, even parity, guard time. A good
+    character is pushed; a parity error is a TIMEOUT in "perr" (the receiver should then signal
+    it); an error signal (I/O low at 10.5 ETU) after a character with good parity is a TIMEOUT in
+    "esig" (sampled at 11 ETU); a start bit sooner than 12 ETU after the previous one is
+    UNEXPECTED. The IRQ rises
+    when the line has been idle for [idle] cycles after characters. Policy recover: set the
+    recover location to 0. *)
+let iso7816_monitor ~io ~etu ~idle =
+  let h = etu / 2 in
+  let l ?inv ?irq ?(watch = 0) name edges = loc ?inv ?irq ~watch ~policy:Policy.recover name edges in
+  { name = "iso7816_monitor"
+  ; locs =
+      [ l "idle" [ edge ~goto:"st" (always |> falls io) (nop |> reset 0) ]
+      ; l "st" [ edge ~goto:"bit" (always |> at (h - 1) |> pin_lo io) (nop |> reset 0 |> cnt Cnt_op.load8); edge ~goto:"idle" (always |> at (h - 1)) nop ]
+      ; l "bit" [ edge ~goto:"par" (always |> at (etu - 1) |> flag Flag.cnt_zero) (nop |> reset 0); edge ~goto:"bit" (always |> at (etu - 1)) (nop |> rx ~pin:io Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0) ]
+      ; l "par"
+          [ edge ~goto:"g" (always |> pin_hi io |> flag Flag.rx_parity) (nop |> rx Rx_op.push)
+          ; edge ~goto:"g" (always |> pin_lo io |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push)
+          ; edge ~goto:"perr" always nop
+          ]
+      ; (* the guard time's start: 10.5 ETU from the start bit's fall *)
+        l "g" [ edge ~goto:"esig" (always |> at (etu + h - 1) |> pin_lo io) (nop |> reset 0); edge ~goto:"g2" (always |> at (etu + h - 1)) (nop |> reset 0) ]
+      ; (* from 11 ETU: no start bit before 12 *)
+        l "g2" ~watch:(bit io) [ edge ~goto:"st" (always |> falls io |> after (etu - 1)) (nop |> reset 0); edge ~goto:"done" (always |> at idle) nop ]
+      ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ; (* a parity error, then the receiver's error signal: wait for the line to be high *)
+        loc "perr" ~inv:(0, 0) ~policy:Policy.continue [ edge ~goto:"wait_hi" (always |> at (etu - 1)) (nop |> reset 0) ]
+      ; (* (its edge must not fire in the first EVAL cycle, or no TIMEOUT is logged) *)
+        loc "esig" ~inv:(0, 0) ~policy:Policy.continue [ edge ~goto:"wait_hi" (always |> at (etu - 1)) (nop |> reset 0) ]
+      ; (* the repeated character: a start bit after at least 1 ETU of high line *)
+        l "wait_hi" [ edge ~goto:"st" (always |> falls io |> after (etu - 1)) (nop |> reset 0); edge ~goto:"wait_hi" (always |> changes io) (nop |> reset 0) ]
+      ]
+  }
+;;
