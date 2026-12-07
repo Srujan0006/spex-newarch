@@ -2895,3 +2895,114 @@ let dshot_monitor ?lane:(l = 0) ~pin ~t0h ~t1h ~tol ~pmin ~pmax ~gap_min () =
       ]
   }
 ;;
+
+(* ---- Philips RC-5 infrared: 14 bi-phase bits, half bit 889 us, 36 kHz carrier ---- *)
+
+(** RC-5 transmitter, demodulated output (Drive; WO-4.2 held-out, 2026-12-07): the line a
+    receiver module would give (active low, idle high), [u] ticks per half bit. A frame
+    is 14 bits MSB first, each a half bit high and a half bit low for a 1 (the burst in
+    the second half), the reverse for a 0. The host packs 7 bits per TX FIFO byte in bits
+    7..1 (bit 0 unused): S1 S2 T A4 A3 A2 A1, then A0 C5 .. C0; after a frame the line
+    stays high for [gap] half bits (a held key repeats every 128 half bits: the host
+    pushes the frame again with the toggle bit unchanged). The bit counter loads 7 or 8
+    only, so the first bit of each byte takes an extra decrement. *)
+let rc5_tx ?(prescale = Prescale.div1) ?(gap = 100) ~pin ~u () =
+  let at_ k g = g |> at (ticks ~prescale (k * u)) in
+  let l ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
+  let half v a = a |> set pin v |> reset 0 in
+  (* the first half of the next bit, from tx_sr[0]: a 1 is high first *)
+  let choose ?(g = Fn.id) ?(extra = Fn.id) k =
+    [ edge ~goto:(Printf.sprintf "one%d" k) (always |> g |> flag Flag.tx_bit) (half true nop |> extra)
+    ; edge ~goto:(Printf.sprintf "zero%d" k) (always |> g) (half false nop |> extra)
+    ]
+  in
+  let dec a = a |> cnt Cnt_op.dec in
+  let bit_loc k v =
+    let second = half (not v) nop in
+    l
+      (Printf.sprintf "%s%d" (if v then "one" else "zero") k)
+      [ (if k = 0
+         then edge ~goto:"first1" (always |> at_ 1 |> flag Flag.cnt_zero) (second |> tx Tx_op.load_rev |> cnt Cnt_op.load7)
+         else edge ~goto:"last" (always |> at_ 1 |> flag Flag.cnt_zero) second)
+      ; edge ~goto:(Printf.sprintf "mid%d" k) (always |> at_ 1) (second |> tx Tx_op.shift |> dec)
+      ]
+  in
+  { name = "rc5_tx"
+  ; locs =
+      [ l "idle" ~entry:(nop |> set pin true) ~accepting:true
+          [ edge ~goto:"first0" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7) ]
+      ; (* S1's first half starts here, at once (the line was high: a 1's first half) *)
+        l "first0" (choose ~extra:dec 0)
+      ; bit_loc 0 true
+      ; bit_loc 0 false
+      ; l "mid0" (choose ~g:(at_ 1) 0)
+      ; l "first1" (choose ~g:(at_ 1) ~extra:dec 1)
+      ; bit_loc 1 true
+      ; bit_loc 1 false
+      ; l "mid1" (choose ~g:(at_ 1) 1)
+      ; l "last" [ edge ~goto:"gap" (always |> at_ 1) (half true nop) ]
+      ; l "gap" [ edge ~goto:"idle" (always |> at_ gap) nop ]
+      ]
+  }
+;;
+
+(** RC-5 receiver and monitor on the demodulated line (Check, or a receiver in Drive).
+    [u] ticks per half bit, [tol] ticks of tolerance per edge. A frame starts at S1's
+    middle (the first fall after [idle] half bits of high line); from each middle a change
+    must come 1 (a boundary) or 2 (the next middle) half bits later, within [tol] (else
+    UNEXPECTED, or TIMEOUT when missing). Clock 1 runs from S1's middle: the frame's end
+    is seen 28 half bits plus [tol] after it whatever the last bit, so a frame of 13 or 15
+    bits ends outside [28u + tol +- 2 tol] and is a TIMEOUT in "chk" or in "short". The 13
+    bits after S1 are pushed MSB first, inverted (a 1 is low after its middle): S2 T A4 ..
+    A0 C5, then C4 .. C0 in bits 7..3 (R2 partial push); the IRQ rises per frame.
+    Policy recover: set the recover location to 0. *)
+let rc5_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
+  let tk k = ticks ~prescale k in
+  let near k g = g |> window (tk ((k * u) - tol)) (tk ((k * u) + tol)) in
+  let past k g = g |> at (tk ((k * u) + tol + 1)) in
+  let shift = nop |> rx ~pin Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0 in
+  let w ?irq ?inv name edges = loc ?irq ?inv name ~prescale ~watch:(bit pin) ~policy:Policy.recover edges in
+  let inv k = 0, tk ((k * u) + tol) in
+  let fin = (28 * u) + tol + 1 in
+  { name = "rc5_monitor"
+  ; locs =
+      [ loc
+          "idle"
+          ~prescale
+          ~entry:(nop |> reset 0)
+          ~accepting:true
+          ~policy:Policy.recover
+          [ edge ~goto:"m1" (always |> falls pin |> after (tk (idle * u))) (nop |> reset 0 |> reset 1 |> cnt Cnt_op.load8)
+          ; edge ~goto:"idle" (always |> rises pin) (nop |> reset 0)
+          ]
+      ; w
+          "m1"
+          ~inv:(inv 2)
+          [ edge ~goto:"m2" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+          ; edge ~goto:"b1" (always |> changes pin |> near 1) (nop |> reset 0)
+          ; edge ~goto:"m1" (always |> changes pin |> near 2) shift
+          ]
+      ; w "b1" ~inv:(inv 1) [ edge ~goto:"m1" (always |> changes pin |> near 1) shift ]
+      ; (* the second byte: the frame ends where no change comes (the line high) *)
+        w
+          "m2"
+          ~inv:(inv 3)
+          [ edge ~goto:"b2" (always |> changes pin |> near 1) (nop |> reset 0)
+          ; edge ~goto:"m2" (always |> changes pin |> near 2) shift
+          ; edge ~goto:"chk" (always |> past 2 |> pin_hi pin) nop
+          ]
+      ; w
+          "b2"
+          ~inv:(inv 2)
+          [ edge ~goto:"m2" (always |> changes pin |> near 1) shift; edge ~goto:"chk" (always |> past 1 |> pin_hi pin) nop ]
+      ; w
+          "chk"
+          ~inv:(1, tk (fin + (2 * tol)))
+          [ edge ~goto:"done" (always |> window ~clk:1 (tk (fin - (2 * tol))) (tk (fin + (2 * tol)))) (rx_push_partial nop)
+          ; edge ~goto:"short" (always |> window ~clk:1 0 (tk (fin - (2 * tol)) - 1)) nop
+          ]
+      ; w "short" ~inv:(0, 0) []
+      ; w "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
