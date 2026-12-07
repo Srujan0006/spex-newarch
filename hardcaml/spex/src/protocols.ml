@@ -4663,3 +4663,80 @@ let a429_monitor ~a ~b ~h ~tol =
         ]
   }
 ;;
+
+(* ---- EM4100 (125 kHz read-only RFID): the tag's Manchester data stream ---- *)
+
+(** EM4100 tag (Drive; WO-4.2 batch 2, 2026-12-07): the modulation pin [m] as a tag emulator's
+    load switch, [h] cycles per half bit (RF/64: 32 carrier periods of 8 us). A 1 is [m] high
+    for the first half of the bit and low for the second, a 0 the reverse. The bits are TX FIFO
+    bytes sent MSB first; the host builds the 64-bit frame (9 header ones, 10 rows of 4 data
+    bits and even parity, 4 even column parities, the stop 0: 8 bytes) and keeps pushing it
+    (a tag repeats its frame while in the field; the engine cannot replay the FIFO). The next
+    byte is loaded during a byte's last half bit, so bytes pushed in time follow without a
+    gap; with the FIFO empty the line goes low. *)
+let em4100_tag ~m ~h =
+  let t ?g goto act = edge ~goto (always |> (match g with Some g -> g | None -> Fn.id) |> at (h - 1)) (act |> reset 0) in
+  let l ?entry ?accepting name edges = loc ?entry ?accepting ~policy:Policy.halt name edges in
+  let first = [ t ~g:(flag Flag.tx_bit) "one" (nop |> set m true); t "zero" (nop |> set m false) ] in
+  { name = "em4100_tag"
+  ; locs =
+      [ l "idle" ~entry:(nop |> set m false) ~accepting:true [ edge ~goto:"ld" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7 |> reset 0) ]
+      ; l "ld" [ edge ~goto:"one" (always |> flag Flag.tx_bit) (nop |> set m true |> reset 0); edge ~goto:"zero" always (nop |> set m false |> reset 0) ]
+      ; l "one" [ t ~g:(flag Flag.cnt_zero) "bl" (nop |> set m false); t "mid" (nop |> set m false |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+      ; l "zero" [ t ~g:(flag Flag.cnt_zero) "bl" (nop |> set m true); t "mid" (nop |> set m true |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+      ; l "mid" first
+      ; (* a byte's last half bit: the next byte, or the end *)
+        l "bl" [ edge ~goto:"bld" (always |> after 2 |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7); t "idle" (nop |> set m false) ]
+      ; l "bld" first
+      ]
+  }
+;;
+
+(** EM4100 frame decoder (Check) on the demodulated data [d] (levels as [em4100_tag]'s
+    [m]), [h] cycles per half bit, [tol] cycles of tolerance on every transition. It syncs on
+    the header: a fall two half bits after a rise is the middle of a 1 after a 0; 8 more ones
+    (transitions every half bit) complete the 9-one header, a 0 restarts the hunt. Then 55
+    Manchester bits (a transition at every bit's middle, one at the boundary when the bit
+    repeats; any other change is UNEXPECTED, a missing one a TIMEOUT) are pushed as 6 bytes
+    and a 7-bit partial byte, MSB first and inverted (the level after a middle: the host
+    inverts); the last bit, the stop bit, must be 0 (else a TIMEOUT in "stop_bad"). The row and
+    column parities are the host's (rows of 5 bits do not fit the 8-bit counter). The IRQ
+    rises per frame, and the next frame's header is hunted for at once. Policy recover: set
+    the recover location to 0. *)
+let em4100_monitor ~d ~h ~tol =
+  let near k g = g |> window ((k * h) - tol - 1) ((k * h) + tol - 1) in
+  let w ?inv ?irq name edges = loc ?inv ?irq name ~watch:(bit d) ~policy:Policy.recover edges in
+  let inv k = 0, (k * h) + tol in
+  let shift = nop |> rx ~pin:d Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0 in
+  let ch g = g |> changes d in
+  (* byte k: "m" after a middle, "b" after a boundary *)
+  let byte k ~full =
+    let s = Int.to_string k in
+    [ w ("m" ^ s) ~inv:(inv 2) (full @ [ edge ~goto:("b" ^ s) (always |> ch |> near 1) (nop |> reset 0); edge ~goto:("m" ^ s) (always |> ch |> near 2) shift ])
+    ; w ("b" ^ s) ~inv:(inv 1) [ edge ~goto:("m" ^ s) (always |> ch |> near 1) shift ]
+    ]
+  in
+  let nx k = edge ~goto:("m" ^ Int.to_string (k + 1)) (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt (if k = 5 then Cnt_op.load7 else Cnt_op.load8)) in
+  { name = "em4100_monitor"
+  ; locs =
+      [ (* the hunt: after a rise ("hr") or a fall ("hf") *)
+        loc "idle" ~policy:Policy.recover [ edge ~goto:"hr" (always |> rises d) (nop |> reset 0); edge ~goto:"hf" (always |> falls d) (nop |> reset 0) ]
+      ; loc "hr" ~accepting:true ~policy:Policy.recover [ edge ~goto:"hm" (always |> falls d |> near 2) (nop |> cnt Cnt_op.load8 |> reset 0); edge ~goto:"hf" (always |> falls d) (nop |> reset 0) ]
+      ; loc "hf" ~accepting:true ~policy:Policy.recover [ edge ~goto:"hr" (always |> rises d) (nop |> reset 0) ]
+      ; (* the header's ones: a middle ("hm", the line low) and a boundary ("hb") *)
+        w "hm" ~inv:(inv 2)
+          [ edge ~goto:"m0" (always |> flag Flag.cnt_zero) (nop |> cnt Cnt_op.load8)
+          ; edge ~goto:"hb" (always |> rises d |> near 1) (nop |> reset 0)
+          ; edge ~goto:"hr" (always |> rises d |> near 2) (nop |> reset 0)
+          ]
+      ; w "hb" ~inv:(inv 1) [ edge ~goto:"hm" (always |> falls d |> near 1) (nop |> cnt Cnt_op.dec |> reset 0) ]
+      ]
+      @ List.concat_map [ 0; 1; 2; 3; 4; 5 ] ~f:(fun k -> byte k ~full:[ nx k ])
+      @ (* the stop bit 0 leaves the line high after its middle *)
+      byte 6 ~full:[ edge ~goto:"done" (always |> flag Flag.cnt_zero |> pin_hi d) (rx_push_partial nop); edge ~goto:"stop_bad" (always |> flag Flag.cnt_zero) (rx_push_partial nop) ]
+      @ [ (* the hunt goes on from the stop bit's rise *)
+          loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"hr" always nop ]
+        ; loc "stop_bad" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+  }
+;;
