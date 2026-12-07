@@ -2783,3 +2783,115 @@ let sdi12_monitor ?(prescale = Prescale.div1) ~pin ~u ~brk_min ~mark_min ~resp ~
         ]
   }
 ;;
+
+(* ---- DShot600 (ESC throttle): 16-bit frames, pulse-width bits at 600 kbit/s ---- *)
+
+(** DShot ESC command source (Drive; WO-4.2 held-out, 2026-12-07). Frames of two TX FIFO
+    bytes MSB first (11-bit throttle, telemetry request, 4-bit CRC: the host's), each bit
+    a high pulse of [t0h] (0) or [t1h] (1) cycles in a bit period of [period] cycles;
+    the host marks each frame's second byte (TX address bit 15, R3), and after it the line
+    stays low for [gap] cycles before the next frame. Frames can be pushed back to back.
+    The bit structure is [ws2812_tx]'s. *)
+let dshot_tx ~pin ~t0h ~t1h ~period ~gap =
+  let b k = Printf.sprintf "b%d" k in
+  let fall k =
+    [ edge ~goto:(b k) (always |> at (t0h - 1) |> not_flag Flag.tx_bit) (nop |> set pin false)
+    ; edge ~goto:(b k) (always |> at (t1h - 1) |> flag Flag.tx_bit) (nop |> set pin false)
+    ]
+  in
+  let first = nop |> set pin true |> tx Tx_op.load_rev |> reset 0 in
+  let rise_next k =
+    if k < 7
+    then [ edge ~goto:(b (k + 1)) (always |> at (period - 1)) (nop |> set pin true |> tx Tx_op.shift |> reset 0) ]
+    else
+      [ edge ~goto:"gap" (always |> at (period - 1) |> last_byte) (nop |> reset 0)
+      ; edge ~goto:(b 0) (always |> at (period - 1)) first
+      ]
+  in
+  { name = "dshot_tx"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> set pin false) ~accepting:true [ edge ~goto:(b 0) (always |> not_flag Flag.tx_empty) first ] ]
+      @ List.init 8 ~f:(fun k -> loc (b k) (fall k @ rise_next k))
+      @ [ loc
+            "gap"
+            [ edge ~goto:(b 0) (always |> at (gap - 1) |> not_flag Flag.tx_empty) first
+            ; edge ~goto:"idle" (always |> at (gap - 1)) nop
+            ]
+        ]
+  }
+;;
+
+(** Lane settings for [dshot_monitor]: an NRZ RX lane that resynchronises at every edge
+    and samples [div_int / 2] cycles after the last one (half a bit after a rise, while a
+    1 is still high; half a bit after a 0's fall, before the next rise), 16 bits MSB first
+    into two RX FIFO bytes, and the CRC in residual mode: DShot's CRC (the XOR of the
+    three nibbles of throttle and telemetry bit) is the remainder mod x^4 + 1, so the 16
+    bits leave 0. *)
+let dshot_lane_cfg ~pin ~period : int Layout.Lane_cfg.t =
+  { dir = 1
+  ; div_int = period
+  ; div_frac = 0
+  ; clk_pin_en = 0
+  ; clk_pin = 0
+  ; clk_edge = 0
+  ; code = Layout.Code.nrz
+  ; stuff = 0
+  ; stuff_len = 0
+  ; poly = 0x1 lsl 28
+  ; init = 0
+  ; crc_width = 0
+  ; crc_inv = 0
+  ; sync = 0
+  ; sync_mask = 0xF000
+  ; data_pin = pin
+  ; lsb_first = 0
+  ; readback = 0
+  ; frame_bits = 16
+  ; skip = 0
+  ; len_en = 0
+  ; len_pos = 0
+  ; len_max = 0
+  ; crc_resid = 1
+  }
+;;
+
+(** DShot line monitor (Check, with RX lane [l] set by [dshot_lane_cfg]): every high pulse
+    must end within [tol] cycles of [t0h] or [t1h] (else UNEXPECTED, or TIMEOUT when it
+    does not end), each rise [pmin] to [pmax] cycles after the previous one; the lane
+    decodes the 16 bits into the RX FIFO, and a frame whose CRC does not check is a
+    TIMEOUT in "bad"; after a frame the line must stay low for [gap_min] cycles (an
+    earlier rise is UNEXPECTED), then the IRQ rises. Policy recover: set the recover
+    location to 0. *)
+let dshot_monitor ?lane:(l = 0) ~pin ~t0h ~t1h ~tol ~pmin ~pmax ~gap_min () =
+  let fall_in t g = g |> falls pin |> window (t - tol - 1) (t + tol - 1) in
+  let w ?irq ?inv ?accepting name edges =
+    loc ?irq ?inv ?accepting name ~watch:(bit pin) ~policy:Policy.recover edges
+  in
+  let go = nop |> lane (Lane_cmd.go l) in
+  { name = "dshot_monitor"
+  ; locs =
+      [ (* entry actions cannot command a lane: GO is on the edge into "wait" / "ready" *)
+        loc
+          "idle"
+          ~entry:(nop |> reset 0)
+          ~policy:Policy.recover
+          [ (* after a violation (and at start) the line must be low for [gap_min] first, so
+               that the rest of a bad frame is not taken for a new one *)
+            edge ~goto:"wait" (always |> at (gap_min - 1) |> pin_lo pin) go
+          ; edge ~goto:"idle" (always |> changes pin) (nop |> reset 0)
+          ]
+      ; w "wait" ~accepting:true [ edge ~goto:"hi" (always |> rises pin) (nop |> reset 0) ]
+      ; w "hi" ~inv:(0, t1h + tol - 1) [ edge ~goto:"lo" (always |> fall_in t0h) nop; edge ~goto:"lo" (always |> fall_in t1h) nop ]
+      ; w
+          "lo"
+          ~inv:(0, pmax - 1)
+          [ edge ~goto:"end" (always |> flag (Flag.lane_done l)) (nop |> reset 0)
+          ; edge ~goto:"hi" (always |> rises pin |> window (pmin - 1) (pmax - 1)) (nop |> reset 0)
+          ]
+      ; w "end" [ edge ~goto:"gap" (always |> flag (Flag.lane_crc_ok l)) nop; edge ~goto:"bad" always nop ]
+      ; w "bad" ~inv:(0, 0) []
+      ; w "gap" [ edge ~goto:"ready" (always |> at (gap_min - 1)) go ]
+      ; w "ready" ~irq:true ~accepting:true [ edge ~goto:"hi" (always |> rises pin) (nop |> reset 0) ]
+      ]
+  }
+;;
