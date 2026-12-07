@@ -4475,3 +4475,84 @@ let onewire_monitor ~pin ~u =
       ]
   }
 ;;
+
+(* ---- PS/2 host to device: inhibit, request-to-send, device-clocked bits, ACK ---- *)
+
+(** PS/2 host sending to the device (Drive; WO-4.2 batch 2, 2026-12-07). Pins [clk] and [data],
+    open drain (set both bits in the host's open-drain mask); [u] cycles per microsecond. For each
+    TX FIFO byte: CLK low for 100 us (inhibit), DATA low (the start bit), CLK released; then on
+    each CLK fall the device makes, the next bit: the 8 data bits LSB first, the odd parity (from
+    the bits read back at each CLK rise: flag 6), the stop bit (DATA released); the device must
+    then pull DATA low and make an 11th clock (its ACK; else a TIMEOUT in "noack"), and release
+    both. The device must start clocking within [tstart] cycles and each clock edge come within
+    [tclk] (else TIMEOUTs). The IRQ rises per byte sent. *)
+let ps2_host_send ~clk ~data ~u ~tstart ~tclk =
+  let us n = (n * u) - 1 in
+  let l ?inv ?irq ?accepting ?entry name edges = loc ?inv ?irq ?accepting ?entry ~policy:Policy.recover name edges in
+  let fall g = g |> falls clk
+  and rise g = g |> rises clk in
+  { name = "ps2_host_send"
+  ; locs =
+      [ l "idle" ~entry:(nop |> release clk |> release data) ~accepting:true
+          [ edge ~goto:"inh" (always |> not_flag Flag.tx_empty) (nop |> set clk false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0) ]
+      ; l "inh" [ edge ~goto:"rts" (always |> at (us 100)) (nop |> set data false |> reset 0) ]
+      ; l "rts" [ edge ~goto:"wf" (always |> at (us 5)) (nop |> release clk |> reset 0) ]
+      ; (* a bit on each CLK fall; read back at the rise *)
+        l "wf" ~inv:(0, tstart) [ edge ~goto:"wr" (always |> fall) (nop |> send_bit data |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; l "wr" ~inv:(0, tclk) [ edge ~goto:"wfp" (always |> rise |> flag Flag.cnt_zero) (nop |> rx ~pin:data Rx_op.shift_lsb |> reset 0); edge ~goto:"wf2" (always |> rise) (nop |> rx ~pin:data Rx_op.shift_lsb |> reset 0) ]
+      ; l "wf2" ~inv:(0, tclk) [ edge ~goto:"wr" (always |> fall) (nop |> send_bit data |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; (* the parity: 1 (released) when the 8 bits have an even number of ones *)
+        l "wfp" ~inv:(0, tclk) [ edge ~goto:"wrp" (always |> fall |> flag Flag.rx_parity) (nop |> set data false |> reset 0); edge ~goto:"wrp" (always |> fall) (nop |> release data |> reset 0) ]
+      ; l "wrp" ~inv:(0, tclk) [ edge ~goto:"wfs" (always |> rise) (nop |> reset 0) ]
+      ; l "wfs" ~inv:(0, tclk) [ edge ~goto:"wrs" (always |> fall) (nop |> release data |> reset 0) ]
+      ; l "wrs" ~inv:(0, tclk) [ edge ~goto:"wack" (always |> rise) (nop |> reset 0) ]
+      ; (* the ACK: DATA low at the 11th clock's fall *)
+        l "wack" ~inv:(0, tclk) [ edge ~goto:"ackd" (always |> fall |> pin_lo data) (nop |> reset 0); edge ~goto:"noack" (always |> fall) nop ]
+      ; l "ackd" ~inv:(0, tclk) [ edge ~goto:"done" (always |> pin_hi clk |> pin_hi data) nop ]
+      ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ; l "noack" ~inv:(0, 0) []
+      ]
+  }
+;;
+
+(** PS/2 host-to-device monitor (Check), [u] cycles per microsecond. A request-to-send is CLK
+    low for at least 100 us with DATA going low (the start bit), then CLK released; then the
+    device's 11 clocks: bits taken at CLK rises (DATA may change only while CLK is low: else
+    UNEXPECTED): 8 data bits LSB first (pushed), the parity (odd; else a TIMEOUT in "par_bad"), the
+    stop bit (1; else a TIMEOUT in "stop_bad"), and the ACK (DATA low at the 11th CLK fall; else
+    a TIMEOUT in "noack"). The IRQ rises per byte. Policy recover: set the recover location to 0. *)
+let ps2_h2d_monitor ~clk ~data ~u =
+  let us n = (n * u) - 1 in
+  let w ?inv ?irq ?(watch = 0) name edges = loc ?inv ?irq ~watch ~policy:Policy.recover name edges in
+  let rise g = g |> rises clk
+  and fall g = g |> falls clk in
+  { name = "ps2_h2d_monitor"
+  ; locs =
+      [ w "idle" [ edge ~goto:"inh" (always |> fall |> pin_hi data) (nop |> reset 0) ]
+      ; (* the inhibit: CLK low, then DATA low after 100 us, then CLK released *)
+        w "inh" [ edge ~goto:"rts" (always |> falls data |> pin_lo clk |> after (us 100)) nop; edge ~goto:"idle" (always |> rises clk) nop ]
+      ; w "rts" [ edge ~goto:"st" (always |> rise |> pin_lo data) (nop |> cnt Cnt_op.load8) ]
+      ; (* the request to send was the start bit; from the device's first fall, each bit's low
+           phase ("b_lo": DATA may change) and high phase ("b_hi": DATA steady) *)
+        w "st" [ edge ~goto:"b_lo" (always |> fall) nop ]
+      ; w "b_lo" [ edge ~goto:"b_hi" (always |> rise) (nop |> rx ~pin:data Rx_op.shift_lsb |> cnt Cnt_op.dec) ]
+      ; w "b_hi" ~watch:(bit data) [ edge ~goto:"p_wait" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push); edge ~goto:"b_lo" (always |> fall) nop ]
+      ; w "p_wait" ~watch:(bit data) [ edge ~goto:"p_r" (always |> fall) nop ]
+      ; (* the parity bit at the next rise: odd over 9 *)
+        w "p_r"
+          [ edge ~goto:"s_f" (always |> rise |> pin_hi data |> not_flag Flag.rx_parity) nop
+          ; edge ~goto:"s_f" (always |> rise |> pin_lo data |> flag Flag.rx_parity) nop
+          ; edge ~goto:"par_bad" (always |> rise) nop
+          ]
+      ; w "s_f" [ edge ~goto:"s_r" (always |> fall) nop ]
+      ; (* the stop bit (the host releases DATA while CLK is low) *)
+        w "s_r" [ edge ~goto:"a_f" (always |> rise |> pin_hi data) nop; edge ~goto:"stop_bad" (always |> rise) nop ]
+      ; w "a_f" [ edge ~goto:"a_up" (always |> fall |> pin_lo data) nop; edge ~goto:"noack" (always |> fall) nop; edge ~goto:"a_f" (always |> changes data) nop ]
+      ; w "a_up" [ edge ~goto:"done" (always |> pin_hi clk |> pin_hi data) nop ]
+      ; loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ; loc "par_bad" ~inv:(0, 0) ~policy:Policy.recover []
+      ; loc "stop_bad" ~inv:(0, 0) ~policy:Policy.recover []
+      ; loc "noack" ~inv:(0, 0) ~policy:Policy.recover []
+      ]
+  }
+;;
