@@ -4740,3 +4740,72 @@ let em4100_monitor ~d ~h ~tol =
         ]
   }
 ;;
+
+(* ---- DHT22 / AM2302: one open-drain data line, pulse-width coded bits ---- *)
+
+(* the sensor's 40 bits, shared by the host and the monitor: five byte families from the
+   response's end (the line falls, clock 0 from it); each bit is ~50 us low, then high for
+   26-28 us (0) or ~70 us (1): sampled 48 us after the rise. The bytes are pushed MSB
+   first; after the 5th byte the sensor holds the line low ~50 us and releases it ("tail"). *)
+let dht_bit_locs ~d ~u =
+  let us n = (n * u) - 1 in
+  let w ?inv name edges = loc ?inv name ~watch:(bit d) ~policy:Policy.recover edges in
+  let shift = nop |> rx ~pin:d Rx_op.shift_msb |> cnt Cnt_op.dec in
+  List.concat_map [ 0; 1; 2; 3; 4 ] ~f:(fun k ->
+    let s = Int.to_string k in
+    let next = if k = 4 then edge ~goto:"tail" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push) else edge ~goto:("bl" ^ Int.to_string (k + 1)) (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8) in
+    [ w ("bl" ^ s) ~inv:(0, us 65) [ edge ~goto:("bh" ^ s) (always |> rises d |> window (us 35) (us 65)) (nop |> reset 0) ]
+    ; (* a fall within 20-35 us is a 0 (the pin is low as it shifts); still high at 48 us a 1 *)
+      w ("bh" ^ s) [ edge ~goto:("be" ^ s) (always |> falls d |> window (us 20) (us 35)) (shift |> reset 0); edge ~goto:("bh1" ^ s) (always |> at (us 48) |> pin_hi d) shift ]
+    ; w ("bh1" ^ s) ~inv:(0, us 80) [ edge ~goto:("be" ^ s) (always |> falls d |> window (us 60) (us 80)) (nop |> reset 0) ]
+    ; w ("be" ^ s) [ next; edge ~goto:("bl" ^ s) always nop ]
+    ])
+  @ [ w "tail" ~inv:(0, us 65) [ edge ~goto:"done" (always |> rises d |> window (us 35) (us 65)) nop ]; loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"idle" always nop ] ]
+;;
+
+(** DHT22 / AM2302 host (Drive; WO-4.2 batch 2, 2026-12-07), [u] cycles per microsecond, on
+    the open-drain line [d]. A TX FIFO byte (any value) asks for a reading: the host pulls the
+    line low for [tstart] cycles (at least 1 ms) and releases it; the sensor must pull it low
+    within 20 to 200 us (else a TIMEOUT in "rel"), hold it 80 us and release it for 80 us (each
+    within 70 to 90 us); then 40 bits (see [dht_bit_locs]): the 5 bytes are pushed (humidity
+    and temperature x10, 16 bits each, the temperature's MSB its sign, then the checksum: the
+    host checks it, the engine cannot add). The IRQ rises per reading. A bit outside its
+    window is UNEXPECTED, a missing edge a TIMEOUT. Policy recover: set the recover location
+    to 0. *)
+let dht22_host ~d ~u ~tstart =
+  let us n = (n * u) - 1 in
+  let w ?inv name edges = loc ?inv name ~watch:(bit d) ~policy:Policy.recover edges in
+  { name = "dht22_host"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> release d) ~accepting:true ~policy:Policy.recover [ edge ~goto:"start" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load |> set d false |> reset 0) ]
+      ; loc "start" ~policy:Policy.recover [ edge ~goto:"rel" (always |> at tstart) (nop |> release d |> reset 0) ]
+      ; (* the release's own rise is not watched *)
+        loc "rel" ~inv:(0, us 200) ~policy:Policy.recover [ edge ~goto:"rl" (always |> falls d |> after (us 20)) (nop |> reset 0) ]
+      ; w "rl" ~inv:(0, us 90) [ edge ~goto:"rh" (always |> rises d |> window (us 70) (us 90)) (nop |> reset 0) ]
+      ; w "rh" ~inv:(0, us 90) [ edge ~goto:"bl0" (always |> falls d |> window (us 70) (us 90)) (nop |> cnt Cnt_op.load8 |> reset 0) ]
+      ]
+      @ dht_bit_locs ~d ~u
+  }
+;;
+
+(** DHT22 / AM2302 bus monitor (Check), as [dht22_host] but it drives nothing: the host's
+    start must hold the line low at least 1 ms (a shorter low is UNEXPECTED in "st"), then the
+    response and the 40 bits are checked and pushed as there. A start is taken only after the
+    line has been high for 100 us. *)
+let dht22_monitor ~d ~u =
+  let us n = (n * u) - 1 in
+  let w ?inv name edges = loc ?inv name ~watch:(bit d) ~policy:Policy.recover edges in
+  { name = "dht22_monitor"
+  ; locs =
+      [ (* a start only after the line has been high 100 us (longer than any high within a
+           reading: after a violation the rest of it is not taken for starts) *)
+        loc "idle" ~entry:(nop |> reset 0) ~policy:Policy.recover [ edge ~goto:"idle" (always |> changes d) (nop |> reset 0); edge ~goto:"ready" (always |> at (us 100) |> pin_hi d) nop ]
+      ; loc "ready" ~accepting:true ~policy:Policy.recover [ edge ~goto:"st" (always |> falls d) (nop |> reset 0) ]
+      ; w "st" [ edge ~goto:"rel" (always |> rises d |> after (us 1000)) (nop |> reset 0) ]
+      ; loc "rel" ~inv:(0, us 200) ~policy:Policy.recover [ edge ~goto:"rl" (always |> falls d |> after (us 20)) (nop |> reset 0) ]
+      ; w "rl" ~inv:(0, us 90) [ edge ~goto:"rh" (always |> rises d |> window (us 70) (us 90)) (nop |> reset 0) ]
+      ; w "rh" ~inv:(0, us 90) [ edge ~goto:"bl0" (always |> falls d |> window (us 70) (us 90)) (nop |> cnt Cnt_op.load8 |> reset 0) ]
+      ]
+      @ dht_bit_locs ~d ~u
+  }
+;;
