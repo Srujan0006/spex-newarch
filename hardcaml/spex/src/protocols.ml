@@ -3724,3 +3724,121 @@ let rmii10_monitor ~crs_dv ~rxd0 ~rxd1 ~sfd =
       ]
   }
 ;;
+
+(* ---- MIPI I3C SDR: private writes with T-bits; open-drain header and address phases ---- *)
+
+(** I3C SDR controller, private write (Drive; WO-4.2 batch 2, 2026-12-07). Pins [scl]
+    (push-pull) and [sda] (a push-pull pad: open drain is emulated, releasing for a 1 and
+    driving low for a 0); [q] cycles per quarter SCL period. TX FIFO bytes: 0xFC (the
+    broadcast address 7'h7E and W), the target's dynamic address and W, then the data, the
+    last data byte marked (TX address bit 15, R3). START, the broadcast header open drain,
+    the ACK, a repeated START, the address open drain, the ACK, then each data byte push-pull
+    with its T-bit (odd parity over the byte and T: the bits sent are shifted into rx_sr and
+    flag 6 gives their parity), STOP after the marked byte. A NACK is a TIMEOUT in "nack". *)
+let i3c_private_write ~scl ~sda ~q =
+  let half = (2 * q) - 1 in
+  let tq ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at (q - 1)) (a |> reset 0) in
+  let th ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at half) (a |> reset 0) in
+  let l ?inv ?accepting ?entry ?(policy = Policy.halt) name edges = loc ?inv ?accepting ?entry ~policy name edges in
+  let load a = a |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in
+  (* an open-drain byte: SDA set a quarter period into SCL low, from tx_sr[0] *)
+  let od_byte p ~ack_next =
+    [ l (p ^ "lo")
+        [ tq ~g:(flag Flag.tx_bit) (p ^ "lo2") (nop |> set sda true |> release sda |> tx Tx_op.shift |> cnt Cnt_op.dec)
+        ; tq (p ^ "lo2") (nop |> set sda false |> tx Tx_op.shift |> cnt Cnt_op.dec)
+        ]
+    ; l (p ^ "lo2") [ tq (p ^ "hi") (nop |> set scl true) ]
+    ; l (p ^ "hi") [ th ~g:(flag Flag.cnt_zero) (p ^ "alo") (nop |> set scl false); th (p ^ "lo") (nop |> set scl false) ]
+    ; (* the ACK: SDA released, the target pulls it low *)
+      l (p ^ "alo") [ tq (p ^ "alo2") (nop |> release sda) ]
+    ; l (p ^ "alo2") [ tq (p ^ "ahi") (nop |> set scl true) ]
+    ; l (p ^ "ahi") [ th ~g:(pin_lo sda) ack_next (nop |> set scl false); th "nack" (nop |> set scl false) ]
+    ]
+  in
+  { name = "i3c_private_write"
+  ; locs =
+      [ l "idle" ~entry:(nop |> set scl true |> release sda) ~accepting:true
+          [ edge ~goto:"start" (always |> not_flag Flag.tx_empty) (nop |> set sda false |> load |> reset 0) ]
+      ; l "start" [ th "h_lo" (nop |> set scl false) ]
+      ]
+      @ od_byte "h_" ~ack_next:"sr"
+      @ [ (* the repeated START: SDA high while SCL low, SCL high, SDA falls *)
+          l "sr" [ tq "sr2" (nop |> set sda true) ]
+        ; l "sr2" [ tq "sr3" (nop |> set scl true) ]
+        ; l "sr3" [ th "sr4" (nop |> set sda false |> load) ]
+        ; l "sr4" [ th "a_lo" (nop |> set scl false) ]
+        ]
+      @ od_byte "a_" ~ack_next:"d_ld"
+      @ [ l "d_ld" [ edge ~goto:"d_lo" always (load nop |> reset 0) ]
+        ; (* data, push-pull; each bit also into rx_sr, for the T-bit's parity *)
+          l "d_lo" [ tq "d_lo2" (nop |> send_bit sda |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+        ; (* the bit sent, read back a quarter period later (the pin is synchronised) *)
+          l "d_lo2" [ tq "d_hi" (nop |> set scl true |> rx ~pin:sda Rx_op.shift_msb) ]
+        ; l "d_hi" [ th ~g:(flag Flag.cnt_zero) "t_lo" (nop |> set scl false); th "d_lo" (nop |> set scl false) ]
+        ; (* T = 1 when the byte has an even number of ones *)
+          l "t_lo" [ tq ~g:(flag Flag.rx_parity) "t_lo2" (nop |> set sda false); tq "t_lo2" (nop |> set sda true) ]
+        ; l "t_lo2" [ tq "t_hi" (nop |> set scl true) ]
+        ; l "t_hi" [ th ~g:last_byte "p_lo" (nop |> set scl false); th "d_ld" (nop |> set scl false) ]
+        ; (* STOP *)
+          l "p_lo" [ tq "p_lo2" (nop |> set sda false) ]
+        ; l "p_lo2" [ tq "p_hi" (nop |> set scl true) ]
+        ; l "p_hi" [ th "p_done" (nop |> release sda) ]
+        ; l "p_done" [ th "idle" nop ]
+        ; l "nack" ~inv:(0, 0) []
+        ]
+  }
+;;
+
+(** I3C SDR bus monitor, private writes (Check). Bits are taken at SCL rises; SDA may change
+    only while SCL is low (else UNEXPECTED), except START, repeated START and STOP. Checks:
+    the header is 7'h7E / W (flag 7 with [match_addr] 0x7E: else a TIMEOUT in "hdr_bad"), each
+    address phase is ACKed (else a TIMEOUT in "nack"), each data byte's T-bit gives odd parity
+    (else a TIMEOUT in "t_bad"). Pushed: the dynamic address byte and the data bytes; the IRQ
+    rises at STOP. Policy recover: set the recover location to 0. *)
+let i3c_monitor ~scl ~sda =
+  let w ?inv ?irq name edges = loc ?inv ?irq ~policy:Policy.recover name edges in
+  let r g = g |> rises scl
+  and f g = g |> falls scl in
+  (* 8 bits at SCL rises; [hi] waits for the fall, SDA steady *)
+  let byte p ~next =
+    [ w (p ^ "w") [ edge ~goto:next (always |> flag Flag.cnt_zero) nop; edge ~goto:(p ^ "h") (always |> r) (nop |> rx ~pin:sda Rx_op.shift_msb |> cnt Cnt_op.dec) ]
+    ; loc (p ^ "h") ~watch:(bit sda) ~policy:Policy.recover [ edge ~goto:(p ^ "w") (always |> f) nop ]
+    ]
+  in
+  let ack p ~next = [ w (p ^ "aw") [ edge ~goto:(p ^ "ah") (always |> r |> pin_lo sda) nop; edge ~goto:"nack" (always |> r) nop ]; loc (p ^ "ah") ~watch:(bit sda) ~policy:Policy.recover [ edge ~goto:next (always |> f) nop ] ] in
+  { name = "i3c_monitor"
+  ; locs =
+      [ (* after a violation: wait for STOP (a run starts at "idle", index 1) *)
+        loc "wait_stop" ~policy:Policy.recover [ edge ~goto:"idle" (always |> rises sda |> pin_hi scl) nop ]
+      ; w "idle" [ edge ~goto:"h_w" (always |> falls sda |> pin_hi scl) (nop |> cnt Cnt_op.load8) ]
+      ]
+      @ byte "h_" ~next:"h_chk"
+      @ [ w "h_chk" [ edge ~goto:"h_aw" (always |> flag Flag.addr_match) nop; edge ~goto:"hdr_bad" always nop ] ]
+      @ ack "h_" ~next:"sr"
+      @ [ (* the repeated START: SDA rises while SCL is low, then falls while it is high *)
+          w "sr" [ edge ~goto:"sr" (always |> rises sda |> pin_lo scl) nop; edge ~goto:"sr" (always |> r) nop; edge ~goto:"a_w" (always |> falls sda |> pin_hi scl) (nop |> cnt Cnt_op.load8) ]
+        ]
+      @ byte "a_" ~next:"a_push"
+      @ [ w "a_push" [ edge ~goto:"a_aw" always (nop |> rx Rx_op.push |> cnt Cnt_op.load8) ] ]
+      @ ack "a_" ~next:"d_first"
+      @ [ (* a data byte's first bit, or STOP *)
+          w
+            "d_first"
+            [ edge ~goto:"d1_h" (always |> r) (nop |> rx ~pin:sda Rx_op.shift_msb |> cnt Cnt_op.dec)
+            ; edge ~goto:"stop" (always |> rises sda |> pin_hi scl) nop
+            ; edge ~goto:"d_first" (always |> changes sda |> pin_lo scl) nop
+            ]
+        ; (* SDA rising here is STOP (its SCL rise looked like a data bit) *)
+          loc "d1_h" ~watch:(bit sda) ~policy:Policy.recover [ edge ~goto:"d_w" (always |> f) nop; edge ~goto:"stop" (always |> rises sda) nop ]
+        ]
+      @ byte "d_" ~next:"t_w"
+      @ [ (* the T-bit: odd parity with the byte (flag 6 is the byte's parity) *)
+          w "t_w" [ edge ~goto:"t_h" (always |> r |> pin_hi sda |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:"t_h" (always |> r |> pin_lo sda |> flag Flag.rx_parity) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:"t_bad" (always |> r) nop ]
+        ; loc "t_h" ~watch:(bit sda) ~policy:Policy.recover [ edge ~goto:"d_first" (always |> f) nop ]
+        ; loc "stop" ~irq:true [ edge ~goto:"idle" always nop ]
+        ; loc "hdr_bad" ~inv:(0, 0) ~policy:Policy.recover []
+        ; loc "nack" ~inv:(0, 0) ~policy:Policy.recover []
+        ; loc "t_bad" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+  }
+;;
