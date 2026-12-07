@@ -2548,3 +2548,120 @@ let hdlc_rx ?lane:(l = 0) ~clk ~rxd () =
         ]
   }
 ;;
+
+(* ---- DALI (IEC 62386-101): bi-phase (Manchester) at 1200 bit/s, Te = 416.67 us ---- *)
+
+(** DALI control device, forward frames (Drive; WO-4.2 held-out, 2026-12-07). [u] = clock
+    ticks per half bit Te (the [prescale] of every location applies). The line is the
+    logic-level bus (idle high, low = bus active). A frame: a start bit (1), 16 bits MSB
+    first from two TX FIFO bytes (address, then data), each bit a Te at the inverse level
+    and a Te at the bit's level (a 1 rises in its middle, a 0 falls), then the line high:
+    the stop condition, [gap]u (at least 4) before the next frame starts. A backward frame
+    from the gear is not received (see [dali_monitor]). *)
+let dali_tx ?(prescale = Prescale.div1) ?(gap = 22) ~pin ~u () =
+  let at_ k g = g |> at (ticks ~prescale (k * u)) in
+  let l ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
+  let half v a = a |> set pin v |> reset 0 in
+  let first_half k = (* choose the next bit's first half from tx_sr[0] *)
+    [ edge ~goto:(Printf.sprintf "one%d" k) (always |> at_ 1 |> flag Flag.tx_bit) (half false nop)
+    ; edge ~goto:(Printf.sprintf "zero%d" k) (always |> at_ 1) (half true nop)
+    ]
+  in
+  (* the first half of a bit of byte k; the second half is the bit's level. On the last
+     bit of byte 0 the next byte is loaded already (the second half does not read tx_sr) *)
+  let bit_loc k v =
+    let name = Printf.sprintf "%s%d" (if v then "one" else "zero") k in
+    let second = half v nop in
+    l
+      name
+      [ (if k = 0
+         then edge ~goto:"mid1" (always |> at_ 1 |> flag Flag.cnt_zero) (second |> tx Tx_op.load_rev |> cnt Cnt_op.load7)
+         else edge ~goto:"last" (always |> at_ 1 |> flag Flag.cnt_zero) second)
+      ; edge ~goto:(Printf.sprintf "mid%d" k) (always |> at_ 1) (second |> tx Tx_op.shift |> cnt Cnt_op.dec)
+      ]
+  in
+  { name = "dali_tx"
+  ; locs =
+      [ l
+          "idle"
+          ~entry:(nop |> set pin true)
+          ~accepting:true
+          [ edge ~goto:"start" (always |> not_flag Flag.tx_empty) (half false nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7) ]
+      ; l "start" [ edge ~goto:"start2" (always |> at_ 1) (half true nop) ]
+      ; l "start2" (first_half 0)
+      ; bit_loc 0 true
+      ; bit_loc 0 false
+      ; l "mid0" (first_half 0)
+      ; bit_loc 1 true
+      ; bit_loc 1 false
+      ; l "mid1" (first_half 1)
+      ; (* the end of the last bit: the line goes high (a 1 is high already) *)
+        l "last" [ edge ~goto:"stop" (always |> at_ 1) (half true nop) ]
+      ; l "stop" [ edge ~goto:"idle" (always |> at_ gap) nop ]
+      ]
+  }
+;;
+
+(** DALI bus monitor (Check, or a control device's receiver in Drive), forward (16-bit)
+    and backward (8-bit) frames. [u] ticks per Te, [tol] ticks of tolerance on every
+    edge: a change is expected 1 Te (a bit boundary or a middle) or 2 Te (two middles)
+    after the last middle, within [tol]; outside is UNEXPECTED, a missing one TIMEOUT.
+    Each byte is pushed to the RX FIFO as it completes, MSB first; the IRQ rises when a
+    frame's stop condition has lasted [4u - tol] (a change before that is UNEXPECTED). A
+    frame that stops after 8 bits is a backward frame (one byte). A frame is accepted
+    only after the line has been high for 4 Te (at power-up and after a violation).
+    Policy recover: set the recover location to 0. *)
+let dali_monitor ?(prescale = Prescale.div1) ~pin ~u ~tol () =
+  let near k g = g |> window (ticks ~prescale ((k * u) - tol)) (ticks ~prescale ((k * u) + tol)) in
+  let past k g = g |> at (ticks ~prescale ((k * u) + tol + 1)) in
+  let shift = nop |> rx ~pin Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0 in
+  let w ?irq ?inv ?accepting name edges =
+    loc ?irq ?inv ?accepting name ~prescale ~watch:(bit pin) ~policy:Policy.recover edges
+  in
+  let inv k = 0, ticks ~prescale ((k * u) + tol) in
+  (* after a middle ("m"), or after a bit boundary ("b") *)
+  let m ?(first = []) ~full ~next name b =
+    w
+      name
+      ~inv:(inv (if List.is_empty first then 2 else 3))
+      ([ edge ~goto:full (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+       ; edge ~goto:b (always |> changes pin |> near 1) (nop |> reset 0)
+       ; edge ~goto:next (always |> changes pin |> near 2) shift
+       ]
+       @ first)
+  in
+  let b ?(first = []) ~next name =
+    w name ~inv:(inv (if List.is_empty first then 1 else 2)) ([ edge ~goto:next (always |> changes pin |> near 1) shift ] @ first)
+  in
+  let stop_now = nop |> reset 0 in
+  { name = "dali_monitor"
+  ; locs =
+      [ loc
+          "idle"
+          ~prescale
+          ~entry:(nop |> reset 0)
+          ~accepting:true
+          ~policy:Policy.recover
+          [ edge ~goto:"start" (always |> falls pin |> after (ticks ~prescale (4 * u))) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> rises pin) (nop |> reset 0)
+          ]
+      ; w "ready" ~irq:true ~accepting:true [ edge ~goto:"start" (always |> falls pin) (nop |> reset 0) ]
+      ; w "start" ~inv:(inv 1) [ edge ~goto:"m1" (always |> rises pin |> near 1) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ; m ~full:"m2f" ~next:"m1" "m1" "b1"
+      ; b ~next:"m1" "b1"
+      ; (* the first bit of the second byte, or the stop condition of a backward frame *)
+        m ~full:"m2f" ~next:"m2" "m2f" "b2f" ~first:[ edge ~goto:"stop" (always |> past 2 |> pin_hi pin) stop_now ]
+      ; b ~next:"m2" "b2f" ~first:[ edge ~goto:"stop" (always |> past 1 |> pin_hi pin) stop_now ]
+      ; m ~full:"end" ~next:"m2" "m2" "b2"
+      ; b ~next:"m2" "b2"
+      ; (* the last middle: a 0 rises at the end of its bit, a 1 is high already *)
+        w
+          "end"
+          ~inv:(inv 1)
+          [ edge ~goto:"stop" (always |> rises pin |> near 1) stop_now
+          ; edge ~goto:"stop" (always |> at (ticks ~prescale u) |> pin_hi pin) stop_now
+          ]
+      ; w "stop" [ edge ~goto:"ready" (always |> at (ticks ~prescale ((4 * u) - tol))) nop ]
+      ]
+  }
+;;
