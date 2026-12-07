@@ -4919,3 +4919,36 @@ let step_dir_monitor ~step ~dir ~tsu ~th ~tl =
       ]
   }
 ;;
+
+(* ---- SMBus: I2C framing with SMBus timing; the PEC is the host's ---- *)
+
+(** SMBus bus monitor (Check; WO-4.2 batch 2, 2026-12-07) on [scl] / [sda], [u] cycles per
+    microsecond. A START (SDA falling while SCL is high) begins a transaction; bits are taken
+    at SCL rises, MSB first, 8 per byte, each byte pushed at the SCL fall after its 8th bit,
+    then the ACK / NACK bit (not pushed). The address byte is pushed like the others: the host
+    checks the PEC (CRC-8, x^8 + x^2 + x + 1, over every byte from the address on; a lane
+    cannot do it: its CRC would take in the ACK bits too). A STOP (SDA rising while SCL is
+    high) ends the transaction: the IRQ rises; a repeated START begins the next address byte
+    (a partial byte is dropped). SMBus timing: SCL low longer than 25 ms is the SMBus timeout
+    (a TIMEOUT in "lo" or "alo"; the low phases run at /512); SCL high longer than 50 us
+    within a transaction is a TIMEOUT in "hi" or "ahi" (tHIGH max). Policy recover: set the
+    recover location to 0. *)
+let smbus_monitor ~scl ~sda ~u =
+  let us n = (n * u) - 1 in
+  (* 25 ms in /512 ticks *)
+  let t25 = 25_000 * u / 512 in
+  let l ?inv ?irq ?prescale name edges = loc ?inv ?irq ?prescale name ~policy:Policy.recover edges in
+  let start_stop = [ edge ~goto:"stop" (always |> rises sda) nop; edge ~goto:"st" (always |> falls sda) nop ] in
+  { name = "smbus_monitor"
+  ; locs =
+      [ l "idle" [ edge ~goto:"st" (always |> falls sda |> pin_hi scl) nop ]
+      ; l "st" [ edge ~goto:"lo" (always |> falls scl) (nop |> cnt Cnt_op.load8 |> reset 0) ]
+      ; l "lo" ~prescale:Prescale.div512 ~inv:(0, t25) [ edge ~goto:"hi" (always |> rises scl) (nop |> rx ~pin:sda Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0) ]
+      ; l "hi" ~inv:(0, us 50)
+          ([ edge ~goto:"alo" (always |> falls scl |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> reset 0); edge ~goto:"lo" (always |> falls scl) (nop |> reset 0) ] @ start_stop)
+      ; l "alo" ~prescale:Prescale.div512 ~inv:(0, t25) [ edge ~goto:"ahi" (always |> rises scl) (nop |> reset 0) ]
+      ; l "ahi" ~inv:(0, us 50) (edge ~goto:"lo" (always |> falls scl) (nop |> cnt Cnt_op.load8 |> reset 0) :: start_stop)
+      ; l "stop" ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
