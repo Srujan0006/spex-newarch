@@ -3006,3 +3006,120 @@ let rc5_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
       ]
   }
 ;;
+
+(* ---- Sony SIRC infrared: pulse-width code, T = 600 us, 12 / 15 / 20 bits LSB first ---- *)
+
+(* SIRC frames as TX FIFO / RX FIFO bytes, LSB first: the first byte holds the 7 command
+   bits and address bit 0, the rest follow: 12 bits = 8 + 4, 15 = 8 + 7, 20 = 8 + 8 + 4.
+   The bit counter loads 7 or 8 only, so a 4-bit byte also counts its other edge and a
+   7-bit byte (transmitter) takes one extra decrement on its first mark. *)
+let sirc_bytes bits =
+  match bits with
+  | 12 -> [ `Eight; `Four ]
+  | 15 -> [ `Eight; `Seven ]
+  | 20 -> [ `Eight; `Eight; `Four ]
+  | _ -> raise_s [%message "SIRC frames have 12, 15 or 20 bits" (bits : int)]
+;;
+
+(** Sony SIRC transmitter, demodulated output (Drive; WO-4.2 held-out, 2026-12-07): the
+    line a receiver module gives (active low, idle high), [u] ticks per T = 600 us. A
+    frame: a 4T mark, a T space, then [bits] bits LSB first from the TX FIFO bytes (see
+    [sirc_bytes]), each a mark of 2T (1) or T (0) and a T space; frames start [period]T
+    apart (75T = 45 ms), timed on clock 1. *)
+let sirc_tx ?(prescale = Prescale.div1) ?(period = 75) ~bits ~pin ~u () =
+  let kinds = sirc_bytes bits in
+  let nb = List.length kinds in
+  let at_ ?clk k g = g |> at ?clk (ticks ~prescale (k * u)) in
+  let l ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
+  let mark a = a |> set pin false |> reset 0
+  and space a = a |> set pin true |> reset 0 in
+  let mk k = Printf.sprintf "mk%d" k
+  and sp k = Printf.sprintf "sp%d" k in
+  let dec a = a |> cnt Cnt_op.dec in
+  let byte_locs k kind =
+    let mark_end ?(g = Fn.id) a = [ edge ~goto:(sp k) (always |> g |> at_ 2 |> flag Flag.tx_bit) a; edge ~goto:(sp k) (always |> g |> at_ 1 |> not_flag Flag.tx_bit) a ] in
+    let next =
+      if k < nb - 1
+      then edge ~goto:(match List.nth_exn kinds (k + 1) with `Seven -> "mkf" | _ -> mk (k + 1)) (always |> at_ 1 |> flag Flag.cnt_zero) (mark nop |> tx Tx_op.load |> cnt Cnt_op.load7)
+      else edge ~goto:"gap" (always |> at_ 1 |> flag Flag.cnt_zero) nop
+    in
+    let space_end = [ next; edge ~goto:(mk k) (always |> at_ 1) (mark nop |> tx Tx_op.shift |> dec) ] in
+    match kind with
+    | `Eight -> [ l (mk k) (mark_end (space nop)); l (sp k) space_end ]
+    | `Four -> [ l (mk k) (mark_end (space nop |> dec)); l (sp k) space_end ]
+    | `Seven -> [ l "mkf" (mark_end (space nop |> dec)); l (mk k) (mark_end (space nop)); l (sp k) space_end ]
+  in
+  { name = Printf.sprintf "sirc%d_tx" bits
+  ; locs =
+      [ l "idle" ~entry:(nop |> set pin true) ~accepting:true
+          [ edge ~goto:"lead" (always |> not_flag Flag.tx_empty) (mark nop |> reset 1 |> tx Tx_op.load |> cnt Cnt_op.load7) ]
+      ; l "lead" [ edge ~goto:"lsp" (always |> at_ 4) (space nop) ]
+      ; l "lsp" [ edge ~goto:(mk 0) (always |> at_ 1) (mark nop) ]
+      ]
+      @ List.concat (List.mapi kinds ~f:byte_locs)
+      @ [ l "gap" [ edge ~goto:"idle" (always |> at_ ~clk:1 period) (space nop) ] ]
+  }
+;;
+
+(** Sony SIRC receiver and monitor on the demodulated line (Check, or a receiver in
+    Drive), [bits] bits. [u] ticks per T, [tol] ticks of tolerance per edge. The leader
+    must be a 4T mark and a T space, each bit's mark T or 2T and its space T, within
+    [tol] (an edge outside is UNEXPECTED, a missing one TIMEOUT). A bit is sampled 1.5T
+    into its mark: low there is a 1. The bytes of [sirc_bytes] are pushed LSB first,
+    inverted (a 1 is low at the sample), the last one with the R2 partial push (right-
+    aligned); a frame with another number of bits is a TIMEOUT in the last space; the IRQ
+    rises per frame. A leader is taken only after [idle] T of high line. Policy recover:
+    set the recover location to 0. *)
+let sirc_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () =
+  let kinds = sirc_bytes bits in
+  let nb = List.length kinds in
+  let tk k = ticks ~prescale k in
+  let near k g = g |> window (tk ((k * u) - tol)) (tk ((k * u) + tol)) in
+  let w ?irq ?inv name edges = loc ?irq ?inv name ~prescale ~watch:(bit pin) ~policy:Policy.recover edges in
+  let mk k = Printf.sprintf "mk%d" k
+  and mk1 k = Printf.sprintf "mk1_%d" k
+  and sp k = Printf.sprintf "sp%d" k in
+  let load kind = cnt (match kind with `Seven -> Cnt_op.load7 | _ -> Cnt_op.load8) in
+  let shift = nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec in
+  let byte_locs k kind =
+    let fall_dec a = match kind with `Four -> a |> cnt Cnt_op.dec | _ -> a in
+    let last = k = nb - 1 in
+    [ w
+        (mk k)
+        ~inv:(0, tk ((2 * u) + tol))
+        [ edge ~goto:(sp k) (always |> rises pin |> near 1) (shift |> reset 0)
+        ; edge ~goto:(mk1 k) (always |> at (tk ((3 * u) / 2)) |> pin_lo pin) shift
+        ]
+    ; w (mk1 k) ~inv:(0, tk ((2 * u) + tol)) [ edge ~goto:(sp k) (always |> rises pin |> near 2) (nop |> reset 0) ]
+    ; w
+        (sp k)
+        ~inv:(0, tk (u + tol + 1))
+        ((if last
+          then []
+          else
+            [ edge ~goto:(sp (k + 1)) (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> load (List.nth_exn kinds (k + 1))) ])
+         @ [ edge ~goto:(mk k) (always |> falls pin |> near 1) (fall_dec (nop |> reset 0)) ]
+         @
+         if last
+         then [ edge ~goto:"done" (always |> at (tk (u + tol + 1)) |> pin_hi pin |> flag Flag.cnt_zero) (rx_push_partial nop) ]
+         else [])
+    ]
+  in
+  { name = Printf.sprintf "sirc%d_monitor" bits
+  ; locs =
+      [ loc
+          "idle"
+          ~prescale
+          ~entry:(nop |> reset 0)
+          ~accepting:true
+          ~policy:Policy.recover
+          [ edge ~goto:"lead" (always |> falls pin |> after (tk (idle * u))) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> rises pin) (nop |> reset 0)
+          ]
+      ; w "lead" ~inv:(0, tk ((4 * u) + tol)) [ edge ~goto:"lsp" (always |> rises pin |> near 4) (nop |> reset 0) ]
+      ; w "lsp" ~inv:(0, tk (u + tol)) [ edge ~goto:(mk 0) (always |> falls pin |> near 1) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ]
+      @ List.concat (List.mapi kinds ~f:byte_locs)
+      @ [ w "done" ~irq:true [ edge ~goto:"idle" always nop ] ]
+  }
+;;
