@@ -4162,3 +4162,134 @@ let joybus_monitor ~pin ~u ~tol ~idle_min =
         ]
   }
 ;;
+
+(* ---- Microchip UNI/O: one open-drain line, Manchester bits of period TE, MAK / SAK ---- *)
+
+(** UNI/O master (Drive; WO-4.2 batch 2, 2026-12-07). One line [pin], open drain (set its bit
+    in the host's open-drain mask: [set pin true] releases); [q] cycles per quarter bit (TE =
+    4q). A 1 is low then high (rising in the middle), a 0 high then low. After [tstby] cycles of
+    standby (line high), each command: the start header (low for [thdr] cycles, then 0x55 made by
+    the engine, MAK 1 and NoSAK: the line must stay high), then the TX FIFO bytes, each followed
+    by MAK (1, or 0 after the last) and the slave's SAK (a 1: low at a quarter, high at three
+    quarters; else a TIMEOUT in "nosak"). [`Write]: the marked byte (TX address bit 15, R3) is
+    the last. [`Read]: the marked byte is the last one written; then one byte is read for each
+    further TX byte (sampled at three quarters of each bit, pushed), MAK 0 after the last (when
+    the TX FIFO is empty: the host pushes them together). The IRQ rises per command. *)
+let unio_master ~mode ~pin ~q ~thdr ~tstby =
+  let t k ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at ((k * q) - 1)) (a |> reset 0) in
+  let hi a = a |> set pin true
+  and lo a = a |> set pin false in
+  let l ?inv ?irq ?accepting ?entry name edges = loc ?inv ?irq ?accepting ?entry ~policy:Policy.recover name edges in
+  (* a bit made from a known value: [name]a is its first half, [name]b its second *)
+  let const_bit name v ~next ?(next_act = Fn.id) () =
+    [ l (name ^ "a") [ t 2 (name ^ "b") (if v then hi nop else lo nop) ]; l (name ^ "b") [ t 2 next (next_act (if v then lo nop else hi nop)) ] ]
+  in
+  (* the slave's acknowledge: [sak] wants a 1 (low at q, high at 3q), else NoSAK (high) *)
+  let ack name ~sak ~next ~next_act =
+    [ l (name ^ "1") [ t 1 (name ^ "2") ~g:(if sak then pin_lo pin else pin_hi pin) nop ]
+    ; l (name ^ "2") ~inv:(0, (2 * q) + 4) [ edge ~goto:(name ^ "3") (always |> at ((2 * q) - 1) |> pin_hi pin) (nop |> reset 0) ]
+    ; l (name ^ "3") [ t 1 next next_act ]
+    ]
+  in
+  let load = nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7 in
+  (* a data bit from tx_sr[0]: first half (low for a 1), then the second *)
+  let first_half_from_tx next1 next0 a = [ edge ~goto:next1 (always |> flag Flag.tx_bit) (lo a |> reset 0); edge ~goto:next0 always (hi a |> reset 0) ] in
+  { name = (match mode with `Write -> "unio_write" | `Read -> "unio_read")
+  ; locs =
+      [ l "stby" ~entry:(hi nop |> reset 0) [ edge ~goto:"idle" (always |> at (tstby - 1)) nop ]
+      ; l "idle" ~accepting:true [ edge ~goto:"hdr" (always |> not_flag Flag.tx_empty) (lo nop |> reset 0) ]
+      ; l "hdr" [ edge ~goto:"h0a" (always |> at (thdr - 1)) (hi nop |> reset 0 |> cnt Cnt_op.load7) ]
+      ; (* 0x55: 0, 1, 0, 1, ... the halves high, low, low, high *)
+        l "h0a" [ t 2 "h0b" (lo nop) ]
+      ; l "h0b" [ t 2 "h1a" (lo nop |> cnt Cnt_op.dec) ]
+      ; l "h1a" [ t 2 "h1b" (hi nop) ]
+      ; l "h1b" [ t 2 ~g:(flag Flag.cnt_zero) "hmak_a" (lo nop); t 2 "h0a" (hi nop |> cnt Cnt_op.dec) ]
+      ]
+      @ const_bit "hmak_" true ~next:"hsak1" ~next_act:hi ()
+      @ ack "hsak" ~sak:false ~next:"ld" ~next_act:load
+      @ [ (* the byte was loaded on the edge in: its first bit's first half from tx_sr[0] *)
+          l "ld" (first_half_from_tx "w1" "w0" nop)
+        ; (* a written bit's second half; then the next bit, or MAK *)
+          l "w1" [ t 2 ~g:(flag Flag.cnt_zero) "wmak" (hi nop); t 2 "wnx" (hi nop |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+        ; l "w0" [ t 2 ~g:(flag Flag.cnt_zero) "wmak" (lo nop); t 2 "wnx" (lo nop |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
+        ; l "wnx" (List.map (first_half_from_tx "w1" "w0" nop) ~f:(fun e -> { e with guard = { e.guard with clk = 0; lo = (2 * q) - 1; hi = (2 * q) - 1 } }))
+        ; (* MAK after a written byte: 0 only after the last of a write command *)
+          l "wmak"
+            [ edge
+                ~goto:(match mode with `Write -> "mak0a" | `Read -> "rmak1a")
+                (always |> at ((2 * q) - 1) |> last_byte)
+                ((match mode with `Write -> hi nop | `Read -> lo nop) |> reset 0)
+            ; edge ~goto:"mak1a" (always |> at ((2 * q) - 1)) (lo nop |> reset 0)
+            ]
+        ]
+      @ [ l "mak1a" [ t 2 "mak1b" (hi nop) ]; l "mak1b" [ t 2 "sak1" (hi nop) ] ]
+      @ ack "sak" ~sak:true ~next:"ld" ~next_act:load
+      @ [ l "mak0a" [ t 2 "mak0b" (lo nop) ]; l "mak0b" [ t 2 "esak1" (hi nop) ] ]
+      @ ack "esak" ~sak:true ~next:"done" ~next_act:nop
+      @ (match mode with
+         | `Write -> []
+         | `Read ->
+           (* MAK 1 after the last written byte, then the read bytes *)
+           [ l "rmak1a" [ t 2 "rmak1b" (hi nop) ]; l "rmak1b" [ t 2 "rsak1" (hi nop) ] ]
+           @ ack "rsak" ~sak:true ~next:"rld" ~next_act:nop
+           @ [ l "rld" [ edge ~goto:"rb" always (nop |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0) ]
+             ; (* a read bit: the slave drives; sampled at three quarters *)
+               l "rb" [ t 3 "rb2" (nop |> rx ~pin Rx_op.shift_msb |> cnt Cnt_op.dec) ]
+             ; l "rb2" [ edge ~goto:"rend" (always |> at (q - 1) |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> reset 0); edge ~goto:"rb" (always |> at (q - 1)) (nop |> reset 0) ]
+             ; (* MAK: 1 while more bytes are wanted *)
+               l "rend" [ edge ~goto:"mak0a" (always |> flag Flag.tx_empty) (hi nop |> reset 0); edge ~goto:"rmak2a" always (lo nop |> reset 0) ]
+             ; l "rmak2a" [ t 2 "rmak2b" (hi nop) ]
+             ; l "rmak2b" [ t 2 "rsak2_1" (hi nop) ]
+             ]
+           @ ack "rsak2_" ~sak:true ~next:"rld" ~next_act:nop)
+      @ [ l "done" ~irq:true [ edge ~goto:"idle" always nop ] ]
+  }
+;;
+
+(** UNI/O bus monitor (Check). After the line has been high for 2 bit times, a low of at least
+    [thdr_min] cycles is the start header; the grid starts at its rise: each bit's halves are
+    sampled at one and three quarters ([q] cycles per quarter). A bit is valid when its halves
+    differ (the second half is its value); both high is NoSAK. Checks: the header byte, its MAK
+    1 and NoSAK; each further byte with MAK and the slave's SAK (else a TIMEOUT in "bad", or in
+    "sakhdr" for a SAK on the header); MAK 0 ends the command after its SAK (the IRQ). Pushed:
+    the bytes after the header. Policy recover: set the recover location to 0. *)
+let unio_monitor ~pin ~q ~thdr_min =
+  let w ?inv ?irq name edges = loc ?inv ?irq name ~policy:Policy.recover edges in
+  let at_ k g = g |> at ((k * q) - 1) in
+  (* a bit: [p]q samples the first half and branches, [p]h / [p]l sample the second *)
+  let abit p ~one ~zero ~both_hi ~both_lo ~act1 ~act0 =
+    [ w (p ^ "q") ~inv:(0, q + 2) [ edge ~goto:(p ^ "h") (always |> at_ 1 |> pin_hi pin) nop; edge ~goto:(p ^ "l") (always |> at_ 1 |> pin_lo pin) nop ]
+    ; w (p ^ "h") ~inv:(0, (3 * q) + 2) [ edge ~goto:zero (always |> at_ 3 |> pin_lo pin) act0; edge ~goto:both_hi (always |> at_ 3 |> pin_hi pin) nop ]
+    ; w (p ^ "l") ~inv:(0, (3 * q) + 2) [ edge ~goto:one (always |> at_ 3 |> pin_hi pin) act1; edge ~goto:both_lo (always |> at_ 3 |> pin_lo pin) nop ]
+    ]
+  in
+  let ends name edges = w name ~inv:(0, (4 * q) + 2) edges in
+  let shift = nop |> rx ~pin Rx_op.shift_msb |> cnt Cnt_op.dec in
+  { name = "unio_monitor"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> reset 0) ~accepting:true ~policy:Policy.recover
+          [ edge ~goto:"hdr" (always |> falls pin |> after (8 * q)) (nop |> reset 0); edge ~goto:"idle" (always |> changes pin) (nop |> reset 0) ]
+      ; loc "hdr" ~watch:(bit pin) ~policy:Policy.recover [ edge ~goto:"hdq" (always |> rises pin |> after (thdr_min - 1)) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ]
+      @ (* the header byte (not pushed) *)
+      abit "hd" ~one:"hde" ~zero:"hde" ~both_hi:"bad" ~both_lo:"bad" ~act1:shift ~act0:shift
+      @ [ ends "hde" [ edge ~goto:"hmq" (always |> at_ 4 |> flag Flag.cnt_zero) (nop |> reset 0); edge ~goto:"hdq" (always |> at_ 4) (nop |> reset 0) ] ]
+      @ abit "hm" ~one:"hme" ~zero:"bad" ~both_hi:"bad" ~both_lo:"bad" ~act1:nop ~act0:nop
+      @ [ ends "hme" [ edge ~goto:"hsq" (always |> at_ 4) (nop |> reset 0) ] ]
+      @ (* NoSAK after the header: both halves high *)
+      abit "hs" ~one:"sakhdr" ~zero:"bad" ~both_hi:"hse" ~both_lo:"bad" ~act1:nop ~act0:nop
+      @ [ ends "hse" [ edge ~goto:"dq" (always |> at_ 4) (nop |> reset 0 |> cnt Cnt_op.load8) ] ]
+      @ (* data bytes, then MAK and SAK *)
+      abit "d" ~one:"de" ~zero:"de" ~both_hi:"bad" ~both_lo:"bad" ~act1:shift ~act0:shift
+      @ [ ends "de" [ edge ~goto:"mq" (always |> at_ 4 |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> reset 0); edge ~goto:"dq" (always |> at_ 4) (nop |> reset 0) ] ]
+      @ abit "m" ~one:"m1e" ~zero:"m0e" ~both_hi:"bad" ~both_lo:"bad" ~act1:nop ~act0:nop
+      @ [ ends "m1e" [ edge ~goto:"sq" (always |> at_ 4) (nop |> reset 0) ]; ends "m0e" [ edge ~goto:"s0q" (always |> at_ 4) (nop |> reset 0) ] ]
+      @ abit "s" ~one:"se" ~zero:"bad" ~both_hi:"bad" ~both_lo:"bad" ~act1:nop ~act0:nop
+      @ [ ends "se" [ edge ~goto:"dq" (always |> at_ 4) (nop |> reset 0 |> cnt Cnt_op.load8) ] ]
+      @ abit "s0" ~one:"done" ~zero:"bad" ~both_hi:"bad" ~both_lo:"bad" ~act1:nop ~act0:nop
+      @ [ loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
+        ; loc "bad" ~inv:(0, 0) ~policy:Policy.recover []
+        ; loc "sakhdr" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+  }
+;;
