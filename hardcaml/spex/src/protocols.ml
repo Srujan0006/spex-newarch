@@ -4809,3 +4809,113 @@ let dht22_monitor ~d ~u =
       @ dht_bit_locs ~d ~u
   }
 ;;
+
+(* ---- Quadrature encoder (A / B / Z) and STEP / DIR ---- *)
+
+(** Quadrature encoder emulator (Drive; WO-4.2 batch 2, 2026-12-07) on [qa] / [qb]: each TX
+    FIFO bit (LSB first, 8 per byte) is one quarter step, 1 forward (A leads B: AB 00, 10, 11,
+    01) and 0 backward, one every [p] cycles; with the FIFO empty the outputs hold. The four
+    states are four locations (the levels are the location); a byte's end loads the next. Z
+    is not made (a mark on a byte cannot be tested on the step edge, which tests the bit). *)
+let quad_tx ~qa ~qb ~p =
+  let name a b = Printf.sprintf "q%d%d" a b in
+  let st a b =
+    (* forward from (a, b): 00 -> 10 -> 11 -> 01 -> 00 *)
+    let fa, fb = match a, b with 0, 0 -> 1, 0 | 1, 0 -> 1, 1 | 1, 1 -> 0, 1 | _ -> 0, 0 in
+    let ba, bb = match a, b with 0, 0 -> 0, 1 | 0, 1 -> 1, 1 | 1, 1 -> 1, 0 | _ -> 0, 0 in
+    let go a' b' = nop |> set qa (a' = 1) |> set qb (b' = 1) |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0 in
+    let n = name a b in
+    [ loc n ~policy:Policy.halt
+        [ edge ~goto:("l" ^ n) (always |> flag Flag.cnt_zero) nop
+        ; edge ~goto:(name fa fb) (always |> at (p - 1) |> flag Flag.tx_bit) (go fa fb)
+        ; edge ~goto:(name ba bb) (always |> at (p - 1)) (go ba bb)
+        ]
+    ; loc ("l" ^ n) ~policy:Policy.halt [ edge ~goto:n (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load |> cnt Cnt_op.load8); edge ~goto:("h" ^ n) always nop ]
+    ; loc ("h" ^ n) ~accepting:true ~policy:Policy.halt [ edge ~goto:n (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0) ]
+    ]
+  in
+  { name = "quad_tx"
+  ; locs =
+      (* the first location is the start: both low *)
+      [ loc "init" ~policy:Policy.halt [ edge ~goto:"hq00" always (nop |> set qa false |> set qb false) ] ]
+      @ st 0 0 @ st 1 0 @ st 1 1 @ st 0 1
+  }
+;;
+
+(** Quadrature decoder (Check) on [qa] / [qb] / [qz]. Each A or B change while the other is
+    steady is a quarter step: the new state is pushed as a 2-bit partial byte (LSB first,
+    right-aligned: A in bit 0, B in bit 1; the host counts from the states). Both changing at
+    once, or a change sooner than [tmin] cycles after the last, is UNEXPECTED. Z may rise and
+    fall only while A and B are high (a gated index): its rise pushes 0x07 (three 1 bits). A
+    push takes three locations after the change (shift A, shift B, push: one RX operation per
+    edge), so changes closer than about 15 cycles are not seen apart (they are consumed in an
+    intermediate location's evaluation). The decoder starts in the state it reads on the
+    first change: it waits for both low first. Policy recover: set the recover location to 0
+    (both low again). *)
+let quad_monitor ~qa ~qb ~qz ~tmin =
+  let name a b = Printf.sprintf "s%d%d" a b in
+  let watch = bit qa lor bit qb lor bit qz in
+  let w ?inv ?irq n edges = loc ?inv ?irq n ~watch ~policy:Policy.recover edges in
+  let st a b =
+    let n = name a b in
+    let to_ a' b' g = edge ~goto:("e" ^ name a' b') (always |> g |> after tmin) (nop |> rx ~pin:qa Rx_op.shift_lsb |> reset 0) in
+    let pa g = if a = 1 then g |> falls qa else g |> rises qa
+    and pb g = if b = 1 then g |> falls qb else g |> rises qb in
+    let lvl p v g = if v = 1 then g |> pin_hi p else g |> pin_lo p in
+    let base = [ to_ (1 - a) b (fun g -> g |> pa |> lvl qb b); to_ a (1 - b) (fun g -> g |> pb |> lvl qa a) ] in
+    [ w n (if a = 1 && b = 1 then base @ [ edge ~goto:"z1" (always |> rises qz) (nop |> rx ~pin:qz Rx_op.shift_lsb); edge ~goto:n (always |> falls qz) nop ] else base)
+    ; (* the push after a change: B, then the partial push *)
+      w ("e" ^ n) [ edge ~goto:("p" ^ n) always (nop |> rx ~pin:qb Rx_op.shift_lsb) ]
+    ; w ("p" ^ n) [ edge ~goto:n always (rx_push_partial nop) ]
+    ]
+  in
+  { name = "quad_monitor"
+  ; locs =
+      [ loc "idle" ~policy:Policy.recover [ edge ~goto:"s00" (always |> pin_lo qa |> pin_lo qb |> pin_lo qz) (nop |> reset 0) ] ]
+      @ st 0 0 @ st 1 0 @ st 1 1 @ st 0 1
+      @ [ w "z1" [ edge ~goto:"z2" always (nop |> rx ~pin:qz Rx_op.shift_lsb) ]; w "z2" [ edge ~goto:"z3" always (nop |> rx ~pin:qz Rx_op.shift_lsb) ]; w "z3" [ edge ~goto:"s11" always (rx_push_partial nop) ] ]
+  }
+;;
+
+(** STEP / DIR generator for a stepper driver (Drive) on [step] / [dir]: each TX FIFO byte is
+    one step, its bit 0 the direction. DIR is set, then after [tsu] cycles STEP rises, stays
+    high [th] cycles and low at least [tl]; the next step follows at once if a byte is there.
+    The rate cannot follow the data (clock windows are constants in the spec): an
+    acceleration ramp needs one spec per rate or the host's pacing of pushes. *)
+let step_dir ~step ~dir ~tsu ~th ~tl =
+  { name = "step_dir"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> set step false) ~accepting:true ~policy:Policy.halt [ edge ~goto:"su" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load |> reset 0) ]
+      ; loc "su" ~policy:Policy.halt [ edge ~goto:"su2" always (nop |> send_bit dir |> reset 0) ]
+      ; loc "su2" ~policy:Policy.halt [ edge ~goto:"hi" (always |> at (tsu - 1)) (nop |> set step true |> reset 0) ]
+      ; loc "hi" ~policy:Policy.halt [ edge ~goto:"lo" (always |> at (th - 1)) (nop |> set step false |> reset 0) ]
+      ; loc "lo" ~policy:Policy.halt [ edge ~goto:"su" (always |> at (tl - 1) |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load |> reset 0); edge ~goto:"idle" (always |> at (tl - 1)) nop ]
+      ]
+  }
+;;
+
+(** STEP / DIR monitor (Check): each STEP rise is a step, pushed as a 1-bit partial byte of
+    DIR's level; DIR must have been steady [tsu] cycles before the rise and must not change
+    while STEP is high (else UNEXPECTED); STEP must stay high at least [th] and low at least
+    [tl] (else UNEXPECTED). The IRQ is the host's RX watermark. Policy recover: set the
+    recover location to 0. *)
+let step_dir_monitor ~step ~dir ~tsu ~th ~tl =
+  let w ?inv n ~watch edges = loc ?inv n ~watch ~policy:Policy.recover edges in
+  { name = "step_dir_monitor"
+  ; locs =
+      [ loc "idle" ~policy:Policy.recover [ edge ~goto:"lo" (always |> pin_lo step) (nop |> reset 0) ]
+      ; (* STEP low: DIR may change (the clock restarts on it), STEP may rise after tl if DIR
+           has been steady tsu *)
+        w "lo" ~watch:(bit step)
+          [ edge ~goto:"lo_d" (always |> changes dir) (nop |> reset 0)
+          ; edge ~goto:"hi" (always |> rises step |> after (tl - 1)) (nop |> rx ~pin:dir Rx_op.shift_lsb |> reset 0)
+          ]
+      ; (* DIR changed: the rise must come tsu after it (and tl after the fall, not tracked
+           apart: the later of the two is the clock reset) *)
+        w "lo_d" ~watch:(bit step)
+          [ edge ~goto:"lo_d" (always |> changes dir) (nop |> reset 0); edge ~goto:"hi" (always |> rises step |> after (tsu - 1)) (nop |> rx ~pin:dir Rx_op.shift_lsb |> reset 0) ]
+      ; w "hi" ~watch:(bit step lor bit dir) [ edge ~goto:"push" (always |> falls step |> after (th - 1)) (nop |> reset 0) ]
+      ; w "push" ~watch:(bit step) [ edge ~goto:"lo" always (rx_push_partial nop) ]
+      ]
+  }
+;;
