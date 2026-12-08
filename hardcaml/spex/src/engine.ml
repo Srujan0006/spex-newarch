@@ -1049,7 +1049,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ignore (accept -- Printf.sprintf "f_pkt_acc%d" l : Signal.t);
       ignore (push -- Printf.sprintf "f_pkt_push%d" l : Signal.t);
       ignore (drop -- Printf.sprintf "f_pkt_drop%d" l : Signal.t);
-      ignore (u.o.Lane.O.push_data -- Printf.sprintf "f_pkt_pd%d" l : Signal.t);
+      (* a wire of its own: push_data is the lane's byte register (WO-1.2 round 3), and
+         prove.sh's P14/P15 cut must free the packet unit's input, not that register *)
+      let pd = wireof u.o.Lane.O.push_data -- Printf.sprintf "f_pkt_pd%d" l in
       [ (* a read granted last cycle lands in the head register *)
         when_ u.infl.value [ u.hv <--. 1; u.hd <-- rd_byte ]
       ; u.infl <-- (granted &: u.tx_req)
@@ -1060,7 +1062,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           accept
           [ u.wv <--. 1
           ; u.wa <-- select u.addr 11 0
-          ; u.wd <-- u.o.Lane.O.push_data
+          ; u.wd <-- pd
           ; u.p <-- u.p.value +:. 1
           ]
       ; when_ (cmd_is (Lane_cmd.go l)) [ u.p <--. 0; u.on <--. 1; u.hv <--. 0; u.infl <--. 0 ]

@@ -38,6 +38,7 @@ type t =
   ; mutable lim : int (* the data length the field gave, once known and below frame_bits *)
   ; mutable resid_chk : bool (* CRC residual: a byte was pushed in the previous step *)
   ; mutable end_stage : int option (* END's partial byte, pushed in the next step *)
+  ; mutable push_stage : int option (* a completed RX byte, pushed in the next step *)
   ; mutable hoff : int (* Manchester RX: the bit grid's half-cycle offset *)
   ; mutable mbit : int option (* Manchester RX: the level after this bit's mid edge *)
   }
@@ -68,6 +69,7 @@ let create () =
   ; lim = 0
   ; resid_chk = false
   ; end_stage = None
+  ; push_stage = None
   ; hoff = 0
   ; mbit = None
   }
@@ -201,8 +203,11 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
   let pop = ref false in
   (* END's partial byte of the previous step goes out now (the lane is Idle, so no byte
      of its own can meet it), whatever this step's commands are *)
-  let push = ref t.end_stage in
+  (* WO-1.2 round 3: a byte completed in the previous step goes out now too; the two
+     stages never hold a byte together *)
+  let push = ref (match t.push_stage with Some _ as p -> p | None -> t.end_stage) in
   t.end_stage <- None;
+  t.push_stage <- None;
   let became_done = ref false in
   let len_now = ref false in
   let pushed = ref false in
@@ -298,7 +303,7 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
           t.byte <- (if c.lsb_first = 1 then (b lsl 7) lor (t.byte lsr 1) else ((t.byte lsl 1) lor b) land 0xFF);
           if t.bitpos = 7
           then (
-            push := Some t.byte;
+            t.push_stage <- Some t.byte;
             pushed := true);
           t.bitpos <- (t.bitpos + 1) land 7);
         if c.len_en = 1 && (not resid) && t.cnt = c.len_pos then len_now := true;

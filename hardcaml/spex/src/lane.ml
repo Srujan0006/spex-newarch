@@ -248,7 +248,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let crc_in =
     ~:(c.crc_resid) |: (select cnt.value 15 6 <>:. 0) |: (select cnt.value 5 0 >=: c.len_pos)
   in
-  let push = rx_byte &: (bitpos.value ==:. 7) in
+  (* a byte completes (pushed next cycle); read by formal/lane_props.sv *)
+  let push = (rx_byte &: (bitpos.value ==:. 7)) -- "g_rx_push" in
   let rx_crc = rx_step &: rx_data &: ~:data_avail &: crc_avail in
   let crc_bad_next = crc_bad.value |: (rbit <>: crc_bit) in
   (* the same comparisons, formed from the registers for each outcome and then selected *)
@@ -268,6 +269,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      reach the RX FIFO slots in the cycle it is decided; always delivered. The byte needs
      no stage: nothing writes [byte] while the lane is Idle, so it still holds END's byte *)
   let end_push_r = reg spec end_push in
+  (* WO-1.2 round 3: a completed byte is pushed one cycle later too, so the sample's bit
+     no longer reaches the RX FIFO, bridge and packet unit in its own cycle; always
+     delivered. [byte] holds the byte in that cycle (it was written with [byte_rx]), so
+     both stages read it *)
+  let push_r = reg spec push in
   let lost =
     i.reset &: ~:(i.end_) &: is_rx &: (in_run |: in_done) &: (bitpos_after <>:. 0) &: ~:push
   in
@@ -426,8 +432,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   { out = out.value
   ; pop
   ; lost
-  ; push = push |: end_push_r
-  ; push_data = mux2 push byte_rx byte.value
+  ; push = push_r |: end_push_r
+  ; push_data = byte.value
   ; done_ = in_done
   ; crc_ok = crc_ok.value
   ; sync_hit = sync_hit.value

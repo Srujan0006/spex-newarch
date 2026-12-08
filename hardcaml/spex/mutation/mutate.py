@@ -187,8 +187,15 @@ LANE_MUTANTS = [
     # WO-1.2 round 2 END push stage (test_drops.ml "lane END push stage")
     ("END's staged push dropped by a lane reset (stop)", "  let end_push_r = reg spec end_push in",
      "  let end_push_r = reg spec end_push &: ~:(i.reset) in"),
-    ("END pushes the shift input, not the held byte", "  ; push_data = mux2 push byte_rx byte.value",
+    ("staged push takes the shift input, not the held byte", "  ; push_data = byte.value",
      "  ; push_data = byte_rx"),
+    # WO-1.2 round 3 byte push stage (test_drops.ml "lane byte push stage")
+    ("staged byte push dropped by a lane reset (stop) in the next cycle", "  let push_r = reg spec push in",
+     "  let push_r = reg spec push &: ~:(i.reset) in"),
+    ("byte push dropped by GO in its own cycle", "  let push_r = reg spec push in",
+     "  let push_r = reg spec (push &: ~:(i.go)) in"),
+    ("byte pushed in its own cycle (stage bypassed)", "  ; push = push_r |: end_push_r",
+     "  ; push = push |: (push_r &: gnd) |: end_push_r"),
     ("stuff bit one bit early", "let stuff_due = stuff_on &: (run.value ==: c.stuff_len) in",
      "let stuff_due = stuff_on &: (run.value ==: c.stuff_len -:. 1) in"),
     ("stuff bit not complemented", "mux2 (c.stuff ==:. 1) ~:(last.value) gnd", "mux2 (c.stuff ==:. 1) last.value gnd"),

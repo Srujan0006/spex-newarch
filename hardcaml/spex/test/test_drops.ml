@@ -200,6 +200,65 @@ let%expect_test "lane END push stage: timing, and stop / start in the cycle afte
     |}]
 ;;
 
+(* WO-1.2 round 3: a lane byte completed in cycle t is pushed in t+1 and readable in t+2
+   (ENGINE.md, lane byte push stage), and is delivered even when the host stops (a lane
+   reset) or restarts the engine in t+1. The data pin alternates 0 and 1 by bit, so the
+   byte is 55 (LSB first) and the shift input in t+1 would differ. *)
+let%expect_test "lane byte push stage: timing, and stop / start in the cycle after" =
+  let open Spec in
+  let spec =
+    { name = "rx_byte"
+    ; locs =
+        [ loc "go" [ edge ~goto:"idle" always (nop |> lane (Lane_cmd.go 0)) ]
+        ; loc "idle" ~accepting:true []
+        ]
+    }
+  in
+  List.iter [ "none"; "stop"; "start" ] ~f:(fun host ->
+    let t = H.create () in
+    H.load t spec;
+    Test_can.set_lane
+      t
+      0
+      { (Test_can.can_cfg ~dir:1 ~frame_bits:64) with
+        clk_pin_en = 1
+      ; clk_pin = 1
+      ; data_pin = 0
+      ; stuff = 0
+      ; crc_width = 0
+      ; readback = 0
+      ; div_int = 8
+      };
+    (* a clock on pin 1, one edge every 4 cycles; data (pin 0) changes once per clock
+       period, after the falling edge *)
+    let n = ref 0 in
+    t.device
+    <- (fun ~out:_ ~oe:_ ->
+         Int.incr n;
+         let clk = if !n / 4 % 2 = 0 then 0 else 2 in
+         let d = if (!n + 2) / 8 % 2 = 0 then 1 else 0 in
+         0xFC lor clk lor d);
+    H.start t ();
+    let s = t.H.o.status in
+    while Option.is_none t.model.lanes.(0).push_stage do
+      H.cycle t
+    done;
+    let line = Printf.sprintf "t+1: empty %d" (H.get s.rx_empty) in
+    (match host with
+     | "stop" -> H.pulse t t.i.host.stop 1
+     | "start" -> H.start t ()
+     | _ -> H.cycle t);
+    let e2 = H.get s.rx_empty in
+    let bytes = String.concat ~sep:" " (List.map (H.drain_rx t) ~f:(Printf.sprintf "%02x")) in
+    printf "host %-5s %s; t+2: empty %d; bytes %s\n" host line e2 bytes)
+  [@nontail];
+  [%expect {|
+    host none  t+1: empty 1; t+2: empty 0; bytes 55
+    host stop  t+1: empty 1; t+2: empty 0; bytes 55
+    host start t+1: empty 1; t+2: empty 0; bytes 55
+    |}]
+;;
+
 (* WO-1.2: an engine RX push in cycle t enters the arbitration in t+1 and is readable in
    t+2 (ENGINE.md, RX FIFO arbitration); it is delivered even when the host stops or
    restarts the engine in t+1. The spec shifts 1s into rx_sr (self-loop) and pushes when

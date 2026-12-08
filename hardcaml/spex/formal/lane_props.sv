@@ -149,7 +149,7 @@ module lane_loop_props (
     always @(posedge clock) begin init0 <= 1'b0; init1 <= init0; end
 
     wire t_out, t_pop, t_push, t_done, t_crc_ok, t_sync, t_err, t_active, t_lost, t_g, t_left;
-    wire r_out, r_pop, r_push, r_done, r_crc_ok, r_sync, r_err, r_active, r_lost, r_g, r_left;
+    wire r_out, r_pop, r_push, r_done, r_crc_ok, r_sync, r_err, r_active, r_lost, r_g, r_left, r_gpush;
     wire [7:0] t_pd, r_pd; wire [2:0] t_kind, r_kind;
     // lane registers, for the helper lemmas only
     wire [15:0] t_cnt, r_cnt; wire [31:0] t_crc, r_crc; wire [2:0] t_run, r_run, t_bitpos, r_bitpos;
@@ -173,7 +173,7 @@ module lane_loop_props (
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(r_out), .pop(r_pop), .push(r_push),
         .push_data(r_pd), .done_(r_done), .crc_ok(r_crc_ok), .sync_hit(r_sync), .error(r_err),
-        .err_kind(r_kind), .active(r_active), .lost(r_lost), .g_tx_bit(r_g), .g_data_left(r_left),
+        .err_kind(r_kind), .active(r_active), .lost(r_lost), .g_tx_bit(r_g), .g_data_left(r_left), .g_rx_push(r_gpush),
         .g_cnt(r_cnt), .g_crc(r_crc), .g_run(r_run), .g_last(r_last), .g_bitpos(r_bitpos),
         .g_byte(r_byte), .g_left(r_cleft), .g_crc_bad(r_crc_bad), .g_prev(r_prev), .g_mode(r_mode),
         .g_len_cap(r_len[1]), .g_len_known(r_len[0]));
@@ -211,8 +211,13 @@ module lane_loop_props (
         if (go || reset || init0) inflight <= 1'b0;
         else begin
             if (t_pop) begin inflight <= 1'b1; expect_b <= tx_head; end
-            else if (r_push) inflight <= 1'b0;
+            else if (r_gpush) inflight <= 1'b0;
         end
+    // the lane pushes a completed byte (r_gpush, its last bit) one cycle later (ENGINE.md,
+    // lane byte push stage), and delivers it even after a GO or reset in that cycle: B
+    // compares it with inflight and expect_b as they were in the byte's cycle
+    reg inflight_q = 1'b0; reg [7:0] expect_q = 8'd0;
+    always @(posedge clock) begin inflight_q <= inflight && !init0; expect_q <= expect_b; end
     // after a CRC command (and before the next GO or reset), RX Done means the CRC matched
     reg want_ok = 1'b0;
     always @(posedge clock)
@@ -291,7 +296,7 @@ module lane_loop_props (
 `endif  // NO_LEMMAS
     always @* if (!init0) begin
         if (t_pop) assert (!inflight);                         // A: the previous byte arrived
-        if (r_push) assert (inflight && r_pd == expect_b);     // B: the same byte, in order
+        if (r_push) assert (inflight_q && r_pd == expect_q);   // B: the same byte, in order
         assert (!r_err);                                       // C: no stuff error on RX
         if (want_ok && r_done) assert (r_crc_ok);              // D: RX accepts the CRC TX sent
     end
@@ -400,6 +405,10 @@ module lane_len_props (
     wire in_bytes = k >= {10'd0, skip};
     wire [7:0] byte_n = lsb_first ? {d, rbyte[7:1]} : {rbyte[6:0], d};
     wire ref_push = take && in_bytes && nb == 3'd7;
+    // the lane pushes the byte one cycle later (ENGINE.md, lane byte push stage), even
+    // after a GO or reset in that cycle
+    reg ref_push_q = 1'b0; reg [7:0] byte_q = 8'd0;
+    always @(posedge clock) begin ref_push_q <= ref_push && !init0; byte_q <= byte_n; end
     always @(posedge clock)
         if (reset) run_r <= 1'b0;  // reset (stop) after the cycle's command, as ENGINE.md
         else if (go) begin
@@ -448,8 +457,8 @@ module lane_len_props (
 `endif  // L5_LEMMAS (L5 and L6)
 `ifdef L5_MAINS
     always @* if (!init0) begin
-        assert (push == ref_push);                        // A: pushes when the reference does
-        if (push) assert (push_data == byte_n);           // B: the same byte
+        assert (push == ref_push_q);                      // A: pushes when the reference does
+        if (push) assert (push_data == byte_q);           // B: the same byte
         if (done_) assert (k == limit);                   // C: Done only after all data bits
 `ifdef REACH
         // cover, not a property (2026-11-14): with -DREACH a BMC must fail this, showing a

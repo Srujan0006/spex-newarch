@@ -74,6 +74,9 @@ LANE_TARGETS = {
     "residual mode: len_en not ignored": "L5 (RX skip and length field match the reference)",
     "RX stuff bit taken as a data bit": "L5 (RX skip and length field match the reference)",
     "tracker: advance without its threshold (phase runs away)": "L7 (Manchester RX phase stays inside the bit)",
+    "byte push dropped by GO in its own cycle": "L5 (RX skip and length field match the reference)",
+    "staged byte push dropped by a lane reset (stop) in the next cycle": "L5 (RX skip and length field match the reference)",
+    "byte pushed in its own cycle (stage bypassed)": "L5 (RX skip and length field match the reference)",
 }
 
 def main():
