@@ -11,8 +11,9 @@
 
     Spaces (byte addresses):
     - 0 CSRs. Write 0x00 CTRL {drop_clear, verify, err_clear, irq_ack, stop, start} pulses; read 0x00 STATUS.
-      0x01 CONFIG {dbg_sel 5:4, rx_to_tx 3, cover_en 2, role 1:0}, 0x02 START_LOC, 0x03 RECOVER_LOC,
-      0x04 OPEN_DRAIN, 0x05 MATCH_ADDR (read/write). Read only: 0x06 FLAGS, 0x07 CUR_LOC,
+      0x01 CONFIG {cnt_updown 7, rx_commit 6, dbg_sel 5:4, rx_to_tx 3, cover_en 2, role 1:0}, 0x02 START_LOC, 0x03 RECOVER_LOC,
+      0x04 OPEN_DRAIN, 0x05 MATCH_ADDR (read/write), 0x0E CNT_A (reset 7), 0x0F CNT_B (reset 8)
+      (read/write; R6: what cnt_op 2 / 3 load). Read only: 0x06 FLAGS, 0x07 CUR_LOC,
       0x08..0x0B TIMESTAMP (reading 0x08 latches bits 31:8 for 0x09..0x0B).
     - 1 location store, write only: address {loc 6, beat 2, byte 4}. Bytes are
       little-endian within a 128-bit beat; byte 15 writes the beat. Ignored while
@@ -43,10 +44,13 @@
     CSR 0x1C (read/write) WATERMARK {tx_wm_en, 0, 0, rx_wm 5}, 0x1D (read/write) TX_WM
     {0, 0, 0, tx_wm 5} (since F2, 2026-11-14: FIFOs 32 deep); 0x1E (read/write) SPEC_LOCS
     (1..64, reset 64; a write while Idle clears image_valid, while running it is ignored,
-    host_err cause 1); 0x1F reads 0. CSRs 0x20..0x24 (read) drop counters: RX lane 0, RX
+    host_err cause 1); 0x1F (read/write) CRC_CFG {src 2, mode 1:0} (R7: the byte CRC unit; mode 0
+    off, 1 CRC-8 0x07, 2 CRC-16/Modbus, 3 8-bit sum; src 0 engine RX pushes, 1 engine TX loads). CSRs 0x20..0x24 (read) drop counters: RX lane 0, RX
     lane 1, RX engine, violation log, coverage (saturating at 255). CTRL bit 5 clears them;
     CTRL bit 3 also clears tx_collision. CSRs 0x25-0x26 / 0x27-0x28 (read) pkt_cnt of lane
-    0 / 1, little-endian 12 bits.
+    0 / 1, little-endian 12 bits. 0x29 (read) the bit counter (R6); 0x2A-0x2B (read) the byte
+    CRC unit's register, little-endian (R7); 0x2C (read/write) RX_GROUP {width 4:3 (1, 2, 4, 8
+    pins), base 2:0} (R8: an RX shift of pin base takes the group).
 
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
@@ -185,7 +189,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let addr = rv 16 in
   let out_sr = rv 8 in
   (* CSRs *)
-  let config = rv 6 in
+  let config = rv 8 in
   let start_loc = rv 6 in
   let recover_loc = rv 6 in
   let open_drain = rv 8 in
@@ -198,6 +202,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let drop_clear_p = rv 1 in
   let wm = rv 6 in (* {tx_wm_en, rx_wm 5} *)
   let wm_tx = rv 5 in
+  (* R6, R7, R8 (2026-12-08): counter load values (reset 7 and 8), the byte CRC unit's
+     configuration, the RX pin group *)
+  let cnt_a = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 7)) ~width:8 in
+  let cnt_b = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in
+  let crc_cfg = rv 3 in
+  let rx_group = rv 5 in
   let lane_regs = List.init 2 ~f:(fun _ -> List.init lane_bytes ~f:(fun _ -> rv 8)) in
   (* host-side strobes and data, one cycle after the byte that causes them *)
   let start_p = rv 1 in
@@ -244,7 +254,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     mux
       (select a 3 0)
       [ status_byte st
-      ; uresize config.value 8
+      ; config.value
       ; uresize start_loc.value 8
       ; uresize recover_loc.value 8
       ; open_drain.value
@@ -258,8 +268,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; select ts_snap.value 23 16
       ; select st.lane_status 7 0
       ; select st.lane_status 15 8
-      ; zero 8
-      ; zero 8
+      ; cnt_a.value
+      ; cnt_b.value
       ]
   in
   let csr_rd =
@@ -278,7 +288,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           @ [ concat_msb [ wm.value.:(5); zero 2; select wm.value 4 0 ]
             ; uresize wm_tx.value 8
             ; uresize st.spec_locs 8
-            ; zero 8
+            ; uresize crc_cfg.value 8
             ]))
       csr_rd
   in
@@ -292,6 +302,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ; uresize (select st.pkt_cnt 11 8) 8
             ; select st.pkt_cnt 19 12
             ; uresize (select st.pkt_cnt 23 20) 8
+            ; st.cnt
+            ; select st.crc 7 0
+            ; select st.crc 15 8
+            ; uresize rx_group.value 8
             ; zero 8
             ]))
       csr_rd
@@ -344,11 +358,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ when_ (select a 3 0 ==:. 12) [ wm <-- concat_msb [ byte.:(7); select byte 4 0 ] ]
         ; when_ (select a 3 0 ==:. 13) [ wm_tx <-- select byte 4 0 ]
         ; when_ (select a 3 0 ==:. 14) [ spec_locs_r <-- select byte 6 0; spec_we_p <--. 1 ]
+        ; when_ (select a 3 0 ==:. 15) [ crc_cfg <-- select byte 2 0 ]
         ; proc (List.mapi pin_src ~f:(fun k r -> when_ (select a 3 0 ==:. k) [ r <-- byte ]))
         ; proc
             (List.mapi crc_expect ~f:(fun k r ->
                when_ (select a 3 0 ==:. 8 + k) [ r <-- byte; crc_we_p <--. 1 ]))
         ]
+    ; when_
+        (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 12))
+        [ rx_group <-- select byte 4 0 ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -372,11 +390,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                 ; verify_p <-- byte.:(4)
                 ; drop_clear_p <-- byte.:(5)
                 ] )
-            ; of_int ~width:4 1, [ config <-- select byte 5 0 ]
+            ; of_int ~width:4 1, [ config <-- byte ]
             ; of_int ~width:4 2, [ start_loc <-- select byte 5 0 ]
             ; of_int ~width:4 3, [ recover_loc <-- select byte 5 0 ]
             ; of_int ~width:4 4, [ open_drain <-- byte ]
             ; of_int ~width:4 5, [ match_addr <-- byte ]
+            ; of_int ~width:4 14, [ cnt_a <-- byte ]
+            ; of_int ~width:4 15, [ cnt_b <-- byte ]
             ]
         ]
     ; when_
@@ -465,6 +485,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; tx_wm_en = wm.value.:(5)
     ; drop_clear = drop_clear_p.value
     ; rx_to_tx = config.value.:(3)
+    ; rx_commit = config.value.:(6)
+    ; cnt_updown = config.value.:(7)
+    ; cnt_a = cnt_a.value
+    ; cnt_b = cnt_b.value
+    ; crc_cfg = crc_cfg.value
+    ; rx_group = rx_group.value
     ; spec_locs_we = spec_we_p.value
     ; spec_locs = spec_locs_r.value
     ; pkt0 = pkt_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))

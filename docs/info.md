@@ -8,8 +8,9 @@ hardcaml/spex/harden/sync_root.py. Edit the source, not the copy.
 
 SPEX runs a protocol **spec**, not a program. A spec is a timed automaton: up to 64 locations, each with up to 4
 guarded edges. A guard tests pin levels and pin changes, a window `lo <= c <= hi` on one of three 16-bit clocks,
-and a data flag (TX bit, RX bit, the parity of the RX shift register, a counter, FIFO state, a bit-lane flag). The edge's action sets or releases pins,
-sends a bit, shifts bytes in or out of the FIFOs, resets clocks and gives commands to the bit lanes. The same
+and a data flag (TX bit, RX bit, the parity of the RX shift register, a counter, FIFO state, a bit-lane flag, a
+byte CRC check). The edge's action sets or releases pins, sends a bit or a 2-, 4- or 8-pin group, shifts bits or
+pin groups in or out of the FIFOs, counts up or down, resets clocks and gives commands to the bit lanes. The same
 spec runs in four roles:
 
 - **Drive**: play one side of the protocol (controller or target).
@@ -26,7 +27,10 @@ Blocks:
 - Two bit lanes for serial framing: fractional divider or clock pin, NRZ / NRZI / Manchester, CAN or USB bit
   stuffing, CRC up to 32 bits, a sync matcher, header skip and length field, TX readback (bit error, lost
   arbitration).
-- 32-byte TX and RX FIFOs, an 8-entry violation log and a coverage store (an IHP 256x32 SRAM macro).
+- 32-byte TX and RX FIFOs, an 8-entry violation log and a coverage store (an IHP 256x32 SRAM macro). With frame
+  commit on, the host sees received bytes only once the spec commits the frame, and a violation drops a half
+  frame. A byte CRC unit (CRC-8 as in SMBus PEC, CRC-16/Modbus, or an 8-bit sum) checks the bytes the engine
+  frames.
 - A host SPI target (mode 0, SCK up to clk / 6) for everything: CSRs, the spec image (checked by CRC before
   `start` is accepted), FIFOs, log and coverage.
 

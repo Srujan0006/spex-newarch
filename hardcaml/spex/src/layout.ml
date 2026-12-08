@@ -96,6 +96,12 @@ module Cnt_op = struct
   let dec = 1
   let load7 = 2
   let load8 = 3
+
+  (* R6 (2026-12-08): op 2 loads CSR cnt_a (reset 7), op 3 CSR cnt_b (reset 8); with
+     CONFIG cnt_updown op 2 increments *)
+  let load_a = 2
+  let load_b = 3
+  let inc = 2
 end
 
 module Flag = struct
@@ -112,6 +118,10 @@ module Flag = struct
   let lane_crc_ok l = 9 + (4 * l)
   let lane_sync_hit l = 10 + (4 * l)
   let lane_error l = 11 + (4 * l)
+
+  (** R7 (2026-12-08): flag 14 reads the byte CRC unit's check while CSR crc_cfg's mode is
+      not 0 (lane 1's sync_hit otherwise) *)
+  let crc_good = 14
 end
 
 (** Lane commands, in the edge's [tx_pin] field when [tx_pin_en = 0]. *)

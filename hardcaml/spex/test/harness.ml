@@ -55,6 +55,9 @@ and create_raw ~waves ~internal =
   i.clear := Bits.vdd;
   Cyclesim.cycle sim;
   i.clear := Bits.gnd;
+  (* R6: the host SPI's reset values of cnt_a and cnt_b *)
+  i.host.cnt_a := Bits.of_int ~width:8 7;
+  i.host.cnt_b := Bits.of_int ~width:8 8;
   { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None }
 ;;
 
@@ -96,6 +99,12 @@ let model_inputs (t : t) : Model.inputs =
   ; tx_wm_en = getb h.tx_wm_en
   ; drop_clear = getb h.drop_clear
   ; rx_to_tx = getb h.rx_to_tx
+  ; rx_commit = getb h.rx_commit
+  ; cnt_updown = getb h.cnt_updown
+  ; cnt_a = get h.cnt_a
+  ; cnt_b = get h.cnt_b
+  ; crc_cfg = get h.crc_cfg
+  ; rx_group = get h.rx_group
   ; spec_locs_we = getb h.spec_locs_we
   ; spec_locs = get h.spec_locs
   ; pkt0 = { en = getb h.pkt0.en; start = get h.pkt0.start; len = get h.pkt0.len }
@@ -143,6 +152,8 @@ let rtl_outputs (t : t) : Model.outputs =
   ; pkt_busy = getb s.pkt_busy
   ; pkt_rdata = get s.pkt_rdata
   ; pkt_cnt = get s.pkt_cnt
+  ; cnt = get s.cnt
+  ; crc = get s.crc
   ; spec_locs = get s.spec_locs
   }
 ;;

@@ -124,6 +124,14 @@ let run_one ~seed ~cycles =
     H.set h.drop_clear (Bool.to_int (int 2000 = 0));
     (* bridge: lane RX bytes into the TX FIFO, host TX pushes refused *)
     if int 400 = 0 then H.set h.rx_to_tx (int 2);
+    (* R5: RX frame commit on and off (random pushes have rx_pin bit 1 half the time) *)
+    if int 300 = 0 then H.set h.rx_commit (int 2);
+    (* R6, R7, R8: counter mode and load values, the byte CRC unit, the RX pin group *)
+    if int 300 = 0 then H.set h.cnt_updown (int 2);
+    if int 300 = 0 then H.set h.cnt_a (int 256);
+    if int 300 = 0 then H.set h.cnt_b (int 256);
+    if int 200 = 0 then H.set h.crc_cfg (int 8);
+    if int 200 = 0 then H.set h.rx_group (int 32);
     if int 300 = 0 then H.set h.recover_loc (int nlocs);
     (* image check: re-verify now and then (mostly with the right CRC) so restarts after
        a store write are possible again; a crc_expect write now and then *)
@@ -184,11 +192,11 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 19, cycles with a push waiting 0, runs ending with a lane error 2
-    image checks passed during the runs 0, runs whose first host error is a refused start 3
-    runs ending with a non-zero drop counter 16, with tx_collision set 0
+    runs where a lane left Idle 21, cycles with a push waiting 0, runs ending with a lane error 2
+    image checks passed during the runs 0, runs whose first host error is a refused start 5
+    runs ending with a non-zero drop counter 15, with tx_collision set 0
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 2, halted on violation 132, rx overflow 1, log overflow 9
+    runs ending with: coverage overrun 4, halted on violation 129, rx overflow 1, log overflow 9
     |}]
 ;;
 

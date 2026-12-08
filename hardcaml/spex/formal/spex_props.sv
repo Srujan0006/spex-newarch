@@ -14,6 +14,8 @@ module spex_props (
     input host_verify, input [31:0] host_crc_expect, input host_crc_expect_we,
     input [4:0] host_rx_wm, input [4:0] host_tx_wm, input host_tx_wm_en, input host_drop_clear,
     input host_rx_to_tx,
+    input host_rx_commit, input host_cnt_updown, input [7:0] host_cnt_a, input [7:0] host_cnt_b,
+    input [2:0] host_crc_cfg, input [4:0] host_rx_group,
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free
@@ -30,6 +32,7 @@ module spex_props (
 
     wire [7:0] pins_out, pins_oe;
     wire st_running, st_in_entry, st_accepting, st_taken, st_viol, st_tx_full, st_tx_empty;
+    wire [7:0] st_cnt; wire [15:0] st_crc;
     wire st_rx_empty, st_vlog_empty, st_irq, st_halted_viol, st_rx_overflow, st_vlog_overflow, st_cov_overrun;
     wire [5:0] st_cur_loc; wire [1:0] st_taken_edge, st_viol_kind; wire [31:0] st_timestamp;
     wire [7:0] st_rx_data; wire [47:0] st_vlog_data; wire [31:0] st_cov_rdata;
@@ -285,18 +288,22 @@ module spex_props (
         assert (f_adjage2 == emax(f_chgmask2)); assert (f_adjage3 == emax(f_chgmask3));
     end
 `endif
-    // P19 (R2, 2026-12-06): rx_n counts the shifts into rx_sr since the last push
+    // P19 (R2, 2026-12-06; R8 2026-12-08): rx_n counts the bits shifted into rx_sr since the last push
     // (saturating at 8) and rx_msb is the last shift's direction (ghost copies); a
     // partial push stages the bits shifted in since the last push, aligned as if zeros
     // were shifted in until the byte was complete, and stages nothing when there are none.
     wire [3:0] f_rx_n; wire f_rx_msb, f_partial; wire [7:0] f_eng_d; wire [1:0] f_a_rx_op;
 `ifdef P19
     reg [3:0] g_n; reg g_msb;
+    // R8: a shift takes the RX group (host_rx_group: width code 4:3, base 2:0) when the
+    // edge's rx_pin is the group base, else one pin.
+    wire [4:0] g_w = (f_w_rx_pin == host_rx_group[2:0]) ? (5'd1 << host_rx_group[4:3]) : 5'd1;
+    wire [4:0] g_sum = {1'b0, g_n} + g_w;
     always @(posedge clock)
         if (clear) begin g_n <= 4'd0; g_msb <= 1'b0; end
         else if (f_act_en) case (f_a_rx_op)
-            2'd1: begin g_msb <= 1'b0; if (g_n != 4'd8) g_n <= g_n + 4'd1; end
-            2'd2: begin g_msb <= 1'b1; if (g_n != 4'd8) g_n <= g_n + 4'd1; end
+            2'd1: begin g_msb <= 1'b0; g_n <= g_sum > 5'd8 ? 4'd8 : g_sum[3:0]; end
+            2'd2: begin g_msb <= 1'b1; g_n <= g_sum > 5'd8 ? 4'd8 : g_sum[3:0]; end
             2'd3: g_n <= 4'd0;
             default: ;
         endcase
@@ -313,6 +320,46 @@ module spex_props (
     // P20 (R3, 2026-12-06): tx_last changes only on an engine load (TX op 1 or 2), which
     // takes the head entry's frame-end mark, or 0 from an empty TX FIFO.
     wire f_tx_last, f_tx_head_mark, f_tx_empty; wire [1:0] f_a_tx_op;
+    // P21 (R5, 2026-12-08; ENGINE.md, RX frame commit): the committed count rc never exceeds
+    // the fill level; the host's empty is rc = 0; without rx_commit rc follows the fill
+    // level; after a violation's rewind nothing uncommitted is left and the engine's wait
+    // buffer is empty.
+    wire [5:0] f_rx_rc, f_rx_used; wire f_eng_wait;
+`ifdef P21
+    // the rewind cycle is the log-write cycle, the one after f_viol_now
+    reg p21_ok = 1'b0, was_off = 1'b0, was_rewind = 1'b0, v1 = 1'b0;
+    always @(posedge clock) begin
+        p21_ok <= !init; was_off <= !host_rx_commit;
+        v1 <= f_viol_now && !init; was_rewind <= v1 && host_rx_commit;
+    end
+    always @* if (!init && p21_ok) begin
+        assert (f_rx_rc <= f_rx_used && f_rx_used <= 6'd32);
+        assert (st_rx_empty == (f_rx_rc == 6'd0));
+        if (was_off || was_rewind) assert (f_rx_rc == f_rx_used);
+        if (was_rewind) assert (!f_eng_wait);
+    end
+`endif
+    // P22 (R8, 2026-12-08; ENGINE.md, Actions): an action in the Drive or Stress role
+    // changes only the pins in drive_mask and in its send group, pins tx_pin .. tx_pin +
+    // w - 1 (w = 1, 2, 4, 8 from rx_pin[1:0] when the edge has no RX op; not past pin 7),
+    // and each group pin takes tx_sr's bit (pin tx_pin + i: bit i) and is enabled.
+    wire [7:0] f_a_mask, f_tx_sr; wire f_a_tx_en, f_drive; wire [2:0] f_w_tx_pin, f_w_rx_pin; wire [1:0] f_w_rx_op;
+`ifdef P22
+    wire [1:0] p22_code = (f_w_rx_op == 2'd0) ? f_w_rx_pin[1:0] : 2'd0;
+    wire [7:0] p22_w = p22_code == 2'd0 ? 8'h01 : p22_code == 2'd1 ? 8'h03 : p22_code == 2'd2 ? 8'h0F : 8'hFF;
+    wire [7:0] p22_g = f_a_tx_en ? (p22_w << f_w_tx_pin) : 8'h00;
+    wire [7:0] p22_v = f_tx_sr << f_w_tx_pin;
+    reg p22_chk = 1'b0; reg [7:0] p22_keep, p22_gq, p22_vq, p22_pout, p22_poe;
+    always @(posedge clock) begin
+        p22_chk <= !init && f_act_en && f_drive && !host_stop && !host_start;
+        p22_keep <= ~(f_a_mask | p22_g); p22_gq <= p22_g; p22_vq <= p22_v;
+        p22_pout <= f_pout; p22_poe <= f_poe;
+    end
+    always @* if (!init && p22_chk) begin
+        assert (((f_pout ^ p22_pout) & p22_keep) == 8'd0 && ((f_poe ^ p22_poe) & p22_keep) == 8'd0);
+        assert ((f_pout & p22_gq) == (p22_vq & p22_gq) && (f_poe & p22_gq) == p22_gq);
+    end
+`endif
 `ifdef P20
     reg was_load, was_mark, was_empty, was_last, p20_ok;
     always @(posedge clock) begin

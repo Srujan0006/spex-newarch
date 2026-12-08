@@ -85,12 +85,18 @@ def main():
     # harden 6 (2026-12-03): harden 5 still ended with 17 slow-corner slew + 1 cap violations that only appear with
     # detailed-route parasitics (50-60 % above the post-GRT estimate on those nets): margins 60 % slew, 30 % cap
     d["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] = 60
-    d["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] = 30
+    # RTL batch 2 (2026-12-08): harden 14 ended with 3 max-cap violations at every corner, all SRAM outputs
+    # (u_rec1/A_DOUT[4] +8.3 %, u_cov/A_DOUT[24] +6.1 %, u_rec1/A_DOUT[30] +3.0 % over 0.064 pF): cap margin 30 -> 50 %
+    d["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] = 50
     # harden 7 (2026-12-03): place-and-route SDC = default SDC + a 0.010 pF limit on u_rec1/A_DOUT[6] only (harden 6:
     # 30.6 % over after a ~350 um detour to its one buffer); sign-off STA keeps the default SDC
     d["PNR_SDC_FILE"] = "dir::pnr.sdc"
     # WO-3.3 harden 8b (2026-12-04, reverted): hold margins 0.2 ns post-CTS / 0.02 ns post-GRT inserted 7184 hold
     # buffers after CTS (4438 at the template's 0.1 ns) and detailed placement failed (DPL-0036); template values kept
+    # RTL batch harden 12 (2026-12-07): post-route hold margin 0.05 -> 0.1 ns; harden 13: clock nets on Metal3+ (both were
+    # hand edits of config.json, recorded here)
+    d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.1
+    d["RT_CLOCK_MIN_LAYER"] = "Metal3"
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1

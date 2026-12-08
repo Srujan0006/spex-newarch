@@ -132,7 +132,38 @@ let rx ?(pin = 0) op a = { a with rx_op = op; rx_pin = pin }
     LSB-first: right-aligned); nothing if none were shifted. Encoded as a push with
     rx_pin bit 0 set. *)
 let rx_push_partial a = { a with rx_op = Rx_op.push; rx_pin = 1 }
+(** R5 (2026-12-08): a push that commits (ENGINE.md, RX frame commit): with CONFIG
+    [rx_commit], the host sees the RX bytes up to and including this one. [~partial] makes
+    it a partial push (R2); with nothing shifted it commits without a byte. Encoded as a
+    push with rx_pin bit 1 set. *)
+let rx_push_commit ?(partial = false) a =
+  { a with rx_op = Rx_op.push; rx_pin = (if partial then 3 else 2) }
+;;
+
 let cnt op a = { a with cnt_op = op }
+
+(** R8 (2026-12-08): this edge's send_bit drives pins p .. p + w - 1 with tx_sr[w-1 .. 0]
+    and its TX shift (tx_op 3) shifts by w (1, 2, 4 or 8). Encoded in rx_pin bits 1:0 of an
+    edge with no RX op, so it refuses an edge that shifts or pushes RX. *)
+let tx_width w a =
+  if a.rx_op <> Rx_op.none then raise_s [%message "tx_width needs an edge with no RX op"];
+  let code =
+    match w with
+    | 1 -> 0
+    | 2 -> 1
+    | 4 -> 2
+    | 8 -> 3
+    | _ -> raise_s [%message "tx_width: 1, 2, 4 or 8" (w : int)]
+  in
+  { a with rx_pin = a.rx_pin land lnot 3 lor code }
+;;
+
+(** R7 (2026-12-08): the byte CRC unit's next byte starts from the initial value. Encoded
+    as rx_pin bit 2 of an edge with no RX op. *)
+let crc_init a =
+  if a.rx_op <> Rx_op.none then raise_s [%message "crc_init needs an edge with no RX op"];
+  { a with rx_pin = a.rx_pin lor 4 }
+;;
 let edge ?(stress = Stress.asap) ~goto guard action = { guard; action; stress; goto }
 
 let loc ?(entry = nop) ?inv ?(watch = 0) ?(policy = Policy.halt) ?(accepting = false)

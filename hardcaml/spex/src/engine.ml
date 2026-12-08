@@ -60,6 +60,12 @@ module Host_in = struct
     ; tx_wm_en : 'a (** IRQ while the TX FIFO holds <= tx_wm bytes *)
     ; drop_clear : 'a (** clears the drop counters *)
     ; rx_to_tx : 'a
+    ; rx_commit : 'a (** R5: CONFIG bit 6, the host sees committed RX bytes only *)
+    ; cnt_updown : 'a (** R6: CONFIG bit 7, cnt_op 2 increments *)
+    ; cnt_a : 'a [@bits 8] (** R6: CSR 0x0E, what cnt_op 2 loads (reset 7) *)
+    ; cnt_b : 'a [@bits 8] (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
+    ; crc_cfg : 'a [@bits 3] (** R7: CSR 0x1F {src 2, mode 1:0} *)
+    ; rx_group : 'a [@bits 5] (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
         (** bridge: lane RX bytes go into the TX FIFO instead of the RX FIFO; host TX
             pushes are refused (host_err cause 6) *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
@@ -114,6 +120,8 @@ module Status = struct
     ; pkt_busy : 'a (** a host packet request waits or its read is in flight *)
     ; pkt_rdata : 'a [@bits 8] (** the last host packet read *)
     ; pkt_cnt : 'a [@bits 24] (** per lane, lane 1 high: bytes moved since GO *)
+    ; cnt : 'a [@bits 8] (** R6: the bit counter (CSR 0x29) *)
+    ; crc : 'a [@bits 16] (** R7: the byte CRC unit (CSRs 0x2A-0x2B) *)
     ; spec_locs : 'a [@bits 7] (** 1..64 *)
     }
   [@@deriving hardcaml]
@@ -190,6 +198,33 @@ let small_fifo spec ~depth ~push ~pop ~d =
   mux rp mem, empty, full, push &: full, used
 ;;
 
+(** The RX FIFO with a committed count (R5, ENGINE.md, RX frame commit): the host sees
+    [rc] bytes (empty, pop, watermark), [full] counts all [used]. [commit] makes every byte
+    in the FIFO after this cycle's push committed; [rewind] (only with [mode]) drops the
+    uncommitted ones, this cycle's push included. Without [mode], [rc] follows [used]. *)
+let rx_commit_fifo spec ~depth ~push ~pop ~d ~commit ~rewind ~mode =
+  let ab = Int.ceil_log2 depth in
+  let used = wire (ab + 1) in
+  let rc = wire (ab + 1) in
+  let full = used ==:. depth in
+  let hempty = rc ==:. 0 in
+  let do_push = push &: ~:full in
+  let do_pop = pop &: ~:hempty in
+  let wr = do_push &: ~:rewind in
+  let rp = reg_fb spec ~width:ab ~f:(fun x -> mux2 do_pop (x +:. 1) x) in
+  let wp = wire ab in
+  wp <== reg spec (mux2 rewind (rp +: select rc (ab - 1) 0) (mux2 wr (wp +:. 1) wp));
+  let used_next = mux2 (wr ^: do_pop) (mux2 wr (used +:. 1) (used -:. 1)) used in
+  let rc_pop = mux2 do_pop (rc -:. 1) rc in
+  used <== reg spec (mux2 rewind rc_pop used_next);
+  rc <== reg spec (mux2 (~:mode |: (commit &: ~:rewind)) used_next rc_pop);
+  let mem = List.init depth ~f:(fun k -> reg spec ~enable:(wr &: (wp ==:. k)) d) in
+  (* names for formal P21 *)
+  ignore (rc -- "f_rx_rc" : Signal.t);
+  ignore (used -- "f_rx_used" : Signal.t);
+  mux rp mem, hempty, full, push &: full, rc
+;;
+
 let phase_idle = 0
 let phase_fetch = 1
 let phase_eval = 2
@@ -244,6 +279,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rx_n = rv 4 in
   let rx_msb = rv 1 in
   let cnt = rv 8 in
+  (* R7: the byte CRC unit (ENGINE.md, Byte CRC / checksum unit) *)
+  let crc_reg = rv 16 in
+  let crc_good = rv 1 in
+  let crc_fresh = rv 1 in
   let lfsr =
     Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:16 0xACE1)) ~width:16
   in
@@ -289,8 +328,18 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (tx_empty -- "f_tx_empty" : Signal.t);
   let rx_push = wire 1 in
   let rx_push_d = wire 8 in
+  let rx_commit_now = wire 1 in
+  let rx_rewind = wire 1 in
   let rx_q, rx_empty, rx_full, rx_drop, rx_used =
-    small_fifo spec ~depth:data_fifo_depth ~push:rx_push ~pop:h.rx_pop ~d:rx_push_d
+    rx_commit_fifo
+      spec
+      ~depth:data_fifo_depth
+      ~push:rx_push
+      ~pop:h.rx_pop
+      ~d:rx_push_d
+      ~commit:rx_commit_now
+      ~rewind:rx_rewind
+      ~mode:h.rx_commit
   in
   (* ---- bit lanes ---- *)
   let lane_cmd = wire 3 in
@@ -356,7 +405,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; flag6
     ; select rx_sr.value 7 1 ==: select h.match_addr 6 0
     ]
-    @ lane_flags
+    @ List.mapi lane_flags ~f:(fun k f ->
+      (* R7: flag 14 reads the byte CRC unit's check while it is on *)
+      if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f)
   in
   let changed_all = changed.value |: chg_now in
   let is_stress = role.value ==:. Role.stress in
@@ -554,8 +605,54 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let drive = role.value ==:. Role.drive |: is_stress in
   let p1 = pout.value &: ~:a_mask |: (a_val &: a_mask) in
   let o1 = poe.value &: ~:a_mask |: (a_oe &: a_mask) in
-  let tmask = mux2 a_tx_en (binary_to_onehot we.tx_pin) (zero 8) in
-  let p2 = p1 &: ~:tmask |: (sresize tx_sr.value.:(0) 8 &: tmask) in
+  (* R8 (2026-12-08): an edge with no RX op takes its send_bit / TX shift width from
+     rx_pin bits 1:0 (1, 2, 4, 8 pins); the RX group (width, base) from CSR rx_group. Each
+     edge's mask, pin values and shift results come from its record fields and the shift
+     registers (all flops) before the winner is known; the winner only selects them *)
+  let wmask code = mux code (List.map [ 0x01; 0x03; 0x0F; 0xFF ] ~f:(of_int ~width:8)) in
+  let e_tw (e : Signal.t Edge.t) = mux2 (e.rx_op ==:. Rx_op.none) (select e.rx_pin 1 0) (zero 2) in
+  let e_tmask (e : Signal.t Edge.t) = log_shift sll (wmask (e_tw e)) e.tx_pin in
+  let e_tval (e : Signal.t Edge.t) = log_shift sll tx_sr.value e.tx_pin in
+  let e_tsh (e : Signal.t Edge.t) =
+    mux
+      (e_tw e)
+      [ concat_msb [ vdd; select tx_sr.value 7 1 ]
+      ; concat_msb [ ones 2; select tx_sr.value 7 2 ]
+      ; concat_msb [ ones 4; select tx_sr.value 7 4 ]
+      ; ones 8
+      ]
+  in
+  let g_base = select h.rx_group 2 0 in
+  let e_rw (e : Signal.t Edge.t) = mux2 (e.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in
+  let e_rg (e : Signal.t Edge.t) = log_shift srl pins_s e.rx_pin &: wmask (e_rw e) in
+  let e_rx_lsb (e : Signal.t Edge.t) =
+    let g = e_rg e in
+    mux
+      (e_rw e)
+      [ concat_msb [ g.:(0); select rx_sr.value 7 1 ]
+      ; concat_msb [ select g 1 0; select rx_sr.value 7 2 ]
+      ; concat_msb [ select g 3 0; select rx_sr.value 7 4 ]
+      ; g
+      ]
+  in
+  let e_rx_msb (e : Signal.t Edge.t) =
+    let g = e_rg e in
+    mux
+      (e_rw e)
+      [ concat_msb [ select rx_sr.value 6 0; g.:(0) ]
+      ; concat_msb [ select rx_sr.value 5 0; select g 1 0 ]
+      ; concat_msb [ select rx_sr.value 3 0; select g 3 0 ]
+      ; g
+      ]
+  in
+  (* rx_n after a shift: + 1, 2, 4 or 8, saturating at 8 *)
+  let e_rn (e : Signal.t Edge.t) =
+    let sum = uresize rx_n.value 5 +: mux (e_rw e) (List.map [ 1; 2; 4; 8 ] ~f:(of_int ~width:5)) in
+    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)
+  in
+  let pick_w f = mux winner (List.map edges ~f) in
+  let tmask = mux2 a_tx_en (pick_w e_tmask) (zero 8) in
+  let p2 = p1 &: ~:tmask |: (pick_w e_tval &: tmask) in
   let o2 = o1 |: tmask in
   let is_load = a_tx_op ==:. Tx_op.load |: (a_tx_op ==:. Tx_op.load_rev) in
   (* a lane pop and an engine load in the same cycle both read the head; one pop *)
@@ -569,18 +666,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   lane_cmd <== mux2 (any_fire &: ~:(we.tx_pin_en)) we.tx_pin (zero 3);
   let loaded = mux2 tx_empty (ones 8) tx_q in
   let tx_next =
-    mux a_tx_op [ tx_sr.value; loaded; reverse loaded; concat_msb [ vdd; select tx_sr.value 7 1 ] ]
-  in
-  let rx_bit = mux we.rx_pin (bits_lsb pins_s) in
-  let rx_next =
     mux
-      a_rx_op
-      [ rx_sr.value
-      ; concat_msb [ rx_bit; select rx_sr.value 7 1 ]
-      ; concat_msb [ select rx_sr.value 6 0; rx_bit ]
-      ; rx_sr.value
+      a_tx_op
+      [ tx_sr.value
+      ; loaded
+      ; reverse loaded
+      ; mux2 entry_now (concat_msb [ vdd; select tx_sr.value 7 1 ]) (pick_w e_tsh)
       ]
   in
+  let rx_next = mux a_rx_op [ rx_sr.value; pick_w e_rx_lsb; pick_w e_rx_msb; rx_sr.value ] in
   (* RX FIFO: lane 0, lane 1, engine; a push that loses waits in a one-entry buffer *)
   (* WO-1.2: the engine's push enters the arbitration one cycle after its action, from a
      one-flop stage, so the guards -> action path ends at one flop, not at the 32 RX FIFO
@@ -604,6 +698,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) -- "f_eng_push"
   in
   let eng_d = reg spec (mux2 partial aligned rx_sr.value) in
+  (* R5: the push commits (with or without a byte), staged with it *)
+  let eng_commit = reg spec (push_now &: ~:entry_now &: we.rx_pin.:(1)) in
   (* names for formal P19 *)
   ignore (rx_n.value -- "f_rx_n" : Signal.t);
   ignore (rx_msb.value -- "f_rx_msb" : Signal.t);
@@ -639,17 +735,43 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let lane_full = mux2 h.rx_to_tx tx_full rx_full in
   let buf_drop = wire 1 in
   let buf_logic =
-    List.map [ b1, acc1; b2, acc2 ] ~f:(fun ((n, nd, bv, bd), accepted) ->
+    List.mapi [ b1, acc1; b2, acc2 ] ~f:(fun k ((n, nd, bv, bd), accepted) ->
       let open Always in
-      ( if_
+      let upd =
+        if_
           accepted
           [ (* the buffered one went in; a new push takes its place *)
             if_ (bv.value &: n) [ bd <-- nd ] [ bv <--. 0 ] ]
           [ when_ (~:(bv.value) &: n) [ bv <--. 1; bd <-- nd ] ]
+      in
+      (* R5: a violation's rewind empties the engine's wait buffer *)
+      ( (if k = 1 then if_ rx_rewind [ bv <--. 0 ] [ upd ] else upd)
       , bv.value &: n &: ~:accepted ))
   in
   Always.compile (List.map buf_logic ~f:fst);
   buf_drop <== reduce ~f:( |: ) (List.map buf_logic ~f:snd);
+  (* R5: the engine slot's commit (ENGINE.md, RX frame commit): a byte's commit applies
+     when the byte enters, a commit with no byte at once or with the waiting byte *)
+  let (_, _, (bv2 : Always.Variable.t), _) = b2 in
+  let bv2 = bv2.value in
+  ignore (bv2 -- "f_eng_wait" : Signal.t);
+  let bc = Always.Variable.reg spec ~width:1 in
+  let sv = eng_push
+  and sc = eng_commit in
+  rx_commit_now
+  <== ((~:bv2 &: sc &: (~:sv |: acc2)) |: (bv2 &: acc2 &: (bc.value |: (sc &: ~:sv))));
+  rx_rewind <== (vlog_push &: h.rx_commit);
+  Always.(
+    compile
+      [ if_
+          (rx_rewind |: (~:bv2 &: ~:sv))
+          [ bc <--. 0 ]
+          [ if_
+              bv2
+              [ if_ acc2 [ bc <-- (sc &: sv) ] [ bc <-- (bc.value |: sc) ] ]
+              [ bc <-- (~:acc2 &: sc) ]
+          ]
+      ]);
   (* RX drops per source: a full FIFO, a full wait buffer, or a partial byte that a lane
      reset or stop dropped *)
   let lane_lost l = match List.nth lanes l with Some (o : _ Lane.O.t) -> o.lost | None -> gnd in
@@ -661,7 +783,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ]
   in
   let cnt_next =
-    mux a_cnt_op [ cnt.value; cnt.value -:. 1; of_int ~width:8 7; of_int ~width:8 8 ]
+    (* R6: op 2 loads cnt_a (increments with cnt_updown), op 3 loads cnt_b *)
+    mux a_cnt_op [ cnt.value; cnt.value -:. 1; mux2 h.cnt_updown (cnt.value +:. 1) h.cnt_a; h.cnt_b ]
   in
   (* ---- coverage: read in S1, merge and write in S2; 1 SRAM access per cycle ---- *)
   let cov_fire = any_fire &: h.cover_en in
@@ -744,6 +867,37 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     (uresize h.start_loc 7 <: spec_locs.value) &: (uresize h.recover_loc 7 <: spec_locs.value)
   in
   let start_ok = h.start &: image_valid.value &: locs_ok in
+  (* R7: the byte CRC unit. Its byte is last cycle's engine push (staged, src 0) or load
+     (src 1), so the unrolled byte step runs from flops into flops, off the EVAL path *)
+  let crc_mode = select h.crc_cfg 1 0 in
+  let tx_ld = reg spec (act_en &: is_load) in
+  let tx_ld_d = reg spec loaded in
+  let crc_v = mux2 h.crc_cfg.:(2) tx_ld eng_push in
+  let crc_b = mux2 h.crc_cfg.:(2) tx_ld_d eng_d in
+  let crc_init = mux2 (crc_mode ==:. 2) (ones 16) (zero 16) in
+  let c0 = mux2 crc_fresh.value crc_init crc_reg.value in
+  let crc8 =
+    List.fold (List.init 8 ~f:Fn.id) ~init:(select c0 7 0 ^: crc_b) ~f:(fun c _ ->
+      mux2 c.:(7) (sll c 1 ^: of_int ~width:8 0x07) (sll c 1))
+  in
+  let crc16 =
+    List.fold (List.init 8 ~f:Fn.id) ~init:(c0 ^: uresize crc_b 16) ~f:(fun c _ ->
+      mux2 c.:(0) (srl c 1 ^: of_int ~width:16 0xA001) (srl c 1))
+  in
+  let csum = select c0 7 0 +: crc_b in
+  let crc_new = mux crc_mode [ c0; uresize crc8 16; crc16; uresize csum 16 ] in
+  let good_new = mux2 (crc_mode ==:. 3) (select c0 7 0 ==: crc_b) (crc_new ==:. 0) in
+  let crc_init_edge = any_fire &: (we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) in
+  let crc_fresh_set = eng_commit |: rx_rewind |: crc_init_edge in
+  Always.(
+    compile
+      [ if_
+          (start_ok |: (crc_mode ==:. 0))
+          [ crc_reg <-- mux2 (crc_mode ==:. 0) (zero 16) crc_init; crc_good <--. 0; crc_fresh <--. 0 ]
+          [ when_ crc_v [ crc_reg <-- crc_new; crc_good <-- good_new; crc_fresh <--. 0 ]
+          ; when_ crc_fresh_set [ crc_fresh <--. 1 ]
+          ]
+      ]);
   let pkt_refused =
     h.pkt_req &: (pkt_busy |: (h.pkt_we &: (uresize h.pkt_addr 13 <: spec_end)))
   in
@@ -798,6 +952,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (tick -- "f_tick" : Signal.t);
   ignore (changed.value -- "f_changed" : Signal.t);
   ignore (act_en -- "f_act_en" : Signal.t);
+  (* names for formal P22 (R8: what an action may change on the pins) *)
+  ignore (a_mask -- "f_a_mask" : Signal.t);
+  ignore (a_tx_en -- "f_a_tx_en" : Signal.t);
+  ignore (we.tx_pin -- "f_w_tx_pin" : Signal.t);
+  ignore (we.rx_op -- "f_w_rx_op" : Signal.t);
+  ignore (we.rx_pin -- "f_w_rx_pin" : Signal.t);
+  ignore (drive -- "f_drive" : Signal.t);
+  ignore (tx_sr.value -- "f_tx_sr" : Signal.t);
   ignore (a_rst -- "f_a_rst" : Signal.t);
   ignore (entry_now -- "f_entry_now" : Signal.t);
   ignore (tx_last.value -- "f_tx_last" : Signal.t);
@@ -830,8 +992,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         act_en
         [ switch
             a_rx_op
-            [ c2 Rx_op.shift_lsb, [ rx_msb <--. 0; when_ (rx_n.value <>:. 8) [ rx_n <-- rx_n.value +:. 1 ] ]
-            ; c2 Rx_op.shift_msb, [ rx_msb <--. 1; when_ (rx_n.value <>:. 8) [ rx_n <-- rx_n.value +:. 1 ] ]
+            [ c2 Rx_op.shift_lsb, [ rx_msb <--. 0; rx_n <-- pick_w e_rn ]
+            ; c2 Rx_op.shift_msb, [ rx_msb <--. 1; rx_n <-- pick_w e_rn ]
             ; c2 Rx_op.push, [ rx_n <--. 0 ]
             ; c2 Rx_op.none, []
             ]
@@ -1158,6 +1320,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; pkt_busy
     ; pkt_rdata = pkt_rdata.value
     ; pkt_cnt
+    ; cnt = cnt.value
+    ; crc = crc_reg.value
     ; spec_locs = spec_locs.value
     }
   in

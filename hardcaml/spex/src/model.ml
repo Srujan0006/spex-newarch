@@ -54,6 +54,12 @@ type inputs =
   ; tx_wm_en : bool
   ; drop_clear : bool
   ; rx_to_tx : bool
+  ; rx_commit : bool (** R5: CONFIG bit 6, the host sees committed RX bytes only *)
+  ; cnt_updown : bool (** R6: CONFIG bit 7, cnt_op 2 increments *)
+  ; cnt_a : int (** R6: CSR 0x0E, what cnt_op 2 loads (reset 7) *)
+  ; cnt_b : int (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
+  ; crc_cfg : int (** R7: CSR 0x1F {src 2, mode 1:0} *)
+  ; rx_group : int (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
   ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
   ; spec_locs : int
   ; pkt0 : pkt_cfg
@@ -103,6 +109,12 @@ let idle_inputs =
   ; tx_wm_en = false
   ; drop_clear = false
   ; rx_to_tx = false
+  ; rx_commit = false
+  ; cnt_updown = false
+  ; cnt_a = 7
+  ; cnt_b = 8
+  ; crc_cfg = 0
+  ; rx_group = 0
   ; spec_locs_we = false
   ; spec_locs = 0
   ; pkt0 = pkt_off
@@ -150,6 +162,8 @@ type outputs =
   ; pkt_busy : bool
   ; pkt_rdata : int
   ; pkt_cnt : int (** lane 1 in bits 23:12 *)
+  ; cnt : int (** R6: the bit counter, host CSR 0x29 *)
+  ; crc : int (** R7: the byte CRC unit's register, host CSRs 0x2A-0x2B *)
   ; spec_locs : int
   }
 [@@deriving sexp_of, equal]
@@ -212,6 +226,13 @@ type t =
   ; rx_wait : int option array (* lane 1, engine: one-entry wait buffers *)
   ; mutable rx_stage : int option
       (** the engine's push of last cycle (rx_sr then), entering the arbitration now *)
+  ; mutable rx_stage_c : bool (** R5: that push commits (with or without a byte) *)
+  ; mutable rx_wait_c : bool (** R5: the engine's waiting byte commits when it enters *)
+  ; mutable rx_rc : int (** R5: committed bytes at the RX FIFO's head *)
+  ; mutable crc : int (** R7 *)
+  ; mutable crc_good : bool
+  ; mutable crc_fresh : bool (** the next byte starts from the initial value *)
+  ; mutable crc_tx_stage : int option (** last cycle's engine load, for src 1 *)
   ; mutable pre : int
   ; mutable recover_lat : int
   ; mutable host_err : bool
@@ -303,6 +324,13 @@ let create () =
     ; lanes = Array.init num_lanes ~f:(fun _ -> Lane_model.create ())
     ; rx_wait = Array.create ~len:2 None
     ; rx_stage = None
+    ; rx_stage_c = false
+    ; rx_wait_c = false
+    ; rx_rc = 0
+    ; crc = 0
+    ; crc_good = false
+    ; crc_fresh = false
+    ; crc_tx_stage = None
     ; pre = 0
     ; recover_lat = 0
     ; host_err = false
@@ -389,7 +417,7 @@ let outputs t (i : inputs) =
   ; tx_full = Queue.length t.tx_fifo = fifo_depth
   ; tx_empty = Queue.is_empty t.tx_fifo
   ; rx_data = Option.value (Queue.peek t.rx_fifo) ~default:0
-  ; rx_empty = Queue.is_empty t.rx_fifo
+  ; rx_empty = t.rx_rc = 0
   ; vlog_data = Option.value (Queue.peek t.vlog_fifo) ~default:0
   ; vlog_empty = Queue.is_empty t.vlog_fifo
   ; cov_rdata =
@@ -397,7 +425,7 @@ let outputs t (i : inputs) =
       (if in_idle t && not t.sweeping then t.cov_rdata else 0)
   ; irq =
       (* watermarks: RX holds at least rx_wm bytes (0 acts as 1); TX at most tx_wm *)
-      Queue.length t.rx_fifo >= max 1 i.rx_wm
+      t.rx_rc >= max 1 i.rx_wm
       || (i.tx_wm_en && Queue.length t.tx_fifo <= i.tx_wm)
       || (not (Queue.is_empty t.vlog_fifo))
       || t.halted_viol
@@ -419,6 +447,8 @@ let outputs t (i : inputs) =
   ; pkt_busy = Option.is_some t.host_req || Option.is_some t.host_inflight
   ; pkt_rdata = t.pkt_rdata
   ; pkt_cnt = t.pkt_p.(0) lor (t.pkt_p.(1) lsl 12)
+  ; cnt = t.cnt
+  ; crc = t.crc
   ; spec_locs = t.spec_locs
   }
 ;;
@@ -482,6 +512,8 @@ let step t (i : inputs) =
     | 5 -> rx_full
     | 6 -> Int.popcount (t.rx_sr land 0xFF) % 2 = 1
     | 7 -> (t.rx_sr lsr 1) land 0x7F = i.match_addr land 0x7F
+    (* R7: flag 14 reads the byte CRC unit's check while it is on *)
+    | 14 when i.crc_cfg land 3 <> 0 -> t.crc_good
     | f ->
       (* lane (f - 8) / 4: done, crc_ok, sync_hit, error *)
       let l = (f - 8) / 4 in
@@ -566,6 +598,11 @@ let step t (i : inputs) =
       , if we.tx_pin_en = 1 then Some we.tx_pin else None )
   in
   (* ---- compute next state ---- *)
+  (* R8 (2026-12-08): an edge with no RX op takes its send_bit / shift width from rx_pin
+     bits 1:0 (1, 2, 4 or 8 pins); the RX group from CSR rx_group *)
+  let width_of code = match code land 3 with 0 -> 1 | 1 -> 2 | 2 -> 4 | _ -> 8 in
+  let tx_w = if entry_now || we.rx_op <> Rx_op.none then 1 else width_of we.rx_pin in
+  let rx_w = if we.rx_pin = i.rx_group land 7 then width_of (i.rx_group lsr 3) else 1 in
   let n_pout, n_poe =
     if act_en && drive
     then (
@@ -574,8 +611,10 @@ let step t (i : inputs) =
       match a_tx_pin with
       | None -> p, o
       | Some k ->
-        let m = 1 lsl k in
-        (if bit t.tx_sr 0 then p lor m else p land lnot m), o lor m)
+        (* R8: pins k .. k + w - 1 (not past pin 7) take tx_sr[w - 1 .. 0] *)
+        let m = ((1 lsl tx_w) - 1) lsl k land 0xFF in
+        let v = (t.tx_sr lsl k) land m in
+        p land lnot m lor v, o lor m)
     else t.pout, t.poe
   in
   let tx_pop = act_en && (a_tx_op = Tx_op.load || a_tx_op = Tx_op.load_rev) in
@@ -591,16 +630,16 @@ let step t (i : inputs) =
       | 0 -> t.tx_sr
       | 1 -> loaded
       | 2 -> reverse8 loaded
-      | _ -> 0x80 lor (t.tx_sr lsr 1))
+      | _ -> ((0xFF lsl (8 - tx_w)) lor (t.tx_sr lsr tx_w)) land 0xFF)
   in
-  let rx_bit = b2i (bit t.pins_s we.rx_pin) in
+  let rx_g = (t.pins_s lsr we.rx_pin) land ((1 lsl rx_w) - 1) in
   let n_rx_sr =
     if not act_en
     then t.rx_sr
     else (
       match a_rx_op with
-      | 1 -> (rx_bit lsl 7) lor (t.rx_sr lsr 1)
-      | 2 -> ((t.rx_sr lsl 1) land 0xFF) lor rx_bit
+      | 1 -> ((rx_g lsl (8 - rx_w)) lor (t.rx_sr lsr rx_w)) land 0xFF
+      | 2 -> ((t.rx_sr lsl rx_w) lor rx_g) land 0xFF
       | _ -> t.rx_sr)
   in
   (* R2 (2026-12-06): a push with rx_pin bit 0 set is a partial push: the bits shifted
@@ -612,13 +651,17 @@ let step t (i : inputs) =
     if t.rx_msb then (t.rx_sr lsl k) land 0xFF else t.rx_sr lsr k
   in
   let rx_push = act_en && a_rx_op = Rx_op.push && ((not partial) || t.rx_n > 0) in
+  (* R5: a push with rx_pin bit 1 commits (with or without a byte) *)
+  let rx_commit_act =
+    act_en && a_rx_op = Rx_op.push && (not entry_now) && we.rx_pin land 2 <> 0
+  in
   let n_rx_n, n_rx_msb =
     if not act_en
     then t.rx_n, t.rx_msb
     else (
       match a_rx_op with
-      | 1 -> Int.min 8 (t.rx_n + 1), false
-      | 2 -> Int.min 8 (t.rx_n + 1), true
+      | 1 -> Int.min 8 (t.rx_n + rx_w), false
+      | 2 -> Int.min 8 (t.rx_n + rx_w), true
       | 3 -> 0, t.rx_msb
       | _ -> t.rx_n, t.rx_msb)
   in
@@ -628,9 +671,11 @@ let step t (i : inputs) =
     else (
       match a_cnt_op with
       | 0 -> t.cnt
+      (* R6 (2026-12-08): op 2 loads cnt_a (reset 7), op 3 cnt_b (reset 8); with
+         cnt_updown op 2 increments instead *)
       | 1 -> (t.cnt - 1) land 0xFF
-      | 2 -> 7
-      | _ -> 8)
+      | 2 -> if i.cnt_updown then (t.cnt + 1) land 0xFF else i.cnt_a
+      | _ -> i.cnt_b)
   in
   (* prescaler of the record in the record registers *)
   let tick =
@@ -871,7 +916,7 @@ let step t (i : inputs) =
   let tx_pop_now = (tx_pop || lane_pop) && not tx_empty in
   (* the engine and a lane take the same head byte; one pop, and it is flagged *)
   if tx_pop && lane_pop && not i.err_clear then t.tx_collision <- true;
-  let rx_pop_now = i.rx_pop && not (Queue.is_empty t.rx_fifo) in
+  let rx_pop_now = i.rx_pop && t.rx_rc > 0 in
   let vlog_pop_now = i.vlog_pop && not (Queue.is_empty t.vlog_fifo) in
   let tx_full_now = Queue.length t.tx_fifo = fifo_depth in
   let rx_full_now = rx_full in
@@ -900,7 +945,9 @@ let step t (i : inputs) =
      one-entry buffer, a push into a full buffer is dropped *)
   (* the engine's push enters one cycle late, whatever stop or start do this cycle *)
   let news = [| lane_push 1; t.rx_stage |] in
+  let stage_c = t.rx_stage_c in
   t.rx_stage <- (if rx_push then Some (if partial then aligned else t.rx_sr) else None);
+  t.rx_stage_c <- rx_commit_act;
   let reqs = Array.mapi news ~f:(fun s n -> if Option.is_some t.rx_wait.(s) then t.rx_wait.(s) else n) in
   let accepted =
     match lane_push 0 with
@@ -911,6 +958,21 @@ let step t (i : inputs) =
        | None, Some b -> Some (b, 1)
        | None, None -> None)
   in
+  (* R5: the commit of the engine's slot: a byte's commit applies when the byte enters;
+     a commit with no byte applies at once, or with the waiting byte *)
+  let eng_won = match accepted with Some (_, w) -> w = 1 | None -> false in
+  let commit_now =
+    match t.rx_wait.(1), news.(1) with
+    | None, Some _ -> eng_won && stage_c
+    | None, None -> stage_c
+    | Some _, sv -> eng_won && (t.rx_wait_c || (stage_c && Option.is_none sv))
+  in
+  t.rx_wait_c
+  <- (match t.rx_wait.(1), news.(1) with
+      | None, Some _ -> (not eng_won) && stage_c
+      | None, None -> false
+      | Some _, Some _ -> if eng_won then stage_c else t.rx_wait_c || stage_c
+      | Some _, None -> if eng_won then false else t.rx_wait_c || stage_c);
   let buf_drop = ref false in
   (* drop events per source: RX lane 0, RX lane 1, RX engine, violation log, coverage *)
   let drop_ev = Array.create ~len:5 false in
@@ -952,8 +1014,57 @@ let step t (i : inputs) =
   Array.iteri drop_ev ~f:(fun k ev ->
     if i.drop_clear then t.drops.(k) <- 0 else if ev then t.drops.(k) <- min 255 (t.drops.(k) + 1));
   let rx_push = Option.is_some accepted in
+  (* R5: in the cycle a violation entry is written, the uncommitted RX bytes go, this
+     cycle's RX push and the engine's waiting byte with them *)
+  let rewind = vlog_push && i.rx_commit in
+  if rx_pop_now then t.rx_rc <- t.rx_rc - 1;
   Option.iter accepted ~f:(fun (b, _) ->
-    if not dest_full then Queue.enqueue (if bridged then t.tx_fifo else t.rx_fifo) b);
+    if (not dest_full) && not (rewind && not bridged)
+    then Queue.enqueue (if bridged then t.tx_fifo else t.rx_fifo) b);
+  if rewind
+  then (
+    let keep = List.take (Queue.to_list t.rx_fifo) t.rx_rc in
+    Queue.clear t.rx_fifo;
+    List.iter keep ~f:(Queue.enqueue t.rx_fifo);
+    t.rx_wait.(1) <- None;
+    t.rx_wait_c <- false)
+  else if commit_now || not i.rx_commit
+  then t.rx_rc <- Queue.length t.rx_fifo;
+  (* R7: the byte CRC unit takes the staged byte of last cycle's push (src 0) or load
+     (src 1); a commit, a rewind or an init edge then marks it fresh *)
+  let mode = i.crc_cfg land 3 in
+  let crc_init = if mode = 2 then 0xFFFF else 0 in
+  let crc_in = if i.crc_cfg land 4 = 0 then news.(1) else t.crc_tx_stage in
+  t.crc_tx_stage <- (if tx_pop then Some loaded else None);
+  if mode = 0
+  then (
+    t.crc <- 0;
+    t.crc_good <- false;
+    t.crc_fresh <- false)
+  else (
+    Option.iter crc_in ~f:(fun b ->
+      let c0 = if t.crc_fresh then crc_init else t.crc in
+      let c =
+        match mode with
+        | 1 ->
+          let c = ref ((c0 lxor b) land 0xFF) in
+          for _ = 1 to 8 do
+            c := (if !c land 0x80 <> 0 then (!c lsl 1) lxor 0x07 else !c lsl 1) land 0xFF
+          done;
+          !c
+        | 2 ->
+          let c = ref (c0 lxor b) in
+          for _ = 1 to 8 do
+            c := if !c land 1 <> 0 then (!c lsr 1) lxor 0xA001 else !c lsr 1
+          done;
+          !c
+        | _ -> (c0 + b) land 0xFF
+      in
+      t.crc_good <- (if mode = 3 then c0 land 0xFF = b else c = 0);
+      t.crc <- c;
+      t.crc_fresh <- false);
+    let init_edge = act_en && (not entry_now) && a_rx_op = Rx_op.none && we.rx_pin land 4 <> 0 in
+    if stage_c || rewind || init_edge then t.crc_fresh <- true);
   if vlog_pop_now then ignore (Queue.dequeue_exn t.vlog_fifo : int);
   (* the staged entry is always written, whatever stop or start do this cycle *)
   Option.iter t.vlog_stage ~f:(fun w ->
@@ -1052,6 +1163,9 @@ let step t (i : inputs) =
     t.vlog_ovf <- false;
     t.cov_ovr <- false;
     Array.fill t.clocks ~pos:0 ~len:3 0;
+    t.crc <- (if i.crc_cfg land 3 = 2 then 0xFFFF else 0);
+    t.crc_good <- false;
+    t.crc_fresh <- false;
     t.pre <- 0);
   t.taken <- any_fire;
   t.taken_edge <- (match winner with Some k -> k | None -> 3);
