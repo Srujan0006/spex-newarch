@@ -606,16 +606,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let p1 = pout.value &: ~:a_mask |: (a_val &: a_mask) in
   let o1 = poe.value &: ~:a_mask |: (a_oe &: a_mask) in
   (* R8 (2026-12-08): an edge with no RX op takes its send_bit / TX shift width from
-     rx_pin bits 1:0 (1, 2, 4, 8 pins); the RX group (width, base) from CSR rx_group. Each
-     edge's mask, pin values and shift results come from its record fields and the shift
-     registers (all flops) before the winner is known; the winner only selects them *)
+     rx_pin bits 1:0 (1, 2, 4, 8 pins); the RX group (width, base) from CSR rx_group.
+     Harden 15 (2026-12-09): computing every edge's shifts before the winner was known
+     (4 copies of each shifter) failed global routing on congestion; now one copy, from
+     the winning edge's fields *)
   let wmask code = mux code (List.map [ 0x01; 0x03; 0x0F; 0xFF ] ~f:(of_int ~width:8)) in
-  let e_tw (e : Signal.t Edge.t) = mux2 (e.rx_op ==:. Rx_op.none) (select e.rx_pin 1 0) (zero 2) in
-  let e_tmask (e : Signal.t Edge.t) = log_shift sll (wmask (e_tw e)) e.tx_pin in
-  let e_tval (e : Signal.t Edge.t) = log_shift sll tx_sr.value e.tx_pin in
-  let e_tsh (e : Signal.t Edge.t) =
+  let a_tw = mux2 (we.rx_op ==:. Rx_op.none) (select we.rx_pin 1 0) (zero 2) in
+  let a_tsh =
     mux
-      (e_tw e)
+      a_tw
       [ concat_msb [ vdd; select tx_sr.value 7 1 ]
       ; concat_msb [ ones 2; select tx_sr.value 7 2 ]
       ; concat_msb [ ones 4; select tx_sr.value 7 4 ]
@@ -623,36 +622,33 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ]
   in
   let g_base = select h.rx_group 2 0 in
-  let e_rw (e : Signal.t Edge.t) = mux2 (e.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in
-  let e_rg (e : Signal.t Edge.t) = log_shift srl pins_s e.rx_pin &: wmask (e_rw e) in
-  let e_rx_lsb (e : Signal.t Edge.t) =
-    let g = e_rg e in
+  let a_rw = mux2 (we.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in
+  let a_rg = log_shift srl pins_s we.rx_pin &: wmask a_rw in
+  let a_rx_lsb =
     mux
-      (e_rw e)
-      [ concat_msb [ g.:(0); select rx_sr.value 7 1 ]
-      ; concat_msb [ select g 1 0; select rx_sr.value 7 2 ]
-      ; concat_msb [ select g 3 0; select rx_sr.value 7 4 ]
-      ; g
+      a_rw
+      [ concat_msb [ a_rg.:(0); select rx_sr.value 7 1 ]
+      ; concat_msb [ select a_rg 1 0; select rx_sr.value 7 2 ]
+      ; concat_msb [ select a_rg 3 0; select rx_sr.value 7 4 ]
+      ; a_rg
       ]
   in
-  let e_rx_msb (e : Signal.t Edge.t) =
-    let g = e_rg e in
+  let a_rx_msb =
     mux
-      (e_rw e)
-      [ concat_msb [ select rx_sr.value 6 0; g.:(0) ]
-      ; concat_msb [ select rx_sr.value 5 0; select g 1 0 ]
-      ; concat_msb [ select rx_sr.value 3 0; select g 3 0 ]
-      ; g
+      a_rw
+      [ concat_msb [ select rx_sr.value 6 0; a_rg.:(0) ]
+      ; concat_msb [ select rx_sr.value 5 0; select a_rg 1 0 ]
+      ; concat_msb [ select rx_sr.value 3 0; select a_rg 3 0 ]
+      ; a_rg
       ]
   in
   (* rx_n after a shift: + 1, 2, 4 or 8, saturating at 8 *)
-  let e_rn (e : Signal.t Edge.t) =
-    let sum = uresize rx_n.value 5 +: mux (e_rw e) (List.map [ 1; 2; 4; 8 ] ~f:(of_int ~width:5)) in
+  let a_rn =
+    let sum = uresize rx_n.value 5 +: mux a_rw (List.map [ 1; 2; 4; 8 ] ~f:(of_int ~width:5)) in
     mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)
   in
-  let pick_w f = mux winner (List.map edges ~f) in
-  let tmask = mux2 a_tx_en (pick_w e_tmask) (zero 8) in
-  let p2 = p1 &: ~:tmask |: (pick_w e_tval &: tmask) in
+  let tmask = mux2 a_tx_en (log_shift sll (wmask a_tw) we.tx_pin) (zero 8) in
+  let p2 = p1 &: ~:tmask |: (log_shift sll tx_sr.value we.tx_pin &: tmask) in
   let o2 = o1 |: tmask in
   let is_load = a_tx_op ==:. Tx_op.load |: (a_tx_op ==:. Tx_op.load_rev) in
   (* a lane pop and an engine load in the same cycle both read the head; one pop *)
@@ -671,10 +667,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       [ tx_sr.value
       ; loaded
       ; reverse loaded
-      ; mux2 entry_now (concat_msb [ vdd; select tx_sr.value 7 1 ]) (pick_w e_tsh)
+      ; mux2 entry_now (concat_msb [ vdd; select tx_sr.value 7 1 ]) a_tsh
       ]
   in
-  let rx_next = mux a_rx_op [ rx_sr.value; pick_w e_rx_lsb; pick_w e_rx_msb; rx_sr.value ] in
+  let rx_next = mux a_rx_op [ rx_sr.value; a_rx_lsb; a_rx_msb; rx_sr.value ] in
   (* RX FIFO: lane 0, lane 1, engine; a push that loses waits in a one-entry buffer *)
   (* WO-1.2: the engine's push enters the arbitration one cycle after its action, from a
      one-flop stage, so the guards -> action path ends at one flop, not at the 32 RX FIFO
@@ -992,8 +988,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         act_en
         [ switch
             a_rx_op
-            [ c2 Rx_op.shift_lsb, [ rx_msb <--. 0; rx_n <-- pick_w e_rn ]
-            ; c2 Rx_op.shift_msb, [ rx_msb <--. 1; rx_n <-- pick_w e_rn ]
+            [ c2 Rx_op.shift_lsb, [ rx_msb <--. 0; rx_n <-- a_rn ]
+            ; c2 Rx_op.shift_msb, [ rx_msb <--. 1; rx_n <-- a_rn ]
             ; c2 Rx_op.push, [ rx_n <--. 0 ]
             ; c2 Rx_op.none, []
             ]

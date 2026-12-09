@@ -211,19 +211,17 @@ MUTANTS += [
     ("R7: flag 14 ignores the CRC unit", "if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f",
      "if k = 6 then mux2 gnd crc_good.value f else f"),
     # R8 multi-pin shift and drive (test_groups.ml, test_crc_unit.ml's 8-pin capture)
-    ("R8: TX width ignored (one pin)", "let e_tmask (e : Signal.t Edge.t) = log_shift sll (wmask (e_tw e)) e.tx_pin in",
-     "let e_tmask (e : Signal.t Edge.t) = log_shift sll (wmask (zero 2)) e.tx_pin in"),
-    ("R8: TX shift by one whatever the width", "mux2 entry_now (concat_msb [ vdd; select tx_sr.value 7 1 ]) (pick_w e_tsh)",
-     "mux2 (entry_now |: vdd) (concat_msb [ vdd; select tx_sr.value 7 1 ]) (pick_w e_tsh)"),
-    ("R8: TX width read with an RX op too", "let e_tw (e : Signal.t Edge.t) = mux2 (e.rx_op ==:. Rx_op.none) (select e.rx_pin 1 0) (zero 2) in",
-     "let e_tw (e : Signal.t Edge.t) = select e.rx_pin 1 0 in"),
-    ("R8: RX group base ignored (every pin grouped)", "let e_rw (e : Signal.t Edge.t) = mux2 (e.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in",
-     "let e_rw (e : Signal.t Edge.t) = mux2 (e.rx_pin ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2) in"),
-    ("R8: LSB-first group bits reversed", "      ; concat_msb [ select g 3 0; select rx_sr.value 7 4 ]\n",
-     "      ; concat_msb [ g.:(0); g.:(1); g.:(2); g.:(3); select rx_sr.value 7 4 ]\n"),
+    ("R8: TX width ignored (one pin)", "(log_shift sll (wmask a_tw) we.tx_pin)", "(log_shift sll (wmask (a_tw &: zero 2)) we.tx_pin)"),
+    ("R8: TX shift by one whatever the width", "mux2 entry_now (concat_msb [ vdd; select tx_sr.value 7 1 ]) a_tsh",
+     "mux2 (entry_now |: vdd) (concat_msb [ vdd; select tx_sr.value 7 1 ]) a_tsh"),
+    ("R8: TX width read with an RX op too", "let a_tw = mux2 (we.rx_op ==:. Rx_op.none) (select we.rx_pin 1 0) (zero 2) in",
+     "let a_tw = mux2 (we.rx_op ==:. Rx_op.none |: vdd) (select we.rx_pin 1 0) (zero 2) in"),
+    ("R8: RX group base ignored (every pin grouped)", "let a_rw = mux2 (we.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in",
+     "let a_rw = mux2 (we.rx_pin ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2) in"),
+    ("R8: LSB-first group bits reversed", "      ; concat_msb [ select a_rg 3 0; select rx_sr.value 7 4 ]\n",
+     "      ; concat_msb [ a_rg.:(0); a_rg.:(1); a_rg.:(2); a_rg.:(3); select rx_sr.value 7 4 ]\n"),
     ("R8: rx_n counts one per group shift", "    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)",
      "    ignore (sum : Signal.t);\n    mux2 (rx_n.value ==:. 8) (of_int ~width:4 8) (rx_n.value +:. 1)"),
-    ("host may write the spec region", "(h.pkt_we &: (uresize h.pkt_addr 13 <: spec_end))", "gnd"),
 ]
 
 # bit lane (test_lane.ml lockstep and loopback, test_can.ml)

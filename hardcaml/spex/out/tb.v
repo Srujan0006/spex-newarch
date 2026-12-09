@@ -186,7 +186,7 @@ module tb;
       if (r == 1) begin
         if (flag == 1) begin
           for (k = 0; k < 256; k = k + 1) dut._2689[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6460[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5946[k] = 0;
           clear = 1; tick; clear = 0;
         end
         r = $fscanf(fd, "%h", pins_in);
