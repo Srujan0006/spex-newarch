@@ -40,7 +40,12 @@ receive (NRZI, stuffing, CRC-16), and 10BASE-T transmit and receive (Manchester 
 and monitor, PS/2 device and host, LIN commander and monitor, WS2812 LED data, DMX512 transmit and receive,
 NEC infrared transmit (demodulated or on a 38 kHz carrier) and receive, Wiegand reader and panel, MDIO station and
 monitor (Clause 22), I2S controller-transmitter and receiver, SENT (SAE J2716) transmitter and timing monitor, and
-HDLC transmit and receive on a bit lane (zero insertion, X.25 FCS). A new protocol is a new spec loaded over SPI.
+HDLC transmit and receive on a bit lane (zero insertion, X.25 FCS).
+
+Also expressed and tested, each as a driver and a checker: quad SPI, SD and SDIO, LPC, RMII, I3C (SDR private writes),
+MIL-STD-1553B, MicroWire, Joybus, UNI/O, ISO 7816-3 (T=0), a 1-Wire device, PS/2 host-to-device, ARINC 429,
+EM4100 RFID, DHT22, quadrature and STEP/DIR, SMBus with PEC, HDMI-CEC and Modbus RTU. A new protocol is a new spec
+loaded over SPI.
 
 10BASE-T link pulses are 100 ns at 40 MHz, the nominal width, set in single clock cycles by a timed edge. A
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL

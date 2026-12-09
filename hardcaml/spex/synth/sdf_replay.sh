@@ -2,8 +2,8 @@
 # Delay-annotated replay of the routed netlist (review F5): out/tb_chip.v's vectors on the
 # post-layout netlist with cell, SRAM and wire delays from OpenSTA (routed SPEF) at one
 # corner, one inertial delay per cell output (synth/sdf_delays.py: Icarus 12's own SDF
-# annotator aborts on this netlist). Inputs change at the falling clock edge and the
-# outputs are compared at the next falling edge, as in the zero-delay replay.
+# annotator aborts on this netlist). Inputs change 1 ns after the falling clock edge and
+# the outputs are compared there, as in the zero-delay replay (period 2 x HALF_PERIOD_NS).
 # usage: synth/sdf_replay.sh NETLIST SPEF CORNER HALF_PERIOD_NS [LIB]
 #   LIB: an IHP-Open-PDK checkout (rev 2bbec755, as the harden) holding the liberty files;
 #   default $IHP_LIB. Works in $WORK (default /tmp/sdf_replay). slow / typ take the max
@@ -20,7 +20,9 @@ python3 "$HERE/synth/gl_cells.py" "$ST/sg13cmos5l_stdcell.v" "$WORK/cells_func.v
 python3 "$HERE/synth/sdf_delays.py" $([ "$C" = fast ] && echo --min) "$WORK/$C.sdf" "$NL" \
     "$WORK/models_$C.v" "$WORK/nl_$C.v" "$WORK/cells_func.v" \
     "$SR/RM_IHPSG13_1P_256x64_c2_bm_bist.v" "$SR/RM_IHPSG13_1P_256x32_c2_bm_bist.v"
-sed -e 's/task tick; begin #5 clk = 1; #5 clk = 0; end endtask/task tick; begin #(`HP) clk = 1; #(`HP) clk = 0; end endtask/' \
+T='task tick; begin #4 clk = 1; #5 clk = 0; #1; end endtask'
+grep -qF "$T" "$HERE/out/tb_chip.v" || { echo "sdf_replay.sh: tb_chip.v's tick changed; update the sed" >&2; exit 1; }
+sed -e 's/task tick; begin #4 clk = 1; #5 clk = 0; #1; end endtask/task tick; begin #(`HP - 1.0) clk = 1; #(`HP) clk = 0; #1; end endtask/' \
     -e 's/\.i_SRAM_1P_behavioral_bm_bist/.c.i_SRAM_1P_behavioral_bm_bist/g' "$HERE/out/tb_chip.v" > "$WORK/tb_dly.v"
 iverilog -g2012 -DFUNCTIONAL -DHP="$HP" -o "$WORK/simv_$C" "$WORK/tb_dly.v" "$WORK/nl_$C.v" "$WORK/models_$C.v" \
     "$ST"/*udp*.v "$SR/RM_IHPSG13_1P_core_behavioral_bm_bist.v"
