@@ -26,11 +26,10 @@ MUTANTS = [
     ("TIMEOUT logged every cycle, not once per visit",
      "&: (ic >: hdr.inv_hi) &: ~:(to_logged.value)", "&: (ic >: hdr.inv_hi)"),
     ("self-loop refetches the record", "~:self_loop\n", "~:(self_loop &: gnd)\n"),
-    ("TX shift fills with 0", "concat_msb [ vdd; select tx_sr.value 7 1 ]",
-     "concat_msb [ gnd; select tx_sr.value 7 1 ]"),
-    ("RX MSB-first shift takes the wrong end", "concat_msb [ select rx_sr.value 6 0; rx_bit ]",
-     "concat_msb [ rx_bit; select rx_sr.value 6 0 ]"),
-    ("counter load8 loads 7", "of_int ~width:8 7; of_int ~width:8 8 ]", "of_int ~width:8 7; of_int ~width:8 7 ]"),
+    ('TX shift fills with 0', '      [ concat_msb [ vdd; select tx_sr.value 7 1 ]\n      ; concat_msb [ ones 2;',
+     '      [ concat_msb [ gnd; select tx_sr.value 7 1 ]\n      ; concat_msb [ ones 2;'),
+    ('RX MSB-first shift takes the wrong end', '[ concat_msb [ select rx_sr.value 6 0; a_rg.:(0) ]',
+     '[ concat_msb [ a_rg.:(0); select rx_sr.value 6 0 ]'),
     ("coverage count wraps instead of saturating", "mux2 sum.:(8) (ones 8) (select sum 7 0)", "select sum 7 0"),
     ("open-drain pin drives high", "pins_oe = poe.value &: ~:(h.open_drain &: pin_val)", "pins_oe = poe.value"),
     ("Stress at_hi fires at lo", "; v_eq e.hi hi_adj\n", "; v_eq e.lo lo_adj\n"),
@@ -41,13 +40,15 @@ MUTANTS = [
      "(chg_now.:(p) &: ~:(changed.value.:(p)))\n                     [ a <--. 0 ]"),
     ("second-change age starts at 0", "&: ~:(multi.value.:(p)))\n                     [ a <--. 1 ]",
      "&: ~:(multi.value.:(p)))\n                     [ a <--. 0 ]"),
-    ("FIFO full one entry early", "let full = used ==:. depth in", "let full = used ==:. depth - 1 in"),
+    ('FIFO full one entry early', 'let small_fifo spec ~depth ~push ~pop ~d =\n  let ab = Int.ceil_log2 depth in\n  let used = wire (ab + 1) in\n  let full = used ==:. depth in',
+     'let small_fifo spec ~depth ~push ~pop ~d =\n  let ab = Int.ceil_log2 depth in\n  let used = wire (ab + 1) in\n  let full = used ==:. depth - 1 in'),
     ("FIFO empty from used's low bits (full reads as empty)", "let empty = used ==:. 0 in",
      "let empty = select used (ab - 1) 0 ==:. 0 in"),
     ("recover jumps to the start location", "cur_loc <-- recover_lat.value", "cur_loc <-- h.start_loc"),
     ("irq_ack ignored", "when_ h.irq_ack [ irq_flag <--. 0 ]", "when_ gnd [ irq_flag <--. 0 ]"),
     ("UNEXPECTED ignores the watch mask", "(changed_all &: hdr.watch <>:. 0)", "(changed_all <>:. 0)"),
-    ("data flag inversion ignored", "let dat_ok = mux e.flag flags ^: e.flag_inv in", "let dat_ok = mux e.flag flags in"),
+    ('data flag inversion ignored', 'let dat_ok = mux e.flag flags_e ^: e.flag_inv in',
+     'let dat_ok = mux e.flag flags_e in'),
     ("ignore age in windows (entry-time changes judged at the EVAL clock)",
      "let a17 = uresize age_next (clock_bits + 1) in", "let a17 = zero (clock_bits + 1) in"),
     ("no floor at 0 for a clock reset after the change", "|: (e.lo ==:. 0)) &: (c17 <=: hi_adj)",
@@ -61,12 +62,10 @@ MUTANTS = [
     ("staged log data taken a cycle late", "  vlog_d <== reg spec (concat_msb",
      "  vlog_d <== reg spec @@ reg spec (concat_msb"),
     # WO-1.2 engine RX push stage (test_drops.ml "engine RX push stage")
-    ("staged engine RX push dropped by stop",
-     "  let eng_push = reg spec (act_en &: (a_rx_op ==:. Rx_op.push)) -- \"f_eng_push\" in",
-     "  let eng_push = (reg spec (act_en &: (a_rx_op ==:. Rx_op.push)) &: ~:(h.stop)) -- \"f_eng_push\" in"),
-    ("staged RX byte from the cycle before the action",
-     "    List.map [ lane_push 1; eng_push, rx_sr.value ] ~f:(fun (n, nd) ->",
-     "    List.map [ lane_push 1; eng_push, reg spec (reg spec rx_sr.value) ] ~f:(fun (n, nd) ->"),
+    ('staged engine RX push dropped by stop', '    reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) -- "f_eng_push"',
+     '    (reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) &: ~:(h.stop)) -- "f_eng_push"'),
+    ('staged RX byte from the cycle before the action', '[ lane_push 1; eng_push, eng_d ]',
+     '[ lane_push 1; eng_push, reg spec eng_d ]'),
     ("AMBIGUOUS only when no edge fires", "  let viol_now = timeout_now |: unexp_now |: amb_now in",
      "  let viol_now = timeout_now |: unexp_now |: (amb_now &: ~:any_fire) in"),
     ("AMBIGUOUS: chg_mask left out of the relevant mask",
@@ -87,7 +86,8 @@ MUTANTS = [
      "when_ (store_we |: spec_we) [ image_valid <--. 0 ]; when_ h.crc_expect_we [ image_valid <--. 1 ]"),
     ("the image check sweep skips the last word", "let sw_last = sw_cnt.value ==: spec_end in", "let sw_last = sw_cnt.value ==: (spec_end -:. 16) in"),
     ("start allowed while the image is invalid", "let start_ok = h.start &: image_valid.value &: locs_ok in", "let start_ok = h.start &: locs_ok in"),
-    ("send_bit drives the inverted bit", "(sresize tx_sr.value.:(0) 8 &: tmask)", "(sresize ~:(tx_sr.value.:(0)) 8 &: tmask)"),
+    ('send_bit drives the inverted bit', '(log_shift sll tx_sr.value we.tx_pin &: tmask)',
+     '(log_shift sll ~:(tx_sr.value) we.tx_pin &: tmask)'),
     ("timestamp counter is only 24 bits", 'reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg"',
      'reg_fb spec ~width:32 ~f:(fun t -> uresize (select t 23 0 +:. 1) 32) -- "ts_reg"'),
     ("logged timestamp borrow register is only 21 bits", '(x +:. 1) x)\n    -- "ts_hi_m1"',
@@ -116,8 +116,8 @@ MUTANTS += [
     ("R2: alignment ignores the direction (always left)",
      "mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)", "mux2 (rx_msb.value |: vdd) (sll rx_sr.value k) (srl rx_sr.value k)"),
     ("R2: a push does not clear rx_n", "; c2 Rx_op.push, [ rx_n <--. 0 ]", "; c2 Rx_op.push, []"),
-    ("R2: rx_n does not saturate at 8 (LSB-first shifts)",
-     "c2 Rx_op.shift_lsb, [ rx_msb <--. 0; when_ (rx_n.value <>:. 8)", "c2 Rx_op.shift_lsb, [ rx_msb <--. 0; when_ (rx_n.value <>:. 15)"),
+    ('R2: rx_n does not saturate at 8 (LSB-first shifts)', '    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)',
+     '    mux2 (sum >:. 15) (of_int ~width:4 8) (select sum 3 0)'),
     ("R2: the partial push stages rx_sr, not the aligned byte",
      "let eng_d = reg spec (mux2 partial aligned rx_sr.value) in", "let eng_d = reg spec (mux2 (partial &: gnd) aligned rx_sr.value) in"),
     # frame-end mark (R3, 2026-12-06; test_tx_mark.ml, test_spi_host.ml, formal P20)
@@ -140,7 +140,8 @@ MUTANTS += [
     ("send_bit edges also command the lanes",
      "lane_cmd <== mux2 (any_fire &: ~:(we.tx_pin_en)) we.tx_pin (zero 3);",
      "lane_cmd <== mux2 any_fire we.tx_pin (zero 3);"),
-    ("lane flags read as 0", "    @ lane_flags", "    @ List.map lane_flags ~f:(fun _ -> gnd)"),
+    ('lane flags read as 0', "    @ List.mapi lane_flags ~f:(fun k f ->\n      (* R7: flag 14 reads the byte CRC unit's check while it is on *)\n      if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f)",
+     "    @ List.mapi lane_flags ~f:(fun k f ->\n      (* R7: flag 14 reads the byte CRC unit's check while it is on *)\n      if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value (f &: gnd) else f &: gnd)"),
     # section 3 and 4 of review-fixes.md (test_tx_collision.ml, test_drops.ml)
     ("tx_collision never set", "[ when_ tx_collision_now [ tx_collision <--. 1 ] ]",
      "[ when_ (tx_collision_now &: gnd) [ tx_collision <--. 1 ] ]"),
@@ -297,13 +298,17 @@ LANE_MUTANTS = [
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
+    # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
+    ("counter load8 loads 7", "Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in",
+     "Reg_spec.override spec ~clear_to:(of_int ~width:8 7)) ~width:8 in"),
     ("R3: the TX mark from address bit 0 (odd addresses)", "tx_mark <-- a.:(15)", "tx_mark <-- a.:(0)"),
     ("SPI samples MOSI on the falling edge", "let rise = active &: sck &: ~:sck_q in",
      "let rise = active &: ~:sck &: sck_q in"),
     ("SPI address does not auto-increment", "; when_ in_data [ addr <-- next_addr ]", "; when_ gnd [ addr <-- next_addr ]"),
     ("location store bytes assembled big-endian", "rec_w <-- concat_msb [ byte; select rec_w.value 127 8 ]",
      "rec_w <-- concat_msb [ select rec_w.value 119 0; byte ]"),
-    ("location store beat written on byte 14", "(select a 3 0 ==:. 15)", "(select a 3 0 ==:. 14)"),
+    ('location store beat written on byte 14', '            (select a 3 0 ==:. 15)\n            [ rec_we_p <--. 1;',
+     '            (select a 3 0 ==:. 14)\n            [ rec_we_p <--. 1;'),
     ("STATUS not sent during the command byte", "out_sr <-- status_byte st ]", "out_sr <--. 0 ]"),
     ("RX FIFO popped when its byte is loaded, not when sent",
      "when_ (rd_data &: sp Space.rx) [ rx_pop_p <--. 1 ]",
@@ -316,7 +321,8 @@ SPI_MUTANTS = [
     ("CTRL start and stop bits swapped", "[ start_p <-- byte.:(0)\n                ; stop_p <-- byte.:(1)",
      "[ start_p <-- byte.:(1)\n                ; stop_p <-- byte.:(0)"),
     ("vlog byte 5 does not wrap the address", "(concat_msb [ select a 15 3; zero 3 ])", "(a +:. 1)"),
-    ("TX FIFO byte pushed without its data", "[ tx_push_p <--. 1; tx_data <-- byte ]", "[ tx_push_p <--. 1 ]"),
+    ('TX FIFO byte pushed without its data', '[ tx_push_p <--. 1; tx_data <-- byte; tx_mark <-- a.:(15) ]',
+     '[ tx_push_p <--. 1; tx_mark <-- a.:(15) ]'),
     ("drop counters cleared by CTRL bit 4", "drop_clear_p <-- byte.:(5)", "drop_clear_p <-- byte.:(4)"),
     ("drop counter bank aliases the CSRs at 0x00", "      a.:(5)\n      (mux\n         (select a 3 0)", "      gnd\n      (mux\n         (select a 3 0)"),
 ]
@@ -338,6 +344,10 @@ def run(cmd):
 
 def main():
     originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC)}
+    pre = run("dune build 2>&1")
+    if pre.returncode != 0:  # e.g. another dune holds the lock: every mutant would read as 'does not compile'
+        print("unmutated tree does not build; nothing run:\n" + pre.stdout[-2000:])
+        return 1
     killed = 0
     rows = []
     try:
@@ -357,6 +367,7 @@ def main():
             src.write_text(original.replace(old, new))
             if run("dune build 2>&1").returncode != 0:
                 rows.append((name, "SKIPPED (does not compile)"))
+                print(f"SKIPPED   {name} (does not compile)", flush=True)
                 continue
             r = run("timeout 900 dune test 2>&1")
             if r.returncode != 0:

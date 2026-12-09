@@ -96,6 +96,8 @@ def main():
         only = os.environ.get("ONLY")
         for name, old, new in MUTANTS:
             if name not in TARGETS or (only and only not in name): continue
+            if original.count(old) != 1:
+                rows.append((name, TARGETS[name], "PATTERN NOT FOUND ONCE")); continue
             SRC.write_text(original.replace(old, new))
             g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
             if g.returncode != 0:
@@ -112,6 +114,8 @@ def main():
         lane_original = LANE.read_text()
         for name, old, new in LANE_MUTANTS:
             if name not in LANE_TARGETS or (only and only not in name): continue
+            if lane_original.count(old) != 1:
+                rows.append((name, LANE_TARGETS[name], "PATTERN NOT FOUND ONCE")); continue
             LANE.write_text(lane_original.replace(old, new))
             g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
             LANE.write_text(lane_original)
