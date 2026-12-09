@@ -97,6 +97,9 @@ def main():
     # hand edits of config.json, recorded here)
     d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.1
     d["RT_CLOCK_MIN_LAYER"] = "Metal3"
+    # RTL batch 2 harden 16 (2026-12-09): global routing ended with 12 overflows after the default 50 congestion
+    # iterations (harden 15, before the R8 restructure: 6100); 150 iterations, capacity unchanged
+    d["GRT_OVERFLOW_ITERS"] = 150
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
