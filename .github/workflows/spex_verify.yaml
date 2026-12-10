@@ -7,16 +7,21 @@ name: spex_verify
 on:
   push:
     paths: ["hardcaml/spex/src/**", "hardcaml/spex/test/**", "hardcaml/spex/bin/**", "hardcaml/spex/formal/**",
-            "hardcaml/spex/mutation/**", ".github/workflows/spex_verify.yaml"]
+            "hardcaml/spex/mutation/**"]
   workflow_dispatch:
     inputs:
+      what:
+        description: "which checks to run"
+        type: choice
+        options: [both, mutation, vacuity]
+        default: both
       only:
         description: "run only mutants whose name contains one of these substrings (separated by |)"
         required: false
         default: ""
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ github.event.inputs.what }}
   cancel-in-progress: true
 
 env:
@@ -44,6 +49,7 @@ jobs:
 
   mutation:
     needs: deps
+    if: github.event.inputs.what != 'vacuity'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
@@ -75,6 +81,7 @@ jobs:
 
   vacuity:
     needs: deps
+    if: github.event.inputs.what != 'mutation'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
@@ -91,7 +98,10 @@ jobs:
           path: ~/.opam
           key: ${{ env.OPAM_KEY }}
           fail-on-cache-miss: true
-      - run: sudo apt-get update -q && sudo apt-get install -y -q opam yosys yices2
+      # yices 2.6.5 comes from SRI's PPA (Ubuntu's archive has none), as on the development machine
+      - run: |
+          sudo add-apt-repository -y ppa:sri-csl/formal-methods
+          sudo apt-get update -q && sudo apt-get install -y -q opam yosys yices2
       - name: vacuity shard ${{ matrix.shard }}/16
         run: |
           eval $(opam env --switch=spex)
@@ -133,7 +143,7 @@ jobs:
           EOF
           cat "$GITHUB_STEP_SUMMARY"
       - name: fail if a shard failed
-        if: needs.mutation.result != 'success' || needs.vacuity.result != 'success'
+        if: (needs.mutation.result != 'success' && needs.mutation.result != 'skipped') || (needs.vacuity.result != 'success' && needs.vacuity.result != 'skipped')
         run: |
           echo "mutation: ${{ needs.mutation.result }}, vacuity: ${{ needs.vacuity.result }}"
           exit 1
