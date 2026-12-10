@@ -2469,7 +2469,9 @@ let hdlc_flag_bits = [ 0; 1; 1; 1; 1; 1; 1; 0 ] (* 0x7E, LSB first *)
     zero insertion and the FCS; when the lane is done the engine sends the closing flag
     and the line idles at 1. The host sets the lane's [frame_bits] before each frame.
     The closing flag's first bit comes two cycles after the fall (the lane's done flag is
-    registered); the line is sampled at the rise, half a bit later. *)
+    registered); the line is sampled at the rise, half a bit later. Needs keep_chg (CSR
+    0x2D bit 0, ENGINE.md, Kept changes): the closing flag waits on the fall and the done
+    flag, which turns true a cycle after it. *)
 let hdlc_tx ?lane:(l = 0) ~clk ~txd () =
   let bitloc name k next ~final =
     loc name [ edge ~goto:next (always |> falls clk) (final (nop |> set txd (List.nth_exn hdlc_flag_bits k = 1))) ]
@@ -2486,15 +2488,21 @@ let hdlc_tx ?lane:(l = 0) ~clk ~txd () =
           "idle"
           ~entry:(nop |> set txd true)
           ~accepting:true
-          [ edge ~goto:"f1" (always |> falls clk |> not_flag Flag.tx_empty) (nop |> set txd false) ]
+          [ edge ~goto:"arm_tx" (always |> not_flag Flag.tx_empty) nop ]
+      ; (* with keep_chg a fall from before the byte would be kept: wait for the byte here,
+           then for a fall in a location entered after it (ENGINE.md, Kept changes) *)
+        loc "arm_tx" [ edge ~goto:"f1" (always |> falls clk) (nop |> set txd false) ]
       ]
       @ flag_locs "f" ~last_goto:"arm" ~last_a:(fun a -> a |> lane (Lane_cmd.go l))
       @ [ loc "arm" [ edge ~goto:"frame" always (nop |> lane (Lane_cmd.crc l)) ]
         ; loc "frame" [ edge ~goto:"run" (always |> falls clk) (nop |> set txd true) ]
-        ; (* the lane goes done at the fall after its last CRC bit, seen a cycle later; a
-             fall is not kept for the next cycle, so the closing flag starts on the done
-             flag alone, one cycle after that fall (the line is sampled at the rise) *)
-          loc "run" [ edge ~goto:"c1" (always |> flag (Flag.lane_done l)) (nop |> set txd false) ]
+        ; (* the lane goes done at the fall after its last CRC bit, seen a cycle later;
+             with keep_chg (CSR 0x2D bit 0, M1) that fall is kept, so the closing flag
+             starts one cycle after it, on the fall and the done flag (the line is sampled
+             at the rise) *)
+          loc
+            "run"
+            [ edge ~goto:"c1" (always |> falls clk |> flag (Flag.lane_done l)) (nop |> set txd false) ]
         ]
       @ flag_locs "c" ~last_goto:"cend" ~last_a:Fn.id
       @ [ loc "cend" [ edge ~goto:"idle" (always |> falls clk) (nop |> set txd true) ] ]
@@ -3277,13 +3285,17 @@ let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
       with IO released (the last marked; 2 bytes for the usual 4 dummy clocks).
     Then one quad byte is read (2 clocks, IO3..IO0 sampled after SCK rises, high nibble first)
     for each further TX byte, until the TX FIFO is empty: CS rises. Data are pushed. *)
-let qspi_read ~mode ~cs ~sck ~io0 ~hp =
+let qspi_read_gen ~v2 ~mode ~cs ~sck ~io0 ~hp =
   let io k = io0 + k in
   let ios f a = List.fold [ 0; 1; 2; 3 ] ~init:a ~f:(fun a k -> f (io k) a) in
   let wait ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at (hp - 1)) (a |> reset 0) in
   let sck_hi = nop |> set sck true
   and sck_lo = nop |> set sck false in
   let load = nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in
+  (* v2 (R8): quad bytes go out 4 pins at a time from a plain load (the host swaps the
+     nibbles: pin io0 + i gets tx_sr[i], low nibble first) and come in 4 pins per shift
+     (CSR rx_group: 4 pins from io0); 2 nibbles per byte: the counter loads cnt_a = 2 *)
+  let qload = if v2 then nop |> tx Tx_op.load |> cnt Cnt_op.load_a else load in
   let after_single, after_quad_out = match mode with `O114 -> "q_start", "q_start" | `IO144 -> "o3", "d1lo" in
   let single =
     [ (* 1-1-4: the marked byte is the dummy byte: IO0 is released for its clocks, since the
@@ -3298,7 +3310,7 @@ let qspi_read ~mode ~cs ~sck ~io0 ~hp =
     ; loc "s_hi" [ wait ~g:(flag Flag.cnt_zero) "s_end" sck_lo; wait "s_set" sck_lo ]
     ; (* 1-1-4: the quad phase loads its own bytes; 1-4-4: the first address byte *)
       loc "s_end"
-        [ edge ~goto:after_single (always |> last_byte) (match mode with `O114 -> nop |> release (io 0) | `IO144 -> load)
+        [ edge ~goto:after_single (always |> last_byte) (match mode with `O114 -> nop |> release (io 0) | `IO144 -> qload)
         ; edge ~goto:"s_set" always load
         ]
     ]
@@ -3306,6 +3318,17 @@ let qspi_read ~mode ~cs ~sck ~io0 ~hp =
   let quad_out =
     match mode with
     | `O114 -> []
+    | `IO144 when v2 ->
+      [ loc "o3" [ edge ~goto:"o_lo" always (nop |> send_bit (io 0) |> tx_width 4 |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+      ; loc "o_lo" [ wait "o_hi" sck_hi ]
+      ; loc "o_hi" [ wait ~g:(flag Flag.cnt_zero) "o_end" sck_lo; wait "o3" sck_lo ]
+      ; loc "o_end" [ edge ~goto:after_quad_out (always |> last_byte) (qload |> ios release); edge ~goto:"o3" always qload ]
+      ; loc "d1lo" [ wait "d1hi" sck_hi ]
+      ; loc "d1hi" [ wait "d2lo" sck_lo ]
+      ; loc "d2lo" [ wait "d2hi" sck_hi ]
+      ; loc "d2hi" [ wait "d_end" sck_lo ]
+      ; loc "d_end" [ edge ~goto:"q_start" (always |> last_byte) nop; edge ~goto:"d1lo" always (nop |> tx Tx_op.load) ]
+      ]
     | `IO144 ->
       [ loc "o3" [ edge ~goto:"o2" always (nop |> send_bit (io 3) |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
       ; loc "o2" [ edge ~goto:"o1" always (nop |> send_bit (io 2) |> tx Tx_op.shift |> cnt Cnt_op.dec) ]
@@ -3324,18 +3347,22 @@ let qspi_read ~mode ~cs ~sck ~io0 ~hp =
   in
   let shift k next ?(extra = Fn.id) () = edge ~goto:next always (nop |> rx ~pin:(io k) Rx_op.shift_msb |> cnt Cnt_op.dec |> extra) in
   let quad_in =
-    [ loc "q_start" [ edge ~goto:"end" (always |> flag Flag.tx_empty) nop; edge ~goto:"q_lo" always (load |> reset 0) ]
-    ; loc "q_lo" [ wait "q3" sck_hi ]
-    ; loc "q3" [ shift 3 "q2" () ]
-    ; loc "q2" [ shift 2 "q1" () ]
-    ; loc "q1" [ shift 1 "q0" () ]
-    ; loc "q0" [ shift 0 "q_hi" () ]
-    ; loc "q_hi" [ wait ~g:(flag Flag.cnt_zero) "q_byte" (sck_lo |> rx Rx_op.push); wait "q_lo" sck_lo ]
-    ; loc "q_byte" [ edge ~goto:"end" (always |> flag Flag.tx_empty) nop; edge ~goto:"q_lo" always load ]
+    [ loc "q_start" [ edge ~goto:"end" (always |> flag Flag.tx_empty) nop; edge ~goto:"q_lo" always (qload |> reset 0) ] ]
+    @ (if v2
+       then [ loc "q_lo" [ wait "q0" sck_hi ]; loc "q0" [ shift 0 "q_hi" () ] ]
+       else
+         [ loc "q_lo" [ wait "q3" sck_hi ]
+         ; loc "q3" [ shift 3 "q2" () ]
+         ; loc "q2" [ shift 2 "q1" () ]
+         ; loc "q1" [ shift 1 "q0" () ]
+         ; loc "q0" [ shift 0 "q_hi" () ]
+         ])
+    @ [ loc "q_hi" [ wait ~g:(flag Flag.cnt_zero) "q_byte" (sck_lo |> rx Rx_op.push); wait "q_lo" sck_lo ]
+    ; loc "q_byte" [ edge ~goto:"end" (always |> flag Flag.tx_empty) nop; edge ~goto:"q_lo" always qload ]
     ; loc "end" [ edge ~goto:"idle" (always |> at (hp - 1)) (nop |> set cs true) ]
     ]
   in
-  { name = (match mode with `O114 -> "qspi_read_114" | `IO144 -> "qspi_read_144")
+  { name = (match mode with `O114 -> "qspi_read_114" | `IO144 -> "qspi_read_144") ^ if v2 then "_v2" else ""
   ; locs =
       [ loc "idle" ~entry:(nop |> set cs true |> set sck false) ~accepting:true
           [ edge ~goto:"s_set" (always |> not_flag Flag.tx_empty) (load |> set cs false |> set (io 0) false) ]
@@ -3343,6 +3370,17 @@ let qspi_read ~mode ~cs ~sck ~io0 ~hp =
       @ single @ quad_out @ quad_in
   }
 ;;
+
+let qspi_read ~mode = qspi_read_gen ~v2:false ~mode
+
+(** QSPI read v2 (phase 5, 2026-12-10): [qspi_read] with the quad phases 4 pins at a time
+    (R8): one location shifts IO3..IO0 into rx_sr (CSR rx_group: width 4, base [io0]) and,
+    in 1-4-4, one location drives IO3..IO0 from tx_sr ([tx_width 4]); the host pushes the
+    quad-phase bytes (1-4-4 address and mode) nibble-swapped. The capture takes one
+    location after the SCK rise instead of four. Host: rx_group (4, io0), cnt_a 2. *)
+let qspi_read_v2 ~mode = qspi_read_gen ~v2:true ~mode
+
+let qspi_v2_host ~io0 = { Spec.Host.default with rx_group = Some (4, io0); cnt_a = 2 }
 
 (** QSPI 1-1-4 read monitor (Check, mode 0). Each SCK rise while CS is low takes IO0 for the
     command, the 3 address bytes and the dummy byte (pushed: 5 bytes), then IO3..IO0 for the
@@ -4877,6 +4915,49 @@ let quad_monitor ~qa ~qb ~qz ~tmin =
   }
 ;;
 
+(** Quadrature decoder v2 (phase 5, 2026-12-09): [quad_monitor] counting on chip with the
+    general counter (R6, CONFIG cnt_updown): each quarter step goes straight to the next
+    state and increments (forward: 00 -> 10 -> 11 -> 01, A leads) or decrements the
+    counter; the host reads the position at CSR 0x29 (8 bits, wrapping) as cnt - cnt_b.
+    Entering s00 from idle and a Z rise while A and B are high (the index) load cnt_b
+    (cnt op 3), so the position counts from the index. One location per state and no push
+    locations, so steps can be as close as the location fetch (about 6 cycles; v1 needed
+    about 15) within [tmin]. Errors as in v1: both changing at once or a change sooner than
+    [tmin] is UNEXPECTED. Host: cnt_updown on, cnt_b the origin, recover location 0. *)
+let quad_monitor_v2 ~qa ~qb ~qz ~tmin =
+  let name a b = Printf.sprintf "s%d%d" a b in
+  let watch = bit qa lor bit qb lor bit qz in
+  let w n edges = loc n ~watch ~policy:Policy.recover edges in
+  let st a b =
+    let n = name a b in
+    let count fwd = nop |> cnt (if fwd then Cnt_op.inc else Cnt_op.dec) |> reset 0 in
+    let pa g = if a = 1 then g |> falls qa else g |> rises qa
+    and pb g = if b = 1 then g |> falls qb else g |> rises qb in
+    let lvl p v g = if v = 1 then g |> pin_hi p else g |> pin_lo p in
+    (* A changes: forward when the new A differs from B; B changes: forward when the new B
+       equals A *)
+    let base =
+      [ edge ~goto:(name (1 - a) b) (always |> pa |> lvl qb b |> after tmin) (count (1 - a <> b))
+      ; edge ~goto:(name a (1 - b)) (always |> pb |> lvl qa a |> after tmin) (count (1 - b = a))
+      ]
+    in
+    w n
+      (if a = 1 && b = 1
+       then base @ [ edge ~goto:n (always |> rises qz) (nop |> cnt Cnt_op.load_b); edge ~goto:n (always |> falls qz) nop ]
+       else base)
+  in
+  { name = "quad_monitor_v2"
+  ; locs =
+      [ loc "idle" ~policy:Policy.recover
+          [ edge ~goto:"s00" (always |> pin_lo qa |> pin_lo qb |> pin_lo qz) (nop |> reset 0 |> cnt Cnt_op.load_b) ]
+      ; st 0 0; st 1 0; st 1 1; st 0 1
+      ]
+  }
+;;
+
+(** Host configuration [quad_monitor_v2] runs with: positions count from 128. *)
+let quad_v2_host = { Spec.Host.default with cnt_updown = true; cnt_b = 128 }
+
 (** STEP / DIR generator for a stepper driver (Drive) on [step] / [dir]: each TX FIFO byte is
     one step, its bit 0 the direction. DIR is set, then after [tsu] cycles STEP rises, stays
     high [th] cycles and low at least [tl]; the next step follows at once if a byte is there.
@@ -5056,7 +5137,7 @@ let cec_monitor ~d ~u =
    character's stop bit, at /8, a start within [t15] ticks is the next character, a start
    later than that but before [t35] is a gap error (a TIMEOUT in "gap_bad"),
    and [t35] ticks of silence end the frame ("done") *)
-let modbus_rx_locs ~rxd ~n ~t15 ~t35 =
+let modbus_rx_locs ?(v2 = false) ~rxd ~n ~t15 ~t35 () =
   let half = (n / 2) - 1 in
   let r ?inv ?irq ?watch ?prescale name edges = loc ?inv ?irq ?watch ?prescale ~policy:Policy.recover name edges in
   [ r "rstart" ~inv:(0, half) ~watch:(bit rxd) [ edge ~goto:"rdata" (always |> pin_lo rxd |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
@@ -5067,9 +5148,29 @@ let modbus_rx_locs ~rxd ~n ~t15 ~t35 =
   ; r "rstop" ~inv:(0, (2 * n) - 1) [ edge ~goto:"between" (always |> at ((2 * n) - 1) |> pin_hi rxd) (nop |> rx Rx_op.push |> reset 0) ]
   ; (* from the stop bit's middle *)
     r "between" ~prescale:Prescale.div8 ~watch:(bit rxd)
-      [ edge ~goto:"rstart" (always |> falls rxd |> window 0 t15) (nop |> reset 0); edge ~goto:"gap_bad" (always |> falls rxd) nop; edge ~goto:"done" (always |> at t35 |> pin_hi rxd) nop ]
+      ([ edge ~goto:"rstart" (always |> falls rxd |> window 0 t15) (nop |> reset 0); edge ~goto:"gap_bad" (always |> falls rxd) nop ]
+       @
+       if v2
+       then
+         (* R7 + R5 (v2): the CRC unit's residue checks the frame; a good frame is
+            committed (a partial push with nothing shifted: commit only), a bad one is a
+            TIMEOUT in "crc_bad", whose violation drops the frame's bytes *)
+         [ edge ~goto:"done" (always |> at t35 |> pin_hi rxd |> flag Flag.crc_good) (rx_push_commit ~partial:true nop)
+         ; edge ~goto:"crc_bad" (always |> at t35 |> pin_hi rxd) (nop |> reset 0)
+         ]
+       else [ edge ~goto:"done" (always |> at t35 |> pin_hi rxd) nop ])
   ; loc "gap_bad" ~inv:(0, 0) ~policy:Policy.recover []
   ]
+  @
+  if v2
+  then
+    (* the CRC is known only after 3.5 characters of silence: log the TIMEOUT (it drops
+       the frame's bytes) and wait for the next frame in "ready", not through the
+       recover location's 3.5 characters of silence again. The TIMEOUT comes at the first
+       EVAL cycle (clock 0 is reset on the way in and passes 0 during FETCH); the edge to
+       "ready" opens later, at clock 8, since an edge that can fire beats the TIMEOUT *)
+    [ loc "crc_bad" ~inv:(0, 0) ~policy:Policy.continue [ edge ~goto:"ready" (always |> after 8) nop ] ]
+  else []
 ;;
 
 (** Modbus RTU master (Drive; WO-4.2 batch 2, 2026-12-07): [txd] / [de] to an RS-485
@@ -5106,7 +5207,7 @@ let modbus_master ~txd ~rxd ~de ~n ~t15 ~t35 ~tresp =
           ]
       ; l "wait" ~prescale:Prescale.div512 ~inv:(0, tresp) [ edge ~goto:"rstart" (always |> falls rxd) (nop |> reset 0) ]
       ]
-      @ modbus_rx_locs ~rxd ~n ~t15 ~t35
+      @ modbus_rx_locs ~rxd ~n ~t15 ~t35 ()
       @ [ l "done" ~irq:true [ edge ~goto:"idle" always nop ]; l "under" ~inv:(0, 0) [] ]
   }
 ;;
@@ -5123,7 +5224,29 @@ let modbus_monitor ~rxd ~n ~t15 ~t35 =
           [ edge ~goto:"idle" (always |> changes rxd) (nop |> reset 0); edge ~goto:"ready" (always |> at t35 |> pin_hi rxd) nop ]
       ; loc "ready" ~accepting:true ~policy:Policy.recover [ edge ~goto:"rstart" (always |> falls rxd) (nop |> reset 0) ]
       ]
-      @ modbus_rx_locs ~rxd ~n ~t15 ~t35
+      @ modbus_rx_locs ~rxd ~n ~t15 ~t35 ()
       @ [ loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"ready" always nop ] ]
   }
 ;;
+
+(** Modbus RTU monitor v2 (phase 5, 2026-12-09): [modbus_monitor] with the CRC-16 checked
+    on chip (R7, CSR crc_cfg = 2: CRC-16/Modbus over the engine's RX pushes) and frame
+    commit (R5, CONFIG rx_commit): the CRC starts at each frame's first fall; at the frame's
+    end a good CRC commits the frame and raises the IRQ, a bad one is a TIMEOUT in
+    "crc_bad". Every violation (parity, stop bit, gap, CRC) drops the frame's bytes, so the
+    host reads whole, checked frames only and needs no CRC code. Host: rx_commit on,
+    crc_cfg 2, recover location 0. *)
+let modbus_monitor_v2 ~rxd ~n ~t15 ~t35 =
+  { name = "modbus_monitor_v2"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> reset 0) ~prescale:Prescale.div8 ~policy:Policy.recover
+          [ edge ~goto:"idle" (always |> changes rxd) (nop |> reset 0); edge ~goto:"ready" (always |> at t35 |> pin_hi rxd) nop ]
+      ; loc "ready" ~accepting:true ~policy:Policy.recover [ edge ~goto:"rstart" (always |> falls rxd) (nop |> reset 0 |> crc_init) ]
+      ]
+      @ modbus_rx_locs ~v2:true ~rxd ~n ~t15 ~t35 ()
+      @ [ loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"ready" always nop ] ]
+  }
+;;
+
+(** Host configuration [modbus_monitor_v2] runs with (Spec.Host, for the compiler checks). *)
+let modbus_v2_host = { Spec.Host.default with rx_commit = true; crc_mode = 2 }

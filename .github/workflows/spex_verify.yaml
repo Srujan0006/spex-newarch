@@ -1,0 +1,139 @@
+name: spex_verify
+# Mutation (mutation/mutate.py, about 19 h on one machine) and formal vacuity (formal/vacuity.py) for the
+# Hardcaml engine, split over parallel jobs (2026-12-10). Each job runs every n-th mutant (SHARD=i/n in both
+# scripts); the summary job adds the shards up and fails if any shard failed. Same tool versions as the
+# development machine: ubuntu-24.04's yosys 0.33, yices 2.6.5, opam 2.1.5; OCaml 5.2.1 and Hardcaml v0.17
+# built once per cache key by the deps job.
+on:
+  push:
+    paths: ["hardcaml/spex/src/**", "hardcaml/spex/test/**", "hardcaml/spex/bin/**", "hardcaml/spex/formal/**",
+            "hardcaml/spex/mutation/**", ".github/workflows/spex_verify.yaml"]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "run only mutants whose name contains one of these substrings (separated by |)"
+        required: false
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPAM_KEY: opam-ubuntu2404-ocaml5.2.1-hardcaml0.17-v1
+  ONLY: ${{ github.event.inputs.only }}
+
+jobs:
+  deps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.opam
+          key: ${{ env.OPAM_KEY }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q opam
+          opam init --bare --disable-sandboxing -y -n
+          opam switch create spex ocaml-base-compiler.5.2.1 -y
+          opam install -y --switch=spex dune base stdio hardcaml.v0.17.0 hardcaml_waveterm.v0.17.0 \
+            ppx_hardcaml.v0.17.0 ppx_jane.v0.17.0 ppx_expect
+          opam clean -a -c -s --logs -y
+
+  mutation:
+    needs: deps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    defaults:
+      run:
+        working-directory: hardcaml/spex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.opam
+          key: ${{ env.OPAM_KEY }}
+          fail-on-cache-miss: true
+      - run: sudo apt-get update -q && sudo apt-get install -y -q opam
+      - name: mutation shard ${{ matrix.shard }}/32
+        run: |
+          eval $(opam env --switch=spex)
+          dune build
+          SHARD=${{ matrix.shard }}/32 python3 mutation/mutate.py 2>&1 | tee mutation_${{ matrix.shard }}.log
+          exit ${PIPESTATUS[0]}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-${{ matrix.shard }}
+          path: hardcaml/spex/mutation_${{ matrix.shard }}.log
+
+  vacuity:
+    needs: deps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    defaults:
+      run:
+        working-directory: hardcaml/spex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.opam
+          key: ${{ env.OPAM_KEY }}
+          fail-on-cache-miss: true
+      - run: sudo apt-get update -q && sudo apt-get install -y -q opam yosys yices2
+      - name: vacuity shard ${{ matrix.shard }}/16
+        run: |
+          eval $(opam env --switch=spex)
+          dune build
+          dune exec bin/gen.exe -- out
+          SHARD=${{ matrix.shard }}/16 python3 formal/vacuity.py 2>&1 | tee vacuity_${{ matrix.shard }}.log
+          exit ${PIPESTATUS[0]}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vacuity-${{ matrix.shard }}
+          path: hardcaml/spex/vacuity_${{ matrix.shard }}.log
+
+  summary:
+    needs: [mutation, vacuity]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: logs
+          merge-multiple: true
+      - name: add up the shards
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import glob, re
+          for kind, pat in (("mutation", r"(\d+)/(\d+) mutants killed"), ("vacuity", r"(\d+)/(\d+) mutants break their property")):
+              files = sorted(glob.glob(f"logs/{kind}_*.log"))
+              a = b = 0
+              for f in files:
+                  m = re.search(pat, open(f).read())
+                  if m: a += int(m.group(1)); b += int(m.group(2))
+              print(f"### {kind}: {a}/{b} ({len(files)} shard logs)\n")
+              rows = [l for f in files for l in open(f) if re.match(r"(SURVIVED|SKIPPED|ERROR)", l)]
+              if kind == "vacuity":
+                  rows = [l for f in files for l in open(f) if l.startswith("|") and not re.search("asserted|counterexample|Assert failed|---|Mutant", l)] + \
+                         [l for f in files for l in open(f) if l.startswith("ERROR")]
+              print("```\n" + ("".join(rows) or "none\n") + "```\n")
+          EOF
+          cat "$GITHUB_STEP_SUMMARY"
+      - name: fail if a shard failed
+        if: needs.mutation.result != 'success' || needs.vacuity.result != 'success'
+        run: |
+          echo "mutation: ${{ needs.mutation.result }}, vacuity: ${{ needs.vacuity.result }}"
+          exit 1

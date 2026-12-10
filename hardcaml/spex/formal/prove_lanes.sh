@@ -13,6 +13,8 @@
 set -e
 cd "$(dirname "$0")"
 V=${1:-../out/spex_lane.v}
+# the default file must be generated from the current sources (scripts/fresh.py)
+[ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_lane.v || exit 2
 for g in ${PROPS:-L1 L3 L2 L5 L6 L7}; do
   case $g in L2) TOP=lane_loop_props; K=6 ;; L3) TOP=lane_tx_props; K=12 ;; L5) TOP=lane_len_props; K=${K5:-12} ;; L6) TOP=lane_len_props; K=${K6:-12} ;; L7) TOP=lane_manch_props; K=${K7:-4} ;; *) TOP=lane_tx_props ;; esac
   printf "%-11s " "$g"

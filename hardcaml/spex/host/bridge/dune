@@ -1,0 +1,5 @@
+(executable
+ (name bridge)
+ (libraries base stdio hardcaml spex spex_test)
+ (preprocess
+  (pps ppx_jane)))

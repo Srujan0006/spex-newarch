@@ -1,0 +1,19 @@
+name: config_check
+# Drift check (2026-12-09): the harden config is what hardcaml/spex/harden/gen_config.py writes, and the root
+# Tiny Tapeout project (src/, test/, docs/info.md) is what hardcaml/spex/harden/sync_root.py writes. Fails on a
+# hand edit of a generated file. Python only; seconds of Actions time.
+on:
+  push:
+    paths: ["src/**", "test/**", "docs/info.md", "hardcaml/spex/harden/**", "hardcaml/spex/out/spex_chip.v",
+            "hardcaml/spex/out/vectors_chip.txt", "hardcaml/spex/out/tb_chip.v", ".github/workflows/config_check.yaml"]
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python3 hardcaml/spex/harden/gen_config.py --check
+      # file times mean nothing in a fresh checkout; the content checks still run
+      - run: SPEX_ALLOW_STALE=1 python3 hardcaml/spex/harden/sync_root.py --check

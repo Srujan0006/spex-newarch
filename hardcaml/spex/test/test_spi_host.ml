@@ -403,3 +403,160 @@ let%expect_test "frame-end mark through SPI (R3): only TX address bit 15 marks a
     two frames, each ending at 0x8000: 2 pulses
     |}]
 ;;
+
+(* Batch 2 and 3 CSRs over SPI (ENGINE.md; host_spi.ml's map): 0x0E CNT_A (reset 7), 0x0F
+   CNT_B (reset 8), 0x1F CRC_CFG (3 bits), 0x2C RX_GROUP (5 bits), 0x2D CONFIG2 (bit 0
+   keep_chg) read back what was written, masked to their widths; and keep_chg written over
+   SPI reaches the engine: pins 1 and 3 fall together, edge 0 takes pin 3's change back to
+   the same location, and edge 1 ("falls 1") fires in the next cycle only on the kept fall. Planted bugs:
+   mutation/mutate.py "M1: CONFIG2 ..." *)
+let%expect_test "batch 2 and 3 CSRs over SPI; keep_chg reaches the engine" =
+  let t = S.create () in
+  let csr addr n = S.read t ~space:S.Space.csr ~addr n in
+  printf "after reset: 0x0E-0x0F %s, 0x1F %s, 0x2C-0x2D %s\n" (hex (csr 0x0E 2)) (hex (csr 0x1F 1))
+    (hex (csr 0x2C 2));
+  S.write t ~space:S.Space.csr ~addr:0x0E [ 0x21; 0x42 ];
+  S.write t ~space:S.Space.csr ~addr:0x1F [ 0xFF ];
+  S.write t ~space:S.Space.csr ~addr:0x2C [ 0xFF ];
+  S.write t ~space:S.Space.csr ~addr:0x2D [ 0xFF ];
+  printf "after 21 42 / ff / ff / ff: 0x0E-0x0F %s, 0x1F %s, 0x2C-0x2D %s\n" (hex (csr 0x0E 2))
+    (hex (csr 0x1F 1)) (hex (csr 0x2C 2));
+  List.iter [ 0; 1 ] ~f:(fun keep ->
+    let t = S.create () in
+    let open Spec in
+    S.load
+      t
+      { name = "fall_then_flag"
+      ; locs =
+          [ loc
+              "l"
+              [ edge ~goto:"l" (always |> changes 3) nop
+              ; edge ~goto:"hit" (always |> falls 1) nop
+              ]
+          ; loc "hit" ~accepting:true []
+          ]
+      };
+    S.write t ~space:S.Space.csr ~addr:0x2D [ keep ];
+    let low = ref false in
+    t.device <- (fun ~out:_ ~oe:_ -> if !low then 0xF5 else 0xFF);
+    S.start t ();
+    S.ticks t 40;
+    low := true;
+    S.ticks t 40;
+    printf "keep_chg %d over SPI: CUR_LOC %s\n" keep (hex (S.read t ~space:S.Space.csr ~addr:7 1)))
+  [@nontail];
+  [%expect {|
+    after reset: 0x0E-0x0F 07 08, 0x1F 00, 0x2C-0x2D 00 00
+    after 21 42 / ff / ff / ff: 0x0E-0x0F 21 42, 0x1F 07, 0x2C-0x2D 1f 01
+    keep_chg 0 over SPI: CUR_LOC 00
+    keep_chg 1 over SPI: CUR_LOC 01
+    |}]
+;;
+
+(* Musts plan 1.4 (2026-12-09): lane RX push timing through the chip's pins, for the
+   netlist replay (test/vectors records it; the replay compares every pin every cycle).
+   ENGINE.md, lane byte push stage: a lane byte completed in cycle t is pushed in t+1 and
+   readable from t+2, and a lane END, reset or GO in t+1 does not drop it. The RX
+   watermark is 1, so IRQ (uo[1]) shows the cycle the byte becomes readable; dbg_sel 2
+   puts "edge taken" on uo[7], so the replay also checks the cycle of the spec's lane
+   command. The spec's timed edge K is searched (in the chip simulation, with the lane's
+   push-stage register) so the command lands exactly in t+1. Only features harden 13 had
+   are used, so the same vectors replay on the harden 13 / 14 netlists (lane_push only). *)
+let lane_push_spec ~k ~cmd =
+  let open Spec in
+  { name = "lane_push"
+  ; locs =
+      [ loc "go" [ edge ~goto:"wait" always (nop |> reset 0 |> lane (Layout.Lane_cmd.go 0)) ]
+      ; loc "wait" [ edge ~goto:"idle" (always |> window k k) (nop |> lane cmd) ]
+      ; loc "idle" ~accepting:true []
+      ]
+  }
+;;
+
+let lane_push_run ~internal ~k ~cmd =
+  let t = S.create ~internal () in
+  S.set_lane
+    t
+    0
+    { (Test_can.can_cfg ~dir:1 ~frame_bits:64) with
+      clk_pin_en = 1
+    ; clk_pin = 1
+    ; data_pin = 0
+    ; stuff = 0
+    ; crc_width = 0
+    ; readback = 0
+    ; div_int = 8
+    };
+  S.load ~rx_lanes:[ 0 ] t (lane_push_spec ~k ~cmd);
+  S.write t ~space:S.Space.csr ~addr:0x1C [ 0x01 ];
+  (* a clock on pin 1, an edge every 4 cycles; data (pin 0) alternates by bit: byte 55 *)
+  let n = ref 0 in
+  t.device
+  <- (fun ~out:_ ~oe:_ ->
+       Int.incr n;
+       let clk = if !n / 4 % 2 = 0 then 0 else 2 in
+       let d = if (!n + 2) / 8 % 2 = 0 then 1 else 0 in
+       0xFC lor clk lor d);
+  S.write t ~space:S.Space.csr ~addr:S.csr_config [ 0x20 ];
+  (* CONFIG: dbg_sel 2, role drive; then START_LOC, RECOVER_LOC and start *)
+  S.write t ~space:S.Space.csr ~addr:S.csr_start_loc [ 0; 0 ];
+  S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 1 ];
+  let push_c = ref None and taken_c = ref None and irq_c = ref None in
+  let push_r =
+    if internal
+    then (
+      match Hardcaml.Cyclesim.lookup_reg_by_name t.sim "g_push_r" with
+      | Some r -> Some r
+      | None -> failwith "no register g_push_r")
+    else None
+  in
+  for _ = 1 to 400 do
+    S.tick t;
+    (match push_r with
+     | Some r when Option.is_none !push_c && Hardcaml.Bits.to_int (Hardcaml.Cyclesim.Reg.to_bits r) = 1 -> push_c := Some t.cycle
+     | _ -> ());
+    if S.get t.o.dbg land 8 <> 0 then taken_c := Some t.cycle;
+    if Option.is_none !irq_c && S.get t.o.irq = 1 then irq_c := Some t.cycle
+  done;
+  let bytes = S.read t ~space:S.Space.rx ~addr:0 2 in
+  t, !push_c, !taken_c, !irq_c, bytes
+;;
+
+(* the K for which the spec's lane command is taken in the cycle after the push stage
+   is loaded (t+1); push_c is the cycle the stage register holds the byte (t+1) *)
+let lane_push_k cmd =
+  List.find_map_exn (List.range 20 200) ~f:(fun k ->
+    let _, push_c, taken_c, _, _ = lane_push_run ~internal:true ~k ~cmd in
+    match push_c, taken_c with
+    | Some p, Some a when a = p -> Some k
+    | _ -> None)
+;;
+
+let lane_push_cmds =
+  [ "none", Layout.Lane_cmd.none; "END", Layout.Lane_cmd.end_ 0; "reset", Layout.Lane_cmd.reset
+  ; "GO", Layout.Lane_cmd.go 0 ]
+;;
+
+(* the searches first (test/vectors records only the runs below) *)
+let lane_push_ks () = List.map lane_push_cmds ~f:(fun (_, cmd) -> lane_push_k cmd)
+
+let lane_push_over_spi ?(ks = lane_push_ks ()) () =
+  List.iter2_exn lane_push_cmds ks
+    ~f:(fun (name, cmd) k ->
+      let _, push_c, taken_c, irq_c, bytes = lane_push_run ~internal:false ~k ~cmd in
+      ignore (push_c : int option);
+      printf "%-5s in t+1 (K %d): command taken %s, IRQ (readable) %s; RX %s\n" name k
+        (Option.value_map taken_c ~default:"never" ~f:(Printf.sprintf "cycle %d"))
+        (Option.value_map irq_c ~default:"never" ~f:(Printf.sprintf "cycle %d"))
+        (hex bytes))
+;;
+
+let%expect_test "lane RX push timing through the pins (vectors for the netlist replay)" =
+  lane_push_over_spi ();
+  [%expect {|
+    none  in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 55
+    END   in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 00
+    reset in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 00
+    GO    in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 55
+    |}]
+;;

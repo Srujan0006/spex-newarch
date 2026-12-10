@@ -274,6 +274,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      delivered. [byte] holds the byte in that cycle (it was written with [byte_rx]), so
      both stages read it *)
   let push_r = reg spec push in
+  ignore (push_r -- "g_push_r" : Signal.t);
   let lost =
     i.reset &: ~:(i.end_) &: is_rx &: (in_run |: in_done) &: (bitpos_after <>:. 0) &: ~:push
   in

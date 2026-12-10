@@ -66,6 +66,7 @@ module Host_in = struct
     ; cnt_b : 'a [@bits 8] (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
     ; crc_cfg : 'a [@bits 3] (** R7: CSR 0x1F {src 2, mode 1:0} *)
     ; rx_group : 'a [@bits 5] (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
+    ; keep_chg : 'a (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
         (** bridge: lane RX bytes go into the TX FIFO instead of the RX FIFO; host TX
             pushes are refused (host_err cause 6) *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
@@ -409,7 +410,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       (* R7: flag 14 reads the byte CRC unit's check while it is on *)
       if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f)
   in
-  let changed_all = changed.value |: chg_now in
+  (* M1 (ENGINE.md, Kept changes): with keep_chg, an unwatched change that no taken edge
+     used stays visible in the later EVAL cycles of the same visit, until an edge uses it *)
+  let kept = wire 8 in
+  let changed_all = changed.value |: chg_now |: (kept &: repeat in_eval 8) in
   let is_stress = role.value ==:. Role.stress in
   (* prescaler: a free-running 9-bit counter, 0 at start; with /N the clocks count in
      cycles where its low log2 N bits are all 1 *)
@@ -539,6 +543,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ignore (e.valid -- Printf.sprintf "f_valid%d" k : Signal.t));
   let we = Edge.Of_signal.mux winner edges in
   let self_loop = we.target ==: cur_loc.value in
+  let kept_used = mux2 any_fire we.chg_mask (zero 8) in
+  kept
+  <== reg
+        spec
+        (mux2
+           (in_eval &: h.keep_chg)
+           (changed_all &: ~:(hdr.watch) &: ~:kept_used)
+           (zero 8));
+  ignore (kept -- "f_kept" : Signal.t);
   (* ---- violations ---- *)
   let ic = clk_of hdr.inv_clk in
   let timeout_now =

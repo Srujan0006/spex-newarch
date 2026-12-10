@@ -195,7 +195,7 @@ module spex_lane (
     wire [2:0] _374;
     wire _375;
     wire g_rx_push;
-    reg _526;
+    reg g_push_r;
     wire _537;
     wire _544;
     wire _543;
@@ -949,11 +949,11 @@ module spex_lane (
     assign g_rx_push = _336 & _375;
     always @(posedge _91) begin
         if (_89)
-            _526 <= _437;
+            g_push_r <= _437;
         else
-            _526 <= g_rx_push;
+            g_push_r <= g_rx_push;
     end
-    assign _537 = _526 | _536;
+    assign _537 = g_push_r | _536;
     assign _544 = ~ _29;
     assign _543 = _350 & _542;
     assign _545 = _543 & _544;

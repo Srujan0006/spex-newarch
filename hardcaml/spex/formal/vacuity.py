@@ -48,6 +48,10 @@ TARGETS = {
     "R8: TX width read with an RX op too": "P22 (an action changes only drive_mask and send-group pins, group pins take tx_sr)",
     "R8: RX group base ignored (every pin grouped)": "P19 (rx_n counts the bits shifted in since the last push, by RX group width)",
     "R8: rx_n counts one per group shift": "P19 (rx_n counts the bits shifted in since the last push, by RX group width)",
+    "M1: kept never cleared by a use": "P23 (kept changes: empty unless EVAL with keep_chg, no watched pins, never silently dropped)",
+    "M1: kept one cycle only (not until used)": "P23 (kept changes: empty unless EVAL with keep_chg, no watched pins, never dropped)",
+    "M1: watched changes kept": "P23 (kept changes: empty unless EVAL with keep_chg, no watched pins, never silently dropped)",
+    "M1: keep_chg ignored (always on)": "P23 (kept changes: empty unless EVAL with keep_chg, no watched pins, never silently dropped)",
     "R5: violation rewind ignored": "P21 (RX commit: rc <= used, host empty, rc follows used when off or after a rewind)",
     "R5: host empty from the fill level": "P21 (RX commit: rc <= used, host empty, rc follows used when off or after a rewind)",
     "R5: rewind keeps the engine's waiting byte": "P21 (RX commit: rc <= used, host empty, rc follows used when off or after a rewind)",
@@ -87,15 +91,32 @@ LANE_TARGETS = {
     "byte pushed in its own cycle (stage bypassed)": "L5 (RX skip and length field match the reference)",
 }
 
+def in_shard(k):
+    """SHARD=i/n (GitHub Actions matrix): run only the selected mutants whose running
+    index k is i mod n; unset runs all."""
+    s = os.environ.get("SHARD")
+    if not s:
+        return True
+    i, n = map(int, s.split("/"))
+    return k % n == i
+
+
 def main():
+    # out/spex_core.v is read below (the Verilog-level mutant): it must be current
+    if subprocess.run([sys.executable, "scripts/fresh.py", "out/spex_core.v"]).returncode != 0:
+        return 2
+    mtimes = {f: f.stat().st_mtime_ns for f in (SRC, LANE)}
     original = SRC.read_text()
     lane_original = LANE.read_text()
     out = pathlib.Path("formal/mut"); out.mkdir(exist_ok=True)
     rows = []
     try:
         only = os.environ.get("ONLY")
+        k = 0
         for name, old, new in MUTANTS:
             if name not in TARGETS or (only and only not in name): continue
+            k += 1
+            if not in_shard(k - 1): continue
             if original.count(old) != 1:
                 rows.append((name, TARGETS[name], "PATTERN NOT FOUND ONCE")); continue
             SRC.write_text(original.replace(old, new))
@@ -114,6 +135,8 @@ def main():
         lane_original = LANE.read_text()
         for name, old, new in LANE_MUTANTS:
             if name not in LANE_TARGETS or (only and only not in name): continue
+            k += 1
+            if not in_shard(k - 1): continue
             if lane_original.count(old) != 1:
                 rows.append((name, LANE_TARGETS[name], "PATTERN NOT FOUND ONCE")); continue
             LANE.write_text(lane_original.replace(old, new))
@@ -129,11 +152,13 @@ def main():
     finally:
         SRC.write_text(original)
         LANE.write_text(lane_original)
+        for f, t in mtimes.items():
+            os.utime(f, ns=(t, t))
     # Verilog-level mutant for P6: the timestamp skips a count when it is odd
     # (the net name of the increment changes with the RTL, so find it: the non-clear
     # branch of ts_reg's always block)
     v = pathlib.Path("out/spex_core.v").read_text()
-    m = re.search(r"else\n\s+ts_reg <= (_\d+);", v)
+    m = None if (only or not in_shard(k)) else re.search(r"else\n\s+ts_reg <= (_\d+);", v)
     if m:
         n = m.group(1)
         (out / "ts_skip.v").write_text(v[:m.start()] + f"else\n            ts_reg <= {n} + {{31'b0, {n}[0]}};" + v[m.end():])
@@ -141,6 +166,19 @@ def main():
         rows.append(("Verilog: timestamp skips odd values", "P6 (timestamp counts)", p.stdout.strip().replace("\n", "; ")))
     print("| Mutant | Expected to break | prove.sh result |\n|---|---|---|")
     for r in rows: print("| %s | %s | %s |" % r)
+    # 2026-12-09: exit 1 if a mutant did not break its property, unless
+    # formal/vacuity_allow.txt names it (one name per line, # reason)
+    caught = lambda r: any(k in r for k in ("asserted", "counterexample", "Assert failed"))
+    allow_f = pathlib.Path("formal/vacuity_allow.txt")
+    allow = set()
+    if allow_f.exists():
+        allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""}
+    missed = [r[0] for r in rows if not caught(r[2])]
+    print(f"\n{len(rows) - len(missed)}/{len(rows)} mutants break their property")
+    bad = [n for n in missed if n not in allow]
+    for n in bad:
+        print(f"ERROR: not broken and not in formal/vacuity_allow.txt: {n}")
+    return 1 if bad else 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

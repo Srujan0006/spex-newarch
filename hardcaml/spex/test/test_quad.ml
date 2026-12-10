@@ -136,6 +136,84 @@ let%expect_test "quadrature decoder (Check): forward and back with an index, the
     |}]
 ;;
 
+(* Phase 5 (2026-12-09): the decoder v2 counts on chip (R6, cnt_updown); the host reads
+   the position at CSR 0x29 as cnt - 128. The oracle is [quad_decode]'s Gray-code rule
+   (above), with the position reset at an index (Z rising while A and B are high). Then the
+   speed: steps 8 cycles apart with tmin 6, v1 (host counts from pushed states) against v2.
+   Planted bugs: mutation/mutate.py "phase5: quad v2 ..." *)
+let quad_oracle levels =
+  let pos = ref 0 and prev = ref (-1) and pz = ref 0 in
+  List.iter levels ~f:(fun lv ->
+    let s = lv land 3 and z = (lv lsr qz) land 1 in
+    if !prev >= 0 && s <> !prev
+    then (match (idx s - idx !prev + 4) % 4 with 1 -> Int.incr pos | 3 -> Int.decr pos | _ -> ());
+    if z = 1 && !pz = 0 && s = 3 then pos := 0;
+    prev := s;
+    pz := z);
+  !pos
+;;
+
+let quad_v2_run ?(tmin = 40) wv =
+  let t = H.create () in
+  let spec = Protocols.quad_monitor_v2 ~qa ~qb ~qz ~tmin in
+  ignore (Spec.compile ~warn:(printf "warning: %s\n") ~host:Protocols.quad_v2_host spec : _ array);
+  H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.cnt_updown 1;
+  H.set t.i.host.cnt_b 128;
+  let w = ref wv in
+  t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 0);
+  H.start t ~role:Layout.Role.check ();
+  H.cycles t (List.length wv + 50);
+  let pos = H.get t.o.status.cnt - 128 in
+  let log = List.map (H.drain_vlog t) ~f:(fun v -> Printf.sprintf "%s in %s" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name) in
+  pos, log, List.length spec.locs
+;;
+
+let%expect_test "quadrature decoder v2 (Check, counter on chip): same lines as v1, then 8-cycle steps" =
+  let fwd n = List.init n ~f:(fun _ -> 1) and back n = List.init n ~f:(fun _ -> -1) in
+  List.iter
+    [ segs ([ 0, 0, 100 ] @ steps 0 (fwd 2) @ [ 3, 1, 30; 3, 0, 30 ] @ steps 3 (fwd 4) @ steps 3 (back 9) @ [ 0, 0, 100 ])
+    ; segs ([ 0, 0, 100 ] @ steps 0 (fwd 3) @ [ 1, 0, 60 ] @ steps 1 (fwd 4) @ [ 0, 0, 100 ])
+    ; segs ([ 0, 0, 100 ] @ steps 0 (fwd 3) @ steps ~gap:20 2 (fwd 2) @ steps 1 (fwd 2) @ [ 0, 0, 100 ])
+    ; segs ([ 0, 0, 100 ] @ steps 0 (fwd 1) @ [ 1, 1, 30; 1, 0, 30 ] @ steps 1 (fwd 3) @ [ 0, 0, 100 ])
+    ]
+    ~f:(fun wv ->
+      let pos, log, _ = quad_v2_run wv in
+      if List.is_empty log
+      then printf "chip position %d, oracle %d; no violation\n" pos (quad_oracle wv)
+      else
+        (* recover goes to idle, which reloads the origin at the next all-low state *)
+        printf "%s; position re-homed after recovery: %d\n" (String.concat ~sep:", " log) pos);
+  (* speed: 20 forward and 7 back, 8 cycles apart, tmin 6 *)
+  let fast = segs ([ 0, 0, 100 ] @ steps ~gap:8 0 (fwd 20) @ steps ~gap:8 0 (back 7) @ [ 0, 0, 100 ]) in
+  let pos, log, nlocs = quad_v2_run ~tmin:6 fast in
+  printf "8-cycle steps: v2 position %d (oracle %d), %s; %d locations\n" pos (quad_oracle fast)
+    (if List.is_empty log then "no violation" else String.concat ~sep:", " log) nlocs;
+  let t = H.create () in
+  let spec = Protocols.quad_monitor ~qa ~qb ~qz ~tmin:6 in
+  H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  let w = ref fast in
+  t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 0);
+  H.start t ~role:Layout.Role.check ();
+  H.cycles t (List.length fast + 50);
+  let p = ref 0 and prev = ref 0 in
+  List.iter (H.drain_rx t) ~f:(fun x ->
+    if x <> 7 then (
+      (match (idx x - idx !prev + 4) % 4 with 1 -> Int.incr p | 3 -> Int.decr p | _ -> ());
+      prev := x));
+  printf "8-cycle steps: v1 position %d (host count), %d violations; %d locations\n" !p (List.length (H.drain_vlog t)) (List.length spec.locs);
+  [%expect {|
+    chip position -6, oracle -6; no violation
+    UNEXPECTED in s01; position re-homed after recovery: 0
+    UNEXPECTED in s00; position re-homed after recovery: 0
+    UNEXPECTED in s10; position re-homed after recovery: 0
+    8-cycle steps: v2 position 12 (oracle 12), no violation; 5 locations
+    8-cycle steps: v1 position 1 (host count), 7 violations; 16 locations
+    |}]
+;;
+
 (* ---- STEP / DIR ---- *)
 
 let tsu, th, tl = 8, 40, 40

@@ -26,7 +26,10 @@ module tb_chip;
   task tick; begin #4 clk = 1; #5 clk = 0; #1; end endtask
   initial begin
     errors = 0; cyc = 0;
-    fd = $fopen("/home/lenovo/JaneStreet/SPEX/hardcaml/spex/out/vectors_chip.txt", "r");
+`ifndef VEC
+  `define VEC "/home/lenovo/JaneStreet/SPEX/hardcaml/spex/out/vectors_chip.txt"
+`endif
+    fd = $fopen(`VEC, "r");
     while (!$feof(fd)) begin
       r = $fscanf(fd, "%h %h %h %h %h %h %h %h %h %h %h %h", flag, cs_n, sck, mosi, uio_in,
                   e_miso, e_irq, e_viol, e_entry, e_dbg, e_out, e_oe);
@@ -45,6 +48,8 @@ module tb_chip;
             reg c0, s0, m0; reg [7:0] u0;
             c0 = cs_n; s0 = sck; m0 = mosi; u0 = uio_in;
             cs_n = 1; sck = 0; mosi = 0; uio_in = 0; rst_n = 0; tick; rst_n = 1;
+            // M2: the reset synchronizer releases the chip two cycles after rst_n rises
+            tick; tick;
             cs_n = c0; sck = s0; mosi = m0; uio_in = u0;
           end
         end

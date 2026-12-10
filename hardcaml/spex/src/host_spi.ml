@@ -49,7 +49,8 @@
     lane 1, RX engine, violation log, coverage (saturating at 255). CTRL bit 5 clears them;
     CTRL bit 3 also clears tx_collision. CSRs 0x25-0x26 / 0x27-0x28 (read) pkt_cnt of lane
     0 / 1, little-endian 12 bits. 0x29 (read) the bit counter (R6); 0x2A-0x2B (read) the byte
-    CRC unit's register, little-endian (R7); 0x2C (read/write) RX_GROUP {width 4:3 (1, 2, 4, 8
+    CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {keep_chg 0} (M1: keep unused
+    unwatched pin changes in EVAL); 0x2C (read/write) RX_GROUP {width 4:3 (1, 2, 4, 8
     pins), base 2:0} (R8: an RX shift of pin base takes the group).
 
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
@@ -208,6 +209,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let cnt_b = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in
   let crc_cfg = rv 3 in
   let rx_group = rv 5 in
+  let config2 = rv 1 in
   let lane_regs = List.init 2 ~f:(fun _ -> List.init lane_bytes ~f:(fun _ -> rv 8)) in
   (* host-side strobes and data, one cycle after the byte that causes them *)
   let start_p = rv 1 in
@@ -306,6 +308,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ; select st.crc 7 0
             ; select st.crc 15 8
             ; uresize rx_group.value 8
+            ; uresize config2.value 8
             ; zero 8
             ]))
       csr_rd
@@ -367,6 +370,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 12))
         [ rx_group <-- select byte 4 0 ]
+    ; when_
+        (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
+        [ config2 <-- select byte 0 0 ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -491,6 +497,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cnt_b = cnt_b.value
     ; crc_cfg = crc_cfg.value
     ; rx_group = rx_group.value
+    ; keep_chg = config2.value
     ; spec_locs_we = spec_we_p.value
     ; spec_locs = spec_locs_r.value
     ; pkt0 = pkt_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))

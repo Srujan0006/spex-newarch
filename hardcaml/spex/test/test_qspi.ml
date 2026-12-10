@@ -99,13 +99,15 @@ let push_marked (t : H.t) l =
   H.set t.i.host.tx_mark 0
 ;;
 
-let%expect_test "QSPI controller (Drive): 0x6B (1-1-4) and 0xEB (1-4-4) reads from a flash model" =
-  List.iter
-    [ `O114, 0x000123, 6; `IO144, 0x000456, 5 ]
-    ~f:(fun (mode, a, n) ->
+let drive_run ?(v2 = false) ?(hp = hp) (mode, a, n) =
       let t = H.create () in
-      H.load t (Protocols.qspi_read ~mode ~cs ~sck ~io0 ~hp);
+      let spec = (if v2 then Protocols.qspi_read_v2 else Protocols.qspi_read) ~mode ~cs ~sck ~io0 ~hp in
+      if v2 then ignore (Spec.compile ~warn:(printf "warning: %s\n") ~host:(Protocols.qspi_v2_host ~io0) spec : _ array);
+      H.load t spec;
       H.set t.i.host.rx_wm 31;
+      if v2 then (H.set t.i.host.rx_group ((2 lsl 3) lor io0); H.set t.i.host.cnt_a 2);
+      (* v2 sends the quad-phase bytes low nibble first: the host swaps them *)
+      let sw x = if v2 then ((x land 15) lsl 4) lor (x lsr 4) else x in
       let f = flash () in
       let clash = ref 0 in
       let lo_min = ref Int.max_value and hi_min = ref Int.max_value and run = ref 0 and last = ref (-1) in
@@ -124,12 +126,17 @@ let%expect_test "QSPI controller (Drive): 0x6B (1-1-4) and 0xEB (1-4-4) reads fr
       let ab = [ a lsr 16; (a lsr 8) land 0xFF; a land 0xFF ] in
       (match mode with
        | `O114 -> push_marked t ([ false, 0x6B ] @ List.map ab ~f:(fun x -> false, x) @ [ true, 0xFF ])
-       | `IO144 -> push_marked t ([ true, 0xEB ] @ List.map ab ~f:(fun x -> false, x) @ [ true, 0xA0; false, 0; true, 0 ]));
+       | `IO144 -> push_marked t ([ true, 0xEB ] @ List.map ab ~f:(fun x -> false, sw x) @ [ true, sw 0xA0; false, 0; true, 0 ]));
       push_marked t (List.init n ~f:(fun _ -> false, 0));
       H.cycles t 12_000;
       ignore (H.cycle t);
       printf "%s\n" (String.concat ~sep:"; " (List.rev f.seen));
-      printf "  read %s\n  flash %s\n  SCK low >= %d, high >= %d cycles; cycles with two drivers on IO: %d\n" (hex (H.drain_rx t)) (hex (List.init n ~f:(fun i -> mem (a + i)))) !lo_min !hi_min !clash);
+      printf "  read %s\n  flash %s\n  SCK low >= %d, high >= %d cycles; cycles with two drivers on IO: %d\n" (hex (H.drain_rx t)) (hex (List.init n ~f:(fun i -> mem (a + i)))) !lo_min !hi_min !clash;
+      List.iter (H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name)
+;;
+
+let%expect_test "QSPI controller (Drive): 0x6B (1-1-4) and 0xEB (1-4-4) reads from a flash model" =
+  List.iter [ `O114, 0x000123, 6; `IO144, 0x000456, 5 ] ~f:(fun x -> drive_run x);
   [%expect {|
     cmd 6b addr 000123 mode 00, 13 data nibbles out
       read 1a 3f 64 89 ae d3
@@ -215,15 +222,60 @@ let%expect_test "QSPI 1-1-4 monitor (Check): a read, CS cut short, SCK too fast 
     |}]
 ;;
 
+(* Phase 5 (2026-12-10): v2 with 4-pin groups (R8), same flash model as the oracle; then
+   SCK half period 12, where v1's four capture locations no longer fit in the high phase.
+   Planted bugs: mutation/mutate.py "phase5: qspi v2 ..." *)
+let%expect_test "QSPI controller v2 (R8 groups): the same reads, then SCK half period 12" =
+  printf "-- v2, hp 32\n";
+  List.iter [ `O114, 0x000123, 6; `IO144, 0x000456, 5 ] ~f:(fun x -> drive_run ~v2:true x);
+  printf "-- v2, hp 12\n";
+  List.iter [ `O114, 0x000123, 6; `IO144, 0x000456, 5 ] ~f:(fun x -> drive_run ~v2:true ~hp:12 x);
+  printf "-- v1, hp 12\n";
+  List.iter [ `O114, 0x000123, 6; `IO144, 0x000456, 5 ] ~f:(fun x -> drive_run ~hp:12 x);
+  [%expect {|
+    -- v2, hp 32
+    cmd 6b addr 000123 mode 00, 13 data nibbles out
+      read 1a 3f 64 89 ae d3
+      flash 1a 3f 64 89 ae d3
+      SCK low >= 32, high >= 32 cycles; cycles with two drivers on IO: 0
+    cmd eb addr 000456 mode a0, 11 data nibbles out
+      read 79 9e c3 e8 0d
+      flash 79 9e c3 e8 0d
+      SCK low >= 32, high >= 32 cycles; cycles with two drivers on IO: 0
+    -- v2, hp 12
+    cmd 6b addr 000123 mode 00, 13 data nibbles out
+      read 1a 3f 64 89 ae d3
+      flash 1a 3f 64 89 ae d3
+      SCK low >= 12, high >= 12 cycles; cycles with two drivers on IO: 0
+    cmd eb addr 000456 mode a0, 11 data nibbles out
+      read 79 9e c3 e8 0d
+      flash 79 9e c3 e8 0d
+      SCK low >= 12, high >= 12 cycles; cycles with two drivers on IO: 0
+    -- v1, hp 12
+
+      read
+      flash 1a 3f 64 89 ae d3
+      SCK low >= 18, high >= 12 cycles; cycles with two drivers on IO: 0
+      TIMEOUT in q_hi
+
+      read
+      flash 79 9e c3 e8 0d
+      SCK low >= 12, high >= 12 cycles; cycles with two drivers on IO: 0
+      TIMEOUT in q_hi
+    |}]
+;;
+
 let%expect_test "QSPI spec sizes and compiler warnings" =
   List.iter
-    [ Protocols.qspi_read ~mode:`O114 ~cs ~sck ~io0 ~hp; Protocols.qspi_read ~mode:`IO144 ~cs ~sck ~io0 ~hp; Protocols.qspi_monitor_114 ~cs ~sck ~io0 ]
+    [ Protocols.qspi_read ~mode:`O114 ~cs ~sck ~io0 ~hp; Protocols.qspi_read ~mode:`IO144 ~cs ~sck ~io0 ~hp; Protocols.qspi_read_v2 ~mode:`O114 ~cs ~sck ~io0 ~hp; Protocols.qspi_read_v2 ~mode:`IO144 ~cs ~sck ~io0 ~hp; Protocols.qspi_monitor_114 ~cs ~sck ~io0 ]
     ~f:(fun (s : Spec.t) ->
       ignore (Spec.compile ~warn:ignore s : _ array);
       printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     qspi_read_114: 14 locations, warnings []
     qspi_read_144: 26 locations, warnings []
+    qspi_read_114_v2: 11 locations, warnings []
+    qspi_read_144_v2: 20 locations, warnings []
     qspi_monitor_114: 14 locations, warnings []
     |}]
 ;;

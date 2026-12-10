@@ -10,8 +10,9 @@ SPEX runs a protocol **spec**, not a program. A spec is a timed automaton: up to
 guarded edges. A guard tests pin levels and pin changes, a window `lo <= c <= hi` on one of three 16-bit clocks,
 and a data flag (TX bit, RX bit, the parity of the RX shift register, a counter, FIFO state, a bit-lane flag, a
 byte CRC check). The edge's action sets or releases pins, sends a bit or a 2-, 4- or 8-pin group, shifts bits or
-pin groups in or out of the FIFOs, counts up or down, resets clocks and gives commands to the bit lanes. The same
-spec runs in four roles:
+pin groups in or out of the FIFOs, counts up or down, resets clocks and gives commands to the bit lanes. With
+CONFIG2 (CSR 0x2D) bit 0 set, a pin change that no edge used stays visible until an edge uses it or the spec leaves
+the location, so an edge can wait on a change and a flag that turns true later (a bit lane's `done`). The same spec runs in four roles:
 
 - **Drive**: play one side of the protocol (controller or target).
 - **Check**: watch a bus without driving it and log every violation (unexpected pin change, timeout,
@@ -62,7 +63,8 @@ The sign-off has no setup, hold, slew or capacitance violations at any corner, a
 
 ## How to test
 
-1. Give the chip a clock (40 MHz for the shipped specs) and release `rst_n`.
+1. Give the chip a clock (40 MHz for the shipped specs) and release `rst_n`. Reset goes through a two-flop
+   synchronizer: it takes effect as soon as `rst_n` falls, and the chip leaves reset two clock cycles after `rst_n` rises.
 2. Over the host SPI (ui[0..2], uo[0]): write the spec image (a 16-byte header with a CRC, then 64 bytes per spec location, up to 64; the rest of the store is the packet area), wait for
    `image_valid`, set the role and the start location, and `start`. Push TX bytes into space 4; write a frame's last byte at
    address 0x8000 (address bit 15) to mark the end of the frame.

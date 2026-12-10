@@ -1,0 +1,109 @@
+(* Compiler checks for R5-R8 and M1 (musts plan 4.1 / 4.2, 2026-12-09; Spec.check_rules,
+   Spec.Host). One spec per rule that breaks it, and the message the compiler gives; a
+   clean spec gives nothing. The rules come from the encodings in ENGINE.md (R5-R8, Kept
+   changes), not from the compiler. Planted bugs: mutation/mutate.py "rules:" (each must
+   change this file's output). *)
+open! Base
+open! Stdio
+open Spex
+open Layout
+open Spec
+
+let one name edges = { name; locs = [ loc "a" edges; loc "b" [] ] }
+let show ?host spec =
+  let errs, ws = check_rules ?host spec in
+  List.iter errs ~f:(printf "error: %s\n");
+  List.iter ws ~f:(printf "warning: %s\n");
+  if List.is_empty errs && List.is_empty ws then printf "%s: clean\n" spec.name
+;;
+
+let h = Host.default
+
+let%expect_test "R8: TX groups" =
+  show (one "tx_group_ok" [ edge ~goto:"b" always (nop |> send_bit 4 |> tx_width 4) ]);
+  show (one "tx_group_past_7" [ edge ~goto:"b" always (nop |> send_bit 6 |> tx_width 4) ]);
+  (match nop |> tx_width 4 |> rx Rx_op.shift_lsb with
+   | _ -> printf "rx after tx_width: accepted\n"
+   | exception e -> printf "rx after tx_width: %s\n" (Exn.to_string e));
+  [%expect {|
+    tx_group_ok: clean
+    error: tx_group_past_7: location a edge 0: TX group of 4 pins from pin 6 runs past pin 7
+    rx after tx_width: "rx after tx_width or crc_init: they need an edge with no RX op"
+    |}]
+;;
+
+let shift_on p = one "shift" [ edge ~goto:"b" always (nop |> rx ~pin:p Rx_op.shift_msb) ]
+
+let%expect_test "R8: RX groups (host CSR 0x2C)" =
+  show ~host:{ h with rx_group = Some (4, 0) } (shift_on 0);
+  show ~host:{ h with rx_group = Some (3, 0) } (shift_on 0);
+  show ~host:{ h with rx_group = Some (4, 6) } (shift_on 6);
+  show ~host:{ h with rx_group = Some (4, 0) } (shift_on 2);
+  [%expect {|
+    shift: clean
+    error: shift: rx_group width 3: 1, 2, 4 or 8
+    error: shift: rx_group of 4 pins from pin 6 runs past pin 7
+    warning: shift: rx_group base pin 0 is never shifted: the group is unused
+    |}]
+;;
+
+let commit = one "commit" [ edge ~goto:"b" always (nop |> rx_push_commit) ]
+
+let%expect_test "R5: commit and rx_commit" =
+  show ~host:{ h with rx_commit = true } commit;
+  show ~host:h commit;
+  show ~host:{ h with rx_commit = true } (shift_on 0);
+  [%expect {|
+    commit: clean
+    error: commit: a commit push with rx_commit off: it is a plain push, and a violation drops nothing
+    warning: shift: rx_commit on but no edge commits: the host never sees an RX byte
+    |}]
+;;
+
+let reads_crc_good = one "crc_good" [ edge ~goto:"b" (always |> flag Flag.crc_good) nop ]
+
+let%expect_test "R7: crc_good and crc_init" =
+  show ~host:{ h with crc_mode = 2 } reads_crc_good;
+  show ~host:h reads_crc_good;
+  show ~host:h (one "crc_init" [ edge ~goto:"b" always (nop |> crc_init) ]);
+  [%expect {|
+    crc_good: clean
+    error: crc_good: flag 14 (crc_good) read with the CRC unit off: it reads lane 1's sync_hit
+    warning: crc_init: crc_init with the CRC unit off
+    |}]
+;;
+
+let%expect_test "R6: counter loads" =
+  let loads op = one "cnt" [ edge ~goto:"b" always (nop |> cnt op) ] in
+  show ~host:h (loads Cnt_op.load_a);
+  show ~host:{ h with cnt_a = 0 } (loads Cnt_op.load_a);
+  show ~host:{ h with cnt_b = 0 } (loads Cnt_op.load_b);
+  [%expect {|
+    cnt: clean
+    warning: cnt: cnt op 2 loads cnt_a = 0: cnt_zero is true at once
+    warning: cnt: cnt op 3 loads cnt_b = 0: cnt_zero is true at once
+    |}]
+;;
+
+let%expect_test "M1: keep_chg and a change waiting with the TX FIFO flag" =
+  let s = one "hdlc_idle" [ edge ~goto:"b" (always |> falls 1 |> not_flag Flag.tx_empty) nop ] in
+  show ~host:h s;
+  show ~host:{ h with keep_chg = true } s;
+  show ~host:{ h with keep_chg = true } (Protocols.hdlc_tx ~clk:1 ~txd:2 ());
+  [%expect {|
+    hdlc_idle: clean
+    warning: hdlc_idle: location a edge 0 waits on a pin change and the TX FIFO flag: with keep_chg a change from before the byte fires it (wait for the byte in a location of its own)
+    hdlc_tx: clean
+    |}]
+;;
+
+let%expect_test "compile raises on an error" =
+  (match Spec.compile ~warn:ignore ~host:h commit with
+   | _ -> printf "compiled\n"
+   | exception e -> printf "%s\n" (Exn.to_string e));
+  [%expect {|
+    ("spec check"
+      (errs
+        ("commit: a commit push with rx_commit off: it is a plain push, and a violation drops nothing")))
+    |}]
+;;

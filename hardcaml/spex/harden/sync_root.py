@@ -17,7 +17,7 @@ Refuses to run if hardcaml/spex/out/spex_chip.v differs from harden/src/spex_chi
 the netlist being hardened. Regenerate first (hardcaml/spex: dune exec bin/gen.exe -- out; vectors.exe $PWD/out).
 --check writes nothing and exits 1 if the root differs from what it would write (stale root).
 """
-import filecmp
+import subprocess, filecmp
 import glob
 import os
 import sys
@@ -74,12 +74,20 @@ def content(src, dst):
 
 def main():
     check = "--check" in sys.argv[1:]
+    # the chip netlist and the vectors must come from the current sources (scripts/fresh.py)
+    if subprocess.run([sys.executable, os.path.join(SPEX, "scripts", "fresh.py"),
+                       "out/spex_chip.v", "out/vectors_chip.txt", "out/tb_chip.v"]).returncode != 0:
+        raise SystemExit("stale out/: regenerate before syncing the root")
     chip = os.path.join(SPEX, "out", "spex_chip.v")
     if not filecmp.cmp(chip, os.path.join(HERE, "src", "spex_chip.v"), shallow=False):
         raise SystemExit("out/spex_chip.v differs from harden/src/spex_chip.v: vectors would not match the netlist")
     stale = []
     for src, dst in plan():
         if not os.path.exists(src):
+            # CI (SPEX_ALLOW_STALE=1, a fresh checkout): a gitignored source such as the vectors is absent
+            if check and os.environ.get("SPEX_ALLOW_STALE") == "1":
+                print(f"not checked (not in this checkout): {os.path.relpath(src, ROOT)}")
+                continue
             raise SystemExit(f"missing {src}")
         new = content(src, dst)
         old = open(dst).read() if os.path.exists(dst) else None

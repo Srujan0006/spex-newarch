@@ -66,6 +66,9 @@ async def test_chip_vectors(dut):
                 dut.rst_n.value = 0
                 await tick(dut)
                 dut.rst_n.value = 1
+                # M2: the reset synchronizer releases the chip two cycles after rst_n rises
+                await tick(dut)
+                await tick(dut)
             drive(dut, cs_n, sck, mosi, uio)
             await tick(dut)
             cycles += 1

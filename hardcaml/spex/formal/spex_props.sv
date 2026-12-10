@@ -15,7 +15,7 @@ module spex_props (
     input [4:0] host_rx_wm, input [4:0] host_tx_wm, input host_tx_wm_en, input host_drop_clear,
     input host_rx_to_tx,
     input host_rx_commit, input host_cnt_updown, input [7:0] host_cnt_a, input [7:0] host_cnt_b,
-    input [2:0] host_crc_cfg, input [4:0] host_rx_group,
+    input [2:0] host_crc_cfg, input [4:0] host_rx_group, input host_keep_chg,
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free
@@ -344,6 +344,27 @@ module spex_props (
     // w - 1 (w = 1, 2, 4, 8 from rx_pin[1:0] when the edge has no RX op; not past pin 7),
     // and each group pin takes tx_sr's bit (pin tx_pin + i: bit i) and is enabled.
     wire [7:0] f_a_mask, f_tx_sr; wire f_a_tx_en, f_drive; wire [2:0] f_w_tx_pin, f_w_rx_pin; wire [1:0] f_w_rx_op;
+    // P23 (M1, 2026-12-09; ENGINE.md, Kept changes): kept is empty unless the last cycle was
+    // EVAL with keep_chg; it never holds a watched pin; a kept bit comes from a change
+    // visible in that cycle (new, latched or kept); and an unwatched change visible in an
+    // EVAL cycle with keep_chg is kept unless the winning edge used it (never dropped).
+    wire [7:0] f_kept;
+`ifdef P23
+    reg p23_ok = 1'b0, k_on = 1'b0; reg [7:0] k_all = 8'd0, k_watch = 8'd0, k_used = 8'd0;
+    wire [7:0] used_now = (fires == 4'd0) ? 8'd0 :
+        (f_winner == 2'd0) ? f_chgmask0 : (f_winner == 2'd1) ? f_chgmask1 :
+        (f_winner == 2'd2) ? f_chgmask2 : f_chgmask3;
+    always @(posedge clock) begin
+        p23_ok <= !init; k_on <= f_in_eval && host_keep_chg;
+        k_all <= f_changed_all; k_watch <= f_watch; k_used <= f_in_eval ? used_now : 8'd0;
+    end
+    always @* if (!init && p23_ok) begin
+        if (!k_on) assert (f_kept == 8'd0);
+        assert ((f_kept & k_watch) == 8'd0 || !k_on);
+        assert ((f_kept & ~k_all) == 8'd0);
+        if (k_on) assert (f_kept == (k_all & ~k_watch & ~k_used));
+    end
+`endif
 `ifdef P22
     wire [1:0] p22_code = (f_w_rx_op == 2'd0) ? f_w_rx_pin[1:0] : 2'd0;
     wire [7:0] p22_w = p22_code == 2'd0 ? 8'h01 : p22_code == 2'd1 ? 8'h03 : p22_code == 2'd2 ? 8'h0F : 8'hFF;

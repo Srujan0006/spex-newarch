@@ -25,12 +25,22 @@ module tt_um_srujan0006_newarch (
 
     // the protocol pins sampled on the falling clock edge (WO-3.3: the Manchester receive phase tracker's
     // half-cycle sample); the core passes them through one rising-edge flop like its pin synchroniser's first
+    // M2 (batch 3, 2026-12-09): reset synchronizer. rst_n asserts the chip's reset at once
+    // (asynchronously) and releases it two rising edges after rst_n rises, so the release
+    // is a register-to-register path. The engine's clear is synchronous: after rst_n goes
+    // high, clear stays high for two more cycles.
+    reg [1:0] rst_sync;
+    always @(posedge clk or negedge rst_n)
+        if (!rst_n) rst_sync <= 2'b00;
+        else rst_sync <= {rst_sync[0], 1'b1};
+    wire rst_n_s = rst_sync[1];
+
     reg [7:0] pins_hn;
-    always @(negedge clk) pins_hn <= rst_n ? uio_in : 8'h00;
+    always @(negedge clk) pins_hn <= rst_n_s ? uio_in : 8'h00;
 
     // CS_n, SCK and MOSI go straight into the chip's 2-flop synchronisers
     spex_chip u_chip (
-        .clock(clk), .clear(~rst_n), .cs_n(ui_in[0]), .sck(ui_in[1]), .mosi(ui_in[2]), .pins_in(uio_in),
+        .clock(clk), .clear(~rst_n_s), .cs_n(ui_in[0]), .sck(ui_in[1]), .mosi(ui_in[2]), .pins_in(uio_in),
         .pins_hn(pins_hn),
         .ram_rec_rdata(ram_rec_rdata), .ram_cov_rdata(ram_cov_rdata),
         .miso(miso), .irq(irq), .viol(viol), .entry(entry), .dbg(dbg), .pins_out(uio_out), .pins_oe(uio_oe),

@@ -18,6 +18,7 @@ x = 3.36 + 11.24 i keeps the macros on the stripe grid; the two 256x64 share an 
 import collections
 import json
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.join(HERE, "..", "..", "..", "experiments", "rtl_spike", "layouts", "a", "config.json")
@@ -107,10 +108,19 @@ def main():
                             # harden 5: harden 4's 4 Metal2 spacing DRCs (all against clknet_0_clk) sat at
                             # (488.5-490.0, 473.7-474.3); keep cells out of a 6 x 8 um box around that spot
                             [486.0, 470.0, 492.0, 478.0]]
+    text = json.dumps(d, indent=2) + "\n"
+    path = os.path.join(HERE, "src", "config.json")
+    # --check (CI, 2026-12-09): write nothing; exit 1 if config.json is not what this script
+    # writes (a hand edit, or a change here not regenerated)
+    if "--check" in sys.argv[1:]:
+        cur = open(path).read() if os.path.exists(path) else ""
+        if cur != text:
+            raise SystemExit("harden/src/config.json differs from gen_config.py's output: regenerate or record the edit here")
+        print("config.json matches gen_config.py")
+        return
     os.makedirs(os.path.join(HERE, "src"), exist_ok=True)
-    with open(os.path.join(HERE, "src", "config.json"), "w") as f:
-        json.dump(d, f, indent=2)
-        f.write("\n")
+    with open(path, "w") as f:
+        f.write(text)
     print({i: (x, y, o) for i, _m, x, y, o in TILES}, "obstructions", d["FP_OBSTRUCTIONS"])
 
 

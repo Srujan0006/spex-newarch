@@ -14,6 +14,7 @@ SRC = pathlib.Path("src/engine.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 LANE = pathlib.Path("src/lane.ml")
 SPEC = pathlib.Path("src/spec.ml")
+PROTO = pathlib.Path("src/protocols.ml")
 
 MUTANTS = [
     ("edge priority: edge 1 beats edge 0",
@@ -211,6 +212,13 @@ MUTANTS += [
      "let crc_v = mux2 h.crc_cfg.:(2) eng_push tx_ld in\n  let crc_b = mux2 h.crc_cfg.:(2) eng_d tx_ld_d in"),
     ("R7: flag 14 ignores the CRC unit", "if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f",
      "if k = 6 then mux2 gnd crc_good.value f else f"),
+    # M1 kept changes (test_keep_chg.ml; P23)
+    ("M1: kept never cleared by a use", "(changed_all &: ~:(hdr.watch) &: ~:kept_used)", "(changed_all &: ~:(hdr.watch) &: ~:(kept_used &: zero 8))"),
+    ("M1: kept one cycle only (not until used)", "(changed_all &: ~:(hdr.watch) &: ~:kept_used)", "((changed.value |: chg_now) &: ~:(hdr.watch) &: ~:kept_used)"),
+    ("M1: kept not cleared by leaving the location", "changed.value |: chg_now |: (kept &: repeat in_eval 8)", "changed.value |: chg_now |: (kept &: repeat (in_eval |: vdd) 8)"),
+    ("M1: watched changes kept", "(changed_all &: ~:(hdr.watch) &: ~:kept_used)", "(changed_all &: ~:(hdr.watch &: zero 8) &: ~:kept_used)"),
+    ("M1: kept ignored by the guards", "changed.value |: chg_now |: (kept &: repeat in_eval 8)", "changed.value |: chg_now |: (kept &: zero 8)"),
+    ("M1: keep_chg ignored (always on)", "           (in_eval &: h.keep_chg)\n", "           (in_eval &: (h.keep_chg |: vdd))\n"),
     # R8 multi-pin shift and drive (test_groups.ml, test_crc_unit.ml's 8-pin capture)
     ("R8: TX width ignored (one pin)", "(log_shift sll (wmask a_tw) we.tx_pin)", "(log_shift sll (wmask (a_tw &: zero 2)) we.tx_pin)"),
     ("R8: TX shift by one whatever the width", "mux2 entry_now (concat_msb [ vdd; select tx_sr.value 7 1 ]) a_tsh",
@@ -298,6 +306,8 @@ LANE_MUTANTS = [
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
+    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 0 0 ]", "[ config2 <-- config2.value ]"),
+    ("M1: CONFIG2 reads 0", "            ; uresize config2.value 8\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
     ("counter load8 loads 7", "Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in",
      "Reg_spec.override spec ~clear_to:(of_int ~width:8 7)) ~width:8 in"),
@@ -328,7 +338,26 @@ SPI_MUTANTS = [
 ]
 
 # compiler: TX FIFO collision check (test_tx_collision.ml)
+# phase 5 reworked specs (test_modbus.ml, ...)
+PROTO_MUTANTS = [
+    ("phase5: modbus v2 CRC not checked", "(always |> at t35 |> pin_hi rxd |> flag Flag.crc_good) (rx_push_commit ~partial:true nop)", "(always |> at t35 |> pin_hi rxd) (rx_push_commit ~partial:true nop)"),
+    ("phase5: modbus v2 good frame not committed", "(always |> at t35 |> pin_hi rxd |> flag Flag.crc_good) (rx_push_commit ~partial:true nop)", "(always |> at t35 |> pin_hi rxd |> flag Flag.crc_good) nop"),
+    ("phase5: quad v2 A steps counted the wrong way", "(count (1 - a <> b))", "(count (1 - a = b))"),
+    ("phase5: quad v2 index does not reload", "edge ~goto:n (always |> rises qz) (nop |> cnt Cnt_op.load_b)", "edge ~goto:n (always |> rises qz) nop"),
+    ("phase5: qspi v2 TX group 2 pins wide", "(nop |> send_bit (io 0) |> tx_width 4 |> tx Tx_op.shift", "(nop |> send_bit (io 0) |> tx_width 2 |> tx Tx_op.shift"),
+    ("phase5: qspi v2 capture on IO1", "then [ loc \"q_lo\" [ wait \"q0\" sck_hi ]; loc \"q0\" [ shift 0 \"q_hi\" () ] ]", "then [ loc \"q_lo\" [ wait \"q0\" sck_hi ]; loc \"q0\" [ shift 1 \"q_hi\" () ] ]"),
+    ("phase5: modbus v2 CRC not restarted per frame", "(always |> falls rxd) (nop |> reset 0 |> crc_init)", "(always |> falls rxd) (nop |> reset 0)"),
+]
+
 SPEC_MUTANTS = [
+    # compiler rules (test_spec_rules.ml)
+    ("rules: TX group bound off by one", "p + width (a.rx_pin land 3) > 8 ->", "p + width (a.rx_pin land 3) > 9 ->"),
+    ("rules: rx after tx_width accepted", "  if a.rx_op = Rx_op.none && a.rx_pin <> 0\n  then raise_s", "  if false\n  then raise_s"),
+    ("rules: rx_group width not checked", "        if not (List.mem [ 1; 2; 4; 8 ] w ~equal:Int.equal)", "        if false"),
+    ("rules: commit without rx_commit accepted", "     if commits && not h.rx_commit", "     if false"),
+    ("rules: crc_good with CRC off accepted", "     if h.crc_mode = 0\n        && (not lane1)", "     if false\n        && (not lane1)"),
+    ("rules: keep_chg TX-flag hazard not warned", "         if e.guard.changed <> 0 && e.guard.flag = Flag.tx_empty", "         if false"),
+    ("rules: compile ignores errors", "   if not (List.is_empty errs) then raise_s", "   if false then raise_s"),
     ("compiler ignores END", "        else if c = Lane_cmd.end_ l\n        then a land lnot (bit l)",
      "        else if c = Lane_cmd.end_ l\n        then a"),
     ("compiler ignores the lane done flag", "then a land lnot (bit l) else a)", "then a else a)"),
@@ -338,24 +367,41 @@ SPEC_MUTANTS = [
 ]
 
 
+def in_shard(k):
+    """SHARD=i/n (GitHub Actions matrix): run only the selected mutants whose running
+    index k is i mod n; unset runs all."""
+    s = os.environ.get("SHARD")
+    if not s:
+        return True
+    i, n = map(int, s.split("/"))
+    return k % n == i
+
+
 def run(cmd):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True)
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO)}
+    # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
+    mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
     if pre.returncode != 0:  # e.g. another dune holds the lock: every mutant would read as 'does not compile'
         print("unmutated tree does not build; nothing run:\n" + pre.stdout[-2000:])
         return 1
     killed = 0
     rows = []
+    k = 0
     try:
         for src, (name, old, new) in (
             [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS]
-            + [(SPEC, m) for m in SPEC_MUTANTS]
+            + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
         ):
-            if os.environ.get("ONLY") and os.environ["ONLY"] not in name:
+            # ONLY: substrings separated by "|", any one selects the mutant
+            if os.environ.get("ONLY") and not any(o in name for o in os.environ["ONLY"].split("|")):
+                continue
+            k += 1
+            if not in_shard(k - 1):
                 continue
             for f, text in originals.items():
                 f.write_text(text)
@@ -379,17 +425,28 @@ def main():
     finally:
         for f, text in originals.items():
             f.write_text(text)
+            os.utime(f, ns=(mtimes[f], mtimes[f]))
         run("dune build 2>&1")
     tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED"))
     print(f"\n{killed}/{tried} mutants killed")
-    if os.environ.get("ONLY"):
-        return 0  # a partial run does not replace results.md
+    # Phase 1.1 (2026-12-09): a skipped mutant is a silent hole, so it fails the run unless
+    # mutation/allow_skip.txt names it (one mutant name per line, # comments) with a reason
+    allow_f = pathlib.Path("mutation/allow_skip.txt")
+    allow = set()
+    if allow_f.exists():
+        allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""}
+    bad = [n for n, r in rows if r.startswith("SKIPPED") and n not in allow]
+    for n in bad:
+        print(f"ERROR: skipped and not in mutation/allow_skip.txt: {n}")
+    status = 1 if bad else 0
+    if os.environ.get("ONLY") or os.environ.get("SHARD"):
+        return status  # a partial run does not replace results.md
     with open("mutation/results.md", "w") as f:
         f.write("| Mutant | Result |\n|---|---|\n")
         for name, r in rows:
             f.write(f"| {name} | {r} |\n")
         f.write(f"\n{killed}/{tried} killed\n")
-    return 0
+    return status
 
 
 if __name__ == "__main__":

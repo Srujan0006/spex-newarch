@@ -1,0 +1,5 @@
+# Mutants that may finish without breaking their property, with the reason (formal/vacuity.py).
+# Their lane BMC needs more than depth 40 in 900 s; whether the tests kill them is in
+# mutation/results.md (the full mutation run).
+RX MSB-first shift takes the wrong end   # L2 BMC times out before depth 40 (a byte must complete a loopback)
+residual crc_ok sticky (only ever set)   # L6 BMC times out before depth 40 (needs a good byte, then a bad one)

@@ -60,6 +60,7 @@ type inputs =
   ; cnt_b : int (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
   ; crc_cfg : int (** R7: CSR 0x1F {src 2, mode 1:0} *)
   ; rx_group : int (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
+  ; keep_chg : bool (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
   ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
   ; spec_locs : int
   ; pkt0 : pkt_cfg
@@ -115,6 +116,7 @@ let idle_inputs =
   ; cnt_b = 8
   ; crc_cfg = 0
   ; rx_group = 0
+  ; keep_chg = false
   ; spec_locs_we = false
   ; spec_locs = 0
   ; pkt0 = pkt_off
@@ -191,6 +193,7 @@ type t =
   ; mutable edges : int Edge.t array
   ; mutable changed : int
   ; mutable multi : int (* pins that changed again before EVAL (AMBIGUOUS) *)
+  ; mutable kept : int (* M1: unwatched changes no taken edge used, kept in EVAL *)
   ; ages2 : int array (* age of each pin's second change *)
   ; ages : int array
   ; tages : int array
@@ -293,6 +296,7 @@ let create () =
     ; edges = [||]
     ; changed = 0
     ; multi = 0
+    ; kept = 0
     ; ages2 = Array.create ~len:8 0
     ; ages = Array.create ~len:8 0
     ; tages = Array.create ~len:8 0
@@ -497,8 +501,9 @@ let clock_sel t c = t.clocks.(if c = 3 then 2 else c)
 (** Advance one clock cycle with inputs [i]. *)
 let step t (i : inputs) =
   let chg_now = t.pins_s lxor t.pins_q in
-  let changed_all = t.changed lor chg_now in
   let in_eval = match t.phase with Eval -> true | _ -> false in
+  (* M1: kept changes count only in EVAL (ENGINE.md, Kept changes) *)
+  let changed_all = t.changed lor chg_now lor (if in_eval then t.kept else 0) in
   let entry_now = match t.phase with Fetch 4 -> true | _ -> false in
   let tx_empty = Queue.is_empty t.tx_fifo in
   let rx_full = Queue.length t.rx_fifo = fifo_depth in
@@ -1092,8 +1097,9 @@ let step t (i : inputs) =
   t.s1 <- n_s1;
   t.s2 <- n_s2;
   (match t.phase with
-   | Idle -> ()
+   | Idle -> t.kept <- 0
    | Fetch b ->
+     t.kept <- 0;
      if b >= 1 then t.beats.(b - 1) <- t.rec_rdata;
      for p = 0 to 7 do
        if bit chg_now p && not (bit t.changed p)
@@ -1119,6 +1125,12 @@ let step t (i : inputs) =
      t.phase <- (if b = beats then Eval else Fetch (b + 1));
      if b >= 1 then decode_now t
    | Eval ->
+     (* M1: every change visible this cycle (latched in FETCH, new or kept) that the
+        taken edge did not use *)
+     t.kept
+     <- (if i.keep_chg
+         then changed_all land lnot h.watch land lnot (if any_fire then we.chg_mask else 0) land 0xFF
+         else 0);
      t.changed <- 0;
      t.multi <- 0;
      Array.fill t.ages ~pos:0 ~len:8 0;

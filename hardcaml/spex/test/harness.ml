@@ -105,6 +105,7 @@ let model_inputs (t : t) : Model.inputs =
   ; cnt_b = get h.cnt_b
   ; crc_cfg = get h.crc_cfg
   ; rx_group = get h.rx_group
+  ; keep_chg = getb h.keep_chg
   ; spec_locs_we = getb h.spec_locs_we
   ; spec_locs = get h.spec_locs
   ; pkt0 = { en = getb h.pkt0.en; start = get h.pkt0.start; len = get h.pkt0.len }

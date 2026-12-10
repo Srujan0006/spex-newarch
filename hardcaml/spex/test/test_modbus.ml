@@ -224,14 +224,78 @@ let%expect_test "Modbus RTU monitor (Check): request and response, then a parity
     |}]
 ;;
 
+(* Phase 5 (2026-12-09): the monitor v2 checks the CRC on chip (R7) and commits good frames
+   (R5). Same lines as above plus a frame with a bad CRC. The oracle is the standard's frame
+   rules (above): the host must read exactly the frames that are whole, have good parity
+   and stop bits, no gap over 1.5 characters and a good CRC; every other frame is a
+   violation and none of its bytes reach the host. Planted bugs: mutation/mutate.py
+   "phase5:" (CRC not checked, commit missing, CRC not restarted per frame). *)
+let%expect_test "Modbus RTU monitor v2 (CRC on chip, frame commit): only good frames reach the host" =
+  let run wv =
+    let t = H.create () in
+    let spec = Protocols.modbus_monitor_v2 ~rxd ~n ~t15 ~t35 in
+    ignore (Spec.compile ~warn:(printf "warning: %s\n") ~host:Protocols.modbus_v2_host spec : _ array);
+    H.load t spec;
+    H.set t.i.host.recover_loc 0;
+    H.set t.i.host.rx_wm 31;
+    H.set t.i.host.rx_commit 1;
+    H.set t.i.host.crc_cfg 2;
+    let w = ref wv in
+    t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x lsl rxd | [] -> 1 lsl rxd);
+    H.start t ~role:Layout.Role.check ();
+    let got = ref [] and log = ref [] in
+    let t0 = t.cycle and len = List.length wv in
+    while t.cycle - t0 < len + 50 do
+      if not (H.getb t.o.status.irq) then H.cycle t
+      else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
+      else (got := !got @ [ H.drain_rx t ]; H.pulse t t.i.host.irq_ack 1; H.cycle t)
+    done;
+    List.iter !got ~f:(fun r -> printf "frame: %s\n" (show r));
+    let rest = H.drain_rx t in
+    if not (List.is_empty rest) then printf "  left in the FIFO: %s\n" (hex rest);
+    List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name)
+  in
+  let quiet k = List.init (k * 11 * n) ~f:(fun _ -> 1) in
+  let req = with_crc [ 0x11; 0x03; 0x00; 0x02; 0x00; 0x03 ] and rsp = with_crc [ 0x11; 0x03; 0x06; 0x12; 0x22; 0x13; 0x33; 0x14; 0x44 ] in
+  let bad_crc = List.mapi rsp ~f:(fun i b -> if i = 10 then b lxor 1 else b) in
+  printf "-- good request and response\n"; run (quiet 5 @ frame req @ quiet 5 @ frame rsp @ quiet 5);
+  printf "-- parity error in the request\n"; run (quiet 5 @ frame ~bad_par:2 req @ quiet 5 @ frame rsp @ quiet 5);
+  printf "-- 2-character gap in the request\n"; run (quiet 5 @ frame ~gap_after:(3, 22 * n) req @ quiet 5 @ frame rsp @ quiet 5);
+  printf "-- frames 2 characters apart\n"; run (quiet 5 @ frame req @ quiet 2 @ frame rsp @ quiet 5 @ frame req @ quiet 5);
+  printf "-- low stop bit in the request\n"; run (quiet 5 @ frame ~bad_stop:4 req @ quiet 5 @ frame rsp @ quiet 5);
+  printf "-- bad CRC in the response\n"; run (quiet 5 @ frame req @ quiet 5 @ frame bad_crc @ quiet 5 @ frame req @ quiet 5);
+  [%expect {|
+    -- good request and response
+    frame: 11 03 00 02 00 03 a6 9b (CRC good)
+    frame: 11 03 06 12 22 13 33 14 44 ec 78 (CRC good)
+    -- parity error in the request
+    frame: 11 03 06 12 22 13 33 14 44 ec 78 (CRC good)
+      TIMEOUT in rpar
+    -- 2-character gap in the request
+    frame: 11 03 06 12 22 13 33 14 44 ec 78 (CRC good)
+      TIMEOUT in gap_bad
+    -- frames 2 characters apart
+    frame: 11 03 00 02 00 03 a6 9b (CRC good)
+      TIMEOUT in gap_bad
+    -- low stop bit in the request
+    frame: 11 03 06 12 22 13 33 14 44 ec 78 (CRC good)
+      TIMEOUT in rstop
+    -- bad CRC in the response
+    frame: 11 03 00 02 00 03 a6 9b (CRC good)
+    frame: 11 03 00 02 00 03 a6 9b (CRC good)
+      TIMEOUT in crc_bad
+    |}]
+;;
+
 let%expect_test "Modbus RTU spec sizes (at 40 MHz, 19200 baud)" =
   let n = 2083 in
   let t15 = 33 * n / 2 / 8 and t35 = 77 * n / 2 / 8 and tresp = 40_000 * 100 / 512 in
-  List.iter [ Protocols.modbus_master ~txd ~rxd ~de ~n ~t15 ~t35 ~tresp; Protocols.modbus_monitor ~rxd ~n ~t15 ~t35 ] ~f:(fun (s : Spec.t) ->
+  List.iter [ Protocols.modbus_master ~txd ~rxd ~de ~n ~t15 ~t35 ~tresp; Protocols.modbus_monitor ~rxd ~n ~t15 ~t35; Protocols.modbus_monitor_v2 ~rxd ~n ~t15 ~t35 ] ~f:(fun (s : Spec.t) ->
     ignore (Spec.compile ~warn:ignore s : _ array);
     printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     modbus_master: 15 locations, warnings []
     modbus_monitor: 9 locations, warnings []
+    modbus_monitor_v2: 10 locations, warnings []
     |}]
 ;;

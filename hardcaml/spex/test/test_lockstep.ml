@@ -132,6 +132,8 @@ let run_one ~seed ~cycles =
     if int 300 = 0 then H.set h.cnt_b (int 256);
     if int 200 = 0 then H.set h.crc_cfg (int 8);
     if int 200 = 0 then H.set h.rx_group (int 32);
+    (* M1: kept changes on or off *)
+    if int 200 = 0 then H.set h.keep_chg (int 2);
     if int 300 = 0 then H.set h.recover_loc (int nlocs);
     (* image check: re-verify now and then (mostly with the right CRC) so restarts after
        a store write are possible again; a crc_expect write now and then *)
@@ -192,11 +194,11 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 21, cycles with a push waiting 0, runs ending with a lane error 2
-    image checks passed during the runs 0, runs whose first host error is a refused start 5
-    runs ending with a non-zero drop counter 15, with tx_collision set 0
+    runs where a lane left Idle 20, cycles with a push waiting 0, runs ending with a lane error 3
+    image checks passed during the runs 0, runs whose first host error is a refused start 6
+    runs ending with a non-zero drop counter 9, with tx_collision set 0
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 4, halted on violation 129, rx overflow 1, log overflow 9
+    runs ending with: coverage overrun 0, halted on violation 136, rx overflow 0, log overflow 10
     |}]
 ;;
 

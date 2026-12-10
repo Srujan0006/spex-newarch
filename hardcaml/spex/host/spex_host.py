@@ -1,0 +1,368 @@
+# SPDX-License-Identifier: Apache-2.0
+"""SPEX host library (musts plan 4.3, 2026-12-09): drives the chip over its host SPI port.
+
+Runs on CPython and MicroPython (RP2040 demo board): no dataclasses, no typing, bytes and
+lists only. Written from the register map in hardcaml/spex/src/host_spi.ml and the image
+format in hardcaml/spex/src/loader.ml; tested against the Hardcaml simulation through the
+same SPI frames (host/test_host.py with test/spi_bridge.exe), so it cannot drift from the
+RTL unnoticed.
+
+A transport sends one CS_n-low frame and returns the MISO bytes, one per byte sent:
+
+    class MyTransport:
+        def xfer(self, data):  # bytes -> bytes of the same length
+            ...
+
+`MachineSPI` wraps MicroPython's machine.SPI (mode 0, SCK <= clk / 6) and a CS pin.
+
+Frame: command byte {bit 7 read, bits 2:0 space}, 16-bit address MSB first, then data
+with auto-increment. MISO gives STATUS during the command byte.
+"""
+
+# address spaces
+CSR, RECORDS, COVERAGE, VLOG, TX, RX, LANES, PACKET = range(8)
+
+# CSRs
+CTRL, CONFIG, START_LOC, RECOVER_LOC, OPEN_DRAIN, MATCH_ADDR, FLAGS, CUR_LOC = range(8)
+TIMESTAMP = 0x08
+LANE0_STATUS, LANE1_STATUS = 0x0C, 0x0D
+CNT_A, CNT_B = 0x0E, 0x0F
+PIN_SRC = 0x10
+IMAGE = 0x13
+FORMAT, CAPS, RECORD16, LOCATIONS = 0x14, 0x15, 0x16, 0x17
+CRC_EXPECT = 0x18
+WATERMARK, TX_WM, SPEC_LOCS, CRC_CFG = 0x1C, 0x1D, 0x1E, 0x1F
+DROPS = 0x20
+PKT_CNT = 0x25
+CNT = 0x29
+CRC_VALUE = 0x2A
+RX_GROUP = 0x2C
+CONFIG2 = 0x2D
+
+# CTRL pulses
+CTRL_START, CTRL_STOP, CTRL_IRQ_ACK, CTRL_ERR_CLEAR, CTRL_VERIFY, CTRL_DROP_CLEAR = (
+    0x01, 0x02, 0x04, 0x08, 0x10, 0x20)
+
+# roles
+DRIVE, CHECK, STRESS = 0, 1, 2
+
+# STATUS bits (MSB first: running, halted_viol, irq, accepting, rx_avail, vlog_avail,
+# tx_full, in_entry)
+ST_RUNNING, ST_HALTED, ST_IRQ, ST_ACCEPTING = 0x80, 0x40, 0x20, 0x10
+ST_RX_AVAIL, ST_VLOG_AVAIL, ST_TX_FULL, ST_IN_ENTRY = 0x08, 0x04, 0x02, 0x01
+
+KINDS = ("AMBIGUOUS", "UNEXPECTED", "TIMEOUT", "UNEXPECTED+TIMEOUT")
+
+# byte CRC unit modes (R7)
+CRC_OFF, CRC8, CRC16_MODBUS, SUM8 = 0, 1, 2, 3
+CRC_SRC_RX, CRC_SRC_TX = 0, 1
+
+FORMAT_VERSION = 2
+HEADER_LEN = 16
+
+
+class SpexError(Exception):
+    pass
+
+
+def crc32(data):
+    """zlib's CRC-32 (reflected, poly 0xEDB88320), as the chip's image check."""
+    c = 0xFFFFFFFF
+    for b in data:
+        c ^= b
+        for _ in range(8):
+            c = (c >> 1) ^ 0xEDB88320 if c & 1 else c >> 1
+    return c ^ 0xFFFFFFFF
+
+
+def _le(v, n):
+    return bytes((v >> (8 * k)) & 0xFF for k in range(n))
+
+
+def _of_le(b):
+    v = 0
+    for k, x in enumerate(b):
+        v |= x << (8 * k)
+    return v
+
+
+class Image:
+    """A spec image file (format version 2): 16-byte header, then the spec region."""
+
+    def __init__(self, data):
+        data = bytes(data)
+        if len(data) < HEADER_LEN:
+            raise SpexError("image shorter than its header")
+        self.header = data[:HEADER_LEN]
+        self.store = data[HEADER_LEN:]
+        self.spec_locs = self.header[12]  # each location is 64 bytes (4 beats of 16)
+        if len(self.store) != self.spec_locs * 64:
+            raise SpexError("image is %d bytes, expected %d" % (len(data), HEADER_LEN + self.spec_locs * 64))
+
+    @classmethod
+    def from_file(cls, path):
+        with open(path, "rb") as f:
+            return cls(f.read())
+
+
+class Spex:
+    def __init__(self, transport):
+        self.t = transport
+        self._config = 0  # last CONFIG written (CONFIG is read/write; kept to update fields)
+
+    # ---- frames ----
+    def frame(self, data):
+        r = self.t.xfer(bytes(data))
+        if len(r) != len(data):
+            raise SpexError("transport returned %d bytes for %d" % (len(r), len(data)))
+        return bytes(r)
+
+    def write(self, space, addr, data):
+        self.frame(bytes([space, (addr >> 8) & 0xFF, addr & 0xFF]) + bytes(data))
+
+    def read(self, space, addr, n):
+        return self.frame(bytes([0x80 | space, (addr >> 8) & 0xFF, addr & 0xFF]) + bytes(n))[3:]
+
+    def write_csr(self, addr, *values):
+        self.write(CSR, addr, bytes(values))
+
+    def read_csr(self, addr, n=1):
+        r = self.read(CSR, addr, n)
+        return r[0] if n == 1 else r
+
+    def status(self):
+        """STATUS, as MISO sends it during a command byte."""
+        return self.frame(b"\x00")[0]
+
+    def flags(self):
+        """FLAGS {rx_overflow, vlog_overflow, cov_overrun, tx_empty, host_err, cause 3} as a dict."""
+        f = self.read_csr(FLAGS)
+        return {"rx_overflow": bool(f & 0x80), "vlog_overflow": bool(f & 0x40), "cov_overrun": bool(f & 0x20),
+                "tx_empty": bool(f & 0x10), "host_err": bool(f & 0x08), "host_err_cause": f & 7}
+
+    def ctrl(self, bits):
+        self.write_csr(CTRL, bits)
+
+    # ---- chip identity and image ----
+    def chip(self):
+        v, caps, r16, locs = self.read_csr(FORMAT, 4)
+        return {"format_version": v, "lanes": caps >> 4, "edges": caps & 0xF, "record16": r16, "locations": locs}
+
+    def check_image(self, img):
+        """Every check that needs no write: own CRC, magic, header against the chip."""
+        h = img.header
+        c = self.chip()
+        if h[:4] != b"SPEX":
+            raise SpexError("not a SPEX image (magic)")
+        if crc32(img.store) != _of_le(h[8:12]):
+            raise SpexError("image CRC %08x does not match its header %08x" % (crc32(img.store), _of_le(h[8:12])))
+        if h[4] != c["format_version"]:
+            raise SpexError("format version %d, chip has %d" % (h[4], c["format_version"]))
+        if h[5] != c["locations"]:
+            raise SpexError("%d locations, chip has %d" % (h[5], c["locations"]))
+        if not 1 <= h[12] <= c["locations"]:
+            raise SpexError("spec_locs %d outside 1..%d" % (h[12], c["locations"]))
+        if (h[6] & 0xF) != c["edges"] or h[7] != c["record16"]:
+            raise SpexError("record layout differs from the chip's")
+        if (h[6] >> 4) > c["lanes"]:
+            raise SpexError("needs %d lanes, chip has %d" % (h[6] >> 4, c["lanes"]))
+
+    def image_valid(self):
+        return bool(self.read_csr(IMAGE) & 0x80)
+
+    def load(self, img, polls=1000):
+        """Check, stop, SPEC_LOCS, write the spec region, crc_expect, verify; raises
+        unless the chip reports image_valid after its sweep."""
+        self.check_image(img)
+        self.ctrl(CTRL_STOP)
+        self.write_csr(SPEC_LOCS, img.spec_locs)
+        for loc in range(img.spec_locs):
+            self.write(RECORDS, loc << 6, img.store[64 * loc:64 * loc + 64])
+        self.write(CSR, CRC_EXPECT, img.header[8:12])
+        self.ctrl(CTRL_VERIFY)
+        for _ in range(polls):
+            s = self.read_csr(IMAGE)
+            if not s & 0x40:  # verify_busy
+                if not s & 0x80:
+                    raise SpexError("image_valid is 0 after verify: the store does not match the image")
+                return
+        raise SpexError("verify did not finish")
+
+    # ---- configuration and run control ----
+    def configure(self, role=None, cover=None, rx_to_tx=None, dbg_sel=None, rx_commit=None, cnt_updown=None):
+        """Update CONFIG {cnt_updown 7, rx_commit 6, dbg_sel 5:4, rx_to_tx 3, cover_en 2,
+        role 1:0}; fields left as None keep their value."""
+        c = self.read_csr(CONFIG)
+        for v, shift, width in ((role, 0, 2), (cover, 2, 1), (rx_to_tx, 3, 1), (dbg_sel, 4, 2),
+                                (rx_commit, 6, 1), (cnt_updown, 7, 1)):
+            if v is not None:
+                m = ((1 << width) - 1) << shift
+                c = (c & ~m) | ((int(v) << shift) & m)
+        self.write_csr(CONFIG, c)
+        return c
+
+    def start(self, loc=0, recover=0, **config):
+        """Optional CONFIG fields (see configure), START_LOC, RECOVER_LOC, then start."""
+        if config:
+            self.configure(**config)
+        self.write_csr(START_LOC, loc, recover)
+        self.ctrl(CTRL_START)
+
+    def stop(self):
+        self.ctrl(CTRL_STOP)
+
+    def irq_ack(self):
+        self.ctrl(CTRL_IRQ_ACK)
+
+    def err_clear(self):
+        """Clears host_err and tx_collision."""
+        self.ctrl(CTRL_ERR_CLEAR)
+
+    def drop_clear(self):
+        self.ctrl(CTRL_DROP_CLEAR)
+
+    def cur_loc(self):
+        return self.read_csr(CUR_LOC)
+
+    def timestamp(self):
+        """32-bit cycle counter (reading byte 0 latches bits 31:8)."""
+        return _of_le(self.read_csr(TIMESTAMP, 4))
+
+    def set_open_drain(self, mask):
+        self.write_csr(OPEN_DRAIN, mask)
+
+    def set_match_addr(self, a):
+        self.write_csr(MATCH_ADDR, a)
+
+    def set_pin_src(self, v):
+        """Pin source select, 3 bits per pin (pin 0 in bits 2:0)."""
+        self.write(CSR, PIN_SRC, _le(v, 3))
+
+    def set_watermarks(self, rx=None, tx=None):
+        """RX watermark (0..31) and TX watermark (enabled when given)."""
+        if rx is not None:
+            self.write_csr(WATERMARK, ((0x80 if tx is not None else 0) | (rx & 0x1F)))
+        if tx is not None:
+            self.write_csr(TX_WM, tx & 0x1F)
+
+    def drops(self):
+        """Drop counters: RX lane 0, RX lane 1, RX engine, violation log, coverage."""
+        return list(self.read_csr(DROPS, 5))
+
+    # ---- batch 2 and 3 CSRs ----
+    def set_counter_loads(self, a=None, b=None):
+        """R6: what cnt_op 2 / 3 load (CNT_A reset 7, CNT_B reset 8)."""
+        if a is not None:
+            self.write_csr(CNT_A, a & 0xFF)
+        if b is not None:
+            self.write_csr(CNT_B, b & 0xFF)
+
+    def counter(self):
+        """R6: the bit counter."""
+        return self.read_csr(CNT)
+
+    def set_crc(self, mode, src=CRC_SRC_RX):
+        """R7: the byte CRC unit; mode CRC_OFF, CRC8 (0x07), CRC16_MODBUS, SUM8; src RX pushes or TX loads."""
+        self.write_csr(CRC_CFG, (src & 1) << 2 | (mode & 3))
+
+    def crc(self):
+        return _of_le(self.read_csr(CRC_VALUE, 2))
+
+    def set_rx_group(self, width, base):
+        """R8: an RX shift of pin [base] takes [width] pins (1, 2, 4 or 8)."""
+        codes = {1: 0, 2: 1, 4: 2, 8: 3}
+        if width not in codes or not 0 <= base <= 7:
+            raise SpexError("rx group width must be 1, 2, 4 or 8 and base 0..7")
+        if base + width > 8:
+            raise SpexError("rx group runs past pin 7")
+        self.write_csr(RX_GROUP, codes[width] << 3 | base)
+
+    def set_keep_chg(self, on):
+        """M1: keep an unused unwatched pin change until an edge uses it (CONFIG2 bit 0)."""
+        self.write_csr(CONFIG2, 1 if on else 0)
+
+    # ---- FIFOs, log, coverage ----
+    def push_tx(self, data):
+        self.write(TX, 0, data)
+
+    def push_frame(self, data):
+        """R3: a frame's body at address 0, its last byte at 0x8000 (marked as the last)."""
+        data = bytes(data)
+        if not data:
+            return
+        if len(data) > 1:
+            self.write(TX, 0, data[:-1])
+        self.write(TX, 0x8000, data[-1:])
+
+    def read_rx(self, max_bytes=32):
+        """Pop up to [max_bytes] RX bytes while STATUS says one is available."""
+        out = bytearray()
+        while len(out) < max_bytes and self.status() & ST_RX_AVAIL:
+            out += self.read(RX, 0, 1)
+        return bytes(out)
+
+    def read_log(self):
+        """Pop every violation-log entry: dicts {ts, loc, kind, pins}."""
+        out = []
+        while self.status() & ST_VLOG_AVAIL:
+            w = _of_le(self.read(VLOG, 0, 6))
+            out.append({"ts": w >> 16, "loc": (w >> 10) & 0x3F, "kind": KINDS[(w >> 8) & 3], "pins": w & 0xFF})
+        return out
+
+    def read_coverage(self, loc, edge):
+        """Coverage {count, min, max} of edge [edge] of location [loc] (engine idle)."""
+        w = _of_le(self.read(COVERAGE, (loc << 4) | (edge << 2), 4))
+        return {"count": w >> 24, "min": (w >> 12) & 0xFFF, "max": w & 0xFFF}
+
+    def clear_coverage(self, locations=64):
+        for loc in range(locations):
+            for e in range(4):
+                self.write(COVERAGE, (loc << 4) | (e << 2), bytes(4))
+
+    # ---- bit lanes and packet mode ----
+    def set_lane(self, lane, div_int=0, div_frac=0, dir=0, clk_pin_en=0, clk_edge=0, code=0, lsb_first=0,
+                 readback=0, crc_inv=0, clk_pin=0, data_pin=0, stuff=0, stuff_len=0, crc_width=0, skip=0,
+                 len_en=0, crc_resid=0, poly=0, init=0, sync=0, sync_mask=0, frame_bits=0, len_pos=0, len_max=0):
+        """Lane configuration bytes 0-23 (host_spi.ml, space 6)."""
+        b = (_le(div_int, 2)
+             + bytes([div_frac,
+                      dir | clk_pin_en << 1 | clk_edge << 2 | code << 3 | lsb_first << 5 | readback << 6 | crc_inv << 7,
+                      clk_pin | data_pin << 3, stuff | stuff_len << 2, crc_width,
+                      skip | crc_resid << 6 | len_en << 7])
+             + _le(poly, 4) + _le(init, 4) + _le(sync, 2) + _le(sync_mask, 2) + _le(frame_bits, 2)
+             + bytes([len_pos, len_max]))
+        self.write(LANES, 32 * lane, b)
+
+    def lane_status(self, lane):
+        s = self.read_csr(LANE0_STATUS + lane)
+        return {"done": bool(s & 0x80), "crc_ok": bool(s & 0x40), "sync_hit": bool(s & 0x20),
+                "error": bool(s & 0x10), "kind": s & 7}
+
+    def set_packet_region(self, lane, start, length, enable=True):
+        self.write(LANES, 32 * lane + 24, _le(start & 0xFFF, 2) + _le((length & 0xFFF) | (0x8000 if enable else 0), 2))
+
+    def packet_write(self, addr, data):
+        self.write(PACKET, addr & 0xFFF, data)
+
+    def packet_read(self, addr, n):
+        return self.read(PACKET, addr & 0xFFF, n + 1)[1:]  # a dummy byte first
+
+    def packet_count(self, lane):
+        return _of_le(self.read_csr(PKT_CNT + 2 * lane, 2)) & 0xFFF
+
+
+class MachineSPI:
+    """MicroPython transport: machine.SPI(..., polarity=0, phase=0) and a CS pin."""
+
+    def __init__(self, spi, cs):
+        self.spi, self.cs = spi, cs
+        cs.value(1)
+
+    def xfer(self, data):
+        buf = bytearray(len(data))
+        self.cs.value(0)
+        try:
+            self.spi.write_readinto(data, buf)
+        finally:
+            self.cs.value(1)
+        return bytes(buf)

@@ -125,7 +125,13 @@ let send_bit p a = { a with tx_pin = Some p }
 let lane c a = { a with lane_cmd = c }
 let reset c a = { a with reset = c :: a.reset }
 let tx op a = { a with tx_op = op }
-let rx ?(pin = 0) op a = { a with rx_op = op; rx_pin = pin }
+let rx ?(pin = 0) op a =
+  (* rx_pin also carries tx_width / crc_init on an edge with no RX op (R7, R8): an RX op
+     added after them would silently drop them (compiler check, 2026-12-09) *)
+  if a.rx_op = Rx_op.none && a.rx_pin <> 0
+  then raise_s [%message "rx after tx_width or crc_init: they need an edge with no RX op"];
+  { a with rx_op = op; rx_pin = pin }
+;;
 
 (** Partial push (R2, 2026-12-06): push the bits shifted into rx_sr since the last push,
     as if zeros were shifted in until the byte was complete (MSB-first: left-aligned;
@@ -310,6 +316,93 @@ let warnings (t : t) =
         else None))
 ;;
 
+(** Host configuration a spec runs with (compiler checks, musts plan 4.1 / 4.2,
+    2026-12-09): the CSRs that change what an edge's encoding means. Passed to [compile] /
+    [check_rules] as [~host]; without it only the checks inside the spec run. *)
+module Host = struct
+  type t =
+    { rx_commit : bool (** CONFIG bit 6 (R5) *)
+    ; cnt_updown : bool (** CONFIG bit 7 (R6): cnt op 2 increments *)
+    ; cnt_a : int (** CSR 0x0E, loaded by cnt op 2 (reset 7) *)
+    ; cnt_b : int (** CSR 0x0F, loaded by cnt op 3 (reset 8) *)
+    ; crc_mode : int (** CSR 0x1F bits 1:0 (R7): 0 off *)
+    ; rx_group : (int * int) option (** CSR 0x2C (R8): width (1, 2, 4, 8), base pin *)
+    ; keep_chg : bool (** CSR 0x2D bit 0 (M1) *)
+    }
+
+  (** The reset values: every spec written before batch 2 runs with these. *)
+  let default =
+    { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false }
+  ;;
+end
+
+let all_actions (t : t) =
+  List.concat_map t.locs ~f:(fun l ->
+    (l.name, "entry", l.entry) :: List.mapi l.edges ~f:(fun j e -> l.name, Printf.sprintf "edge %d" j, e.action))
+;;
+
+(** Errors and warnings from the encoding rules of R5-R8 and M1. Errors: a TX group
+    running past pin 7 (R8); with [~host], an RX group that is not 1, 2, 4 or 8 pins or
+    runs past pin 7, a commit push with [rx_commit] off (it would be a plain push), flag 14
+    read as crc_good with the CRC unit off and lane 1 unused (it would read lane 1's
+    sync_hit). Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
+    with no commit, crc_init with the CRC unit off, a counter load of 0, and with keep_chg an edge waiting on a pin change and the TX
+    FIFO flag (a change from before the byte would fire it: ENGINE.md, Kept changes). *)
+let check_rules ?host (t : t) =
+  let errors = ref [] and warns = ref [] in
+  let err fmt = Printf.ksprintf (fun s -> errors := (t.name ^ ": " ^ s) :: !errors) fmt in
+  let warn fmt = Printf.ksprintf (fun s -> warns := (t.name ^ ": " ^ s) :: !warns) fmt in
+  let acts = all_actions t in
+  let width code = 1 lsl code in
+  List.iter acts ~f:(fun (l, w, a) ->
+    match a.tx_pin with
+    | Some p when a.rx_op = Rx_op.none && p + width (a.rx_pin land 3) > 8 ->
+      err "location %s %s: TX group of %d pins from pin %d runs past pin 7" l w (width (a.rx_pin land 3)) p
+    | _ -> ());
+  (match host with
+   | None -> ()
+   | Some (h : Host.t) ->
+     let uses f = List.exists acts ~f:(fun (_, _, a) -> f a) in
+     let edges = List.concat_map t.locs ~f:(fun l -> List.mapi l.edges ~f:(fun j e -> l, j, e)) in
+     (match h.rx_group with
+      | None -> ()
+      | Some (w, b) ->
+        if not (List.mem [ 1; 2; 4; 8 ] w ~equal:Int.equal)
+        then err "rx_group width %d: 1, 2, 4 or 8" w
+        else if b < 0 || b + w > 8
+        then err "rx_group of %d pins from pin %d runs past pin 7" w b
+        else if not
+                  (uses (fun a ->
+                     (a.rx_op = Rx_op.shift_lsb || a.rx_op = Rx_op.shift_msb) && a.rx_pin = b))
+        then warn "rx_group base pin %d is never shifted: the group is unused" b);
+     let commits = uses (fun a -> a.rx_op = Rx_op.push && a.rx_pin land 2 <> 0) in
+     if commits && not h.rx_commit
+     then err "a commit push with rx_commit off: it is a plain push, and a violation drops nothing";
+     if h.rx_commit && not commits
+     then warn "rx_commit on but no edge commits: the host never sees an RX byte";
+     let lane1 = uses (fun a -> a.lane_cmd <> Lane_cmd.none && a.lane_cmd <> Lane_cmd.reset && (a.lane_cmd - 1) / 4 = 1) in
+     if h.crc_mode = 0
+        && (not lane1)
+        && List.exists edges ~f:(fun (_, _, e) -> e.guard.flag = Flag.crc_good)
+     then err "flag 14 (crc_good) read with the CRC unit off: it reads lane 1's sync_hit";
+     if h.crc_mode = 0 && uses (fun a -> a.rx_op = Rx_op.none && a.rx_pin land 4 <> 0)
+     then warn "crc_init with the CRC unit off";
+     if (not h.cnt_updown) && h.cnt_a = 0 && uses (fun a -> a.cnt_op = Cnt_op.load_a)
+     then warn "cnt op 2 loads cnt_a = 0: cnt_zero is true at once";
+     if h.cnt_b = 0 && uses (fun a -> a.cnt_op = Cnt_op.load_b)
+     then warn "cnt op 3 loads cnt_b = 0: cnt_zero is true at once";
+     if h.keep_chg
+     then
+       List.iter edges ~f:(fun (l, j, e) ->
+         if e.guard.changed <> 0 && e.guard.flag = Flag.tx_empty
+         then
+           warn
+             "location %s edge %d waits on a pin change and the TX FIFO flag: with keep_chg \
+              a change from before the byte fires it (wait for the byte in a location of its own)"
+             l.name j));
+  List.rev !errors, List.rev !warns
+;;
+
 (** TX FIFO collisions (ENGINE.md, Bit lanes). A TX lane pops the TX FIFO while it runs;
     an engine [tx load] in the same cycle reads the same byte. Reject any engine load
     that can happen while a TX lane may be active.
@@ -417,10 +510,15 @@ let compile
   ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s)
   ?(lane_check = true)
   ?rx_lanes
+  ?host
   (t : t)
   : Bits.t array
   =
   if List.length t.locs > num_locs then raise_s [%message "too many locations" t.name];
+  (* [lane_check = false] (tests of the RTL with random specs) skips the rules too *)
+  (let errs, ws = if lane_check then check_rules ?host t else [], [] in
+   List.iter ws ~f:warn;
+   if not (List.is_empty errs) then raise_s [%message "spec check" (errs : string list)]);
   (match List.find_a_dup (List.map t.locs ~f:(fun l -> l.name)) ~compare:String.compare with
    | Some name -> raise_s [%message "duplicate location name (an edge to it goes to the first)" t.name name]
    | None -> ());

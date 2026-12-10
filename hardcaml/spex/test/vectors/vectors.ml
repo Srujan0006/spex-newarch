@@ -107,6 +107,7 @@ let () =
      post-layout netlist (gate-level replay, GUIDE step 13). One line per cycle: a new-run
      flag, cs_n sck mosi pins_in, then the expected miso irq viol entry dbg pins_out
      pins_oe. *)
+  let lane_push_ks = Test_spi_host.lane_push_ks () in
   let cbuf = Buffer.create (1 lsl 22) in
   let cn = ref 0 in
   let fresh = ref false in
@@ -128,6 +129,12 @@ let () =
   Test_spi_host.can_tx_over_spi ();
   Test_spi_host.bridge_over_spi ();
   Test_spi_host.packet_over_spi ();
+  (* musts plan 1.4: lane RX push timing; also written alone (vectors_lanepush.txt) for the
+     older netlists, which lack the later CSRs the runs above use *)
+  let lp0 = Buffer.length cbuf in
+  Test_spi_host.lane_push_over_spi ~ks:lane_push_ks ();
+  Out_channel.write_all (dir ^ "/vectors_lanepush.txt")
+    ~data:(Buffer.To_string.sub cbuf ~pos:lp0 ~len:(Buffer.length cbuf - lp0));
   Out_channel.write_all (dir ^ "/vectors_chip.txt") ~data:(Buffer.contents cbuf);
   let tb = Buffer.create 10000 in
   let p fmt = Printf.bprintf tb fmt in
@@ -160,7 +167,8 @@ module tb_chip;
   initial begin
     errors = 0; cyc = 0;
 |};
-  p "    fd = $fopen(\"%s/vectors_chip.txt\", \"r\");\n" dir;
+  p "`ifndef VEC\n  `define VEC \"%s/vectors_chip.txt\"\n`endif\n" dir;
+  p "    fd = $fopen(`VEC, \"r\");\n";
   p "%s" {|    while (!$feof(fd)) begin
       r = $fscanf(fd, "%h %h %h %h %h %h %h %h %h %h %h %h", flag, cs_n, sck, mosi, uio_in,
                   e_miso, e_irq, e_viol, e_entry, e_dbg, e_out, e_oe);
@@ -179,6 +187,8 @@ module tb_chip;
             reg c0, s0, m0; reg [7:0] u0;
             c0 = cs_n; s0 = sck; m0 = mosi; u0 = uio_in;
             cs_n = 1; sck = 0; mosi = 0; uio_in = 0; rst_n = 0; tick; rst_n = 1;
+            // M2: the reset synchronizer releases the chip two cycles after rst_n rises
+            tick; tick;
             cs_n = c0; sck = s0; mosi = m0; uio_in = u0;
           end
         end

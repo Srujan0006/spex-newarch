@@ -1,0 +1,2 @@
+# Mutants allowed to be SKIPPED by mutation/mutate.py, with the reason (one name per line, # reason).
+# Empty: every mutant must apply once and compile.

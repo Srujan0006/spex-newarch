@@ -92,9 +92,10 @@ let decode bits =
 
 let lane_csr t cfg = Layout.Lane_cfg.iter2 t.H.i.host.lane0 cfg ~f:H.set
 
-let tx_run frames =
+let tx_run ?(keep = true) frames =
   let t = H.create () in
   H.load t (Protocols.hdlc_tx ~clk ~txd:dat ());
+  H.set t.i.host.keep_chg (Bool.to_int keep);
   H.set t.i.host.pin_src (Layout.Pin_src.lane0_and_engine lsl (3 * dat));
   let bits = ref [] in
   let now = ref 0 in
@@ -121,6 +122,13 @@ let%expect_test "HDLC transmitter (Drive): frames that need zero insertion" =
     frame [01 73] FCS good
     frame [ff ff ff] FCS good
     |}]
+;;
+
+(* M1: the closing flag waits on a clock fall and the lane's done flag, which turns true a
+   cycle after the fall; without keep_chg the fall is gone by then (the old limit) *)
+let%expect_test "HDLC transmitter without keep_chg misses the closing flag" =
+  tx_run ~keep:false [ [ 0x01; 0x73 ] ];
+  [%expect {| frame of 33 bits (not whole octets) |}]
 ;;
 
 (* ---- Check: a transmitter in the testbench; the engine only watches ---- *)
@@ -229,7 +237,7 @@ let%expect_test "HDLC spec sizes and compiler warnings" =
     ignore (Spec.compile ~warn:ignore s : _ array);
     printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
-    hdlc_tx: 19 locations, warnings []
+    hdlc_tx: 20 locations, warnings []
     hdlc_rx: 14 locations, warnings []
     |}]
 ;;
