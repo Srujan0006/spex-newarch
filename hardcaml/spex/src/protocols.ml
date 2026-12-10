@@ -5231,8 +5231,10 @@ let modbus_monitor ~rxd ~n ~t15 ~t35 =
 
 (** Modbus RTU monitor v2 (phase 5, 2026-12-09): [modbus_monitor] with the CRC-16 checked
     on chip (R7, CSR crc_cfg = 2: CRC-16/Modbus over the engine's RX pushes) and frame
-    commit (R5, CONFIG rx_commit): the CRC starts at each frame's first fall; at the frame's
-    end a good CRC commits the frame and raises the IRQ, a bad one is a TIMEOUT in
+    commit (R5, CONFIG rx_commit): each frame's CRC starts fresh with no spec action, since
+    the commit that ends a good frame and the rewind of a violation both restart the unit
+    (ENGINE.md, Fresh start; the first frame starts from GO); at the frame's end a good CRC
+    commits the frame and raises the IRQ, a bad one is a TIMEOUT in
     "crc_bad". Every violation (parity, stop bit, gap, CRC) drops the frame's bytes, so the
     host reads whole, checked frames only and needs no CRC code. Host: rx_commit on,
     crc_cfg 2, recover location 0. *)
@@ -5241,7 +5243,7 @@ let modbus_monitor_v2 ~rxd ~n ~t15 ~t35 =
   ; locs =
       [ loc "idle" ~entry:(nop |> reset 0) ~prescale:Prescale.div8 ~policy:Policy.recover
           [ edge ~goto:"idle" (always |> changes rxd) (nop |> reset 0); edge ~goto:"ready" (always |> at t35 |> pin_hi rxd) nop ]
-      ; loc "ready" ~accepting:true ~policy:Policy.recover [ edge ~goto:"rstart" (always |> falls rxd) (nop |> reset 0 |> crc_init) ]
+      ; loc "ready" ~accepting:true ~policy:Policy.recover [ edge ~goto:"rstart" (always |> falls rxd) (nop |> reset 0) ]
       ]
       @ modbus_rx_locs ~v2:true ~rxd ~n ~t15 ~t35 ()
       @ [ loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"ready" always nop ] ]

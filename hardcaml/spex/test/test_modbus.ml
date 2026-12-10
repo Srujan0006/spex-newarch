@@ -229,7 +229,7 @@ let%expect_test "Modbus RTU monitor (Check): request and response, then a parity
    rules (above): the host must read exactly the frames that are whole, have good parity
    and stop bits, no gap over 1.5 characters and a good CRC; every other frame is a
    violation and none of its bytes reach the host. Planted bugs: mutation/mutate.py
-   "phase5:" (CRC not checked, commit missing, CRC not restarted per frame). *)
+   "phase5:" (CRC not checked, commit missing, bad CRC not a violation). *)
 let%expect_test "Modbus RTU monitor v2 (CRC on chip, frame commit): only good frames reach the host" =
   let run wv =
     let t = H.create () in

@@ -22,12 +22,15 @@ let h = Host.default
 let%expect_test "R8: TX groups" =
   show (one "tx_group_ok" [ edge ~goto:"b" always (nop |> send_bit 4 |> tx_width 4) ]);
   show (one "tx_group_past_7" [ edge ~goto:"b" always (nop |> send_bit 6 |> tx_width 4) ]);
+  (* the bound itself: pins 5..8, one past pin 7 *)
+  show (one "tx_group_one_past" [ edge ~goto:"b" always (nop |> send_bit 5 |> tx_width 4) ]);
   (match nop |> tx_width 4 |> rx Rx_op.shift_lsb with
    | _ -> printf "rx after tx_width: accepted\n"
    | exception e -> printf "rx after tx_width: %s\n" (Exn.to_string e));
   [%expect {|
     tx_group_ok: clean
     error: tx_group_past_7: location a edge 0: TX group of 4 pins from pin 6 runs past pin 7
+    error: tx_group_one_past: location a edge 0: TX group of 4 pins from pin 5 runs past pin 7
     rx after tx_width: "rx after tx_width or crc_init: they need an edge with no RX op"
     |}]
 ;;

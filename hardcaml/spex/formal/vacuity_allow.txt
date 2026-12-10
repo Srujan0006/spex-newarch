@@ -3,3 +3,4 @@
 # mutation/results.md (the full mutation run).
 RX MSB-first shift takes the wrong end   # L2 BMC times out before depth 40 (a byte must complete a loopback)
 residual crc_ok sticky (only ever set)   # L6 BMC times out before depth 40 (needs a good byte, then a bad one)
+R3: an empty-FIFO load keeps the old mark  # the stale head mark shows only after the 32-entry TX FIFO wraps: P20 UNDECIDED at 900 s (Actions) and 2400 s (local, 2026-12-10); killed in simulation by mutation/mutate.py

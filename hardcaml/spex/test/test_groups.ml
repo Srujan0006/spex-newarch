@@ -126,3 +126,46 @@ let%expect_test "partial push after group shifts" =
     dibit, LSB first, partial  : 03 01 02
     |}]
 ;;
+
+(* LSB-first 4-pin groups: a nibble-wide bus that sends a byte's low nibble first, pin
+   base + i carrying bit i of the nibble (the RMII rule above, 4 pins wide). Pin values
+   chosen so a bit-reversed nibble reads differently (1 -> 8, 3 -> c). Planted bug:
+   "R8: LSB-first group bits reversed". *)
+let%expect_test "LSB-first 4-pin group: low nibble first" =
+  let bytes = [ 0x31; 0x8C; 0xA5; 0x01 ] in
+  let nibbles = List.concat_map bytes ~f:(fun b -> [ b land 0xF; b lsr 4 ]) in
+  printf "group base 0 width 4, LSB first : %s\n"
+    (receive ~k:2 ~op:Rx_op.shift_lsb ~pin:0 ~group:((2 lsl 3) lor 0) nibbles);
+  [%expect {| group base 0 width 4, LSB first : 31 8c a5 01 |}]
+;;
+
+(* The TX shift fills with ones (ENGINE.md, Actions: tx_sr <= {1, tx_sr[7:1]}), so a
+   one-pin transmitter that keeps shifting past its 8 data bits drives the idle-high
+   level (a UART stop bit and idle line). Load 0x00, then 11 send-and-shift steps on pin 0:
+   8 zeros, then ones. Planted bug: "TX shift fills with 0". *)
+let%expect_test "TX shift past the data bits drives ones" =
+  let open Spec in
+  let spec =
+    { name = "fill"
+    ; locs =
+        [ loc "l" [ edge ~goto:"s" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
+        ; loc "s" [ edge ~goto:"s" (always |> after 4) (nop |> send_bit 0 |> tx Tx_op.shift |> reset 0) ]
+        ]
+    }
+  in
+  let t = H.create () in
+  H.load t spec;
+  let levels = ref [] in
+  t.device <- (fun ~out ~oe -> if oe land 1 = 1 then levels := (out land 1) :: !levels; out land oe lor (lnot oe land 0xFF));
+  H.start t ();
+  H.push_tx t [ 0x00 ];
+  H.cycles t 120;
+  (* runs of the driven level: (level, cycles) *)
+  let runs =
+    List.fold (List.rev !levels) ~init:[] ~f:(fun acc b ->
+      match acc with (v, n) :: r when v = b -> (v, n + 1) :: r | _ -> (b, 1) :: acc)
+    |> List.rev
+  in
+  printf "pin 0 runs: %s\n" (String.concat ~sep:", " (List.map runs ~f:(fun (v, n) -> Printf.sprintf "%d x %d cycles" v n)));
+  [%expect {| pin 0 runs: 0 x 40 cycles, 1 x 69 cycles |}]
+;;

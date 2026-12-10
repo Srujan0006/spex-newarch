@@ -346,7 +346,7 @@ PROTO_MUTANTS = [
     ("phase5: quad v2 index does not reload", "edge ~goto:n (always |> rises qz) (nop |> cnt Cnt_op.load_b)", "edge ~goto:n (always |> rises qz) nop"),
     ("phase5: qspi v2 TX group 2 pins wide", "(nop |> send_bit (io 0) |> tx_width 4 |> tx Tx_op.shift", "(nop |> send_bit (io 0) |> tx_width 2 |> tx Tx_op.shift"),
     ("phase5: qspi v2 capture on IO1", "then [ loc \"q_lo\" [ wait \"q0\" sck_hi ]; loc \"q0\" [ shift 0 \"q_hi\" () ] ]", "then [ loc \"q_lo\" [ wait \"q0\" sck_hi ]; loc \"q0\" [ shift 1 \"q_hi\" () ] ]"),
-    ("phase5: modbus v2 CRC not restarted per frame", "(always |> falls rxd) (nop |> reset 0 |> crc_init)", "(always |> falls rxd) (nop |> reset 0)"),
+    ("phase5: modbus v2 bad CRC not a violation", "[ loc \"crc_bad\" ~inv:(0, 0) ~policy:Policy.continue", "[ loc \"crc_bad\" ~policy:Policy.continue"),
 ]
 
 SPEC_MUTANTS = [
@@ -356,7 +356,7 @@ SPEC_MUTANTS = [
     ("rules: rx_group width not checked", "        if not (List.mem [ 1; 2; 4; 8 ] w ~equal:Int.equal)", "        if false"),
     ("rules: commit without rx_commit accepted", "     if commits && not h.rx_commit", "     if false"),
     ("rules: crc_good with CRC off accepted", "     if h.crc_mode = 0\n        && (not lane1)", "     if false\n        && (not lane1)"),
-    ("rules: keep_chg TX-flag hazard not warned", "         if e.guard.changed <> 0 && e.guard.flag = Flag.tx_empty", "         if false"),
+    ("rules: keep_chg TX-flag hazard not warned", "         if e.guard.changed <> 0 && e.guard.flag = Flag.tx_empty", "         if false && e.guard.changed <> 0"),
     ("rules: compile ignores errors", "   if not (List.is_empty errs) then raise_s", "   if false then raise_s"),
     ("compiler ignores END", "        else if c = Lane_cmd.end_ l\n        then a land lnot (bit l)",
      "        else if c = Lane_cmd.end_ l\n        then a"),
