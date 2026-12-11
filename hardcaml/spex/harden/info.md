@@ -53,15 +53,13 @@ loaded over SPI.
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
 10BASE-T MAU test suite, test 14.2.4). The pulse shape at the connector depends on the board's transmit network.
 
-Timing closes at the 20.8 ns flow clock with worst setup slack 4.67 ns (slow), 6.34 ns (typical) and 6.26 ns (fast).
-At the slow corner the worst path is register to register, so the chip runs at up to 62.0 MHz there. At the other two
+Timing closes at the 20.8 ns flow clock with worst setup slack 4.84 ns (slow), 6.33 ns (typical) and 6.25 ns (fast).
+At the slow corner the worst path is register to register, so the chip runs at up to 62.7 MHz there. At the other two
 corners the worst path reported is a protocol pin into its falling-edge register, a half-cycle path, so
 1/(20.8 ns - slack) is only a lower bound: at least 69.1 MHz (typical) and 68.7 MHz (fast). The specs assume a 40 MHz
 clock.
 
-The sign-off has no setup, hold or slew violations at any corner, and needs no design-rule waivers. One capacitance
-limit is exceeded: an output of the coverage SRAM (`u_cov` `A_DOUT[7]`) drives 0.073 pF against the library's 0.064 pF.
-Timing includes that load, and the slowest path through the pin has 12.6 ns of slack at the slow corner.
+The sign-off has no setup, hold, slew or capacitance violations at any corner, and needs no design-rule waivers.
 
 ## How to test
 
