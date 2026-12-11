@@ -5443,3 +5443,523 @@ let modbus_monitor_v2 ~rxd ~n ~t15 ~t35 =
 
 (** Host configuration [modbus_monitor_v2] runs with (Spec.Host, for the compiler checks). *)
 let modbus_v2_host = { Spec.Host.default with rx_commit = true; crc_mode = 2 }
+
+(* ===================================================================================
+   Held-out round 2 (2026-12-11): SSI, RC PPM, KNX TP1, MIDI. Written from GUIDE.md,
+   ENGINE.md and src/spec.ml only (sealed before reading them; no other spec in this file
+   was read before these compiled). Times are in engine cycles unless named [_us].
+   =================================================================================== *)
+
+(** A location that logs one TIMEOUT and then goes on: entered with clock 2 reset, its
+    invariant [c2 <= 0] expires one cycle into EVAL, and the edge leaves at [c2 = 2]
+    (policy continue). The log entry's location names the fault. *)
+let hr2_fault ?(prescale = Prescale.div1) ?(guard = always) ?(act = nop) name ~goto =
+  loc
+    name
+    ~prescale
+    ~policy:Policy.continue
+    ~entry:(nop |> reset 2)
+    ~inv:(2, 0)
+    [ edge ~goto (guard |> after ~clk:2 2) act ]
+;;
+
+(** SSI master (Drive). Clock idles high; a read starts with a falling edge (the encoder
+    freezes its value), rising edge k puts bit k (MSB first) on DATA, the master samples
+    on the next falling edge, so n bits take n + 1 clock periods; after rising edge n + 1
+    the encoder holds DATA low for the monoflop time tm. One read per TX byte (its value
+    is ignored); [h] = clock half period (>= 6), [tp] = pause from the last rising edge to
+    the next read (>= tm). Bits are pushed MSB first, the last partial byte left-aligned
+    (R2). *)
+let ssi_master ~clk ~data ~bits ~h ~tp () =
+  let n = bits in
+  { name = "ssi_master"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set clk true)
+          [ edge
+              ~goto:"f0"
+              (always |> not_flag Flag.tx_empty |> pin_hi data |> after ~clk:1 tp)
+              (nop |> tx Tx_op.load |> set clk false |> reset 0)
+          ]
+      ; loc
+          "f0"
+          [ edge ~goto:"hi" (always |> at (h - 1)) (nop |> set clk true |> reset 0 |> reset 1 |> cnt Cnt_op.load8) ]
+      ; loc
+          "hi"
+          [ edge
+              ~goto:"tail"
+              (always |> at ~clk:1 (((2 * n) - 1) * h - 1))
+              (nop |> set clk false |> rx ~pin:data Rx_op.shift_msb |> reset 0)
+          ; edge
+              ~goto:"lo"
+              (always |> at (h - 1))
+              (nop |> set clk false |> rx ~pin:data Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc
+          "lo"
+          [ edge
+              ~goto:"hi"
+              (always |> at (h - 1) |> flag Flag.cnt_zero)
+              (nop |> set clk true |> rx Rx_op.push |> cnt Cnt_op.load8 |> reset 0)
+          ; edge ~goto:"hi" (always |> at (h - 1)) (nop |> set clk true |> reset 0)
+          ]
+      ; loc
+          "tail"
+          [ edge
+              ~goto:"idle"
+              (always |> at (h - 1))
+              (nop |> set clk true |> rx_push_partial |> reset 0 |> reset 1)
+          ]
+      ]
+  }
+;;
+
+(** SSI monitor (Check). Watches CLK and DATA: half periods inside [hmin, hmax] cycles,
+    DATA stable while CLK is low, n bits sampled on the falling edges 2 .. n + 1 (pushed
+    MSB first, the last partial byte left-aligned), after rising edge n + 1 DATA low until
+    it rises inside [tm_min, tm_max] (it may first fall within [dly] cycles, when the LSB
+    was 1). A falling edge before the monoflop expires starts a retransmission. A half
+    period past [hmax] logs a TIMEOUT (location [stall]) and the monitor waits for both
+    lines high and no clock edge for [tm_min] (the encoder's monoflop has then ended the
+    read) before the next read. Bit groups
+    of 8 count with cnt load 8 (cnt_b); a last group of r < 8 bits loads cnt_a = r (host,
+    [ssi_monitor_host]). *)
+let ssi_monitor ~clk ~data ~bits ~hmin ~hmax ~tm_min ~tm_max ~dly () =
+  let m = bits / 8
+  and r = bits % 8 in
+  let groups = m + if r > 0 then 1 else 0 in
+  let load j = if j = groups - 1 && r > 0 then Cnt_op.load_a else Cnt_op.load_b in
+  let half g = g |> window (hmin - 1) (hmax - 1) in
+  let cont = Policy.continue in
+  (* a half period past hmax: log it and wait for a quiet bus *)
+  let stall = edge ~goto:"stall" (always |> at hmax) nop in
+  let group j =
+    let last = j = groups - 1 in
+    [ loc
+        (Printf.sprintf "h%d" j)
+        ~policy:cont
+        ~watch:(bit clk)
+        [ edge
+            ~goto:(Printf.sprintf "l%d" j)
+            (always |> falls clk |> half)
+            (nop |> rx ~pin:data Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0)
+        ; stall
+        ]
+    ; loc
+        (Printf.sprintf "l%d" j)
+        ~policy:cont
+        ~watch:(bit clk lor bit data)
+        [ (if last
+           then
+             edge
+               ~goto:"mono"
+               (always |> rises clk |> half |> flag Flag.cnt_zero)
+               (nop |> rx_push_partial |> reset 0)
+           else
+             edge
+               ~goto:(Printf.sprintf "h%d" (j + 1))
+               (always |> rises clk |> half |> flag Flag.cnt_zero)
+               (nop |> rx Rx_op.push |> cnt (load (j + 1)) |> reset 0))
+        ; edge ~goto:(Printf.sprintf "h%d" j) (always |> rises clk |> half) (nop |> reset 0)
+        ; stall
+        ]
+    ]
+  in
+  { name = "ssi_monitor"
+  ; locs =
+      [ loc
+          "idle"
+          ~policy:cont
+          ~watch:(bit clk lor bit data)
+          [ edge ~goto:"l_first" (always |> falls clk) (nop |> reset 0) ]
+      ; loc
+          "l_first"
+          ~policy:cont
+          ~watch:(bit clk lor bit data)
+          [ edge ~goto:"h0" (always |> rises clk |> half) (nop |> cnt (load 0) |> reset 0); stall ]
+      ]
+      @ List.concat (List.init groups ~f:group)
+      @ [ loc
+            "mono"
+            ~policy:cont
+            ~watch:(bit data lor bit clk)
+            ~inv:(0, tm_max - 1)
+            [ edge ~goto:"idle" (always |> rises data |> window (tm_min - 1) (tm_max - 1)) nop
+            ; edge ~goto:"mono" (always |> falls data |> window 0 dly) nop
+            ; edge ~goto:"l_first" (always |> falls clk) (nop |> reset 0)
+            ]
+        ; hr2_fault "stall" ~goto:"quiet" ~act:(nop |> reset 0)
+        ; loc
+            "quiet"
+            ~policy:cont
+            [ edge ~goto:"quiet" (always |> changes clk) (nop |> reset 0)
+            ; edge ~goto:"idle" (always |> pin_hi clk |> pin_hi data |> after tm_min) nop
+            ]
+        ]
+  }
+;;
+
+let ssi_monitor_host ~bits = { Spec.Host.default with cnt_a = (if bits % 8 = 0 then 7 else bits % 8) }
+
+(** RC PPM encoder (Drive). The line idles high; each channel is a 0.3 ms low separator
+    and a high, and its period (fall to fall) is 1000 us + [q] cycles per unit of the
+    channel's byte (LSB first: bit k adds 2^k q, one location per bit, so the period is
+    exactly linear). A frame is the TX bytes up to the R3 mark (or until the FIFO runs
+    dry), then a final separator and a sync high of at least [sync_us]. [u] = cycles per
+    us. Every location after idle resets its clock in the entry action, so each takes 6 +
+    v cycles for a window at v. *)
+let ppm_tx ~pin ~u ~q ~sync_us () =
+  let b k = Printf.sprintf "b%d" k in
+  let next k = if k = 7 then "tail" else b (k + 1) in
+  { name = "ppm_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~prescale:Prescale.div8
+          ~entry:(nop |> set pin true)
+          [ edge
+              ~goto:"lo"
+              (always |> not_flag Flag.tx_empty |> after (sync_us * u / 8))
+              (nop |> set pin false |> tx Tx_op.load)
+          ]
+      ; loc
+          "lo"
+          ~entry:(nop |> reset 0)
+          [ edge ~goto:"base" (always |> at ((300 * u) - 6)) (nop |> set pin true) ]
+      ; loc "base" ~entry:(nop |> reset 0) [ edge ~goto:"b0" (always |> at ((700 * u) - 60)) nop ]
+      ]
+      @ List.init 8 ~f:(fun k ->
+        loc
+          (b k)
+          ~entry:(nop |> reset 1)
+          [ edge ~goto:(next k) (always |> flag Flag.tx_bit |> at ~clk:1 ((1 lsl k) * q)) (nop |> tx Tx_op.shift)
+          ; edge ~goto:(next k) (always |> not_flag Flag.tx_bit |> at ~clk:1 0) (nop |> tx Tx_op.shift)
+          ])
+      @ [ loc
+            "tail"
+            ~entry:(nop |> reset 0)
+            [ edge ~goto:"lo_end" (always |> last_byte |> at 0) (nop |> set pin false)
+            ; edge ~goto:"lo" (always |> not_flag Flag.tx_empty |> at 0) (nop |> set pin false |> tx Tx_op.load)
+            ; edge ~goto:"lo_end" (always |> at 0) (nop |> set pin false)
+            ]
+        ; loc
+            "lo_end"
+            ~entry:(nop |> reset 0)
+            [ edge ~goto:"idle" (always |> at ((300 * u) - 6)) (nop |> set pin true |> reset 0) ]
+        ]
+  }
+;;
+
+(** RC PPM monitor (Check), all at /8 (ticks of 8 cycles). From a sync (no fall for
+    [smin] ticks since the last fall) a frame is a fall, then per channel a low separator
+    of [lmin, lmax] ticks and a fall [cmin, cmax] ticks after the previous one; the frame
+    ends when the line stays high past [cmax] and must then hold [nch] channels (cnt
+    load 8 loads cnt_b = nch, host); the next frame's fall must come [smin] ticks after
+    the last. Each fault goes to a location that logs one TIMEOUT, then hunts for a sync.
+    Channel values are not decoded (no period-to-value conversion): Cover's min / max per
+    edge give the range. *)
+let ppm_monitor ~pin ~lmin ~lmax ~cmin ~cmax ~smin () =
+  let d8 = Prescale.div8 in
+  let cont = Policy.continue in
+  let fault name = hr2_fault ~prescale:d8 name ~goto:"hunt" ~act:(nop |> reset 0) in
+  { name = "ppm_monitor"
+  ; locs =
+      [ loc
+          "hunt"
+          ~prescale:d8
+          ~policy:cont
+          [ edge ~goto:"sep" (always |> falls pin |> after smin) (nop |> reset 0 |> cnt Cnt_op.load_b)
+          ; edge ~goto:"hunt" (always |> falls pin) (nop |> reset 0)
+          ]
+      ; loc
+          "sep"
+          ~prescale:d8
+          ~policy:cont
+          [ edge ~goto:"ch" (always |> rises pin |> window lmin lmax) nop
+          ; edge ~goto:"bad_sep" (always |> rises pin) nop
+          ; edge ~goto:"bad_sep" (always |> after (lmax + 1)) nop
+          ]
+      ; loc
+          "ch"
+          ~prescale:d8
+          ~policy:cont
+          [ edge ~goto:"sep" (always |> falls pin |> window cmin cmax) (nop |> reset 0 |> cnt Cnt_op.dec)
+          ; edge ~goto:"syn" (always |> after (cmax + 1) |> flag Flag.cnt_zero) nop
+          ; edge ~goto:"bad_n" (always |> after (cmax + 1)) nop
+          ; edge ~goto:"bad_ch" (always |> falls pin) nop
+          ]
+      ; loc
+          "syn"
+          ~prescale:d8
+          ~policy:cont
+          [ edge ~goto:"sep" (always |> falls pin |> after smin) (nop |> reset 0 |> cnt Cnt_op.load_b)
+          ; edge ~goto:"bad_sync" (always |> falls pin) nop
+          ]
+      ; fault "bad_sep"
+      ; fault "bad_ch"
+      ; fault "bad_n"
+      ; fault "bad_sync"
+      ]
+  }
+;;
+
+let ppm_monitor_host ~nch = { Spec.Host.default with cnt_b = nch }
+
+(** KNX TP1 transmitter at logic level (Drive). [tx] drives the transceiver input (low =
+    an active pulse on the bus), [rx] is the bus as the transceiver reports it. A
+    character is a start bit, 8 data bits LSB first, an even parity bit and a stop bit, one
+    every [n] cycles; a 0 is a low pulse of [p] cycles at the start of its bit, a 1 no
+    pulse. Characters follow each other every 13 bits (2 bits of spacing after the stop
+    bit). The parity: each bit's bus level is shifted into rx_sr at [m] cycles into the bit
+    (start bit included, so after 9 shifts rx_sr holds the 8 data bits) and flag 6 gives
+    their parity. A telegram is the TX bytes up to the R3 mark; after it the line stays
+    idle for [idle_bits] bit times (counted at /8) before the next telegram. *)
+let knx_tx ~tx:txp ~rx:rxp ~n ~p ~m ~idle_bits () =
+  { name = "knx_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set txp true)
+          [ edge
+              ~goto:"lo_ph"
+              (always |> not_flag Flag.tx_empty)
+              (nop |> set txp false |> tx Tx_op.load |> reset 0 |> reset 1)
+          ]
+      ; loc
+          "lo_ph"
+          [ edge ~goto:"lo_ph" (always |> at m) (nop |> rx ~pin:rxp Rx_op.shift_lsb)
+          ; edge ~goto:"hi_ph" (always |> at (p - 1)) (nop |> set txp true)
+          ]
+      ; loc
+          "hi_ph"
+          [ edge ~goto:"tail" (always |> at ~clk:1 ((9 * n) - 1) |> flag Flag.rx_parity) (nop |> reset 0)
+          ; edge ~goto:"ppulse" (always |> at ~clk:1 ((9 * n) - 1)) (nop |> set txp false |> reset 0)
+          ; edge ~goto:"lo_ph" (always |> at (n - 1)) (nop |> send_bit txp |> tx Tx_op.shift |> reset 0)
+          ]
+      ; loc "ppulse" [ edge ~goto:"tail" (always |> at (p - 1)) (nop |> set txp true) ]
+      ; loc
+          "tail"
+          [ edge ~goto:"eot" (always |> at ~clk:1 ((13 * n) - 1) |> last_byte) nop
+          ; edge
+              ~goto:"lo_ph"
+              (always |> at ~clk:1 ((13 * n) - 1) |> not_flag Flag.tx_empty)
+              (nop |> set txp false |> tx Tx_op.load |> reset 0 |> reset 1)
+          ; edge ~goto:"idle" (always |> at ~clk:1 ((13 * n) - 1)) nop
+          ]
+      ; loc
+          "eot"
+          ~prescale:Prescale.div8
+          ~entry:(nop |> reset 0)
+          [ edge ~goto:"idle" (always |> after (idle_bits * n / 8)) nop ]
+      ]
+  }
+;;
+
+(** KNX TP1 monitor at logic level (Check). Bits are judged by the pulses: a 0 is a fall
+    within [tol] cycles of the bit's nominal start (the previous 0's fall, or the nominal
+    start carried through 1 bits) and a low of [pmin, pmax] cycles; no fall within the
+    tolerance is a 1. Data bits are shifted in LSB first (a 0 at the fall, a 1 when the
+    tolerance has passed), the byte is pushed at the parity bit, which must make the
+    count of ones even (flag 6), and the next character's start may come no earlier than
+    13 bits after this one's ([4n - tol] after the parity bit). Faults go to locations
+    that log one TIMEOUT; pulse and bit faults then wait for 3 quiet bits; a character
+    that starts too early is logged and then decoded (its fall is taken as its start). *)
+let knx_monitor ~rx:rxp ~n ~pmin ~pmax ~tol () =
+  let cont = Policy.continue in
+  let l name ?inv ?entry edges = loc name ~policy:cont ?inv ?entry edges in
+  let pulse_ok g = g |> rises rxp |> window (pmin - 1) (pmax - 1) in
+  let early g = g |> falls rxp |> window (n - 1 - tol) (n - 1) in
+  let late g = g |> falls rxp |> window 0 (tol - 1) in
+  let fault name ~goto = hr2_fault name ~goto in
+  { name = "knx_monitor"
+  ; locs =
+      [ l "idle" [ edge ~goto:"s_lo" (always |> falls rxp) (nop |> reset 0) ]
+      ; l
+          "s_lo"
+          [ edge ~goto:"hi" (always |> pulse_ok) (nop |> cnt Cnt_op.load8)
+          ; edge ~goto:"bad_pulse" (always |> rises rxp) nop
+          ; edge ~goto:"bad_pulse" (always |> after pmax) nop
+          ]
+      ; l
+          "hi"
+          [ edge ~goto:"lo_p" (always |> early |> flag Flag.cnt_zero) (nop |> reset 0)
+          ; edge ~goto:"lo" (always |> early) (nop |> rx ~pin:rxp Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ; edge ~goto:"late" (always |> at (n - 1)) (nop |> reset 0)
+          ; edge ~goto:"bad_bit" (always |> falls rxp) nop
+          ]
+      ; l
+          "late"
+          [ edge ~goto:"lo_p" (always |> late |> flag Flag.cnt_zero) (nop |> reset 0)
+          ; edge ~goto:"lo" (always |> late) (nop |> rx ~pin:rxp Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ; edge ~goto:"p1" (always |> at tol |> flag Flag.cnt_zero) nop
+          ; edge ~goto:"hi" (always |> at tol) (nop |> rx ~pin:rxp Rx_op.shift_lsb |> cnt Cnt_op.dec)
+          ]
+      ; l
+          "lo"
+          [ edge ~goto:"hi" (always |> pulse_ok) nop
+          ; edge ~goto:"bad_pulse" (always |> rises rxp) nop
+          ; edge ~goto:"bad_pulse" (always |> after pmax) nop
+          ]
+      ; l
+          "lo_p"
+          [ edge ~goto:"stop" (always |> pulse_ok |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push)
+          ; edge ~goto:"perr" (always |> pulse_ok) (nop |> rx Rx_op.push)
+          ; edge ~goto:"bad_pulse" (always |> rises rxp) nop
+          ; edge ~goto:"bad_pulse" (always |> after pmax) nop
+          ]
+      ; l
+          "p1"
+          [ edge ~goto:"stop" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push)
+          ; edge ~goto:"perr" always (nop |> rx Rx_op.push)
+          ]
+      ; l
+          "stop"
+          [ edge ~goto:"bad_stop" (always |> falls rxp |> window 0 ((4 * n) - tol - 2)) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> at ((4 * n) - tol - 1)) nop
+          ]
+      ; fault "perr" ~goto:"stop"
+      ; fault "bad_pulse" ~goto:"hunt"
+      ; fault "bad_bit" ~goto:"hunt"
+      ; fault "bad_stop" ~goto:"s_lo"
+      ; l
+          "hunt"
+          [ edge ~goto:"hunt" (always |> falls rxp) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> pin_hi rxp |> after (3 * n)) nop
+          ]
+      ]
+  }
+;;
+
+(** MIDI transmitter (Drive): 8N1 at [n] cycles per bit (31250 baud: 1280 at 40 MHz), LSB
+    first, bytes from the TX FIFO as the host wrote them (the host applies running
+    status). A stop bit lasts at least n cycles (n + 6 between bytes pushed together). *)
+let midi_tx ~pin ~n () =
+  { name = "midi_tx"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set pin true)
+          [ edge
+              ~goto:"data"
+              (always |> not_flag Flag.tx_empty)
+              (nop |> set pin false |> tx Tx_op.load |> reset 0 |> cnt Cnt_op.load8)
+          ]
+      ; loc
+          "data"
+          [ edge ~goto:"stop" (always |> at (n - 1) |> flag Flag.cnt_zero) (nop |> set pin true |> reset 0)
+          ; edge ~goto:"data" (always |> at (n - 1)) (nop |> send_bit pin |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc "stop" [ edge ~goto:"idle" (always |> at (n - 1)) nop ]
+      ]
+  }
+;;
+
+(** MIDI monitor (Check): 8N1 framing at [n] cycles per bit and the running-status grammar
+    of channel messages. Each byte is pushed. Bits 3..7 are sampled in a decision tree that
+    classifies the byte as it arrives: data (bit 7 = 0), a 2-data-byte status (8n, 9n, An,
+    Bn, En), a 1-data-byte status (Cn, Dn), system common / exclusive (F0..F7) or real-time
+    (F8..FF). The parser state is kept in the bit counter (host: cnt_updown, cnt_b = 0;
+    op 2 counts up): 0 a 1-byte message waiting for its data byte, 1 / 2 a 2-byte message
+    waiting for its first / second, 3 / 4 a complete 1- / 2-byte message (a data byte
+    starts a new one under running status), 5 after system common or exclusive (data
+    bytes accepted, not counted), 6 no running status. After the byte's bit 7 a chain of
+    locations counts the state down to find it (dispatch), then a location counts the new
+    state up from 0 in one cycle per unit, all inside the stop bit. A data byte with no
+    running status, and a status byte (not real-time) while a message waits for data, go
+    to fault locations that log one TIMEOUT. Real-time bytes leave the state alone.
+    Limit: system common messages are not split by their length (F1..F7 would need the
+    low 3 bits, which the tree does not keep): after them data bytes are accepted. *)
+let midi_monitor ~pin ~n () =
+  let cont = Policy.continue in
+  let l ?entry ?inv ?watch name edges = loc ?entry ?inv ?watch ~policy:cont name edges in
+  let sample = at (n - 1) in
+  let sh = nop |> rx ~pin Rx_op.shift_lsb |> reset 0 in
+  (* a sample location: low and high bit go to different places *)
+  let split name ~lo ~hi =
+    l name [ edge ~goto:lo (always |> sample |> pin_lo pin) sh; edge ~goto:hi (always |> sample) sh ]
+  in
+  let set_loc v =
+    l
+      (Printf.sprintf "set%d" v)
+      ~entry:(nop |> cnt Cnt_op.load_b |> reset 2)
+      ((if v > 0 then [ edge ~goto:(Printf.sprintf "set%d" v) (always |> window ~clk:2 0 (v - 1)) (nop |> cnt Cnt_op.inc) ] else [])
+       @ [ edge ~goto:"stop" (always |> at ~clk:2 v) nop ])
+  in
+  let set v = Printf.sprintf "set%d" v in
+  (* data byte: the result for each state, found after k decrements *)
+  let data_result = [| set 3; set 2; set 4; set 3; set 2; set 5 |] in
+  let d k = Printf.sprintf "d%d" k in
+  let data_chain =
+    List.init 6 ~f:(fun k ->
+      l
+        (d k)
+        [ edge ~goto:data_result.(k) (always |> flag Flag.cnt_zero) nop
+        ; edge ~goto:(if k = 5 then "err_data" else d (k + 1)) always (nop |> cnt Cnt_op.dec)
+        ])
+  in
+  (* status byte of class c: states 0..2 wait for data (incomplete), then the new state *)
+  let status_chain c ~new_state =
+    List.init 3 ~f:(fun k ->
+      l
+        (Printf.sprintf "s%s_%d" c k)
+        [ edge ~goto:("err_" ^ c) (always |> flag Flag.cnt_zero) nop
+        ; edge
+            ~goto:(if k = 2 then set new_state else Printf.sprintf "s%s_%d" c (k + 1))
+            always
+            (nop |> cnt Cnt_op.dec)
+        ])
+  in
+  { name = "midi_monitor"
+  ; locs =
+      [ l
+          "init"
+          ~entry:(nop |> cnt Cnt_op.load_b |> reset 2)
+          [ edge ~goto:"init" (always |> window ~clk:2 0 5) (nop |> cnt Cnt_op.inc)
+          ; edge ~goto:"idle" (always |> at ~clk:2 6) nop
+          ]
+      ; l "idle" [ edge ~goto:"st" (always |> falls pin) (nop |> reset 0) ]
+      ; l
+          "st"
+          ~watch:(bit pin)
+          [ edge ~goto:"w0" (always |> at ((n / 2) - 1) |> pin_lo pin) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> at ((n / 2) - 1)) nop
+          ]
+      ; l "w0" [ edge ~goto:"w1" (always |> sample) sh ]
+      ; l "w1" [ edge ~goto:"w2" (always |> sample) sh ]
+      ; l "w2" [ edge ~goto:"w3" (always |> sample) sh ]
+      ; split "w3" ~lo:"w4_0" ~hi:"w4_1"
+      ; split "w4_0" ~lo:"w5_b0" ~hi:"w5_b1_0"
+      ; split "w4_1" ~lo:"w5_b0" ~hi:"w5_b1_1"
+      ; split "w5_b0" ~lo:"w6_z" ~hi:"w6_c2"
+      ; split "w5_b1_0" ~lo:"w6_z" ~hi:"w6_11_0"
+      ; split "w5_b1_1" ~lo:"w6_z" ~hi:"w6_11_1"
+      ; split "w6_z" ~lo:"w7_c2" ~hi:"w7_c1"
+      ; l "w6_c2" [ edge ~goto:"w7_c2" (always |> sample) sh ]
+      ; split "w6_11_0" ~lo:"w7_c2" ~hi:"w7_com"
+      ; split "w6_11_1" ~lo:"w7_c2" ~hi:"w7_rt"
+      ; split "w7_c2" ~lo:"d0" ~hi:"s2_0"
+      ; split "w7_c1" ~lo:"d0" ~hi:"s1_0"
+      ; split "w7_com" ~lo:"d0" ~hi:"sc_0"
+      ; split "w7_rt" ~lo:"d0" ~hi:"stop"
+      ]
+      @ data_chain
+      @ status_chain "2" ~new_state:1
+      @ status_chain "1" ~new_state:0
+      @ status_chain "c" ~new_state:5
+      @ List.init 7 ~f:set_loc
+      @ [ hr2_fault "err_data" ~goto:(set 6)
+        ; hr2_fault "err_2" ~goto:(set 1)
+        ; hr2_fault "err_1" ~goto:(set 0)
+        ; hr2_fault "err_c" ~goto:(set 5)
+        ; l
+            "stop"
+            [ edge ~goto:"idle" (always |> sample |> pin_hi pin) (nop |> rx Rx_op.push)
+            ; edge ~goto:"ferr" (always |> sample) nop
+            ]
+        ; hr2_fault "ferr" ~guard:(always |> pin_hi pin) ~goto:"idle"
+        ]
+  }
+;;
+
+let midi_monitor_host = { Spec.Host.default with cnt_updown = true; cnt_b = 0 }

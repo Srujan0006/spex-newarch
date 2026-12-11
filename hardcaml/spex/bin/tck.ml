@@ -18,6 +18,15 @@ let specs () =
     ; Protocols.lpc_host_v2 ~lclk:0 ~lframe:1 ~lad0:4 ~hp:12 ~waits:8
     ; Protocols.dht22_monitor_v2 ~d:0 ~u
     ; Protocols.em4100_monitor_v2 ~d:0 ~h:10240 ~tol:400
+      (* held-out round 2 (2026-12-11), with the parameters of their tests *)
+    ; Protocols.ssi_master ~clk:0 ~data:1 ~bits:13 ~h:20 ~tp:(25 * u) ()
+    ; Protocols.ssi_monitor ~clk:0 ~data:1 ~bits:13 ~hmin:(u / 4) ~hmax:(5 * u) ~tm_min:(15 * u) ~tm_max:(30 * u) ~dly:u ()
+    ; Protocols.ppm_tx ~pin:0 ~u:8 ~q:31 ~sync_us:4000 ()
+    ; Protocols.ppm_monitor ~pin:0 ~lmin:290 ~lmax:310 ~cmin:950 ~cmax:2100 ~smin:2300 ()
+    ; Protocols.knx_tx ~tx:0 ~rx:1 ~n:833 ~p:280 ~m:140 ~idle_bits:50 ()
+    ; Protocols.knx_monitor ~rx:1 ~n:833 ~pmin:200 ~pmax:360 ~tol:48 ()
+    ; Protocols.midi_tx ~pin:0 ~n:256 ()
+    ; Protocols.midi_monitor ~pin:0 ~n:256 ()
     ]
 ;;
 
