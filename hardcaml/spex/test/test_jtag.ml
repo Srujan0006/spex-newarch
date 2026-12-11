@@ -207,8 +207,9 @@ let expected ~ir_byte ~dr =
   bytes_of_bits ir_out @ bytes_of_bits dr_out
 ;;
 
-let host ?(hp = 8) ?st () =
+let host ?(hp = 8) ?(ahead = false) ?st () =
   let t = H.create () in
+  H.set t.i.host.fetch_ahead (Bool.to_int ahead);
   H.load t (Protocols.jtag_host ~tck ~tms ~tdi ~tdo ~hp);
   let d = create_tap () in
   Option.iter st ~f:(fun st ->

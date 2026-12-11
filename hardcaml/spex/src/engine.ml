@@ -67,6 +67,7 @@ module Host_in = struct
     ; crc_cfg : 'a [@bits 3] (** R7: CSR 0x1F {src 2, mode 1:0} *)
     ; rx_group : 'a [@bits 5] (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
     ; keep_chg : 'a (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
+    ; fetch_ahead : 'a (** F1: CSR 0x2D bit 1, read the predicted next record in EVAL *)
         (** bridge: lane RX bytes go into the TX FIFO instead of the RX FIFO; host TX
             pushes are refused (host_err cause 6) *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
@@ -299,11 +300,46 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let in_eval = phase.value ==:. phase_eval in
   (* ---- the active record (flops) ---- *)
   let record = concat_lsb (List.map rec_b ~f:(fun v -> v.value)) in
+  ignore (record -- "f_rec" : Signal.t);
   let hdr = Header.Of_signal.unpack (select record (header_bits - 1) 0) in
   let edges =
     List.init num_edges ~f:(fun k ->
       let lo = header_bits + (edge_bits * k) in
       Edge.Of_signal.unpack (select record (lo + edge_bits - 1) lo))
+  in
+  (* ---- F1: fetch-ahead (ENGINE.md, Fetch-ahead). The shadow holds the record of pf_loc,
+     the predicted next location; a FETCH of it takes the shadow and runs the entry action
+     in one cycle ---- *)
+  let shadow = List.init beats ~f:(fun _ -> rv beat_bits) in
+  let pf_on = rv 1 in
+  let pf_loc = rv 6 in
+  let pf_n = rv 3 in
+  let pf_got = rv 3 in
+  let pf_infl = rv 1 in
+  let pf_hit =
+    in_fetch &: (beat.value ==:. 0) &: h.fetch_ahead &: pf_on.value &: (pf_loc.value ==: cur_loc.value)
+  in
+  let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) in
+  let pf_entry = pf_hit &: pf_ready in
+  (* names for formal P24's lemmas *)
+  ignore (pf_on.value -- "f_pf_on" : Signal.t);
+  ignore (pf_loc.value -- "f_pf_loc" : Signal.t);
+  ignore (pf_n.value -- "f_pf_n" : Signal.t);
+  ignore (pf_got.value -- "f_pf_got" : Signal.t);
+  ignore (pf_infl.value -- "f_pf_infl" : Signal.t);
+  ignore (beat.value -- "f_beat_r" : Signal.t);
+  List.iteri shadow ~f:(fun k v -> ignore (v.value -- Printf.sprintf "f_shadow%d" k : Signal.t));
+  (* in FETCH beat 0 the edge fields are don't-care until the entry, so the record and the
+     window registers take the shadow in every beat 0: their select is two small decodes of
+     phase and beat, not the hit (about 1000 loads) *)
+  let fetch0 = in_fetch &: (beat.value ==:. 0) in
+  (* the last beat may arrive in the entry cycle itself *)
+  let shadow_rec =
+    List.mapi shadow ~f:(fun k s ->
+      if k = beats - 1 then mux2 pf_infl.value i.ram.rec_rdata s.value else s.value)
+  in
+  let shadow_hdr =
+    Header.Of_signal.unpack (select (List.hd_exn shadow).value (header_bits - 1) 0)
   in
   let clock_v = List.map clocks ~f:(fun c -> c.value) in
   let clk_of sel = mux sel (clock_v @ [ List.nth_exn clock_v 2 ]) in
@@ -456,7 +492,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
        v = x          <=>  clock = x + age | (x = 0 & clock < age) *)
   let record_next =
     List.mapi rec_b ~f:(fun k b ->
-      mux2 (in_fetch &: (beat.value ==:. k + 1)) i.ram.rec_rdata b.value)
+      mux2
+        fetch0
+        (List.nth_exn shadow_rec k)
+        (mux2 (in_fetch &: (beat.value ==:. k + 1)) i.ram.rec_rdata b.value))
     |> concat_lsb
   in
   let edges_next =
@@ -476,7 +515,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       , reg spec (uresize e.lo (clock_bits + 1) +: a17)
       , reg spec (uresize e.hi (clock_bits + 1) +: a17) ))
   in
-  let fire_of (e : Signal.t Edge.t) (age, lo_adj, hi_adj) =
+  (* R3: flag 0 inverted reads tx_last; input 0 is ~(that code & tx_last), from
+     registers, so the flag mux and its inversion stay as they were *)
+  let dat_ok_of (e : Signal.t Edge.t) =
+    let flags_e =
+      (~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value)) :: List.tl_exn flags
+    in
+    mux e.flag flags_e ^: e.flag_inv
+  in
+  let dat_oks = List.map edges ~f:dat_ok_of in
+  let fire_of (e : Signal.t Edge.t) dat_ok (age, lo_adj, hi_adj) =
     let c = clk_of e.clk in
     let c17 = uresize c (clock_bits + 1) in
     let sat = c ==:. 0xFFFF in
@@ -487,12 +535,6 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     let win_ok =
       mux2 sat (e.hi ==:. 0xFFFF) ((c17 >=: lo_adj |: (e.lo ==:. 0)) &: (c17 <=: hi_adj))
     in
-    (* R3: flag 0 inverted reads tx_last; input 0 is ~(that code & tx_last), from
-       registers, so the flag mux and its inversion stay as they were *)
-    let flags_e =
-      (~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value)) :: List.tl_exn flags
-    in
-    let dat_ok = mux e.flag flags_e ^: e.flag_inv in
     let str_ok =
       ~:is_stress
       |: mux
@@ -520,8 +562,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let amb_now = in_eval &: (amb_pins <>:. 0) in
   let may_fire = ~:amb_now |: (hdr.policy ==:. Policy.continue) in
   let fires =
-    List.map2_exn edges adj ~f:(fun e a ->
-      in_eval &: fire_of e a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire)
+    List.map3_exn edges dat_oks adj ~f:(fun e d a ->
+      in_eval &: fire_of e d a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire)
   in
   let any_fire = reduce ~f:( |: ) fires in
   let winner =
@@ -604,16 +646,35 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   vlog_d <== reg spec (concat_msb [ log_ts; cur_loc.value; viol_kind_now; pins_s ]);
   (* ---- the action: entry actions (last fetch beat) or the winning edge ---- *)
-  let entry_now = in_fetch &: (beat.value ==:. beats) in
+  let entry_now = in_fetch &: (beat.value ==:. beats) |: pf_entry in
+  let ehdr = Header.map2 shadow_hdr hdr ~f:(fun s r -> mux2 pf_hit s r) in
+  (* F1: the prediction: the first edge that leaves the location and whose data flag term
+     holds, else the first that leaves it *)
+  let pf_leaves = List.map edges ~f:(fun e -> e.valid &: (e.target <>: cur_loc.value)) in
+  let pf_flagged = List.map2_exn pf_leaves dat_oks ~f:( &: ) in
+  let any l = reduce ~f:( |: ) l in
+  let first l =
+    priority_select_with_default
+      (List.map2_exn l edges ~f:(fun valid (e : Signal.t Edge.t) ->
+         { With_valid.valid; value = e.target }))
+      ~default:(List.last_exn edges).target
+  in
+  let pf_target = mux2 (any pf_flagged) (first pf_flagged) (first pf_leaves) in
+  let pf_restart =
+    in_eval
+    &: h.fetch_ahead
+    &: any pf_leaves
+    &: (~:(pf_on.value) |: (pf_target <>: pf_loc.value))
+  in
   let act_en = entry_now |: any_fire in
   let pick a b = mux2 entry_now a b in
-  let a_mask = pick hdr.drive_mask we.drive_mask in
-  let a_val = pick hdr.out_val we.out_val in
-  let a_oe = pick hdr.out_oe we.out_oe in
+  let a_mask = pick ehdr.drive_mask we.drive_mask in
+  let a_val = pick ehdr.out_val we.out_val in
+  let a_oe = pick ehdr.out_oe we.out_oe in
   let a_tx_en = ~:entry_now &: we.tx_pin_en in
-  let a_rst = pick hdr.clk_reset we.clk_reset in
-  let a_tx_op = pick hdr.tx_op we.tx_op in
-  let a_cnt_op = pick hdr.cnt_op we.cnt_op in
+  let a_rst = pick ehdr.clk_reset we.clk_reset in
+  let a_tx_op = pick ehdr.tx_op we.tx_op in
+  let a_cnt_op = pick ehdr.cnt_op we.cnt_op in
   let a_rx_op = mux2 entry_now (zero 2) we.rx_op in
   let drive = role.value ==:. Role.drive |: is_stress in
   let p1 = pout.value &: ~:a_mask |: (a_val &: a_mask) in
@@ -1007,7 +1068,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ; c2 Rx_op.none, []
             ]
         ]
-    ; when_ (entry_now &: hdr.irq_on_entry) [ irq_flag <--. 1 ]
+    ; when_ (entry_now &: ehdr.irq_on_entry) [ irq_flag <--. 1 ]
     ; when_ h.irq_ack [ irq_flag <--. 0 ]
     ; when_
         (rx_drop |: buf_drop |: (br_push &: tx_full) |: reduce ~f:( |: ) pkt_drop)
@@ -1030,7 +1091,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         phase.value
         [ c2 phase_idle, []
         ; ( c2 phase_fetch
-          , [ beat <-- beat.value +:. 1
+          , [ beat <-- mux2 pf_hit (zero 3) (beat.value +:. 1)
             ; changed <-- changed_all
             ; multi <-- (multi.value |: (changed.value &: chg_now))
             ; proc
@@ -1048,7 +1109,23 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ; proc (List.map2_exn tages tage_fetch ~f:(fun a n -> a <-- n))
             ; proc
                 (List.mapi rec_b ~f:(fun k b ->
-                   when_ (beat.value ==:. k + 1) [ b <-- i.ram.rec_rdata ]))
+                   if_
+                     fetch0
+                     [ (* only the header (the old prescaler) must hold without a hit *)
+                       (let s = List.nth_exn shadow_rec k in
+                        if k = 0
+                        then
+                          b
+                          <-- concat_msb
+                                [ select s (beat_bits - 1) header_bits
+                                ; mux2
+                                    pf_entry
+                                    (select s (header_bits - 1) 0)
+                                    (select b.value (header_bits - 1) 0)
+                                ]
+                        else b <-- s)
+                     ]
+                     [ when_ (beat.value ==:. k + 1) [ b <-- i.ram.rec_rdata ] ]))
             ; when_ entry_now [ phase <--. phase_eval ]
             ] )
         ; ( c2 phase_eval
@@ -1126,13 +1203,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ]
     ];
   (* ---- SRAM ports ---- *)
-  let fetch_rd = in_fetch &: (beat.value <:. beats) in
+  (* F1: on a hit the engine reads the shadow's missing beats instead *)
+  let fetch_rd = in_fetch &: mux2 pf_hit ~:(pf_n.value.:(2)) (beat.value <:. beats) in
+  let fetch_beat = uresize (mux2 pf_hit (select pf_n.value 1 0) (select beat.value 1 0)) 3 -- "f_beat" in
   (* ---- packet mode (ENGINE.md, Packet mode): the store port goes to the engine (FETCH,
      the sweep, a record write), then lane 0, lane 1, the host; one access per cycle ---- *)
   let byte_of w k = mux k (List.init 16 ~f:(fun j -> select w ((8 * j) + 7) (8 * j))) in
   let engine_port = fetch_rd |: sweeping.value |: store_we in
   ignore (fetch_rd -- "f_fetch_rd" : Signal.t);
-  ignore (beat.value -- "f_beat" : Signal.t);
   let units =
     List.init num_lanes ~f:(fun l ->
       let pk = pkt_cfg l in
@@ -1186,6 +1264,30 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let g0 = free &: req u0 in
   let g1 = free &: ~:(req u0) &: req u1 in
   let gh = free &: ~:(req u0) &: ~:(req u1) &: host_v.value in
+  (* F1: fetch-ahead reads only when nobody else wants the port *)
+  let pf_rd =
+    free
+    &: ~:(req u0)
+    &: ~:(req u1)
+    &: ~:(host_v.value)
+    &: in_eval
+    &: h.fetch_ahead
+    &: pf_on.value
+    &: ~:(pf_n.value.:(2))
+  in
+  let pf_read = pf_rd |: (pf_hit &: fetch_rd) in
+  let pf_clear = Always.[ pf_n <--. 0; pf_got <--. 0; pf_infl <--. 0 ] in
+  Always.(
+    compile
+      [ pf_infl <-- pf_read
+      ; when_ pf_read [ pf_n <-- pf_n.value +:. 1 ]
+      ; when_ pf_infl.value [ pf_got <-- pf_got.value +:. 1 ]
+      ; proc
+          (List.mapi shadow ~f:(fun k s ->
+             when_ (pf_infl.value &: (select pf_got.value 1 0 ==:. k)) [ s <-- i.ram.rec_rdata ]))
+      ; when_ pf_restart [ pf_on <--. 1; pf_loc <-- pf_target; proc pf_clear ]
+      ; when_ (start_ok |: pf_entry |: (in_fetch &: ~:pf_hit)) [ pf_on <--. 0; proc pf_clear ]
+      ]);
   ignore (rmw_go -- "f_rmw_go" : Signal.t);
   ignore (g0 -- "f_pkt_g0" : Signal.t);
   ignore (g1 -- "f_pkt_g1" : Signal.t);
@@ -1269,12 +1371,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     { rec_addr =
         mux2
           fetch_rd
-          (concat_msb [ cur_loc.value; select beat.value 1 0 ])
+          (concat_msb [ cur_loc.value; select fetch_beat 1 0 ])
           (mux2
              sweeping.value
              (select sw_cnt.value 11 4)
-             (mux2 store_we h.rec_waddr (select pkt_a 11 4)))
-    ; rec_re = fetch_rd |: sweeping.value |: pkt_re
+             (mux2
+                store_we
+                h.rec_waddr
+                (mux2 pf_rd (concat_msb [ pf_loc.value; select pf_n.value 1 0 ]) (select pkt_a 11 4))))
+    ; rec_re = fetch_rd |: sweeping.value |: pkt_re |: pf_rd
     ; rec_we = store_we |: pkt_we
     ; rec_wdata = mux2 store_we h.rec_wdata merged
     ; cov_addr =

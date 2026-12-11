@@ -50,15 +50,15 @@ MUTANTS = [
     ("recover jumps to the start location", "cur_loc <-- recover_lat.value", "cur_loc <-- h.start_loc"),
     ("irq_ack ignored", "when_ h.irq_ack [ irq_flag <--. 0 ]", "when_ gnd [ irq_flag <--. 0 ]"),
     ("UNEXPECTED ignores the watch mask", "(changed_all &: hdr.watch <>:. 0)", "(changed_all <>:. 0)"),
-    ('data flag inversion ignored', 'let dat_ok = mux e.flag flags_e ^: e.flag_inv in',
-     'let dat_ok = mux e.flag flags_e in'),
+    ('data flag inversion ignored', '    mux e.flag flags_e ^: e.flag_inv\n',
+     '    mux e.flag flags_e\n'),
     ("ignore age in windows (entry-time changes judged at the EVAL clock)",
      "let a17 = uresize age_next (clock_bits + 1) in", "let a17 = zero (clock_bits + 1) in"),
     ("no floor at 0 for a clock reset after the change", "|: (e.lo ==:. 0)) &: (c17 <=: hi_adj)",
      "|: gnd) &: (c17 <=: hi_adj)"),
     # AMBIGUOUS (test_ambiguous.ml, formal P7)
-    ("AMBIGUOUS: suppression dropped", "fire_of e a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire)",
-     "fire_of e a &: may_fire)"),
+    ("AMBIGUOUS: suppression dropped", "fire_of e d a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire)",
+     "fire_of e d a &: may_fire)"),
     # WO-1.1 log write stage (test_drops.ml "violation log write stage")
     ("staged log entry dropped by stop", "  vlog_push <== reg spec viol_now;",
      "  vlog_push <== (reg spec viol_now &: ~:(h.stop));"),
@@ -214,6 +214,23 @@ MUTANTS += [
      "let crc_v = mux2 h.crc_cfg.:(2) eng_push tx_ld in\n  let crc_b = mux2 h.crc_cfg.:(2) eng_d tx_ld_d in"),
     ("R7: flag 14 ignores the CRC unit", "if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f",
      "if k = 6 then mux2 gnd crc_good.value f else f"),
+    # F1 fetch-ahead (test_fetch_ahead.ml, test_lockstep.ml; P24)
+    ("F1: fetch_ahead ignored (always on)", "(beat.value ==:. 0) &: h.fetch_ahead &: pf_on.value &: (pf_loc.value ==: cur_loc.value)",
+     "(beat.value ==:. 0) &: (h.fetch_ahead |: vdd) &: pf_on.value &: (pf_loc.value ==: cur_loc.value)"),
+    ("F1: hit without comparing the location", "&: pf_on.value &: (pf_loc.value ==: cur_loc.value)", "&: pf_on.value &: ((pf_loc.value ==: cur_loc.value) |: vdd)"),
+    ("F1: entry one beat early", "let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) in",
+     "let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) |: (pf_got.value ==:. beats - 1) |: ((pf_got.value ==:. beats - 2) &: pf_infl.value) in"),
+    ("F1: the beat arriving in the entry cycle is lost", "if k = beats - 1 then mux2 pf_infl.value i.ram.rec_rdata s.value else s.value", "if k = beats - 1 then s.value else s.value"),
+    ("F1: the entry action from the old record", "~f:(fun s r -> mux2 pf_hit s r)", "~f:(fun s r -> mux2 (pf_hit &: gnd) s r)"),
+    ("F1: a new prediction keeps the beats read", "when_ pf_restart [ pf_on <--. 1; pf_loc <-- pf_target; proc pf_clear ]", "when_ pf_restart [ pf_on <--. 1; pf_loc <-- pf_target ]"),
+    ("F1: start keeps the shadow", "when_ (start_ok |: pf_entry |: (in_fetch &: ~:pf_hit))", "when_ (pf_entry |: (in_fetch &: ~:pf_hit))"),
+    ("F1: the prediction ignores the data flags", "mux2 (any pf_flagged) (first pf_flagged) (first pf_leaves)", "mux2 (any pf_flagged &: gnd) (first pf_flagged) (first pf_leaves)"),
+    ("F1: no prediction when no flag holds", "&: any pf_leaves\n", "&: any pf_flagged\n"),
+    ("F1: the prediction may be a self loop", "e.valid &: (e.target <>: cur_loc.value)", "e.valid &: ((e.target <>: cur_loc.value) |: vdd)"),
+    ("F1: a fetch-ahead read ignores the packet lanes' and the host's requests", "    free\n    &: ~:(req u0)\n    &: ~:(req u1)\n    &: ~:(host_v.value)\n    &: in_eval",
+     "    free\n    &: in_eval"),
+    ("F1: a waiting entry does not read with the engine's priority", "in_fetch &: mux2 pf_hit ~:(pf_n.value.:(2)) (beat.value <:. beats)", "in_fetch &: mux2 pf_hit gnd (beat.value <:. beats)"),
+    ("F1: the old header not held while waiting", "                                ; mux2\n                                    pf_entry\n", "                                ; mux2\n                                    (pf_entry |: vdd)\n"),
     # M1 kept changes (test_keep_chg.ml; P23)
     ("M1: kept never cleared by a use", "(changed_all &: ~:(hdr.watch) &: ~:kept_used)", "(changed_all &: ~:(hdr.watch) &: ~:(kept_used &: zero 8))"),
     ("M1: kept one cycle only (not until used)", "(changed_all &: ~:(hdr.watch) &: ~:kept_used)", "((changed.value |: chg_now) &: ~:(hdr.watch) &: ~:kept_used)"),
@@ -308,7 +325,7 @@ LANE_MUTANTS = [
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
-    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 0 0 ]", "[ config2 <-- config2.value ]"),
+    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 1 0 ]", "[ config2 <-- config2.value ]"),
     ("M1: CONFIG2 reads 0", "            ; uresize config2.value 8\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
     ("counter load8 loads 7", "Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in",

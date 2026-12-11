@@ -228,8 +228,9 @@ let target_device (d : target) ~out ~oe =
   lines land lnot ((1 lsl dio) lor (1 lsl clk)) lor (line lsl dio) lor (c lsl clk)
 ;;
 
-let host ?(hp = 8) () =
+let host ?(hp = 8) ?(ahead = false) () =
   let t = H.create () in
+  H.set t.i.host.fetch_ahead (Bool.to_int ahead);
   H.load t (Protocols.swd_host ~clk ~dio ~hp);
   let d = create_target () in
   t.device <- target_device d;
@@ -275,7 +276,7 @@ let%expect_test "SWD host (Drive): connect, read DPIDR, write and read back CTRL
     RX [00 00 00 50 00]
       target: write DP 0x4 = 50000000
       target: read DP 0x4 = 50000000
-    SWCLK period 16..46 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
+    SWCLK period 16..48 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
     |}]
 ;;
 
@@ -305,7 +306,7 @@ let%expect_test "SWD host (Drive): a WAIT answer stops the engine; a restart ret
     RX [78 56 34 12 01]
       target: write DP 0x4 = 12345678
       target: read DP 0x4 = 12345678
-    SWCLK period 16..46 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
+    SWCLK period 16..48 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
     |}]
 ;;
 
@@ -345,8 +346,8 @@ let%expect_test "SWD host (Drive): write data pushed late stretches SWCLK" =
     RX [0d f0 fe ca 00]
       target: write DP 0x4 = cafef00d
       target: read DP 0x4 = cafef00d
-    longest SWCLK period 1794 cycles (the turnaround waiting for the data)
-    SWCLK period 16..46 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
+    longest SWCLK period 1792 cycles (the turnaround waiting for the data)
+    SWCLK period 16..48 cycles inside commands; SWDIO contention cycles 0; host changes while SWCLK high 0
     |}]
 ;;
 
@@ -479,7 +480,7 @@ let%expect_test "SWD spec sizes and compiler warnings; duplicate location names 
    | _ -> printf "compiled\n"
    | exception e -> printf "%s\n" (Exn.to_string e));
   [%expect {|
-    swd_host: 51 locations, warnings []
+    swd_host: 49 locations, warnings []
     swd_monitor: 42 locations, warnings []
     ("duplicate location name (an edge to it goes to the first)" dup a)
     |}]

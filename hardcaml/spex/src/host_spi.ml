@@ -209,7 +209,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let cnt_b = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in
   let crc_cfg = rv 3 in
   let rx_group = rv 5 in
-  let config2 = rv 1 in
+  let config2 = rv 2 in
   let lane_regs = List.init 2 ~f:(fun _ -> List.init lane_bytes ~f:(fun _ -> rv 8)) in
   (* host-side strobes and data, one cycle after the byte that causes them *)
   let start_p = rv 1 in
@@ -372,7 +372,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ rx_group <-- select byte 4 0 ]
     ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
-        [ config2 <-- select byte 0 0 ]
+        [ config2 <-- select byte 1 0 ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -497,7 +497,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cnt_b = cnt_b.value
     ; crc_cfg = crc_cfg.value
     ; rx_group = rx_group.value
-    ; keep_chg = config2.value
+    ; keep_chg = config2.value.:(0)
+    ; fetch_ahead = config2.value.:(1)
     ; spec_locs_we = spec_we_p.value
     ; spec_locs = spec_locs_r.value
     ; pkt0 = pkt_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))
