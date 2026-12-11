@@ -76,6 +76,11 @@ let runs_start_refused = ref 0
 let runs_with_drops = ref 0
 let runs_with_collision = ref 0
 
+(* F1: entries with fetch-ahead on: from the shadow at once, after waiting, or refetched *)
+let short_entries = ref 0
+let waits = ref 0
+let misses = ref 0
+
 let run_one ~seed ~cycles =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
@@ -160,7 +165,15 @@ let run_one ~seed ~cycles =
       H.set h.cover_en (int 2))
     else H.set h.start 0;
     let was_valid = t.model.image_valid in
+    let beat0 = H.getb h.fetch_ahead && (match t.model.phase with Fetch 0 -> true | _ -> false) in
     H.cycle t;
+    (if beat0 && not (H.getb h.stop || H.getb h.start)
+     then
+       match t.model.phase with
+       | Eval -> Int.incr short_entries
+       | Fetch 0 -> Int.incr waits
+       | Fetch _ -> Int.incr misses
+       | Idle -> ());
     if t.model.image_valid && not was_valid then Int.incr sweeps_matched;
     if Array.exists t.model.lanes ~f:(fun l -> not (Lane_model.equal_mode l.mode Idle)) then active := true;
     if Array.exists t.model.rx_wait ~f:Option.is_some then Int.incr wait_used
@@ -192,6 +205,8 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
     !sweeps_matched !runs_start_refused;
   printf "runs ending with a non-zero drop counter %d, with tx_collision set %d\n"
     !runs_with_drops !runs_with_collision;
+  printf "fetch-ahead: entries from the shadow %d, cycles waiting for it %d, refetched %d\n"
+    !short_entries !waits !misses;
   printf "%d specs x %d cycles = %d cycles in lockstep, no mismatch\n" specs cycles (specs * cycles);
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
@@ -199,6 +214,7 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
     runs where a lane left Idle 21, cycles with a push waiting 0, runs ending with a lane error 3
     image checks passed during the runs 0, runs whose first host error is a refused start 6
     runs ending with a non-zero drop counter 10, with tx_collision set 0
+    fetch-ahead: entries from the shadow 287, cycles waiting for it 640, refetched 1652
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
     runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 10
     |}]

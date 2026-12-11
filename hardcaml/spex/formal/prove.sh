@@ -7,10 +7,12 @@
 set -e
 cd "$(dirname "$0")"
 FAILED=
+# the f_ names prove.sh cuts on purpose: free inputs
+CUTS='^f_(sw_cnt|lane[01]_out|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
 V=${1:-../out/spex_core.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_core.v || exit 2
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 L4 CHECK_ROLE}; do
   # Outside P10/P11 the image-check sweep counter is cut to a free input: the sweep may
   # end on any cycle. This only adds behaviours, so a proof still holds for the design,
   # and counterexamples need not first run the 4097-cycle sweep.
@@ -20,15 +22,18 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # P14/P15: the lanes' RX pushes and bytes and the TX read requests become free inputs
   # (the props assume a TX request only on a packet TX lane, as tx_req is built)
   case $g in P14|P15) CUT="$CUT expose -cut spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;; esac
+  # P24 (F1) likewise, with lemmas on the shadow and the beat counters
   # P14: ABC PDR does not converge (900 s); k-induction (yosys-smtbmc, yices) closes it at
   # small depth with the lemmas in spex_props.sv: a BMC base case of K steps plus the step
   # P18 (R1b) likewise, with its EVAL lemma, at K = 8 (PDR: undecided at 3000 s)
-  if [ $g = P14 ] || [ $g = P18 ]; then
-    yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2>/dev/null
+  if [ $g = P14 ] || [ $g = P18 ] || [ $g = P24 ]; then
+    yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2> yosys_$g.err
+    und=$(grep -o "spex_props\.\\f_[A-Za-z0-9_]*" yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CUTS" | tr '\n' ' ')
     if [ $g = P18 ]; then KG=${K:-8}; else KG=${K:-12}; fi
     base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     printf "%-11s " "$g"
+    [ -z "$und" ] || { echo "UNDRIVEN $und(base [$base] step [$step])"; FAILED="$FAILED $g"; continue; }
     case "$base$step" in *FAILED*|"") echo "asserted: base [$base] step [$step]"; FAILED="$FAILED $g" ;;
       *) echo "Property proved (k-induction, K=$KG).  base [$base] step [$step]" ;; esac
     continue
@@ -36,7 +41,7 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig" 2> yosys_$g.err
   # an f_ name the core does not drive becomes a free input and proves nothing (P16 and
   # P20 both hit this, 2026-12-06): fail unless it is one of the intentional cuts
-  und=$(grep -o "spex_props\.\\f_[A-Za-z0-9_]*" yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "^f_(sw_cnt|lane[01]_out|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$" | tr '\n' ' ')
+  und=$(grep -o "spex_props\.\\f_[A-Za-z0-9_]*" yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CUTS" | tr '\n' ' ')
   printf "%-11s " "$g"
   r=$(yosys-abc -c "read_aiger model.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1)
   [ -n "$und" ] && r="UNDRIVEN $und($r)"

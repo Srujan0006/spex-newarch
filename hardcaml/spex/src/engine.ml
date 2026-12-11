@@ -300,6 +300,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let in_eval = phase.value ==:. phase_eval in
   (* ---- the active record (flops) ---- *)
   let record = concat_lsb (List.map rec_b ~f:(fun v -> v.value)) in
+  ignore (record -- "f_rec" : Signal.t);
   let hdr = Header.Of_signal.unpack (select record (header_bits - 1) 0) in
   let edges =
     List.init num_edges ~f:(fun k ->
@@ -320,6 +321,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) in
   let pf_entry = pf_hit &: pf_ready in
+  (* names for formal P24's lemmas *)
+  ignore (pf_on.value -- "f_pf_on" : Signal.t);
+  ignore (pf_loc.value -- "f_pf_loc" : Signal.t);
+  ignore (pf_n.value -- "f_pf_n" : Signal.t);
+  ignore (pf_got.value -- "f_pf_got" : Signal.t);
+  ignore (pf_infl.value -- "f_pf_infl" : Signal.t);
+  ignore (beat.value -- "f_beat_r" : Signal.t);
+  List.iteri shadow ~f:(fun k v -> ignore (v.value -- Printf.sprintf "f_shadow%d" k : Signal.t));
   (* in FETCH beat 0 the edge fields are don't-care until the entry, so the record and the
      window registers take the shadow in every beat 0: their select is two small decodes of
      phase and beat, not the hit (about 1000 loads) *)
@@ -1196,13 +1205,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- SRAM ports ---- *)
   (* F1: on a hit the engine reads the shadow's missing beats instead *)
   let fetch_rd = in_fetch &: mux2 pf_hit ~:(pf_n.value.:(2)) (beat.value <:. beats) in
-  let fetch_beat = mux2 pf_hit (select pf_n.value 1 0) (select beat.value 1 0) in
+  let fetch_beat = uresize (mux2 pf_hit (select pf_n.value 1 0) (select beat.value 1 0)) 3 -- "f_beat" in
   (* ---- packet mode (ENGINE.md, Packet mode): the store port goes to the engine (FETCH,
      the sweep, a record write), then lane 0, lane 1, the host; one access per cycle ---- *)
   let byte_of w k = mux k (List.init 16 ~f:(fun j -> select w ((8 * j) + 7) (8 * j))) in
   let engine_port = fetch_rd |: sweeping.value |: store_we in
   ignore (fetch_rd -- "f_fetch_rd" : Signal.t);
-  ignore (uresize fetch_beat 3 -- "f_beat" : Signal.t);
   let units =
     List.init num_lanes ~f:(fun l ->
       let pk = pkt_cfg l in
@@ -1363,7 +1371,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     { rec_addr =
         mux2
           fetch_rd
-          (concat_msb [ cur_loc.value; fetch_beat ])
+          (concat_msb [ cur_loc.value; select fetch_beat 1 0 ])
           (mux2
              sweeping.value
              (select sw_cnt.value 11 4)
