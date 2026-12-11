@@ -12,7 +12,7 @@ CUTS='^f_(sw_cnt|lane[01]_out|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
 V=${1:-../out/spex_core.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_core.v || exit 2
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 L4 CHECK_ROLE}; do
   # Outside P10/P11 the image-check sweep counter is cut to a free input: the sweep may
   # end on any cycle. This only adds behaviours, so a proof still holds for the design,
   # and counterexamples need not first run the 4097-cycle sweep.

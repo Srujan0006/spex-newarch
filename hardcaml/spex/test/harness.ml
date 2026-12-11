@@ -30,6 +30,9 @@ let on_create : (t -> unit) ref = ref ignore
 
 let set r v = r := Bits.of_int ~width:(Bits.width !r) v
 let get r = Bits.to_int !r
+
+(** G2: the reset RX map, entry r = {width code 0, base r} *)
+let identity_map = Bits.concat_lsb (List.init 8 ~f:(Bits.of_int ~width:5))
 let getb r = Bits.to_bool !r
 
 (** Pins pulled up, nothing else driving. *)
@@ -58,8 +61,12 @@ and create_raw ~waves ~internal =
   (* R6: the host SPI's reset values of cnt_a and cnt_b *)
   i.host.cnt_a := Bits.of_int ~width:8 7;
   i.host.cnt_b := Bits.of_int ~width:8 8;
+  i.host.rx_map := identity_map;
   { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None }
 ;;
+
+(** G2: the RX map as the engine port holds it (entry r in bits 5r+4:5r) *)
+let map_bits entries = Bits.concat_lsb (List.map entries ~f:(Bits.of_int ~width:5))
 
 let model_inputs (t : t) : Model.inputs =
   let h = t.i.host in
@@ -105,6 +112,7 @@ let model_inputs (t : t) : Model.inputs =
   ; cnt_b = get h.cnt_b
   ; crc_cfg = get h.crc_cfg
   ; rx_group = get h.rx_group
+  ; rx_map = List.init 8 ~f:(fun r -> (get h.rx_map lsr (5 * r)) land 31)
   ; keep_chg = getb h.keep_chg
   ; fetch_ahead = getb h.fetch_ahead
   ; spec_locs_we = getb h.spec_locs_we

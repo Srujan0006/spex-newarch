@@ -66,6 +66,7 @@ module Host_in = struct
     ; cnt_b : 'a [@bits 8] (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
     ; crc_cfg : 'a [@bits 3] (** R7: CSR 0x1F {src 2, mode 1:0} *)
     ; rx_group : 'a [@bits 5] (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
+    ; rx_map : 'a [@bits 40] (** G2: CSRs 0x30..0x37, entry r in bits 5r+4:5r *)
     ; keep_chg : 'a (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
     ; fetch_ahead : 'a (** F1: CSR 0x2D bit 1, read the predicted next record in EVAL *)
         (** bridge: lane RX bytes go into the TX FIFO instead of the RX FIFO; host TX
@@ -695,9 +696,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; ones 8
       ]
   in
+  (* G2: the edge's rx_pin picks rx_map entry {width code, base}; a width code 0 on
+     rx_group's base takes rx_group's width (R8) *)
   let g_base = select h.rx_group 2 0 in
-  let a_rw = mux2 (we.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in
-  let a_rg = log_shift srl pins_s we.rx_pin &: wmask a_rw in
+  let m = mux we.rx_pin (List.init 8 ~f:(fun r -> select h.rx_map ((5 * r) + 4) (5 * r))) in
+  let m_base = select m 2 0 in
+  let m_w = select m 4 3 in
+  let a_rw = mux2 (m_w <>:. 0) m_w (mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2)) in
+  let a_rg = log_shift srl pins_s m_base &: wmask a_rw in
   let a_rx_lsb =
     mux
       a_rw
@@ -1028,6 +1034,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (we.tx_pin -- "f_w_tx_pin" : Signal.t);
   ignore (we.rx_op -- "f_w_rx_op" : Signal.t);
   ignore (we.rx_pin -- "f_w_rx_pin" : Signal.t);
+  ignore (pins_s -- "f_pins_s" : Signal.t);
   ignore (drive -- "f_drive" : Signal.t);
   ignore (tx_sr.value -- "f_tx_sr" : Signal.t);
   ignore (a_rst -- "f_a_rst" : Signal.t);

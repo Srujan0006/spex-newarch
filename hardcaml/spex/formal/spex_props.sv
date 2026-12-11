@@ -15,7 +15,7 @@ module spex_props (
     input [4:0] host_rx_wm, input [4:0] host_tx_wm, input host_tx_wm_en, input host_drop_clear,
     input host_rx_to_tx,
     input host_rx_commit, input host_cnt_updown, input [7:0] host_cnt_a, input [7:0] host_cnt_b,
-    input [2:0] host_crc_cfg, input [4:0] host_rx_group, input host_keep_chg, input host_fetch_ahead,
+    input [2:0] host_crc_cfg, input [4:0] host_rx_group, input [39:0] host_rx_map, input host_keep_chg, input host_fetch_ahead,
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free
@@ -300,9 +300,11 @@ module spex_props (
     wire [3:0] f_rx_n; wire f_rx_msb, f_partial; wire [7:0] f_eng_d; wire [1:0] f_a_rx_op;
 `ifdef P19
     reg [3:0] g_n; reg g_msb;
-    // R8: a shift takes the RX group (host_rx_group: width code 4:3, base 2:0) when the
-    // edge's rx_pin is the group base, else one pin.
-    wire [4:0] g_w = (f_w_rx_pin == host_rx_group[2:0]) ? (5'd1 << host_rx_group[4:3]) : 5'd1;
+    // R8 / G2: a shift's width comes from the RX map entry of the edge's rx_pin; a width
+    // code 0 on rx_group's base takes rx_group's width.
+    wire [4:0] g_me = host_rx_map >> (5 * f_w_rx_pin);
+    wire [1:0] g_code = (g_me[4:3] != 2'd0) ? g_me[4:3] : (g_me[2:0] == host_rx_group[2:0]) ? host_rx_group[4:3] : 2'd0;
+    wire [4:0] g_w = 5'd1 << g_code;
     wire [4:0] g_sum = {1'b0, g_n} + g_w;
     always @(posedge clock)
         if (clear) begin g_n <= 4'd0; g_msb <= 1'b0; end
@@ -369,6 +371,24 @@ module spex_props (
         assert ((f_kept & ~k_all) == 8'd0);
         if (k_on) assert (f_kept == (k_all & ~k_watch & ~k_used));
     end
+`endif
+    // P25 (G2, 2026-12-11; ENGINE.md, Actions, RX group per edge): after an action's RX
+    // shift, rx_sr holds the group of the edge's map entry (base, width; a width code 0 on
+    // rx_group's base takes rx_group's width): op 1 (g << (8 - w)) | (rx_sr >> w), op 2
+    // (rx_sr << w) | g, with g = pins base .. base + w - 1 (0 past pin 7).
+    wire [7:0] f_pins_s;
+`ifdef P25
+    wire [4:0] p25_m = host_rx_map >> (5 * f_w_rx_pin);
+    wire [1:0] p25_c = (p25_m[4:3] != 2'd0) ? p25_m[4:3] : (p25_m[2:0] == host_rx_group[2:0]) ? host_rx_group[4:3] : 2'd0;
+    wire [3:0] p25_w = 4'd1 << p25_c;
+    wire [7:0] p25_g = (f_pins_s >> p25_m[2:0]) & ((9'd1 << p25_w) - 9'd1);
+    wire [7:0] p25_want = (f_a_rx_op == 2'd1) ? ((p25_g << (4'd8 - p25_w)) | (f_rx_sr >> p25_w)) : ((f_rx_sr << p25_w) | p25_g);
+    reg p25_chk = 1'b0; reg [7:0] p25_q;
+    always @(posedge clock) begin
+        p25_chk <= !init && f_act_en && !f_entry_now && (f_a_rx_op == 2'd1 || f_a_rx_op == 2'd2) && !host_stop && !host_start;
+        p25_q <= p25_want;
+    end
+    always @* if (!init && p25_chk) assert (f_rx_sr == p25_q);
 `endif
 `ifdef P22
     wire [1:0] p22_code = (f_w_rx_op == 2'd0) ? f_w_rx_pin[1:0] : 2'd0;
