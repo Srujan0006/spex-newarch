@@ -101,6 +101,14 @@ def main():
     # RTL batch 2 harden 16 (2026-12-09): global routing ended with 12 overflows after the default 50 congestion
     # iterations (harden 15, before the R8 restructure: 6100); 150 iterations, capacity unchanged
     d["GRT_OVERFLOW_ITERS"] = 150
+    # harden 20 (2026-12-11): harden 19 ended with u_cov/A_DOUT[7] at 0.0727 pF against 0.064 pF. The cap repair above
+    # left it on a direct route; ResizerTimingPostGRT then rerouted globally and sent this net up to y 237 and back
+    # (374 um for pins about 185 um apart), and no later step checks capacitance. So buffer that pin after the last
+    # repair step: one load instead of three, and only its two nets are rerouted. No cell moves. The nearest free
+    # space is beside the loads (nothing wider than 1.44 um near the pin; buf_4 is 3.84). If the RTL or an earlier
+    # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
+    d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
+    d["INSERT_ECO_BUFFERS"] = [{"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]}]
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1

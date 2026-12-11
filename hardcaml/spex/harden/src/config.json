@@ -3,7 +3,8 @@
   "meta": {
     "flow": "Classic",
     "substituting_steps": {
-      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes"
+      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
+      "+OpenROAD.ResizerTimingPostGRT": "Odb.InsertECOBuffers"
     }
   },
   "PL_TARGET_DENSITY_PCT": 55,
@@ -184,5 +185,15 @@
   "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 50,
   "PNR_SDC_FILE": "dir::pnr.sdc",
   "RT_CLOCK_MIN_LAYER": "Metal3",
-  "GRT_OVERFLOW_ITERS": 150
+  "GRT_OVERFLOW_ITERS": 150,
+  "INSERT_ECO_BUFFERS": [
+    {
+      "target": "u_cov/A_DOUT[7]",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        241.92,
+        128.52
+      ]
+    }
+  ]
 }
