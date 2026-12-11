@@ -8,8 +8,9 @@
    test_spi_host.ml: lane 0 wins the port during FETCH, the spec-region check dropped (the
    0xBE case), pkt_len ignored, the byte written one address on (the read back), the
    write-back replacing the wrong byte or not abandoned for the engine, TX start before the head fills, host writes into the spec region; the
-   write register overwritten while full is formal P15 only. Not covered yet: a byte meeting a full write register (needs a longer
-   wait than any test makes), two lanes competing, the host competing with a lane. *)
+   write register overwritten while full, the write-back meeting a FETCH and the spec_locs
+   corners are in test_port_corners.ml. Not covered here: two lanes competing, the host
+   competing with a lane (formal P14 / P15 leave the requests free). *)
 
 open! Base
 open! Stdio

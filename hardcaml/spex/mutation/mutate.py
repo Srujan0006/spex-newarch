@@ -175,10 +175,10 @@ MUTANTS += [
      "List.nth_exn pkt_ready l <== vdd;"),
     ("spec_locs write keeps a waiting host request", "; when_ spec_we [ host_v <--. 0; rmw_v <--. 0 ]",
      "; when_ spec_we [ rmw_v <--. 0 ]"),
-    # a write-back pending across a spec_locs write: no test times it; formal P14 kills it
+    # a write-back pending across a spec_locs write: test_port_corners.ml; formal P14 too
     ("spec_locs write keeps a pending write-back", "; when_ spec_we [ host_v <--. 0; rmw_v <--. 0 ]",
      "; when_ spec_we [ host_v <--. 0 ]"),
-    # the lane byte waits at most 8 cycles: no test reaches it; formal P8 / P15 kill it
+    # a lane byte waiting at a spec_locs write: test_port_corners.ml; formal P8 too
     ("spec_locs write keeps a waiting lane byte", "      ; when_ spec_we [ u.wv <--. 0 ]\n", ""),
     ("shared byte index taken from the host's address", "; rd_idx <-- select pkt_a 3 0", "; rd_idx <-- select host_a.value 3 0"),
     # R5 RX frame commit (test_rx_commit.ml; lockstep for the wait-buffer cases)

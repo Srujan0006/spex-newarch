@@ -6,7 +6,8 @@ hardcaml/spex/harden/sync_root.py. Edit the source, not the copy.
 ## How it works
 
 SPEX runs a protocol **spec**, not a program. A spec is a timed automaton: up to 64 locations, each with up to 4
-guarded edges. A guard tests pin levels and pin changes, a window `lo <= c <= hi` on one of three 16-bit clocks,
+guarded edges. A guard tests pin levels and pin changes, a window `lo <= c <= hi` on one of three 16-bit clocks
+(which count every 1, 8, 64 or 512 cycles, chosen per location),
 and a data flag (TX bit, RX bit, the parity of the RX shift register, a counter, FIFO state, a bit-lane flag, a
 byte CRC check). The edge's action sets or releases pins, sends a bit or a 2-, 4- or 8-pin group, shifts bits or
 pin groups in or out of the FIFOs, counts up or down, resets clocks and gives commands to the bit lanes. With
