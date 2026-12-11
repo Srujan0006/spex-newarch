@@ -100,7 +100,9 @@ let run_one ~seed ~cycles =
   H.set h.pin_src (if int 2 = 0 then int 0x1000000 else 0);
   H.start t ~loc:(int nlocs) ~role:(int 3) ();
   let active = ref false in
-  for _ = 1 to cycles do
+  for c = 1 to cycles do
+    (* F1: on in two of three seeds, switched now and then (no extra draws) *)
+    H.set h.fetch_ahead (Bool.to_int ((seed + (c / 701)) % 3 <> 0));
     H.set h.tx_push (Bool.to_int (int 8 = 0));
     (let d = int 256 in
      H.set h.tx_data d;
@@ -194,11 +196,11 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 20, cycles with a push waiting 0, runs ending with a lane error 3
+    runs where a lane left Idle 21, cycles with a push waiting 0, runs ending with a lane error 3
     image checks passed during the runs 0, runs whose first host error is a refused start 6
-    runs ending with a non-zero drop counter 9, with tx_collision set 0
+    runs ending with a non-zero drop counter 10, with tx_collision set 0
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 0, halted on violation 136, rx overflow 0, log overflow 10
+    runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 10
     |}]
 ;;
 

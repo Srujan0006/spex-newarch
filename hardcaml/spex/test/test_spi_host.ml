@@ -447,7 +447,7 @@ let%expect_test "batch 2 and 3 CSRs over SPI; keep_chg reaches the engine" =
   [@nontail];
   [%expect {|
     after reset: 0x0E-0x0F 07 08, 0x1F 00, 0x2C-0x2D 00 00
-    after 21 42 / ff / ff / ff: 0x0E-0x0F 21 42, 0x1F 07, 0x2C-0x2D 1f 01
+    after 21 42 / ff / ff / ff: 0x0E-0x0F 21 42, 0x1F 07, 0x2C-0x2D 1f 03
     keep_chg 0 over SPI: CUR_LOC 00
     keep_chg 1 over SPI: CUR_LOC 01
     |}]

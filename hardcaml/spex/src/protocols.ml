@@ -914,7 +914,9 @@ let eth10_rx ~rd () =
 
 (** JTAG host (Drive): drives [tck], [tms], [tdi] (push-pull) and samples [tdo] on each
     rising TCK edge. [hp] = cycles per TCK half period, at least 6 (at 5 the rising edge
-    after a location change misses its window: test_jtag.ml). One scan per call: the
+    after a location change misses its window: test_jtag.ml), or at least 3 with
+    fetch_ahead (F1; then each scan's bytes must be in the TX FIFO before they are needed
+    by a whole TCK period). One scan per call: the
     first TX FIFO byte is shifted into IR (8 bits; a shorter IR keeps the last bits
     shifted, so put the instruction in the high bits), the remaining bytes into DR,
     LSB first, until a byte the host marked as its frame's last (R3) or until the TX
@@ -998,12 +1000,14 @@ let jtag_host ~tck ~tms ~tdi ~tdo ~hp =
         loc
           "dr_bit"
           [ rise ~extra:(fun a -> a |> sample |> cnt Cnt_op.dec) "dr_bit"
-          ; fall ~goto:"dr_b7" ~g:(flag Flag.cnt_zero) (nop |> set tms false |> send_bit tdi)
+          ; (* the next byte is loaded as bit 7 goes out, so what follows this byte (dr_bit or
+               drl_bit) is known a whole period ahead: fetch-ahead reads the right one *)
+            fall ~goto:"dr_b7" ~g:(flag Flag.cnt_zero) (nop |> set tms false |> send_bit tdi |> tx Tx_op.load)
           ; fall ~goto:"dr_bit" (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
           ]
       ; loc
           "dr_b7"
-          [ rise ~extra:(fun a -> a |> sample |> tx Tx_op.load |> cnt Cnt_op.load7) "dr_b7"
+          [ rise ~extra:(fun a -> a |> sample |> cnt Cnt_op.load7) "dr_b7"
           ; fall
               ~goto:"drl_bit"
               ~g:last_byte
@@ -1409,7 +1413,9 @@ let lin_monitor ~pin ~n ~idle_end =
 (* ---- SWD (Arm Serial Wire Debug, ADIv5) ---- *)
 
 (** SWD host (Drive): drives [clk] (SWCLK, push-pull) and [dio] (SWDIO, released during
-    the target's turn); [hp] = cycles per SWCLK half period (>= 6). Both sides sample on
+    the target's turn); [hp] = cycles per SWCLK half period (>= 6, or >= 3 with
+    fetch_ahead: every location inside a command lasts a whole period, and the ones reached
+    by an edge the prediction does not take (a bad ACK) wait longer). Both sides sample on
     the rising edge; the host changes SWDIO on the fall, the target after a rise. The
     host pushes whole commands into the TX FIFO:
     - raw: 0x00, then one byte clocked out LSB first with the host driving (line reset
@@ -1427,8 +1433,8 @@ let lin_monitor ~pin ~n ~idle_end =
     (IRQ); the host restarts the engine. SWCLK needs a pull-down (SWDIO a pull-up): a
     restart releases the engine's pins for the entry fetch, and a pulled-up SWCLK would
     make a rising edge. One location per
-    SWCLK period from rise to rise: the fall is a self-loop at [hp - 1], the next rise
-    at [2 hp - 1] (location changes happen at either edge). *)
+    SWCLK period: the fall is a self-loop at [hp - 1], the next rise at [2 hp - 1]
+    (location changes happen at either edge). *)
 let swd_host ~clk ~dio ~hp =
   let fall ?(g = fun g -> g) ?goto name a =
     edge ~goto:(Option.value goto ~default:name) (always |> at (hp - 1) |> g) (a |> set clk false)
@@ -1443,19 +1449,30 @@ let swd_host ~clk ~dio ~hp =
       (nop |> set clk true |> reset 0 |> tx Tx_op.load |> cnt Cnt_op.load8)
   in
   let sample a = a |> rx ~pin:dio Rx_op.shift_lsb in
+  (* a location entered without a prediction (its first EVAL is 6 cycles after the edge):
+     the fall at 5 at the earliest, and the next rise no earlier than 10 cycles after the
+     entry, so its own successor is ready (ENGINE.md, Fetch-ahead) *)
+  let late_fall = max (hp - 1) 5 in
+  let late_rise = max (late_fall + hp) 9 in
+  let slow_fall ?goto name a =
+    edge ~goto:(Option.value goto ~default:name) (always |> at late_fall) (a |> set clk false)
+  in
+  let slow_rise ~goto a = edge ~goto (always |> at late_rise) (a |> set clk true |> reset 0) in
+  (* the first rise of a command: SWCLK has been low, so it may wait *)
+  let first_rise = always |> after (max (hp - 1) 9) in
   (* the request: bit 0 goes out before the first rise, bits 1-7 on the falls; after
      Park, the host releases SWDIO for the turnaround *)
   let request p ~after_ack =
     let n s = p ^ "_" ^ s in
     [ loc (n "go") [ edge ~goto:(n "q0") always (send |> cnt Cnt_op.load7 |> reset 0) ]
-    ; loc (n "q0") [ edge ~goto:(n "rq") (always |> at (hp - 1)) (nop |> set clk true |> reset 0) ]
+    ; loc (n "q0") [ edge ~goto:(n "rq") first_rise (nop |> set clk true |> reset 0) ]
     ; loc
         (n "rq")
-        [ fall ~g:(flag Flag.cnt_zero) ~goto:(n "trn") (n "rq") (nop |> release dio)
-        ; fall (n "rq") (send |> cnt Cnt_op.dec)
+        [ fall (n "rq") (send |> cnt Cnt_op.dec)
+        ; rise ~g:(flag Flag.cnt_zero) ~goto:(n "trn") nop
         ; rise ~goto:(n "rq") nop
         ]
-    ; loc (n "trn") [ rise ~goto:(n "a0") nop ]
+    ; loc (n "trn") [ fall (n "trn") (nop |> release dio); rise ~goto:(n "a0") nop ]
     ; loc
         (n "a0")
         [ fall (n "a0") nop
@@ -1469,8 +1486,8 @@ let swd_host ~clk ~dio ~hp =
         ; rise ~goto:(n "a2b") (sample nop)
         ]
       (* a bad ACK: the remaining ACK bits are still sampled, so the host gets all three *)
-    ; loc (n "a1b") [ fall (n "a1b") nop; rise ~goto:(n "a2b") (sample nop) ]
-    ; loc (n "a2b") [ fall (n "a2b") nop; rise ~goto:(n "nak") (sample nop) ]
+    ; loc (n "a1b") [ slow_fall (n "a1b") nop; slow_rise ~goto:(n "a2b") (sample nop) ]
+    ; loc (n "a2b") [ slow_fall (n "a2b") nop; slow_rise ~goto:(n "nak") (sample nop) ]
     ; loc
         (n "a2")
         [ fall (n "a2") nop
@@ -1520,7 +1537,7 @@ let swd_host ~clk ~dio ~hp =
       ; loc "hdr_w" [ edge ~goto:"w_go" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
       ; loc "hdr_r" [ edge ~goto:"r_go" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
       ; loc "raw_go" [ edge ~goto:"raw_q0" always (send |> cnt Cnt_op.load7 |> reset 0) ]
-      ; loc "raw_q0" [ edge ~goto:"raw" (always |> at (hp - 1)) (nop |> set clk true |> reset 0) ]
+      ; loc "raw_q0" [ edge ~goto:"raw" first_rise (nop |> set clk true |> reset 0) ]
       ; loc
           "raw"
           [ fall ~g:(flag Flag.cnt_zero) ~goto:"idle" "raw" nop
@@ -1530,23 +1547,22 @@ let swd_host ~clk ~dio ~hp =
       ]
       @ request "r" ~after_ack:("r_d0", cnt Cnt_op.load8)
       @ [ rd 0; rd 1; rd 2; rd 3 ]
-      @ [ loc "r_par" [ rise ~goto:"r_end" (sample nop) ]
-        ; loc "r_end" [ fall ~goto:"r_tail" "r_end" (rx_push_partial nop) ]
-        ; loc "r_tail" [ rise ~goto:"r_fin" nop ]
-        ; loc "r_fin" [ fall ~goto:"idle" "r_fin" (nop |> set dio false) ]
+      @ [ (* entered on a fall, so the rise comes first *)
+          loc "r_par" [ fall ~goto:"r_tail" "r_par" (rx_push_partial nop); rise ~goto:"r_par" (sample nop) ]
+        ; loc "r_tail" [ fall ~goto:"idle" "r_tail" (nop |> set dio false); rise ~goto:"r_tail" nop ]
         ]
       @ request "w" ~after_ack:("w_dtrn", fun a -> a)
       @ [ loc "w_dtrn" [ fall "w_dtrn" nop; stretch_load ~goto:"w_d0" ] ]
       @ [ wd 0; wd 1; wd 2; wd 3 ]
       @ [ loc "w_par" [ fall "w_par" send; rise ~goto:"w_fin" nop ]
         ; loc "w_fin" [ fall ~goto:"idle" "w_fin" (nop |> set dio false) ]
-        ; loc "r_nak" [ fall ~goto:"nak_trn" "r_nak" (rx_push_partial nop) ]
-        ; loc "w_nak" [ fall ~goto:"w_skip1" "w_nak" (rx_push_partial nop) ]
+        ; loc "r_nak" [ slow_fall ~goto:"nak_trn" "r_nak" (rx_push_partial nop) ]
+        ; loc "w_nak" [ slow_fall ~goto:"w_skip1" "w_nak" (rx_push_partial nop) ]
         ]
       @ List.init 5 ~f:(fun k -> skip (k + 1))
       @ [ (* the turnaround after the ACK, then the host takes SWDIO back and stops *)
           loc "nak_trn" [ edge ~goto:"nak_fin" (always |> after ((2 * hp) - 1)) (nop |> set clk true |> reset 0) ]
-        ; loc "nak_fin" [ fall ~goto:"nak" "nak_fin" (nop |> set dio false) ]
+        ; loc "nak_fin" [ slow_fall ~goto:"nak" "nak_fin" (nop |> set dio false) ]
         ; loc "nak" ~irq:true []
         ]
   }
