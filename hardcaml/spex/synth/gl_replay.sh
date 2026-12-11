@@ -1,6 +1,7 @@
 #!/bin/bash
 # Zero-delay replay of chip vectors on a post-layout netlist (or the RTL), musts plan 1.4.
 # usage: synth/gl_replay.sh NETLIST|rtl [VECTORS]   (VECTORS default out/vectors_chip.txt)
+# Exits 1 unless the replay prints PASS (2026-12-11; before, a FAIL exited 0).
 # NETLIST: a final/nl/*.nl.v (no power pins). Cells: the PDK's Verilog models made
 # functional by gl_cells.py; SRAMs: the IHP behavioural models (FUNCTIONAL).
 set -eu
@@ -16,5 +17,8 @@ else
 fi
 iverilog -g2012 -DFUNCTIONAL -DVEC="\"$VEC\"" -o "$W/simv" "$HERE/out/tb_chip.v" $DUT $SRAM 2> "$W/iv.log" \
   || { cat "$W/iv.log" | head; exit 2; }
-vvp -n "$W/simv" | grep -E '^(PASS|FAIL|cycle)' | head -6
+vvp -n "$W/simv" > "$W/replay.log"
+grep -E '^(PASS|FAIL|cycle)' "$W/replay.log" || true
+r=0; grep -q '^PASS' "$W/replay.log" || r=1
 rm -rf "$W"
+exit $r
