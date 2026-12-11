@@ -98,10 +98,10 @@ let collect (t : H.t) (spec : Spec.t) ~cycles =
 
 (* ---- Drive ---- *)
 
-let%expect_test "DHT22 host (Drive): three readings, the last with a bad checksum, then a silent sensor" =
+let host_run v2 =
   let t = H.create () in
-  let spec = Protocols.dht22_host ~d ~u ~tstart:(1100 * u) in
-  H.load t spec;
+  let spec = (if v2 then Protocols.dht22_host_v2 else Protocols.dht22_host) ~d ~u ~tstart:(1100 * u) in
+  if v2 then H.load_v2 t spec Protocols.dht22_v2_host else H.load t spec;
   H.set t.i.host.recover_loc 0;
   H.set t.i.host.rx_wm 31;
   let s = sensor [ reading ~rh:652 ~temp:235 (); reading ~rh:1000 ~temp:(-101) (); reading ~bad_sum:true ~rh:0 ~temp:0 () ] in
@@ -113,7 +113,11 @@ let%expect_test "DHT22 host (Drive): three readings, the last with a bad checksu
     H.pulse t t.i.host.tx_push 1;
     collect t spec ~cycles:(8000 * u)
   done;
-  List.iter s.starts ~f:(printf "sensor saw: %s\n");
+  List.iter s.starts ~f:(printf "sensor saw: %s\n")
+;;
+
+let%expect_test "DHT22 host (Drive): three readings, the last with a bad checksum, then a silent sensor" =
+  host_run false;
   [%expect {|
     reading: RH 65.2 %, T 23.5 C
     reading: RH 100.0 %, T -10.1 C
@@ -126,6 +130,23 @@ let%expect_test "DHT22 host (Drive): three readings, the last with a bad checksu
     |}]
 ;;
 
+(* v2 (R5, R7; 2026-12-11): the checksum on chip; the bad reading must not reach the host.
+   Planted bugs: mutation/mutate.py "rework: dht22 ..." *)
+let%expect_test "DHT22 host v2 (checksum on chip, commit): the same four requests" =
+  host_run true;
+  [%expect {|
+    reading: RH 65.2 %, T 23.5 C
+    reading: RH 100.0 %, T -10.1 C
+      TIMEOUT in sum_bad
+      TIMEOUT in rel
+    sensor saw: start 1100 us
+    sensor saw: start 1100 us
+    sensor saw: start 1100 us
+    sensor saw: start 1100 us
+    |}]
+;;
+
+
 (* ---- Check ---- *)
 
 (* a whole exchange as line levels: the host's start low, its release, the sensor's lows *)
@@ -135,19 +156,21 @@ let exchange ?(start = 1100) ?hi1 ?lo_resp ?bit_lo bytes =
   List.init (200 * u) ~f:(fun _ -> 1) @ List.init (start * u) ~f:(fun _ -> 0) @ List.init len ~f:(fun i -> if List.exists lows ~f:(fun (a, b) -> i >= a && i < b) then 0 else 1)
 ;;
 
+let check_run ?(v2 = false) wv =
+  let t = H.create () in
+  let spec = (if v2 then Protocols.dht22_monitor_v2 else Protocols.dht22_monitor) ~d ~u in
+  if v2 then H.load_v2 t spec (Protocols.dht22_v2_host) else H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.rx_wm 31;
+  let w = ref wv in
+  t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 1);
+  H.start t ~role:Layout.Role.check ();
+  collect t spec ~cycles:(List.length wv + 50);
+  printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
+;;
+
 let%expect_test "DHT22 monitor (Check): readings, then a short start, a 40 us bit high, a long response low, a 25 us bit low" =
-  let run wv =
-    let t = H.create () in
-    let spec = Protocols.dht22_monitor ~d ~u in
-    H.load t spec;
-    H.set t.i.host.recover_loc 0;
-    H.set t.i.host.rx_wm 31;
-    let w = ref wv in
-    t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 1);
-    H.start t ~role:Layout.Role.check ();
-    collect t spec ~cycles:(List.length wv + 50);
-    printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
-  in
+  let run = check_run ~v2:false in
   let r1 = reading ~rh:652 ~temp:235 () and r2 = reading ~rh:1000 ~temp:(-101) () in
   run (exchange r1 @ exchange r2);
   run (exchange ~start:600 r1 @ exchange r2);
@@ -173,12 +196,46 @@ let%expect_test "DHT22 monitor (Check): readings, then a short start, a 40 us bi
     |}]
 ;;
 
+let%expect_test "DHT22 monitor v2 (Check): the same lines, then a bad checksum" =
+  let run = check_run ~v2:true in
+  let r1 = reading ~rh:652 ~temp:235 () and r2 = reading ~rh:1000 ~temp:(-101) () in
+  run (exchange r1 @ exchange r2);
+  run (exchange ~start:600 r1 @ exchange r2);
+  run (exchange ~hi1:40 r1 @ exchange r2);
+  run (exchange ~lo_resp:100 r1 @ exchange r2);
+  run (exchange ~bit_lo:25 r1 @ exchange r2);
+  run (exchange r1 @ exchange (reading ~bad_sum:true ~rh:652 ~temp:235 ()) @ exchange r2);
+  [%expect {|
+    reading: RH 65.2 %, T 23.5 C
+    reading: RH 100.0 %, T -10.1 C
+      monitor drove the pins: false
+    reading: RH 100.0 %, T -10.1 C
+      UNEXPECTED in st
+      monitor drove the pins: false
+    reading: RH 100.0 %, T -10.1 C
+      UNEXPECTED in bh0
+      monitor drove the pins: false
+    reading: RH 100.0 %, T -10.1 C
+      TIMEOUT in rl
+      monitor drove the pins: false
+    reading: RH 100.0 %, T -10.1 C
+      UNEXPECTED in bl0
+      monitor drove the pins: false
+    reading: RH 65.2 %, T 23.5 C
+    reading: RH 100.0 %, T -10.1 C
+      TIMEOUT in sum_bad
+      monitor drove the pins: false
+    |}]
+;;
+
 let%expect_test "DHT22 spec sizes" =
-  List.iter [ Protocols.dht22_host ~d ~u ~tstart:(1100 * u); Protocols.dht22_monitor ~d ~u ] ~f:(fun (s : Spec.t) ->
+  List.iter [ Protocols.dht22_host ~d ~u ~tstart:(1100 * u); Protocols.dht22_monitor ~d ~u; Protocols.dht22_host_v2 ~d ~u ~tstart:(1100 * u); Protocols.dht22_monitor_v2 ~d ~u ] ~f:(fun (s : Spec.t) ->
     ignore (Spec.compile ~warn:ignore s : _ array);
     printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     dht22_host: 27 locations, warnings []
     dht22_monitor: 28 locations, warnings []
+    dht22_host_v2: 29 locations, warnings []
+    dht22_monitor_v2: 30 locations, warnings []
     |}]
 ;;

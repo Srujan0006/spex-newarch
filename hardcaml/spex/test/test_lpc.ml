@@ -122,35 +122,39 @@ let push_marked (t : H.t) l =
   H.set t.i.host.tx_mark 0
 ;;
 
+let drive_run ?(v2 = false) ?(hp = hp) ?waits ?bad_sync ?long cycles =
+  let t = H.create () in
+  let spec = (if v2 then Protocols.lpc_host_v2 else Protocols.lpc_host) ~lclk ~lframe ~lad0 ~hp ~waits:8 in
+  if v2 then H.load_v2 t spec (Protocols.lpc_v2_host ~lad0) else H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.rx_wm 31;
+  let tg = target ?waits ?bad_sync ?long () in
+  let clash = ref 0 in
+  t.device
+  <- (fun ~out ~oe ->
+       if Option.is_some tg.drive && oe land (15 lsl lad0) <> 0 then Int.incr clash;
+       step tg (H.pullups ~out ~oe));
+  H.start t ();
+  (* v2 takes the low nibble first *)
+  let push_marked t l = push_marked t (if v2 then List.map l ~f:(fun (m, x) -> m, swap x) else l) in
+  let got = ref [] and log = ref [] in
+  List.iter cycles ~f:(fun c ->
+    (match c with
+     | `W (a, d) -> push_marked t [ false, 0x02; false, a lsr 8; false, a land 0xFF; false, swap d ]
+     | `R a -> push_marked t [ false, 0x00; false, a lsr 8; true, a land 0xFF ]);
+    let t0 = t.cycle in
+    let fin = ref false in
+    while (not !fin) && t.cycle - t0 < 6000 do
+      if not (H.getb t.o.status.irq) then H.cycle t
+      else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
+      else (got := !got @ List.map (H.drain_rx t) ~f:swap; H.pulse t t.i.host.irq_ack 1; fin := true)
+    done);
+  printf "target: %s\n  host read %s; cycles with two drivers on LAD: %d\n" (String.concat ~sep:"; " (List.rev tg.seen)) (hex !got) !clash;
+  List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name)
+;;
+
 let%expect_test "LPC host (Drive): I/O writes and reads against a target model" =
-  let run ?waits ?bad_sync ?long cycles =
-    let t = H.create () in
-    let spec = Protocols.lpc_host ~lclk ~lframe ~lad0 ~hp ~waits:8 in
-    H.load t spec;
-    H.set t.i.host.recover_loc 0;
-    H.set t.i.host.rx_wm 31;
-    let tg = target ?waits ?bad_sync ?long () in
-    let clash = ref 0 in
-    t.device
-    <- (fun ~out ~oe ->
-         if Option.is_some tg.drive && oe land (15 lsl lad0) <> 0 then Int.incr clash;
-         step tg (H.pullups ~out ~oe));
-    H.start t ();
-    let got = ref [] and log = ref [] in
-    List.iter cycles ~f:(fun c ->
-      (match c with
-       | `W (a, d) -> push_marked t [ false, 0x02; false, a lsr 8; false, a land 0xFF; false, swap d ]
-       | `R a -> push_marked t [ false, 0x00; false, a lsr 8; true, a land 0xFF ]);
-      let t0 = t.cycle in
-      let fin = ref false in
-      while (not !fin) && t.cycle - t0 < 6000 do
-        if not (H.getb t.o.status.irq) then H.cycle t
-        else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
-        else (got := !got @ List.map (H.drain_rx t) ~f:swap; H.pulse t t.i.host.irq_ack 1; fin := true)
-      done);
-    printf "target: %s\n  host read %s; cycles with two drivers on LAD: %d\n" (String.concat ~sep:"; " (List.rev tg.seen)) (hex !got) !clash;
-    List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name)
-  in
+  let run = drive_run ~v2:false in
   run [ `W (0x0080, 0x5A); `R 0x0080; `R 0x0013; `W (0x03F8, 0xC3); `R 0x03F8 ];
   run ~waits:0 [ `R 0x0021 ];
   run ~waits:3 ~long:true [ `R 0x0021 ];
@@ -196,32 +200,79 @@ let bus_wave ?(lhp = 40) ?(bad_sync = false) ?(waits = 2) ?(nibble_hold = true) 
   List.rev !out
 ;;
 
+(* v2 (R6, R8; 2026-12-11): LAD driven and sampled 4 pins at a time. Planted bugs:
+   mutation/mutate.py "rework: lpc ..." *)
+let%expect_test "LPC host v2 (4 LAD pins per edge): the same cycles, then half periods 14, 12, 10" =
+  let five = [ `W (0x0080, 0x5A); `R 0x0080; `R 0x0013; `W (0x03F8, 0xC3); `R 0x03F8 ] in
+  drive_run ~v2:true five;
+  drive_run ~v2:true ~waits:0 [ `R 0x0021 ];
+  drive_run ~v2:true ~bad_sync:true [ `R 0x0021 ];
+  drive_run ~v2:true ~waits:12 [ `R 0x0021 ];
+  List.iter [ 14; 12; 10 ] ~f:(fun hp -> printf "-- v2, hp %d\n" hp; drive_run ~v2:true ~hp five);
+  printf "-- v1, hp 14\n";
+  drive_run ~hp:14 five;
+  [%expect {|
+    target: I/O write 0080 <- 5a; I/O read 0080 -> 5a; I/O read 0013 -> f7; I/O write 03f8 <- c3; I/O read 03f8 -> c3
+      host read 5a f7 c3; cycles with two drivers on LAD: 0
+    target: I/O read 0021 -> ad
+      host read ad; cycles with two drivers on LAD: 0
+    target: I/O read 0021 -> ad
+      host read ; cycles with two drivers on LAD: 0
+      TIMEOUT in sync_err
+    target:
+      host read ; cycles with two drivers on LAD: 0
+      TIMEOUT in sync
+    -- v2, hp 14
+    target: I/O write 0080 <- 5a; I/O read 0080 -> 5a; I/O read 0013 -> f7; I/O write 03f8 <- c3; I/O read 03f8 -> c3
+      host read 5a f7 c3; cycles with two drivers on LAD: 0
+    -- v2, hp 12
+    target: I/O write 0080 <- 5a; I/O read 0080 -> 5a; I/O read 0013 -> f7; I/O write 03f8 <- c3; I/O read 03f8 -> c3
+      host read 5a f7 c3; cycles with two drivers on LAD: 0
+    -- v2, hp 10
+    target: abort (LFRAME# low); abort (LFRAME# low); abort (LFRAME# low); abort (LFRAME# low)
+      host read ; cycles with two drivers on LAD: 0
+      TIMEOUT in tar_w
+      TIMEOUT in tar_r
+      TIMEOUT in tar_r
+      TIMEOUT in tar_w
+      TIMEOUT in tar_r
+    -- v1, hp 14
+    target: I/O write 0080 <- 5a; I/O read 0080 -> 5a; abort (LFRAME# low); I/O write 03f8 <- c3; I/O read 03f8 -> c3
+      host read ; cycles with two drivers on LAD: 85
+      TIMEOUT in rd_h
+      TIMEOUT in sync_err
+      TIMEOUT in rd_h
+    |}]
+;;
+
+let check_run ?(v2 = false) wave =
+  let t = H.create () in
+  let spec = (if v2 then Protocols.lpc_monitor_v2 else Protocols.lpc_monitor) ~lclk ~lframe ~lad0 ~waits:(8 * 80) in
+  if v2 then H.load_v2 t spec (Protocols.lpc_monitor_v2_host ~lad0) else H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.rx_wm 31;
+  let w = ref wave in
+  t.device <- (fun ~out:_ ~oe:_ -> match !w with d :: rest -> w := rest; d | [] -> 0xF2);
+  H.start t ~role:Layout.Role.check ();
+  let got = ref [] and log = ref [] in
+  let t0 = t.cycle in
+  while t.cycle - t0 < List.length wave + 100 do
+    if not (H.getb t.o.status.irq) then H.cycle t
+    else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
+    else (got := !got @ [ H.drain_rx t ]; H.pulse t t.i.host.irq_ack 1)
+  done;
+  List.iter !got ~f:(fun c ->
+    match c with
+    | [ ty; ah; al; d ] -> printf "%s %02x%02x %02x\n" (if ty = (if v2 then 0x02 else 0x80) then "write" else "read ") ah al (swap d)
+    | l -> printf "cycle bytes %s\n" (hex l));
+  let rest = H.drain_rx t in
+  if not (List.is_empty rest) then printf "  left in the RX FIFO: %s\n" (hex rest);
+  List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
+  printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
+;;
+
 let%expect_test "LPC monitor (Check): I/O cycles, then a bad SYNC, too many waits, a fast LCLK" =
-  let run wave =
-    let t = H.create () in
-    let spec = Protocols.lpc_monitor ~lclk ~lframe ~lad0 ~waits:(8 * 80) in
-    H.load t spec;
-    H.set t.i.host.recover_loc 0;
-    H.set t.i.host.rx_wm 31;
-    let w = ref wave in
-    t.device <- (fun ~out:_ ~oe:_ -> match !w with d :: rest -> w := rest; d | [] -> 0xF2);
-    H.start t ~role:Layout.Role.check ();
-    let got = ref [] and log = ref [] in
-    let t0 = t.cycle in
-    while t.cycle - t0 < List.length wave + 100 do
-      if not (H.getb t.o.status.irq) then H.cycle t
-      else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
-      else (got := !got @ [ H.drain_rx t ]; H.pulse t t.i.host.irq_ack 1)
-    done;
-    List.iter !got ~f:(fun c ->
-      match c with
-      | [ ty; ah; al; d ] -> printf "%s %02x%02x %02x\n" (if ty = 0x80 then "write" else "read ") ah al (swap d)
-      | l -> printf "cycle bytes %s\n" (hex l));
-    let rest = H.drain_rx t in
-    if not (List.is_empty rest) then printf "  left in the RX FIFO: %s\n" (hex rest);
-    List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
-    printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
-  in
+  let run = check_run ~v2:false in
   run (bus_wave [ `W (0x0080, 0x5A); `R 0x0080; `R 0x0013 ]);
   run (bus_wave ~bad_sync:true [ `R 0x0013 ] @ bus_wave [ `R 0x0014 ]);
   run (bus_wave ~waits:12 [ `R 0x0013 ] @ bus_wave [ `R 0x0014 ]);
@@ -243,12 +294,57 @@ let%expect_test "LPC monitor (Check): I/O cycles, then a bad SYNC, too many wait
     |}]
 ;;
 
+let%expect_test "LPC monitor v2 (4 LAD pins per shift, commit): the same lines, then LCLK half periods 14, 12, 10" =
+  let run = check_run ~v2:true in
+  run (bus_wave [ `W (0x0080, 0x5A); `R 0x0080; `R 0x0013 ]);
+  run (bus_wave ~bad_sync:true [ `R 0x0013 ] @ bus_wave [ `R 0x0014 ]);
+  run (bus_wave ~waits:12 [ `R 0x0013 ] @ bus_wave [ `R 0x0014 ]);
+  (* 10 is v1's "fast" case; at 6 the monitor cannot follow, and says so *)
+  List.iter [ 14; 12; 10; 6 ] ~f:(fun lhp ->
+    printf "-- v2, half period %d\n" lhp;
+    run (bus_wave ~lhp [ `W (0x0080, 0x5A); `R 0x0013 ] @ bus_wave [ `R 0x0014 ]));
+  [%expect {|
+    write 0080 5a
+    read  0080 5a
+    read  0013 f7
+      monitor drove the pins: false
+    read  0014 04
+      UNEXPECTED in sync_r
+      monitor drove the pins: false
+    read  0014 04
+      TIMEOUT in sync_r
+      monitor drove the pins: false
+    -- v2, half period 14
+    write 0080 5a
+    read  0013 f7
+    read  0014 04
+      monitor drove the pins: false
+    -- v2, half period 12
+    write 0080 5a
+    read  0013 f7
+    read  0014 04
+      monitor drove the pins: false
+    -- v2, half period 10
+    write 0080 5a
+    read  0013 f7
+    read  0014 04
+      monitor drove the pins: false
+    -- v2, half period 6
+    read  0014 04
+      TIMEOUT in fast
+      TIMEOUT in fast
+      monitor drove the pins: false
+    |}]
+;;
+
 let%expect_test "LPC spec sizes and compiler warnings" =
-  List.iter [ Protocols.lpc_host ~lclk ~lframe ~lad0 ~hp ~waits:8; Protocols.lpc_monitor ~lclk ~lframe ~lad0 ~waits:640 ] ~f:(fun (s : Spec.t) ->
+  List.iter [ Protocols.lpc_host ~lclk ~lframe ~lad0 ~hp ~waits:8; Protocols.lpc_monitor ~lclk ~lframe ~lad0 ~waits:640; Protocols.lpc_host_v2 ~lclk ~lframe ~lad0 ~hp ~waits:8; Protocols.lpc_monitor_v2 ~lclk ~lframe ~lad0 ~waits:640 ] ~f:(fun (s : Spec.t) ->
     ignore (Spec.compile ~warn:ignore s : _ array);
     printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     lpc_host: 32 locations, warnings []
     lpc_monitor: 47 locations, warnings []
+    lpc_host_v2: 26 locations, warnings []
+    lpc_monitor_v2: 29 locations, warnings []
     |}]
 ;;

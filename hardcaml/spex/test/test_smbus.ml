@@ -144,32 +144,34 @@ let read_byte ~cmd ~data =
   start @ byte 0x16 @ byte cmd @ rstart @ byte 0x17 @ byte data @ byte ~ack:1 pec @ stop @ rep (4 * q) (lv 1 1)
 ;;
 
+let check_run ?(v2 = false) wv =
+  let t = H.create () in
+  let spec = (if v2 then Protocols.smbus_monitor_v2 else Protocols.smbus_monitor) ~scl ~sda ~u in
+  if v2 then H.load_v2 t spec (Protocols.smbus_v2_host) else H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.rx_wm 31;
+  let w = ref wv in
+  t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 3);
+  H.start t ~role:Layout.Role.check ();
+  let got = ref [] and log = ref [] in
+  let t0 = t.cycle and len = List.length wv in
+  while t.cycle - t0 < len + 50 do
+    if not (H.getb t.o.status.irq) then H.cycle t
+    else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
+    else (got := !got @ [ H.drain_rx t ]; H.pulse t t.i.host.irq_ack 1; H.cycle t)
+  done;
+  (* the host's PEC check over each transaction's bytes *)
+  List.iter !got ~f:(fun b ->
+    let pec_ok = match List.rev b with pec :: rest -> crc8 (List.rev rest) = pec | [] -> false in
+    printf "transaction: %s (PEC %s)\n" (hex b) (if pec_ok then "good" else "bad"));
+  let rest = H.drain_rx t in
+  if not (List.is_empty rest) then printf "  left in the FIFO: %s\n" (hex rest);
+  List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
+  printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
+;;
+
 let%expect_test "SMBus monitor (Check): Write Byte, Read Byte, then a bad PEC, SCL low 26 ms, SCL high 60 us, SCL low 26 ms at an ACK, SCL low 20 ms" =
-  let run wv =
-    let t = H.create () in
-    let spec = Protocols.smbus_monitor ~scl ~sda ~u in
-    H.load t spec;
-    H.set t.i.host.recover_loc 0;
-    H.set t.i.host.rx_wm 31;
-    let w = ref wv in
-    t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 3);
-    H.start t ~role:Layout.Role.check ();
-    let got = ref [] and log = ref [] in
-    let t0 = t.cycle and len = List.length wv in
-    while t.cycle - t0 < len + 50 do
-      if not (H.getb t.o.status.irq) then H.cycle t
-      else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
-      else (got := !got @ [ H.drain_rx t ]; H.pulse t t.i.host.irq_ack 1; H.cycle t)
-    done;
-    (* the host's PEC check over each transaction's bytes *)
-    List.iter !got ~f:(fun b ->
-      let pec_ok = match List.rev b with pec :: rest -> crc8 (List.rev rest) = pec | [] -> false in
-      printf "transaction: %s (PEC %s)\n" (hex b) (if pec_ok then "good" else "bad"));
-    let rest = H.drain_rx t in
-    if not (List.is_empty rest) then printf "  left in the FIFO: %s\n" (hex rest);
-    List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
-    printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
-  in
+  let run = check_run ~v2:false in
   let good = write_byte ~cmd:0x3C ~data:0x12 () in
   run (rep 400 (lv 1 1) @ good @ read_byte ~cmd:0x0D ~data:0x5A);
   run (rep 400 (lv 1 1) @ write_byte ~bad_pec:true ~cmd:0x3C ~data:0x12 () @ good);
@@ -201,9 +203,58 @@ let%expect_test "SMBus monitor (Check): Write Byte, Read Byte, then a bad PEC, S
     |}]
 ;;
 
+(* v2 (R5, R7; 2026-12-11): only transactions with a good PEC may reach the host, and a
+   STOP or a repeated START inside a byte is a violation (SMBus: a STOP follows an ACK bit).
+   Planted bugs: mutation/mutate.py "rework: smbus ..." *)
+let%expect_test "SMBus monitor v2 (PEC on chip, commit): the same lines, then a STOP and a START inside a byte" =
+  let run = check_run ~v2:true in
+  let good = write_byte ~cmd:0x3C ~data:0x12 () in
+  let lead = rep 400 (lv 1 1) in
+  run (lead @ good @ read_byte ~cmd:0x0D ~data:0x5A);
+  run (lead @ write_byte ~bad_pec:true ~cmd:0x3C ~data:0x12 () @ good);
+  run (lead @ write_byte ~long_low:(26_000 * u) ~cmd:0x3C ~data:0x12 () @ good);
+  run (lead @ write_byte ~long_high:(60 * u) ~cmd:0x3C ~data:0x12 () @ good);
+  run (lead @ write_byte ~ack_low:(26_000 * u) ~cmd:0x3C ~data:0x12 () @ good);
+  run (lead @ write_byte ~long_low:(20_000 * u) ~cmd:0x3C ~data:0x12 () @ good);
+  printf "-- a STOP, then a START, after 3 bits of the command byte\n";
+  let part = start @ byte 0x16 @ bit 1 @ bit 0 @ bit 1 in
+  run (lead @ part @ stop @ rep (4 * q) (lv 1 1) @ good);
+  run (lead @ part @ rstart @ byte 0x16 @ byte (crc8 [ 0x16; 0x16 ]) @ stop @ rep (4 * q) (lv 1 1) @ good);
+  [%expect {|
+    transaction: 16 3c 12 a4 (PEC good)
+    transaction: 16 0d 17 5a 3f (PEC good)
+      monitor drove the pins: false
+    transaction: 16 3c 12 a4 (PEC good)
+      TIMEOUT in pec_bad
+      monitor drove the pins: false
+    transaction: 16 3c 12 a4 (PEC good)
+      TIMEOUT in lo
+      monitor drove the pins: false
+    transaction: 16 3c 12 a4 (PEC good)
+      TIMEOUT in hi
+      monitor drove the pins: false
+    transaction: 16 3c 12 a4 (PEC good)
+      TIMEOUT in alo
+      monitor drove the pins: false
+    transaction: 16 3c 12 a4 (PEC good)
+    transaction: 16 3c 12 a4 (PEC good)
+      monitor drove the pins: false
+    -- a STOP, then a START, after 3 bits of the command byte
+    transaction: 16 3c 12 a4 (PEC good)
+      TIMEOUT in cut
+      monitor drove the pins: false
+    transaction: 16 3c 12 a4 (PEC good)
+      TIMEOUT in cut
+      monitor drove the pins: false
+    |}]
+;;
+
 let%expect_test "SMBus spec size" =
-  let s = Protocols.smbus_monitor ~scl ~sda ~u in
-  ignore (Spec.compile ~warn:ignore s : _ array);
-  printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s));
-  [%expect {| smbus_monitor: 7 locations, warnings [] |}]
+  List.iter [ Protocols.smbus_monitor ~scl ~sda ~u; Protocols.smbus_monitor_v2 ~scl ~sda ~u ] ~f:(fun s ->
+    ignore (Spec.compile ~warn:ignore s : _ array);
+    printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
+  [%expect {|
+    smbus_monitor: 7 locations, warnings []
+    smbus_monitor_v2: 12 locations, warnings []
+    |}]
 ;;

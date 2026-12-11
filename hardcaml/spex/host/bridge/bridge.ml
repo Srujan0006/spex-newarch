@@ -6,7 +6,7 @@
    Commands (one per line; one reply line each):
      F <hex>          one CS_n-low frame; reply: the MISO bytes, hex
      T <n>            n engine clock cycles; reply: ok
-     IMAGE <name>     a spec image file (Loader, format 2), hex; names: uart_tx (pin 0, 16
+     IMAGE <name>     a spec image file (Loader, format 2), hex; names: src/images.ml, e.g. uart_tx (pin 0, 16
                       cycles per bit), timeout (location 0 waits for a pin 3 change in
                       clock 50..60: TIMEOUT at 61), keep (pins 1 and 3 fall together; edge
                       0 takes pin 3 back to location 0, edge 1 "falls 1" goes to location 1:
@@ -19,24 +19,9 @@ open Spex
 module S = Spex_test.Spi_host
 
 let image name =
-  let open Spec in
-  let spec =
-    match name with
-    | "uart_tx" -> Protocols.uart_tx ~pin:0 ~n:16 ()
-    | "timeout" ->
-      { name = "timeout"
-      ; locs = [ loc "a" [ edge ~goto:"b" (always |> window 50 60 |> changes 3) nop ]; loc "b" [] ]
-      }
-    | "keep" ->
-      { name = "keep"
-      ; locs =
-          [ loc "l" [ edge ~goto:"l" (always |> changes 3) nop; edge ~goto:"hit" (always |> falls 1) nop ]
-          ; loc "hit" ~accepting:true []
-          ]
-      }
-    | s -> failwith ("unknown image " ^ s)
-  in
-  Loader.to_bytes (Loader.of_spec spec)
+  match Images.find name with
+  | Some i -> Images.bytes i
+  | None -> failwith ("unknown image " ^ name)
 ;;
 
 let hex l = String.concat (List.map l ~f:(Printf.sprintf "%02x"))

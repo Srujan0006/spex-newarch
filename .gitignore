@@ -59,3 +59,4 @@ test/sim_build/
 !/README.md
 !/docs/info.md
 !/hardcaml/spex/harden/info.md
+hardcaml/spex/formal/yosys_*.err

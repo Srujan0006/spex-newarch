@@ -179,9 +179,11 @@ let push_bytes (t : H.t) l =
   H.set t.i.host.tx_mark 0
 ;;
 
-let%expect_test "HD44780 writer (Drive): instructions and text, polling the busy flag" =
+let writer_run v2 =
   let t = H.create () in
-  H.load t (Protocols.hd44780_writer ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo);
+  if v2 then H.load_v2 t (Protocols.hd44780_writer_v2 ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo) Protocols.hd44780_writer_v2_host else H.load t (Protocols.hd44780_writer ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo);
+  (* v2 takes the low nibble first *)
+  let push_bytes t l = push_bytes t (if v2 then List.map l ~f:(fun (m, x) -> m, ((x land 15) lsl 4) lor (x lsr 4)) else l) in
   let m = lcd () in
   t.device <- (fun ~out ~oe -> lcd_step m (H.pullups ~out ~oe land lnot (if oe land (1 lsl e) = 0 then 1 lsl e else 0)));
   H.start t ();
@@ -194,7 +196,24 @@ let%expect_test "HD44780 writer (Drive): instructions and text, polling the busy
   printf "line 1 [%s]\nline 2 [%s]\n" (line m 0) (line m 0x40);
   printf
     "min tAS %d, PWEH %d, tcycE %d, tDSW %d, tH %d cycles; busy-flag reads: %d busy, %d free\n"
-    m.min_as m.min_pw m.min_cyc m.min_dsw m.min_h m.reads_busy m.reads_free;
+    m.min_as m.min_pw m.min_cyc m.min_dsw m.min_h m.reads_busy m.reads_free
+;;
+
+let%expect_test "HD44780 writer (Drive): instructions and text, polling the busy flag" =
+  writer_run false;
+  [%expect {|
+    clear display
+    set DDRAM address 0x00
+    set DDRAM address 0x40
+    line 1 [Hello, SPEX!    ]
+    line 2 [held-out 6/6    ]
+    min tAS 6, PWEH 12, tcycE 42, tDSW 18, tH 36 cycles; busy-flag reads: 1164 busy, 27 free
+    |}]
+;;
+
+(* v2 (R6, R8; 2026-12-11). Planted bugs: mutation/mutate.py "rework: hd44780 ..." *)
+let%expect_test "HD44780 writer v2 (4 data pins per edge): the same instructions and text" =
+  writer_run true;
   [%expect {|
     clear display
     set DDRAM address 0x00
@@ -252,16 +271,16 @@ let read_bf s ~busy =
   hold s 4
 ;;
 
-let monitor build =
+let monitor ?(v2 = false) build =
   let s = { lv = 0; out = [] } in
   hold s 200;
   build s;
   hold s 3000;
   let wave = List.rev s.out in
   let t = H.create () in
-  let spec = Protocols.hd44780_monitor ~rs ~rw ~e ~d4 ~tas:2 ~pweh:10 ~tcyc:20 ~exec:1480 ~gap:150 in
+  let spec = (if v2 then Protocols.hd44780_monitor_v2 else Protocols.hd44780_monitor) ~rs ~rw ~e ~d4 ~tas:2 ~pweh:10 ~tcyc:20 ~exec:1480 ~gap:150 in
   t.device <- (fun ~out:_ ~oe:_ -> 0);
-  H.load t spec;
+  if v2 then H.load_v2 t spec (Protocols.hd44780_monitor_v2_host ~d4) else H.load t spec;
   H.set t.i.host.recover_loc 0;
   H.set t.i.host.rx_wm 31;
   let w = ref wave in
@@ -355,10 +374,66 @@ let%expect_test "HD44780 monitor (Check): writes, busy-flag reads, then planted 
     |}]
 ;;
 
+(* v1 samples a nibble for about 25 cycles after E falls and takes a data change in that
+   time for a fault; v2 needs a few: the same writes with the next nibble set [lo] cycles
+   after E falls *)
+let%expect_test "HD44780 monitor v2 (4 data pins per shift): writes and faults, then short E lows" =
+  let monitor = monitor ~v2:true in
+  let after s = hold s 2000; write s ~rsv:1 (Char.to_int 'Z') in
+  monitor (fun s ->
+    write s ~rsv:0 0x80;
+    hold s 1500;
+    write s ~rsv:1 (Char.to_int 'O');
+    read_bf s ~busy:1;
+    read_bf s ~busy:0;
+    write s ~rsv:1 (Char.to_int 'K'));
+  List.iter [ 9; 10 ] ~f:(fun pw -> printf "E high %d cycles (PWEH 10):\n" pw; monitor (fun s -> write s ~rsv:1 0x41 ~pw; after s));
+  monitor (fun s -> write s ~rsv:1 0x41 ~change_in_e:true; after s);
+  monitor (fun s -> write s ~rsv:1 0x44; hold s 500; write s ~rsv:1 0x44; after s);
+  List.iter [ 20; 16; 12 ] ~f:(fun lo -> printf "E low %d cycles:\n" lo; monitor (fun s -> write s ~rsv:1 0x5A ~lo; after s));
+  [%expect {|
+    RX FIFO: 00 80 80 4f 80 4b
+      monitor drove the pins: false
+    E high 9 cycles (PWEH 10):
+    RX FIFO: 80 80 5a
+      UNEXPECTED at cycle 215 in ew
+      monitor drove the pins: false
+    E high 10 cycles (PWEH 10):
+    RX FIFO: 80 41 80 5a
+      monitor drove the pins: false
+    RX FIFO: 80 80 5a
+      UNEXPECTED at cycle 212 in ew
+      monitor drove the pins: false
+    RX FIFO: 80 44 80 5a
+      UNEXPECTED at cycle 818 in busy
+      monitor drove the pins: false
+    E low 20 cycles:
+    RX FIFO: 80 5a 80 5a
+      monitor drove the pins: false
+    E low 16 cycles:
+    RX FIFO: 80 5a 80 5a
+      monitor drove the pins: false
+    E low 12 cycles:
+    RX FIFO: 80 5a 80 5a
+      monitor drove the pins: false
+    |}]
+;;
+
+let%expect_test "HD44780 monitor v1 with E low 20 cycles" =
+  monitor (fun s -> write s ~rsv:1 0x5A ~lo:20; hold s 2000; write s ~rsv:1 (Char.to_int 'Z'));
+  [%expect {|
+    RX FIFO: 80 40 80 5a
+      UNEXPECTED at cycle 254 in lo2
+      monitor drove the pins: false
+    |}]
+;;
+
 let%expect_test "HD44780 spec sizes and compiler warnings" =
   List.iter
     [ Protocols.hd44780_writer ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo
     ; Protocols.hd44780_monitor ~rs ~rw ~e ~d4 ~tas:2 ~pweh:10 ~tcyc:20 ~exec:1480 ~gap:150
+    ; Protocols.hd44780_writer_v2 ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo
+    ; Protocols.hd44780_monitor_v2 ~rs ~rw ~e ~d4 ~tas:2 ~pweh:10 ~tcyc:20 ~exec:1480 ~gap:150
     ]
     ~f:(fun (s : Spec.t) ->
       ignore (Spec.compile ~warn:ignore s : _ array);
@@ -366,5 +441,7 @@ let%expect_test "HD44780 spec sizes and compiler warnings" =
   [%expect {|
     hd44780_writer: 17 locations, warnings []
     hd44780_monitor: 20 locations, warnings [hd44780_monitor: location setup edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor: location setup2 edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor: location setupb edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late]
+    hd44780_writer_v2: 14 locations, warnings []
+    hd44780_monitor_v2: 17 locations, warnings [hd44780_monitor_v2: location setup edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor_v2: location setup2 edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor_v2: location setupb edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late]
     |}]
 ;;

@@ -97,10 +97,10 @@ let pack bs = List.map (List.chunks_of bs ~length:8) ~f:(List.foldi ~init:0 ~f:(
 
 (* ---- Drive ---- *)
 
-let%expect_test "SIRC transmitter (Drive), demodulated output: 12, 15 and 20 bits" =
+let tx_run v2 =
   List.iter [ 12, [ [ 21; 1 ]; [ 21; 1 ]; [ 127; 31 ] ]; 15, [ [ 0; 0xA5 ] ]; 20, [ [ 85; 26; 0xC3 ] ] ] ~f:(fun (bits, frames) ->
     let t = H.create () in
-    H.load t (Protocols.sirc_tx ~prescale ~bits ~pin ~u ());
+    if v2 then H.load_v2 t (Protocols.sirc_tx_v2 ~prescale ~bits ~pin ~u ()) (Protocols.sirc_tx_v2_host ~bits) else H.load t (Protocols.sirc_tx ~prescale ~bits ~pin ~u ());
     let levels = ref [] in
     t.device
     <- (fun ~out ~oe ->
@@ -109,7 +109,23 @@ let%expect_test "SIRC transmitter (Drive), demodulated output: 12, 15 and 20 bit
     H.start t ();
     List.iter frames ~f:(fun v -> H.push_tx t (pack (frame_bits ~bits v)));
     H.cycles t ((List.length frames * 75 * tc) + (20 * tc));
-    List.iter (decode (List.rev !levels)) ~f:print_endline);
+    List.iter (decode (List.rev !levels)) ~f:print_endline)
+;;
+
+let%expect_test "SIRC transmitter (Drive), demodulated output: 12, 15 and 20 bits" =
+  tx_run false;
+  [%expect {|
+    12-bit frame [21 1]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
+    12-bit frame [21 1]: leader 3.92 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
+    12-bit frame [127 31]: leader 3.92 + 1.00 T, marks 2.00..2.00 T, spaces 1.00..1.00 T, then 55.06 T high
+    15-bit frame [0 165]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 57.01 T high
+    20-bit frame [85 26 195]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 40.02 T high
+    |}]
+;;
+
+(* v2 (R5, R6; 2026-12-11). Planted bugs: mutation/mutate.py "rework: sirc ..." *)
+let%expect_test "SIRC transmitter v2 (cnt_b = last byte's bits): the same frames" =
+  tx_run true;
   [%expect {|
     12-bit frame [21 1]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
     12-bit frame [21 1]: leader 3.92 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
@@ -121,11 +137,11 @@ let%expect_test "SIRC transmitter (Drive), demodulated output: 12, 15 and 20 bit
 
 (* ---- Check ---- *)
 
-let monitor ~bits wave =
+let monitor ?(v2 = false) ~bits wave =
   let t = H.create () in
-  let spec = Protocols.sirc_monitor ~prescale ~bits ~pin ~u ~tol () in
+  let spec = (if v2 then Protocols.sirc_monitor_v2 ~prescale ~bits ~pin ~u ~tol () else Protocols.sirc_monitor ~prescale ~bits ~pin ~u ~tol ()) in
   t.device <- (fun ~out:_ ~oe:_ -> 0xFF);
-  H.load t spec;
+  if v2 then H.load_v2 t spec (Protocols.sirc_monitor_v2_host ~bits) else H.load t spec;
   H.set t.i.host.recover_loc 0;
   H.set t.i.host.rx_wm 31;
   let w = ref wave in
@@ -206,11 +222,55 @@ let%expect_test "SIRC monitor (Check): 12-, 15- and 20-bit frames, then planted 
     |}]
 ;;
 
+let%expect_test "SIRC monitor v2 (cnt_a, frame commit): the same lines" =
+  let monitor = monitor ~v2:true in
+  let gap = level 1 (30 * tc) in
+  let lead = level 1 (12 * tc) in
+  let f ?marks ?lead ~bits v = encode ?marks ?lead (frame_bits ~bits v) @ gap in
+  monitor ~bits:12 (lead @ f ~bits:12 [ 21; 1 ] @ f ~bits:12 [ 127; 31 ] @ f ~bits:12 [ 0; 0 ]);
+  monitor ~bits:15 (lead @ f ~bits:15 [ 0; 0xA5 ] @ f ~bits:15 [ 100; 255 ]);
+  monitor ~bits:20 (lead @ f ~bits:20 [ 85; 26; 0xC3 ]);
+  let good = f ~bits:12 [ 9; 3 ] in
+  monitor ~bits:12 (lead @ f ~lead:(3 * tc) ~bits:12 [ 21; 1 ] @ good);
+  monitor ~bits:12 (lead @ f ~marks:[ 4, 3 * tc / 2 ] ~bits:12 [ 21; 1 ] @ good);
+  monitor ~bits:12 (lead @ f ~bits:15 [ 21; 1 ] @ good);
+  monitor ~bits:12 (lead @ encode (frame_bits ~bits:12 [ 21; 1 ] @ [ 1 ]) @ gap @ good);
+  monitor ~bits:12 (lead @ encode (List.take (frame_bits ~bits:12 [ 21; 1 ]) 11) @ gap @ good);
+  [%expect {|
+    frame [21 1]
+    frame [127 31]
+    frame [0 0]
+      monitor drove the pin: false
+    frame [0 165]
+    frame [100 255]
+      monitor drove the pin: false
+    frame [85 26 195]
+      monitor drove the pin: false
+    frame [9 3]
+      UNEXPECTED at cycle 1202 in lead
+      monitor drove the pin: false
+    frame [9 3]
+      UNEXPECTED at cycle 2282 in mk1_0
+      monitor drove the pin: false
+    frame [9 3]
+      TIMEOUT at cycle 4113 in sp1
+      monitor drove the pin: false
+    frame [9 3]
+      TIMEOUT at cycle 3873 in sp1
+      monitor drove the pin: false
+    frame [9 3]
+      TIMEOUT at cycle 3473 in sp1
+      monitor drove the pin: false
+    |}]
+;;
+
 let%expect_test "SIRC spec sizes and compiler warnings (40 MHz at /64: T = 375 ticks)" =
   List.iter [ 12; 15; 20 ] ~f:(fun bits ->
     List.iter
       [ Protocols.sirc_tx ~prescale:Layout.Prescale.div64 ~bits ~pin ~u:375 ()
       ; Protocols.sirc_monitor ~prescale:Layout.Prescale.div64 ~bits ~pin ~u:375 ~tol:75 ()
+      ; Protocols.sirc_tx_v2 ~prescale:Layout.Prescale.div64 ~bits ~pin ~u:375 ()
+      ; Protocols.sirc_monitor_v2 ~prescale:Layout.Prescale.div64 ~bits ~pin ~u:375 ~tol:75 ()
       ]
       ~f:(fun (s : Spec.t) ->
         ignore (Spec.compile ~warn:ignore s : _ array);
@@ -218,9 +278,15 @@ let%expect_test "SIRC spec sizes and compiler warnings (40 MHz at /64: T = 375 t
   [%expect {|
     sirc12_tx: 8 locations, warnings []
     sirc12_monitor: 10 locations, warnings []
+    sirc12_tx_v2: 8 locations, warnings []
+    sirc12_monitor_v2: 10 locations, warnings []
     sirc15_tx: 9 locations, warnings []
     sirc15_monitor: 10 locations, warnings []
+    sirc15_tx_v2: 8 locations, warnings []
+    sirc15_monitor_v2: 10 locations, warnings []
     sirc20_tx: 10 locations, warnings []
     sirc20_monitor: 13 locations, warnings []
+    sirc20_tx_v2: 10 locations, warnings []
+    sirc20_monitor_v2: 13 locations, warnings []
     |}]
 ;;

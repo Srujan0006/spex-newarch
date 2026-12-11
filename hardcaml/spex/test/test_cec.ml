@@ -139,38 +139,40 @@ let wave ?(start_lo = 3.7) ?(at = -1) ?lo1 ?lo0 ?per blocks =
   @ List.init (ms 10.) ~f:(fun _ -> 1)
 ;;
 
+let check_run ?(v2 = false) wv =
+  let t = H.create () in
+  let spec = (if v2 then Protocols.cec_monitor_v2 else Protocols.cec_monitor) ~d ~u in
+  if v2 then H.load_v2 t spec (Protocols.commit_host) else H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.rx_wm 31;
+  (* the line high before the first frame (a start needs 2.8 ms of it) *)
+  let wv = List.init (ms 4.) ~f:(fun _ -> 1) @ wv in
+  let w = ref wv in
+  t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 1);
+  H.start t ~role:Layout.Role.check ();
+  let got = ref [] and log = ref [] in
+  let t0 = t.cycle and len = List.length wv in
+  while t.cycle - t0 < len + 50 do
+    if not (H.getb t.o.status.irq) then H.cycle t
+    else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
+    else (got := !got @ [ H.drain_rx t ]; H.pulse t t.i.host.irq_ack 1; H.cycle t)
+  done;
+  (* the host: (byte, EOM 0x80 / 0, ACK 0x80 / 0) per block *)
+  List.iter !got ~f:(fun l ->
+    let rec blocks = function
+      | b :: e :: a :: rest -> Printf.sprintf "%02x%s%s" b (if e = 0x80 then " EOM" else "") (if a = 0 then " ack" else " nak") :: blocks rest
+      | [] -> []
+      | l -> [ Printf.sprintf "[%s]" (hex l) ]
+    in
+    printf "frame: %s\n" (String.concat ~sep:", " (blocks l)));
+  let rest = H.drain_rx t in
+  if not (List.is_empty rest) then printf "  left in the FIFO: %s\n" (hex rest);
+  List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
+  printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
+;;
+
 let%expect_test "CEC monitor (Check): two frames, then a NAK, a 1.0 ms bit low, a 3.0 ms start, a 3.0 ms bit period, a 1.8 ms bit period" =
-  let run wv =
-    let t = H.create () in
-    let spec = Protocols.cec_monitor ~d ~u in
-    H.load t spec;
-    H.set t.i.host.recover_loc 0;
-    H.set t.i.host.rx_wm 31;
-    (* the line high before the first frame (a start needs 2.8 ms of it) *)
-    let wv = List.init (ms 4.) ~f:(fun _ -> 1) @ wv in
-    let w = ref wv in
-    t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 1);
-    H.start t ~role:Layout.Role.check ();
-    let got = ref [] and log = ref [] in
-    let t0 = t.cycle and len = List.length wv in
-    while t.cycle - t0 < len + 50 do
-      if not (H.getb t.o.status.irq) then H.cycle t
-      else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
-      else (got := !got @ [ H.drain_rx t ]; H.pulse t t.i.host.irq_ack 1; H.cycle t)
-    done;
-    (* the host: (byte, EOM 0x80 / 0, ACK 0x80 / 0) per block *)
-    List.iter !got ~f:(fun l ->
-      let rec blocks = function
-        | b :: e :: a :: rest -> Printf.sprintf "%02x%s%s" b (if e = 0x80 then " EOM" else "") (if a = 0 then " ack" else " nak") :: blocks rest
-        | [] -> []
-        | l -> [ Printf.sprintf "[%s]" (hex l) ]
-      in
-      printf "frame: %s\n" (String.concat ~sep:", " (blocks l)));
-    let rest = H.drain_rx t in
-    if not (List.is_empty rest) then printf "  left in the FIFO: %s\n" (hex rest);
-    List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
-    printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
-  in
+  let run = check_run ~v2:false in
   let f1 = [ 0x40, 0, 0; 0x04, 1, 0 ] and f2 = [ 0x4F, 0, 1; 0x82, 0, 1; 0x10, 0, 1; 0x00, 1, 1 ] in
   run (wave f1 @ wave f2);
   run (wave [ 0x45, 0, 1; 0x36, 1, 1 ] @ wave f1);
@@ -200,12 +202,50 @@ let%expect_test "CEC monitor (Check): two frames, then a NAK, a 1.0 ms bit low, 
     |}]
 ;;
 
+(* v2 (R5; 2026-12-11): no bytes of a broken frame. Planted bugs: mutation/mutate.py
+   "rework: cec ..." *)
+let%expect_test "CEC monitor v2 (frame commit): the same lines, and a bit fault in a second block" =
+  let run = check_run ~v2:true in
+  let f1 = [ 0x40, 0, 0; 0x04, 1, 0 ] and f2 = [ 0x4F, 0, 1; 0x82, 0, 1; 0x10, 0, 1; 0x00, 1, 1 ] in
+  run (wave f1 @ wave f2);
+  run (wave [ 0x45, 0, 1; 0x36, 1, 1 ] @ wave f1);
+  run (wave ~at:1 ~lo1:1.0 f1 @ wave f1);
+  run (wave ~start_lo:3.0 f1 @ wave f1);
+  run (wave ~at:12 ~per:3.0 f1 @ wave f1);
+  run (wave ~at:5 ~per:1.8 f1 @ wave f1);
+  run (wave ~at:25 ~per:1.8 f2 @ wave f1);
+  [%expect {|
+    frame: 40 ack, 04 EOM ack
+    frame: 4f nak, 82 nak, 10 nak, 00 EOM nak
+      monitor drove the pins: false
+    frame: 45 nak, 36 EOM nak
+    frame: 40 ack, 04 EOM ack
+      monitor drove the pins: false
+    frame: 40 ack, 04 EOM ack
+      UNEXPECTED in dl
+      monitor drove the pins: false
+    frame: 40 ack, 04 EOM ack
+      UNEXPECTED in stl
+      monitor drove the pins: false
+    frame: 40 ack, 04 EOM ack
+      TIMEOUT in dw
+      monitor drove the pins: false
+    frame: 40 ack, 04 EOM ack
+      UNEXPECTED in dw
+      monitor drove the pins: false
+    frame: 40 ack, 04 EOM ack
+      UNEXPECTED in dw
+      monitor drove the pins: false
+    |}]
+;;
+
 let%expect_test "CEC spec sizes (at 40 MHz)" =
-  List.iter [ Protocols.cec_initiator ~d ~u:40; Protocols.cec_monitor ~d ~u:40 ] ~f:(fun (s : Spec.t) ->
+  List.iter [ Protocols.cec_initiator ~d ~u:40; Protocols.cec_monitor ~d ~u:40; Protocols.cec_monitor_v2 ~d ~u:40 ] ~f:(fun (s : Spec.t) ->
     ignore (Spec.compile ~warn:ignore s : _ array);
     printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     cec_initiator: 15 locations, warnings []
     cec_monitor: 17 locations, warnings []
+    cec_monitor_v2: 17 locations, warnings []
     |}]
 ;;

@@ -104,9 +104,9 @@ let pack ~toggle ~addr ~cmd =
 
 (* ---- Drive ---- *)
 
-let%expect_test "RC-5 transmitter (Drive), demodulated output: a key press held, then another key" =
+let tx_run v2 =
   let t = H.create () in
-  H.load t (Protocols.rc5_tx ~prescale ~pin ~u ());
+  if v2 then H.load_v2 t (Protocols.rc5_tx_v2 ~prescale ~pin ~u ()) Protocols.rc5_tx_v2_host else H.load t (Protocols.rc5_tx ~prescale ~pin ~u ());
   let levels = ref [] in
   t.device
   <- (fun ~out ~oe ->
@@ -116,7 +116,21 @@ let%expect_test "RC-5 transmitter (Drive), demodulated output: a key press held,
   List.iter [ 1, 0, 12; 1, 0, 12; 0, 31, 63 ] ~f:(fun (toggle, addr, cmd) -> H.push_tx t (pack ~toggle ~addr ~cmd));
   H.cycles t (420 * te);
   (* the line was idle (high) before the run started *)
-  List.iter (decode (high (10 * te) @ List.rev !levels)) ~f:print_endline;
+  List.iter (decode (high (10 * te) @ List.rev !levels)) ~f:print_endline
+;;
+
+let%expect_test "RC-5 transmitter (Drive), demodulated output: a key press held, then another key" =
+  tx_run false;
+  [%expect {|
+    S 11 T 1 A 0 C 12; runs 1.00..2.00 half bits; then high for 101.1 half bits
+    S 11 T 1 A 0 C 12; runs 1.00..2.00 half bits; then high for 101.1 half bits
+    S 11 T 0 A 31 C 63; runs 1.00..2.00 half bits; then high for -
+    |}]
+;;
+
+(* v2 (R5, R6; 2026-12-11). Planted bugs: mutation/mutate.py "rework: rc5 ..." *)
+let%expect_test "RC-5 transmitter v2 (cnt_a = 6): the same three frames" =
+  tx_run true;
   [%expect {|
     S 11 T 1 A 0 C 12; runs 1.00..2.00 half bits; then high for 101.1 half bits
     S 11 T 1 A 0 C 12; runs 1.00..2.00 half bits; then high for 101.1 half bits
@@ -126,11 +140,11 @@ let%expect_test "RC-5 transmitter (Drive), demodulated output: a key press held,
 
 (* ---- Check ---- *)
 
-let monitor wave =
+let monitor ?(v2 = false) wave =
   let t = H.create () in
-  let spec = Protocols.rc5_monitor ~prescale ~pin ~u ~tol () in
+  let spec = (if v2 then Protocols.rc5_monitor_v2 ~prescale ~pin ~u ~tol () else Protocols.rc5_monitor ~prescale ~pin ~u ~tol ()) in
   t.device <- (fun ~out:_ ~oe:_ -> 0xFF);
-  H.load t spec;
+  if v2 then H.load_v2 t spec (Protocols.commit_host) else H.load t spec;
   H.set t.i.host.recover_loc 0;
   H.set t.i.host.rx_wm 31;
   let w = ref wave in
@@ -198,10 +212,42 @@ let%expect_test "RC-5 monitor (Check): frames, then planted faults" =
     |}]
 ;;
 
+let%expect_test "RC-5 monitor v2 (frame commit): the same lines" =
+  let monitor = monitor ~v2:true in
+  let f ?halves ?(toggle = 0) addr cmd = encode ?halves (frame_bits ~toggle ~addr ~cmd) @ high (60 * te) in
+  let lead = high (20 * te) in
+  monitor (lead @ f 0 12 @ f ~toggle:1 0 12 @ f 31 63 @ f 21 42);
+  monitor (lead @ f ~halves:[ 9, 15 * te / 10 ] 5 9 @ f 1 2);
+  monitor (lead @ encode (List.take (frame_bits ~toggle:0 ~addr:5 ~cmd:8) 13) @ high (60 * te) @ f 1 2);
+  monitor (lead @ encode (frame_bits ~toggle:0 ~addr:5 ~cmd:9 @ [ 1 ]) @ high (60 * te) @ f 1 2);
+  monitor (lead @ List.mapi (f 5 9) ~f:(fun i v -> if i >= 12 * te && i < 14 * te then 1 else v) @ f 1 2);
+  [%expect {|
+    frame: S2 1 T 0 A 0 C 12
+    frame: S2 1 T 1 A 0 C 12
+    frame: S2 1 T 0 A 31 C 63
+    frame: S2 1 T 0 A 21 C 42
+      monitor drove the pin: false
+    frame: S2 1 T 0 A 1 C 2
+      TIMEOUT at cycle 2505 in m1
+      monitor drove the pin: false
+    frame: S2 1 T 0 A 1 C 2
+      TIMEOUT at cycle 3797 in short
+      monitor drove the pin: false
+    frame: S2 1 T 0 A 1 C 2
+      TIMEOUT at cycle 4111 in chk
+      monitor drove the pin: false
+    frame: S2 1 T 0 A 1 C 2
+      TIMEOUT at cycle 2665 in b1
+      monitor drove the pin: false
+    |}]
+;;
+
 let%expect_test "RC-5 spec sizes and compiler warnings (40 MHz at /64: a half bit = 556 ticks)" =
   List.iter
     [ Protocols.rc5_tx ~prescale:Layout.Prescale.div64 ~pin ~u:556 ()
     ; Protocols.rc5_monitor ~prescale:Layout.Prescale.div64 ~pin ~u:556 ~tol:111 ()
+    ; Protocols.rc5_tx_v2 ~prescale:Layout.Prescale.div64 ~pin ~u:556 ()
+    ; Protocols.rc5_monitor_v2 ~prescale:Layout.Prescale.div64 ~pin ~u:556 ~tol:111 ()
     ]
     ~f:(fun (s : Spec.t) ->
       ignore (Spec.compile ~warn:ignore s : _ array);
@@ -209,5 +255,7 @@ let%expect_test "RC-5 spec sizes and compiler warnings (40 MHz at /64: a half bi
   [%expect {|
     rc5_tx: 11 locations, warnings []
     rc5_monitor: 8 locations, warnings []
+    rc5_tx_v2: 10 locations, warnings []
+    rc5_monitor_v2: 8 locations, warnings []
     |}]
 ;;

@@ -15,6 +15,8 @@ SPI = pathlib.Path("src/host_spi.ml")
 LANE = pathlib.Path("src/lane.ml")
 SPEC = pathlib.Path("src/spec.ml")
 PROTO = pathlib.Path("src/protocols.ml")
+TOOLS = pathlib.Path("src/images.ml")
+TCK = pathlib.Path("src/tchecker.ml")
 
 MUTANTS = [
     ("edge priority: edge 1 beats edge 0",
@@ -340,6 +342,33 @@ SPI_MUTANTS = [
 # compiler: TX FIFO collision check (test_tx_collision.ml)
 # phase 5 reworked specs (test_modbus.ml, ...)
 PROTO_MUTANTS = [
+    # rework of the ten workaround specs onto R5-R8 (2026-12-11); the test file in brackets
+    ("rework: smbus PEC not checked [smbus]", '[ edge ~goto:"done" (always |> flag Flag.crc_good) (rx_push_commit ~partial:true nop); edge ~goto:"pec_bad" always nop ]',
+     '[ edge ~goto:"done" always (rx_push_commit ~partial:true nop); edge ~goto:"pec_bad" always nop ]'),
+    ("rework: smbus a byte's first bit not shifted [smbus]", 'high "hi0" [ edge ~goto:"lo" (always |> falls scl) shift;', 'high "hi0" [ edge ~goto:"lo" (always |> falls scl) (nop |> cnt Cnt_op.dec |> reset 0);'),
+    ("rework: smbus STOP inside a byte not a violation [smbus]", '(nop |> reset 0); cut ]', '(nop |> reset 0) ]'),
+    ("rework: smbus host CRC mode sum [smbus]", 'let smbus_v2_host = { Spec.Host.default with rx_commit = true; crc_mode = 1 }', 'let smbus_v2_host = { Spec.Host.default with rx_commit = true; crc_mode = 3 }'),
+    ("rework: dht22 checksum sense inverted [dht22]", '[ loc "sum" ~policy:Policy.recover [ edge ~goto:"done" (always |> flag Flag.crc_good)', '[ loc "sum" ~policy:Policy.recover [ edge ~goto:"done" (always |> not_flag Flag.crc_good)'),
+    ("rework: dht22 reading not committed [dht22]", '(rx_push_commit ~partial:true nop); edge ~goto:"sum_bad"', '(rx_push_partial nop); edge ~goto:"sum_bad"'),
+    ("rework: arinc word not committed [a429]", "let good = if v2 then rx_push_commit nop else", "let good = if v2 then nop |> rx Rx_op.push else"),
+    ("rework: arinc bad parity committed [a429]", 'edge ~goto:"par_bad" always (nop |> rx Rx_op.push) ]', 'edge ~goto:"par_bad" always good ]'),
+    ("rework: em4100 frame not committed [em4100]", "(always |> flag Flag.cnt_zero |> pin_hi d) (if v2 then rx_push_commit ~partial:true nop else", "(always |> flag Flag.cnt_zero |> pin_hi d) (if v2 then rx_push_partial nop else"),
+    ("rework: em4100 bad stop committed [em4100]", 'edge ~goto:"stop_bad" (always |> flag Flag.cnt_zero) (rx_push_partial nop)', 'edge ~goto:"stop_bad" (always |> flag Flag.cnt_zero) (rx_push_commit ~partial:true nop)'),
+    ("rework: cec frame not committed [cec]", "(always |> at (tk 2750) |> pin_hi d) (if v2 then rx_push_commit ~partial:true nop else", "(always |> at (tk 2750) |> pin_hi d) (if v2 then rx_push_partial nop else"),
+    ("rework: cec a block's end commits [cec]", '[ fall_to Fn.id "a" (rx_push_partial nop) ]', '[ fall_to Fn.id "a" (rx_push_commit ~partial:true nop) ]'),
+    ("rework: rc5 frame not committed [rc5]", "(tk (fin + (2 * tol)))) (if v2 then rx_push_commit ~partial:true nop else", "(tk (fin + (2 * tol)))) (if v2 then rx_push_partial nop else"),
+    ("rework: rc5 tx first bit decremented again [rc5]", 'l "first0" (if v2 then choose 0 else', 'l "first0" (if v2 then choose ~extra:dec 0 else'),
+    ("rework: rc5 tx cnt_a 7 [rc5]", "let rc5_tx_v2_host = { Spec.Host.default with cnt_a = 6 }", "let rc5_tx_v2_host = { Spec.Host.default with cnt_a = 7 }"),
+    ("rework: sirc tx last byte counted as 8 [sirc]", "let cnt_load = if v2 && k + 1 = nb - 1 then Cnt_op.load_b", "let cnt_load = if false then Cnt_op.load_b"),
+    ("rework: sirc monitor last byte counted as 8 [sirc]", "`Four when v2 -> Cnt_op.load_a", "`Four when false -> Cnt_op.load_a"),
+    ("rework: sirc frame not committed [sirc]", "|> flag Flag.cnt_zero) (if v2 then rx_push_commit ~partial:true nop else rx_push_partial nop) ]", "|> flag Flag.cnt_zero) (rx_push_partial nop) ]"),
+    ("rework: hd44780 writer one pin per nibble [hd44780]", 'send 0 "eh" ~extra:(fun a -> a |> tx_width 4 |> reset 0)', 'send 0 "eh" ~extra:(fun a -> a |> reset 0)'),
+    ("rework: hd44780 monitor shifts D7 only [hd44780]", 'then [ w "s7" hold_watch [ shift 0 "nx" ] ]', 'then [ w "s7" hold_watch [ shift 3 "nx" ] ]'),
+    ("rework: sd block 8 shifts per byte [sd]", "(nop |> tx Tx_op.load |> cnt (if v2 then Cnt_op.load_a else Cnt_op.load8))", "(nop |> tx Tx_op.load |> cnt Cnt_op.load8)"),
+    ("rework: sd host rx_group base DAT1 [sd]", "let sd_v2_host ~dat0 = { Spec.Host.default with rx_group = Some (4, dat0); cnt_a = 2 }", "let sd_v2_host ~dat0 = { Spec.Host.default with rx_group = Some (2, dat0); cnt_a = 2 }"),
+    ("rework: lpc host one pin per nibble [lpc]", "send_bit (lad 0) |> tx_width 4 |>", "send_bit (lad 0) |>"),
+    ("rework: lpc monitor CYCTYPE from LAD1 [lpc]", "let typ_shift = nop |> rx ~pin:(lad (if v2 then 0 else 1))", "let typ_shift = nop |> rx ~pin:(lad 1)"),
+    ("rework: lpc monitor never commits [lpc]", "let fin = if v2 then rx_push_commit ~partial:true nop else nop in", "let fin = nop in"),
     ("phase5: modbus v2 CRC not checked", "(always |> at t35 |> pin_hi rxd |> flag Flag.crc_good) (rx_push_commit ~partial:true nop)", "(always |> at t35 |> pin_hi rxd) (rx_push_commit ~partial:true nop)"),
     ("phase5: modbus v2 good frame not committed", "(always |> at t35 |> pin_hi rxd |> flag Flag.crc_good) (rx_push_commit ~partial:true nop)", "(always |> at t35 |> pin_hi rxd |> flag Flag.crc_good) nop"),
     ("phase5: quad v2 A steps counted the wrong way", "(count (1 - a <> b))", "(count (1 - a = b))"),
@@ -366,6 +395,17 @@ SPEC_MUTANTS = [
      "let a_edge = done_known e.guard a in\n      if command e a_edge <> 0"),
 ]
 
+# the named images (test_images.ml) and the TChecker export (test_tchecker.ml)
+TOOLS_MUTANTS = [
+    ("images: smbus image without its host settings", "      ~host:Protocols.smbus_v2_host (Protocols.smbus_monitor_v2", "      ~host:Spec.Host.default (Protocols.smbus_monitor_v2"),
+    ("images: qspi_read image renamed", 'mk "qspi_read"', 'mk "qspi_rd"'),
+]
+TCK_MUTANTS = [
+    ("tchecker: invariant not widened to the whole tick", 'Printf.sprintf "invariant:c%d<=%d" c ((hi + 1) * n)', 'Printf.sprintf "invariant:c%d<=%d" c (hi * n)'),
+    ("tchecker: entry resets dropped", "      let rs = e.action.reset @ locs.(j).entry.reset in", "      let rs = e.action.reset in"),
+    ("tchecker: entry into an expired invariant not modelled", "      | Some (c, hi) when not (List.mem rs c ~equal:Int.equal) ->", "      | Some (c, hi) when false ->"),
+]
+
 
 def in_shard(k):
     """SHARD=i/n (GitHub Actions matrix): run only the selected mutants whose running
@@ -382,7 +422,7 @@ def run(cmd):
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK)}
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
     mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
@@ -396,6 +436,7 @@ def main():
         for src, (name, old, new) in (
             [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS]
             + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
+            + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
         ):
             # ONLY: substrings separated by "|", any one selects the mutant
             if os.environ.get("ONLY") and not any(o in name for o in os.environ["ONLY"].split("|")):

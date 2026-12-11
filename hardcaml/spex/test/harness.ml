@@ -323,3 +323,25 @@ let preload_timestamp t ts =
   Cyclesim.Reg.of_int (reg "ts_hi_m1") (((ts lsr 3) - 1) land 0x1FFF_FFFF);
   t.model.timestamp <- ts
 ;;
+
+(** Set the host registers a spec's [Spec.Host] record names (the v2 specs of R5-R8). *)
+let apply_host t (h : Spec.Host.t) =
+  set t.i.host.rx_commit (Bool.to_int h.rx_commit);
+  set t.i.host.cnt_updown (Bool.to_int h.cnt_updown);
+  set t.i.host.cnt_a h.cnt_a;
+  set t.i.host.cnt_b h.cnt_b;
+  set t.i.host.crc_cfg h.crc_mode;
+  set t.i.host.keep_chg (Bool.to_int h.keep_chg);
+  match h.rx_group with
+  | None -> set t.i.host.rx_group 0
+  | Some (w, base) -> set t.i.host.rx_group ((Int.ceil_log2 w lsl 3) lor base)
+;;
+
+(** Load a v2 spec and set its host registers. The compiler's checks of the host record
+    run first (an error raises); their warnings are printed. *)
+let load_v2 ?rx_lanes t spec host =
+  ignore (Spec.compile ~warn:ignore ?rx_lanes ~host spec : _ array);
+  List.iter (snd (Spec.check_rules ~host spec)) ~f:(Stdio.printf "host warning: %s\n");
+  load ?rx_lanes t spec;
+  apply_host t host
+;;

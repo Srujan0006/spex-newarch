@@ -144,28 +144,30 @@ let%expect_test "ARINC 429 transmitter (Drive): low speed (12.5 kb/s), two words
 
 (* ---- Check ---- *)
 
+let check_run ?(v2 = false) wv =
+  let t = H.create () in
+  let spec = (if v2 then Protocols.a429_monitor_v2 else Protocols.a429_monitor) ~a ~b ~h ~tol in
+  if v2 then H.load_v2 t spec (Protocols.commit_host) else H.load t spec;
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.rx_wm 31;
+  let w = ref wv in
+  t.device <- (fun ~out:_ ~oe:_ -> match !w with d :: rest -> w := rest; d | [] -> 0);
+  H.start t ~role:Layout.Role.check ();
+  let got = ref [] and log = ref [] and irqs = ref 0 in
+  let t0 = t.cycle in
+  while t.cycle - t0 < List.length wv + 50 do
+    if not (H.getb t.o.status.irq) then H.cycle t
+    else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
+    else (Int.incr irqs; got := !got @ H.drain_rx t; H.pulse t t.i.host.irq_ack 1)
+  done;
+  let n_irq = !irqs in
+  printf "bytes: %s (IRQs %d)\n" (hex (!got @ H.drain_rx t)) n_irq;
+  List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
+  printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
+;;
+
 let%expect_test "ARINC 429 monitor (Check): words, then a parity error, a short half bit, both lines high, a short gap" =
-  let run wv =
-    let t = H.create () in
-    let spec = Protocols.a429_monitor ~a ~b ~h ~tol in
-    H.load t spec;
-    H.set t.i.host.recover_loc 0;
-    H.set t.i.host.rx_wm 31;
-    let w = ref wv in
-    t.device <- (fun ~out:_ ~oe:_ -> match !w with d :: rest -> w := rest; d | [] -> 0);
-    H.start t ~role:Layout.Role.check ();
-    let got = ref [] and log = ref [] and irqs = ref 0 in
-    let t0 = t.cycle in
-    while t.cycle - t0 < List.length wv + 50 do
-      if not (H.getb t.o.status.irq) then H.cycle t
-      else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
-      else (Int.incr irqs; got := !got @ H.drain_rx t; H.pulse t t.i.host.irq_ack 1)
-    done;
-    let n_irq = !irqs in
-    printf "bytes: %s (IRQs %d)\n" (hex (!got @ H.drain_rx t)) n_irq;
-    List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
-    printf "  monitor drove the pins: %b\n" (H.get t.o.pins_oe <> 0)
-  in
+  let run = check_run ~v2:false in
   let w1 = bits ~label:0o310 ~sdi:1 ~data:0x5A5A5 ~ssm:3 () and w2 = bits ~label:0o001 ~sdi:0 ~data:0x00001 ~ssm:0 () in
   let good = null (8 * h) @ wave w2 @ null 100 in
   run (null (3 * h) @ wave w1 @ null (8 * h) @ wave w2 @ null (20 * h) @ wave (bits ~label:0o377 ~sdi:3 ~data:0x7FFFF ~ssm:2 ()) @ null 100);
@@ -195,12 +197,46 @@ let%expect_test "ARINC 429 monitor (Check): words, then a parity error, a short 
     |}]
 ;;
 
+(* v2 (R5; 2026-12-11): only whole words with good parity may reach the host. Planted bugs:
+   mutation/mutate.py "rework: arinc ..." *)
+let%expect_test "ARINC 429 monitor v2 (word commit): the same lines" =
+  let run = check_run ~v2:true in
+  let w1 = bits ~label:0o310 ~sdi:1 ~data:0x5A5A5 ~ssm:3 () and w2 = bits ~label:0o001 ~sdi:0 ~data:0x00001 ~ssm:0 () in
+  let good = null (8 * h) @ wave w2 @ null 100 in
+  run (null (3 * h) @ wave w1 @ null (8 * h) @ wave w2 @ null (20 * h) @ wave (bits ~label:0o377 ~sdi:3 ~data:0x7FFFF ~ssm:2 ()) @ null 100);
+  run (null (3 * h) @ wave (bits ~bad_parity:true ~label:0o310 ~sdi:1 ~data:0x5A5A5 ~ssm:3 ()) @ good);
+  run (null (3 * h) @ wave (bits ~bad_parity:true ~label:0o001 ~sdi:0 ~data:0x00001 ~ssm:0 ()) @ good);
+  run (null (3 * h) @ wave ~high:[ 12, h / 2 ] w1 @ good);
+  run (null (3 * h) @ wave ~both:20 w1 @ good);
+  run (null (3 * h) @ wave w1 @ null (4 * h) @ wave w2 @ good);
+  [%expect {|
+    bytes: 13 95 96 f6 80 04 00 80 ff ff ff df (IRQs 3)
+      monitor drove the pins: false
+    bytes: 80 04 00 80 (IRQs 1)
+      TIMEOUT in par_bad
+      monitor drove the pins: false
+    bytes: 80 04 00 80 (IRQs 1)
+      TIMEOUT in par_bad
+      monitor drove the pins: false
+    bytes: 80 04 00 80 (IRQs 1)
+      UNEXPECTED in hA1o
+      monitor drove the pins: false
+    bytes: 80 04 00 80 (IRQs 1)
+      UNEXPECTED in z2o
+      monitor drove the pins: false
+    bytes: 13 95 96 f6 80 04 00 80 (IRQs 2)
+      UNEXPECTED in gap
+      monitor drove the pins: false
+    |}]
+;;
+
 let%expect_test "ARINC 429 spec sizes" =
-  List.iter [ Protocols.a429_tx ~a ~b ~h ~gap:4; Protocols.a429_monitor ~a ~b ~h ~tol ] ~f:(fun (s : Spec.t) ->
+  List.iter [ Protocols.a429_tx ~a ~b ~h ~gap:4; Protocols.a429_monitor ~a ~b ~h ~tol; Protocols.a429_monitor_v2 ~a ~b ~h ~tol ] ~f:(fun (s : Spec.t) ->
     ignore (Spec.compile ~warn:ignore s : _ array);
     printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     a429_tx: 22 locations, warnings []
     a429_monitor: 33 locations, warnings []
+    a429_monitor_v2: 33 locations, warnings []
     |}]
 ;;

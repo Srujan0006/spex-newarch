@@ -2914,7 +2914,7 @@ let dshot_monitor ?lane:(l = 0) ~pin ~t0h ~t1h ~tol ~pmin ~pmax ~gap_min () =
     stays high for [gap] half bits (a held key repeats every 128 half bits: the host
     pushes the frame again with the toggle bit unchanged). The bit counter loads 7 or 8
     only, so the first bit of each byte takes an extra decrement. *)
-let rc5_tx ?(prescale = Prescale.div1) ?(gap = 100) ~pin ~u () =
+let rc5_tx_gen ~v2 ?(prescale = Prescale.div1) ?(gap = 100) ~pin ~u () =
   let at_ k g = g |> at (ticks ~prescale (k * u)) in
   let l ?entry ?accepting name edges = loc ?entry ?accepting ~prescale name edges in
   let half v a = a |> set pin v |> reset 0 in
@@ -2925,27 +2925,31 @@ let rc5_tx ?(prescale = Prescale.div1) ?(gap = 100) ~pin ~u () =
     ]
   in
   let dec a = a |> cnt Cnt_op.dec in
+  (* v2 (R6): the counter loads cnt_a = 6, so a byte's first bit needs no extra decrement *)
+  let load a = a |> tx Tx_op.load_rev |> cnt (if v2 then Cnt_op.load_a else Cnt_op.load7) in
+  let next_byte = if v2 then "mid1" else "first1" in
   let bit_loc k v =
     let second = half (not v) nop in
     l
       (Printf.sprintf "%s%d" (if v then "one" else "zero") k)
       [ (if k = 0
-         then edge ~goto:"first1" (always |> at_ 1 |> flag Flag.cnt_zero) (second |> tx Tx_op.load_rev |> cnt Cnt_op.load7)
+         then edge ~goto:next_byte (always |> at_ 1 |> flag Flag.cnt_zero) (load second)
          else edge ~goto:"last" (always |> at_ 1 |> flag Flag.cnt_zero) second)
       ; edge ~goto:(Printf.sprintf "mid%d" k) (always |> at_ 1) (second |> tx Tx_op.shift |> dec)
       ]
   in
-  { name = "rc5_tx"
+  { name = (if v2 then "rc5_tx_v2" else "rc5_tx")
   ; locs =
       [ l "idle" ~entry:(nop |> set pin true) ~accepting:true
-          [ edge ~goto:"first0" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load7) ]
+          [ edge ~goto:"first0" (always |> not_flag Flag.tx_empty) (load nop) ]
       ; (* S1's first half starts here, at once (the line was high: a 1's first half) *)
-        l "first0" (choose ~extra:dec 0)
+        l "first0" (if v2 then choose 0 else choose ~extra:dec 0)
       ; bit_loc 0 true
       ; bit_loc 0 false
       ; l "mid0" (choose ~g:(at_ 1) 0)
-      ; l "first1" (choose ~g:(at_ 1) ~extra:dec 1)
-      ; bit_loc 1 true
+      ]
+      @ (if v2 then [] else [ l "first1" (choose ~g:(at_ 1) ~extra:dec 1) ])
+      @ [ bit_loc 1 true
       ; bit_loc 1 false
       ; l "mid1" (choose ~g:(at_ 1) 1)
       ; l "last" [ edge ~goto:"gap" (always |> at_ 1) (half true nop) ]
@@ -2953,6 +2957,14 @@ let rc5_tx ?(prescale = Prescale.div1) ?(gap = 100) ~pin ~u () =
       ]
   }
 ;;
+
+let rc5_tx ?prescale ?gap ~pin ~u () = rc5_tx_gen ~v2:false ?prescale ?gap ~pin ~u ()
+
+(** RC-5 transmitter v2 (R6, 2026-12-11): as [rc5_tx], with the counter loading cnt_a = 6
+    for a 7-bit byte. *)
+let rc5_tx_v2 ?prescale ?gap ~pin ~u () = rc5_tx_gen ~v2:true ?prescale ?gap ~pin ~u ()
+
+let rc5_tx_v2_host = { Spec.Host.default with cnt_a = 6 }
 
 (** RC-5 receiver and monitor on the demodulated line (Check, or a receiver in Drive).
     [u] ticks per half bit, [tol] ticks of tolerance per edge. A frame starts at S1's
@@ -2964,7 +2976,7 @@ let rc5_tx ?(prescale = Prescale.div1) ?(gap = 100) ~pin ~u () =
     bits after S1 are pushed MSB first, inverted (a 1 is low after its middle): S2 T A4 ..
     A0 C5, then C4 .. C0 in bits 7..3 (R2 partial push); the IRQ rises per frame.
     Policy recover: set the recover location to 0. *)
-let rc5_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
+let rc5_monitor_gen ~v2 ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
   let tk k = ticks ~prescale k in
   let near k g = g |> window (tk ((k * u) - tol)) (tk ((k * u) + tol)) in
   let past k g = g |> at (tk ((k * u) + tol + 1)) in
@@ -2972,7 +2984,7 @@ let rc5_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
   let w ?irq ?inv name edges = loc ?irq ?inv name ~prescale ~watch:(bit pin) ~policy:Policy.recover edges in
   let inv k = 0, tk ((k * u) + tol) in
   let fin = (28 * u) + tol + 1 in
-  { name = "rc5_monitor"
+  { name = (if v2 then "rc5_monitor_v2" else "rc5_monitor")
   ; locs =
       [ loc
           "idle"
@@ -3006,7 +3018,7 @@ let rc5_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
       ; w
           "chk"
           ~inv:(1, tk (fin + (2 * tol)))
-          [ edge ~goto:"done" (always |> window ~clk:1 (tk (fin - (2 * tol))) (tk (fin + (2 * tol)))) (rx_push_partial nop)
+          [ edge ~goto:"done" (always |> window ~clk:1 (tk (fin - (2 * tol))) (tk (fin + (2 * tol)))) (if v2 then rx_push_commit ~partial:true nop else rx_push_partial nop)
           ; edge ~goto:"short" (always |> window ~clk:1 0 (tk (fin - (2 * tol)) - 1)) nop
           ]
       ; w "short" ~inv:(0, 0) []
@@ -3014,6 +3026,15 @@ let rc5_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
       ]
   }
 ;;
+
+let rc5_monitor ?prescale ?idle ~pin ~u ~tol () = rc5_monitor_gen ~v2:false ?prescale ?idle ~pin ~u ~tol ()
+
+(** RC-5 monitor v2 (R5, 2026-12-11): the last push commits the frame, so a frame cut short
+    or of the wrong length leaves no byte in the RX FIFO. Host: rx_commit. *)
+let rc5_monitor_v2 ?prescale ?idle ~pin ~u ~tol () = rc5_monitor_gen ~v2:true ?prescale ?idle ~pin ~u ~tol ()
+
+(** Host configuration of the monitors whose only change is the frame commit (R5). *)
+let commit_host = { Spec.Host.default with rx_commit = true }
 
 (* ---- Sony SIRC infrared: pulse-width code, T = 600 us, 12 / 15 / 20 bits LSB first ---- *)
 
@@ -3034,7 +3055,7 @@ let sirc_bytes bits =
     frame: a 4T mark, a T space, then [bits] bits LSB first from the TX FIFO bytes (see
     [sirc_bytes]), each a mark of 2T (1) or T (0) and a T space; frames start [period]T
     apart (75T = 45 ms), timed on clock 1. *)
-let sirc_tx ?(prescale = Prescale.div1) ?(period = 75) ~bits ~pin ~u () =
+let sirc_tx_gen ~v2 ?(prescale = Prescale.div1) ?(period = 75) ~bits ~pin ~u () =
   let kinds = sirc_bytes bits in
   let nb = List.length kinds in
   let at_ ?clk k g = g |> at ?clk (ticks ~prescale (k * u)) in
@@ -3048,16 +3069,20 @@ let sirc_tx ?(prescale = Prescale.div1) ?(period = 75) ~bits ~pin ~u () =
     let mark_end ?(g = Fn.id) a = [ edge ~goto:(sp k) (always |> g |> at_ 2 |> flag Flag.tx_bit) a; edge ~goto:(sp k) (always |> g |> at_ 1 |> not_flag Flag.tx_bit) a ] in
     let next =
       if k < nb - 1
-      then edge ~goto:(match List.nth_exn kinds (k + 1) with `Seven -> "mkf" | _ -> mk (k + 1)) (always |> at_ 1 |> flag Flag.cnt_zero) (mark nop |> tx Tx_op.load |> cnt Cnt_op.load7)
+      then (
+        (* v2 (R6): the last byte's count (its bits less 1) is cnt_b *)
+        let cnt_load = if v2 && k + 1 = nb - 1 then Cnt_op.load_b else Cnt_op.load7 in
+        edge ~goto:(match List.nth_exn kinds (k + 1) with `Seven when not v2 -> "mkf" | _ -> mk (k + 1)) (always |> at_ 1 |> flag Flag.cnt_zero) (mark nop |> tx Tx_op.load |> cnt cnt_load))
       else edge ~goto:"gap" (always |> at_ 1 |> flag Flag.cnt_zero) nop
     in
     let space_end = [ next; edge ~goto:(mk k) (always |> at_ 1) (mark nop |> tx Tx_op.shift |> dec) ] in
     match kind with
+    | `Four | `Seven when v2 -> [ l (mk k) (mark_end (space nop)); l (sp k) space_end ]
     | `Eight -> [ l (mk k) (mark_end (space nop)); l (sp k) space_end ]
     | `Four -> [ l (mk k) (mark_end (space nop |> dec)); l (sp k) space_end ]
     | `Seven -> [ l "mkf" (mark_end (space nop |> dec)); l (mk k) (mark_end (space nop)); l (sp k) space_end ]
   in
-  { name = Printf.sprintf "sirc%d_tx" bits
+  { name = Printf.sprintf "sirc%d_tx%s" bits (if v2 then "_v2" else "")
   ; locs =
       [ l "idle" ~entry:(nop |> set pin true) ~accepting:true
           [ edge ~goto:"lead" (always |> not_flag Flag.tx_empty) (mark nop |> reset 1 |> tx Tx_op.load |> cnt Cnt_op.load7) ]
@@ -3069,6 +3094,16 @@ let sirc_tx ?(prescale = Prescale.div1) ?(period = 75) ~bits ~pin ~u () =
   }
 ;;
 
+let sirc_tx ?prescale ?period ~bits ~pin ~u () = sirc_tx_gen ~v2:false ?prescale ?period ~bits ~pin ~u ()
+
+(** SIRC transmitter v2 (R6, 2026-12-11): the last byte's 4 or 7 bits are counted as they
+    are, cnt_b = bits - 1, with no double decrement and no extra location. *)
+let sirc_tx_v2 ?prescale ?period ~bits ~pin ~u () = sirc_tx_gen ~v2:true ?prescale ?period ~bits ~pin ~u ()
+
+(* the bits of a SIRC frame's last byte *)
+let sirc_last bits = match List.last_exn (sirc_bytes bits) with `Four -> 4 | `Seven -> 7 | `Eight -> 8
+let sirc_tx_v2_host ~bits = { Spec.Host.default with cnt_b = sirc_last bits - 1 }
+
 (** Sony SIRC receiver and monitor on the demodulated line (Check, or a receiver in
     Drive), [bits] bits. [u] ticks per T, [tol] ticks of tolerance per edge. The leader
     must be a 4T mark and a T space, each bit's mark T or 2T and its space T, within
@@ -3078,7 +3113,7 @@ let sirc_tx ?(prescale = Prescale.div1) ?(period = 75) ~bits ~pin ~u () =
     aligned); a frame with another number of bits is a TIMEOUT in the last space; the IRQ
     rises per frame. A leader is taken only after [idle] T of high line. Policy recover:
     set the recover location to 0. *)
-let sirc_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () =
+let sirc_monitor_gen ~v2 ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () =
   let kinds = sirc_bytes bits in
   let nb = List.length kinds in
   let tk k = ticks ~prescale k in
@@ -3087,10 +3122,11 @@ let sirc_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () 
   let mk k = Printf.sprintf "mk%d" k
   and mk1 k = Printf.sprintf "mk1_%d" k
   and sp k = Printf.sprintf "sp%d" k in
-  let load kind = cnt (match kind with `Seven -> Cnt_op.load7 | _ -> Cnt_op.load8) in
+  (* v2 (R6): cnt_a is the last byte's bit count *)
+  let load kind = cnt (match kind with `Seven -> Cnt_op.load7 | `Four when v2 -> Cnt_op.load_a | _ -> Cnt_op.load8) in
   let shift = nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec in
   let byte_locs k kind =
-    let fall_dec a = match kind with `Four -> a |> cnt Cnt_op.dec | _ -> a in
+    let fall_dec a = match kind with `Four when not v2 -> a |> cnt Cnt_op.dec | _ -> a in
     let last = k = nb - 1 in
     [ w
         (mk k)
@@ -3109,11 +3145,11 @@ let sirc_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () 
          @ [ edge ~goto:(mk k) (always |> falls pin |> near 1) (fall_dec (nop |> reset 0)) ]
          @
          if last
-         then [ edge ~goto:"done" (always |> at (tk (u + tol + 1)) |> pin_hi pin |> flag Flag.cnt_zero) (rx_push_partial nop) ]
+         then [ edge ~goto:"done" (always |> at (tk (u + tol + 1)) |> pin_hi pin |> flag Flag.cnt_zero) (if v2 then rx_push_commit ~partial:true nop else rx_push_partial nop) ]
          else [])
     ]
   in
-  { name = Printf.sprintf "sirc%d_monitor" bits
+  { name = Printf.sprintf "sirc%d_monitor%s" bits (if v2 then "_v2" else "")
   ; locs =
       [ loc
           "idle"
@@ -3132,6 +3168,14 @@ let sirc_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () 
   }
 ;;
 
+let sirc_monitor ?prescale ?idle ~bits ~pin ~u ~tol () = sirc_monitor_gen ~v2:false ?prescale ?idle ~bits ~pin ~u ~tol ()
+
+(** SIRC monitor v2 (R5, R6, 2026-12-11): the last byte's bits counted from cnt_a, and the
+    last push commits the frame: one cut short or of the wrong length leaves no byte. *)
+let sirc_monitor_v2 ?prescale ?idle ~bits ~pin ~u ~tol () = sirc_monitor_gen ~v2:true ?prescale ?idle ~bits ~pin ~u ~tol ()
+
+let sirc_monitor_v2_host ~bits = { Spec.Host.default with rx_commit = true; cnt_a = sirc_last bits }
+
 (* ---- HD44780 character LCD: 4-bit parallel bus (RS, R/W, E, D4-D7) ---- *)
 
 (** HD44780 writer, 4-bit mode (Drive; WO-4.2 held-out, 2026-12-07), after the display
@@ -3143,23 +3187,28 @@ let sirc_monitor ?(prescale = Prescale.div1) ?(idle = 10) ~bits ~pin ~u ~tol () 
     cycles and low at least [tlo]. After each byte the writer reads the busy flag (RS low,
     R/W high, data released; two E pulses, D7 sampled late in the first, [pweh] cycles
     after E rises) until it is 0, then takes the next byte. *)
-let hd44780_writer ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo =
+let hd44780_writer_gen ~v2 ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo =
   let d k = d4 + k in
   let datapins f a = List.fold [ 0; 1; 2; 3 ] ~init:a ~f:(fun a k -> f (d k) a) in
   let send k next ?(extra = Fn.id) () = edge ~goto:next always (nop |> send_bit (d k) |> tx Tx_op.shift |> cnt Cnt_op.dec |> extra) in
   let pulse_lo name next = loc name [ edge ~goto:next (always |> at (tlo - 1)) (nop |> set e true |> reset 0) ] in
   let pulse_hi name next = loc name [ edge ~goto:next (always |> at (pweh - 1)) (nop |> set e false |> reset 0) ] in
   let write_setup v = nop |> set rs v |> set rw false |> datapins (fun p -> set p false) in
-  { name = "hd44780_writer"
+  { name = (if v2 then "hd44780_writer_v2" else "hd44780_writer")
   ; locs =
       [ loc "idle" ~entry:(nop |> set e false |> set rw false) ~accepting:true
-          [ edge ~goto:"ld" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8) ]
+          [ edge ~goto:"ld" (always |> not_flag Flag.tx_empty) (if v2 then nop |> tx Tx_op.load |> cnt Cnt_op.load_a else nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8) ]
       ; loc "ld" [ edge ~goto:"n7" (always |> last_byte) (write_setup true); edge ~goto:"n7" always (write_setup false) ]
-      ; loc "n7" [ send 3 "n6" () ]
-      ; loc "n6" [ send 2 "n5" () ]
-      ; loc "n5" [ send 1 "n4" () ]
-      ; loc "n4" [ send 0 "eh" ~extra:(reset 0) () ]
-      ; (* [after], not [at]: entering a location takes 5 cycles, longer than tAS *)
+      ]
+      @ (if v2
+         then [ loc "n7" [ send 0 "eh" ~extra:(fun a -> a |> tx_width 4 |> reset 0) () ] ]
+         else
+           [ loc "n7" [ send 3 "n6" () ]
+           ; loc "n6" [ send 2 "n5" () ]
+           ; loc "n5" [ send 1 "n4" () ]
+           ; loc "n4" [ send 0 "eh" ~extra:(reset 0) () ]
+           ])
+      @ [ (* [after], not [at]: entering a location takes 5 cycles, longer than tAS *)
         loc "eh" [ edge ~goto:"ehold" (always |> after (tas - 1)) (nop |> set e true |> reset 0) ]
       ; loc "ehold" [ edge ~goto:"el" (always |> at (pweh - 1)) (nop |> set e false |> reset 0) ]
       ; loc
@@ -3184,6 +3233,15 @@ let hd44780_writer ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo =
   }
 ;;
 
+let hd44780_writer = hd44780_writer_gen ~v2:false
+
+(** HD44780 writer v2 (R6, R8, 2026-12-11): a nibble is one edge, D7..D4 changing together
+    from tx_sr's low nibble, so the host pushes each byte with its nibbles swapped; cnt_a = 2
+    nibbles per byte. *)
+let hd44780_writer_v2 = hd44780_writer_gen ~v2:true
+
+let hd44780_writer_v2_host = { Spec.Host.default with cnt_a = 2 }
+
 (** HD44780 bus monitor, 4-bit mode (Check). Checks, in cycles: E rises at least [tcyc]
     after the previous rise (clock 1) and stays high at least [pweh]; RS, R/W and the data
     pins are stable for [tas] before E rises (a rise sooner after a change is a TIMEOUT in
@@ -3197,7 +3255,7 @@ let hd44780_writer ~rs ~rw ~e ~d4 ~tas ~pweh ~tlo =
     set the recover location to "resync" (index 0): it waits for [gap] cycles without an
     E rise before taking the next E pulse as a high nibble; the bits of a write cut short
     by the violation then come out as one RX FIFO byte (R2 partial push). *)
-let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
+let hd44780_monitor_gen ~v2 ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
   (* "at least n cycles after the edge that reset the clock" is the clock reading n - 1 *)
   let tas = tas - 1 and pweh = pweh - 1 and tcyc = tcyc - 1 and exec = exec - 1 in
   let d k = d4 + k in
@@ -3209,7 +3267,7 @@ let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
   let e_fall g = g |> falls e in
   let wr_rise ~clk ~lo next a = edge ~goto:next (always |> e_rise |> pin_lo rw |> window ~clk lo max_clock) a in
   let rd_rise ~clk ~lo next a = edge ~goto:next (always |> e_rise |> pin_hi rw |> window ~clk lo max_clock) a in
-  let start_write = nop |> reset 0 |> reset 1 |> rx ~pin:rs Rx_op.shift_msb |> cnt Cnt_op.load8 in
+  let start_write = nop |> reset 0 |> reset 1 |> rx ~pin:rs Rx_op.shift_msb |> cnt (if v2 then Cnt_op.load_a else Cnt_op.load8) in
   let start_read = nop |> reset 2 |> reset 1 in
   (* after a change of RS, R/W or data the monitor waits here for E. Edge order (the
      lowest edge that can fire wins, and a change is judged in one EVAL only): a further
@@ -3229,7 +3287,7 @@ let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
   in
   let shift k next = edge ~goto:next always (nop |> rx ~pin:(d k) Rx_op.shift_msb |> cnt Cnt_op.dec) in
   let hold_watch = dmask lor ctrl lor bit e in
-  { name = "hd44780_monitor"
+  { name = (if v2 then "hd44780_monitor_v2" else "hd44780_monitor")
   ; locs =
       [ (* the partial push flushes the bits of a write cut short by a violation (nothing
            if there are none), so that the next write's RS byte starts clean *)
@@ -3242,11 +3300,16 @@ let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
           ]
       ; setup "setup" ~wr:"ew" ~wr_act:start_write
       ; w "ew" (bit e lor ctrl lor dmask) [ edge ~goto:"s7" (always |> e_fall |> window ~clk:0 pweh max_clock) (rx_push_partial nop) ]
-      ; w "s7" hold_watch [ shift 3 "s6" ]
-      ; w "s6" hold_watch [ shift 2 "s5" ]
-      ; w "s5" hold_watch [ shift 1 "s4" ]
-      ; w "s4" hold_watch [ shift 0 "nx" ]
-      ; w "nx" hold_watch [ edge ~goto:"busy" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> reset 0); edge ~goto:"lo2" always nop ]
+      ]
+      @ (if v2
+         then [ w "s7" hold_watch [ shift 0 "nx" ] ]
+         else
+           [ w "s7" hold_watch [ shift 3 "s6" ]
+           ; w "s6" hold_watch [ shift 2 "s5" ]
+           ; w "s5" hold_watch [ shift 1 "s4" ]
+           ; w "s4" hold_watch [ shift 0 "nx" ]
+           ])
+      @ [ w "nx" hold_watch [ edge ~goto:"busy" (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> reset 0); edge ~goto:"lo2" always nop ]
       ; w "lo2" (bit e lor ctrl) [ edge ~goto:"setup2" (always |> any_change) (nop |> reset 2); wr_rise ~clk:1 ~lo:tcyc "ew2" (nop |> reset 0 |> reset 1) ]
       ; setup "setup2" ~read:false ~wr:"ew2" ~wr_act:(nop |> reset 0 |> reset 1)
       ; w "ew2" (bit e lor ctrl lor dmask) [ edge ~goto:"s7" (always |> e_fall |> window ~clk:0 pweh max_clock) nop ]
@@ -3271,6 +3334,15 @@ let hd44780_monitor ~rs ~rw ~e ~d4 ~tas ~pweh ~tcyc ~exec ~gap =
       ]
   }
 ;;
+
+let hd44780_monitor = hd44780_monitor_gen ~v2:false
+
+(** HD44780 monitor v2 (R6, R8, 2026-12-11): a write nibble is one shift of D7..D4 in the
+    cycles after E falls (rx_group: 4 pins from [d4]; cnt_a = 2 nibbles per byte), so the
+    writer may change the data sooner. Pushes as v1. *)
+let hd44780_monitor_v2 = hd44780_monitor_gen ~v2:true
+
+let hd44780_monitor_v2_host ~d4 = { Spec.Host.default with rx_group = Some (4, d4); cnt_a = 2 }
 
 (* ---- QSPI flash reads: 1-1-4 (0x6B) and 1-4-4 (0xEB), SPI mode 0 ---- *)
 
@@ -3483,7 +3555,7 @@ let sd_cmd_lane_cfg ~dir ~clk ~cmd : int Layout.Lane_cfg.t =
     sampled after CLK rises) per TX byte until the TX FIFO is empty (the host pushes the
     block's bytes and 8 more for the four CRC16s, which it checks), then the end bit's clock.
     The IRQ rises when a command (and its block) is done. *)
-let sd_host ~clk ~cmd ~dat0 ~hp ~ncr ~nac =
+let sd_host_gen ~v2 ~clk ~cmd ~dat0 ~hp ~ncr ~nac =
   let dat k = dat0 + k in
   let tw ?g next a = edge ~goto:next (always |> (match g with Some g -> g | None -> Fn.id) |> at (hp - 1)) (a |> reset 0) in
   let hi = nop |> set clk true
@@ -3493,7 +3565,7 @@ let sd_host ~clk ~cmd ~dat0 ~hp ~ncr ~nac =
   let l ?inv ?irq ?accepting ?entry ?(policy = Policy.recover) name edges = loc ?inv ?irq ?accepting ?entry ~policy name edges in
   let shift k next = edge ~goto:next always (nop |> rx ~pin:(dat k) Rx_op.shift_msb |> cnt Cnt_op.dec) in
   let halt = Policy.halt in
-  { name = "sd_host"
+  { name = (if v2 then "sd_host_v2" else "sd_host")
   ; locs =
       [ l "idle" ~policy:halt ~entry:(nop |> set clk false) ~accepting:true
           [ edge ~goto:"c_crc" (always |> not_flag Flag.tx_empty) (nop |> lane (Lane_cmd.go 0) |> set cmd true) ]
@@ -3515,12 +3587,17 @@ let sd_host ~clk ~cmd ~dat0 ~hp ~ncr ~nac =
       ; (* the data block's start bit on DAT0 *)
         l "d_lo" ~inv:(1, 2 * hp * nac) [ tw "d_hi" hi ]
       ; l "d_hi" ~inv:(1, 2 * hp * nac) [ tw ~g:(pin_lo (dat 0)) "b_ld" lo; tw "d_lo" lo ]
-      ; l "b_ld" [ edge ~goto:"b_end" (always |> flag Flag.tx_empty) nop; edge ~goto:"b_lo" always (nop |> tx Tx_op.load |> cnt Cnt_op.load8) ]
-      ; l "b_lo" [ tw "b3" hi ]
-      ; l "b3" [ shift 3 "b2" ]
-      ; l "b2" [ shift 2 "b1" ]
-      ; l "b1" [ shift 1 "b0" ]
-      ; l "b0" [ shift 0 "b_hi" ]
+      ; l "b_ld" [ edge ~goto:"b_end" (always |> flag Flag.tx_empty) nop; edge ~goto:"b_lo" always (nop |> tx Tx_op.load |> cnt (if v2 then Cnt_op.load_a else Cnt_op.load8)) ]
+      ]
+      @ (if v2
+         then [ l "b_lo" [ tw "b0" hi ] ]
+         else
+           [ l "b_lo" [ tw "b3" hi ]
+           ; l "b3" [ shift 3 "b2" ]
+           ; l "b2" [ shift 2 "b1" ]
+           ; l "b1" [ shift 1 "b0" ]
+           ])
+      @ [ l "b0" [ shift 0 "b_hi" ]
       ; l "b_hi" [ tw ~g:(flag Flag.cnt_zero) "b_ld" (lo |> rx Rx_op.push); tw "b_lo" lo ]
       ; (* the end bit's clock *)
         l "b_end" [ tw "b_end_hi" hi ]
@@ -3529,6 +3606,14 @@ let sd_host ~clk ~cmd ~dat0 ~hp ~ncr ~nac =
       ]
   }
 ;;
+
+let sd_host = sd_host_gen ~v2:false
+
+(** SD host v2 (R6, R8, 2026-12-11): DAT3..DAT0 taken in one shift (rx_group: 4 pins from
+    [dat0]), cnt_a = 2 nibbles per byte, so [hp] may be far below v1's 30. *)
+let sd_host_v2 = sd_host_gen ~v2:true
+
+let sd_v2_host ~dat0 = { Spec.Host.default with rx_group = Some (4, dat0); cnt_a = 2 }
 
 (** SD CMD-line monitor (Check, lane 1 by [sd_cmd_lane_cfg] ~dir:1): a CLK rise with CMD low
     starts a frame (a command or a response: the direction bit tells), lane 1 takes its next
@@ -3562,7 +3647,7 @@ let sd_cmd_monitor ~clk ~cmd =
     most [waits] clocks: else a TIMEOUT in "sync"; anything else is UNEXPECTED... a TIMEOUT
     in "sync_err"), for a read the data (two nibbles, pushed as one byte, low nibble first:
     the host swaps), and TAR (two clocks). The IRQ rises per cycle. *)
-let lpc_host ~lclk ~lframe ~lad0 ~hp ~waits =
+let lpc_host_gen ~v2 ~lclk ~lframe ~lad0 ~hp ~waits =
   let lad k = lad0 + k in
   let lads f a = List.fold [ 0; 1; 2; 3 ] ~init:a ~f:(fun a k -> f (lad k) a) in
   let lad_is v g = List.fold [ 0; 1; 2; 3 ] ~init:g ~f:(fun g k -> if (v lsr k) land 1 = 1 then pin_hi (lad k) g else pin_lo (lad k) g) in
@@ -3570,25 +3655,31 @@ let lpc_host ~lclk ~lframe ~lad0 ~hp ~waits =
   let hi = nop |> set lclk true
   and lo = nop |> set lclk false in
   let l ?inv ?irq ?accepting ?entry name edges = loc ?inv ?irq ?accepting ?entry ~policy:Policy.recover name edges in
+  let load = if v2 then nop |> tx Tx_op.load |> cnt Cnt_op.load_a else nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in
   let send k next = edge ~goto:next always (nop |> send_bit (lad k) |> tx Tx_op.shift |> cnt Cnt_op.dec) in
   let shift k next = edge ~goto:next always (nop |> rx ~pin:(lad k) Rx_op.shift_msb |> cnt Cnt_op.dec) in
   (* a clock with LAD as it is: low phase, then high *)
   let clock name next ?(at_rise = nop) () = [ l name [ tw (name ^ "_h") (hi |> fun a -> { a with drive_mask = a.drive_mask lor at_rise.drive_mask; out_val = a.out_val lor at_rise.out_val; out_oe = a.out_oe lor at_rise.out_oe }) ]; l (name ^ "_h") [ tw next lo ] ] in
-  { name = "lpc_host"
+  { name = (if v2 then "lpc_host_v2" else "lpc_host")
   ; locs =
       [ l "idle" ~entry:(nop |> set lclk false |> set lframe true |> lads release) ~accepting:true
-          [ edge ~goto:"o3" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8 |> set lframe false) ]
+          [ edge ~goto:"o3" (always |> not_flag Flag.tx_empty) (load |> set lframe false) ]
       ; (* a nibble out: LAD3..LAD0 from tx_sr, then a clock *)
-        l "o3" [ send 3 "o2" ]
-      ; l "o2" [ send 2 "o1" ]
-      ; l "o1" [ send 1 "o0" ]
-      ; l "o0" [ edge ~goto:"o_lo" always (nop |> send_bit (lad 0) |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
-      ; l "o_lo" [ tw "o_hi" hi ]
+        l "o3" [ (if v2 then edge ~goto:"o_lo" always (nop |> send_bit (lad 0) |> tx_width 4 |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) else send 3 "o2") ]
+      ]
+      @ (if v2
+         then []
+         else
+           [ l "o2" [ send 2 "o1" ]
+           ; l "o1" [ send 1 "o0" ]
+           ; l "o0" [ edge ~goto:"o_lo" always (nop |> send_bit (lad 0) |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0) ]
+           ])
+      @ [ l "o_lo" [ tw "o_hi" hi ]
       ; l "o_hi" [ tw ~g:(flag Flag.cnt_zero) "o_byte" (lo |> set lframe true); tw "o3" (lo |> set lframe true) ]
       ; l "o_byte"
           [ edge ~goto:"tar_r" (always |> last_byte) (nop |> lads (fun p -> set p true))
           ; edge ~goto:"tar_w" (always |> flag Flag.tx_empty) (nop |> lads (fun p -> set p true))
-          ; edge ~goto:"o3" always (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load8)
+          ; edge ~goto:"o3" always load
           ]
       ]
       @ (* TAR: one clock with LAD 1111, one released *)
@@ -3602,7 +3693,7 @@ let lpc_host ~lclk ~lframe ~lad0 ~hp ~waits =
         ; l
             (s ^ "_h")
             ~inv:(1, 2 * hp * waits)
-            [ tw ~g:(lad_is 0b0000) next (lo |> cnt Cnt_op.load8)
+            [ tw ~g:(lad_is 0b0000) next (lo |> cnt (if v2 then Cnt_op.load_a else Cnt_op.load8))
             ; tw ~g:(lad_is 0b0101) s lo
             ; tw ~g:(lad_is 0b0110) s lo
             ; tw "sync_err" lo
@@ -3610,11 +3701,10 @@ let lpc_host ~lclk ~lframe ~lad0 ~hp ~waits =
         ])
       @ [ l "sync_err" ~inv:(0, 0) []
         ; (* read data: two nibbles, one byte *)
-          l "rd" [ tw "r3" hi ]
-        ; l "r3" [ shift 3 "r2" ]
-        ; l "r2" [ shift 2 "r1" ]
-        ; l "r1" [ shift 1 "r0" ]
-        ; l "r0" [ shift 0 "rd_h" ]
+          l "rd" [ tw (if v2 then "r0" else "r3") hi ]
+        ]
+      @ (if v2 then [] else [ l "r3" [ shift 3 "r2" ]; l "r2" [ shift 2 "r1" ]; l "r1" [ shift 1 "r0" ] ])
+      @ [ l "r0" [ shift 0 "rd_h" ]
         ; l "rd_h" [ tw ~g:(flag Flag.cnt_zero) "end" (lo |> rx Rx_op.push); tw "rd" lo ]
         ]
       @ clock "end" "end2" ()
@@ -3622,6 +3712,15 @@ let lpc_host ~lclk ~lframe ~lad0 ~hp ~waits =
       @ [ l "done" ~irq:true [ edge ~goto:"idle" always nop ] ]
   }
 ;;
+
+let lpc_host = lpc_host_gen ~v2:false
+
+(** LPC host v2 (R6, R8, 2026-12-11): LAD3..LAD0 driven and sampled together, one edge per
+    nibble, so [hp] may be far below v1's 30. The host packs the low nibble first (v1's bytes
+    with their nibbles swapped); read data as v1. *)
+let lpc_host_v2 = lpc_host_gen ~v2:true
+
+let lpc_v2_host ~lad0 = { Spec.Host.default with rx_group = Some (4, lad0); cnt_a = 2 }
 
 (** LPC I/O-cycle monitor (Check), for an LCLK slow enough to take LAD3..LAD0 one pin per
     location after each rise (LCLK high at least about 30 cycles; LCLK falling sooner is a
@@ -3631,59 +3730,73 @@ let lpc_host ~lclk ~lframe ~lad0 ~hp ~waits =
     as on the bus (low nibble first). SYNC must be 0000, or 0101 / 0110 for at most [waits]
     clocks (else a TIMEOUT in "sync_w" / "sync_r"); any other SYNC is UNEXPECTED. The IRQ
     rises after the final TAR. Policy recover: set the recover location to 0. *)
-let lpc_monitor ~lclk ~lframe ~lad0 ~waits =
+let lpc_monitor_gen ~v2 ~lclk ~lframe ~lad0 ~waits =
   let lad k = lad0 + k in
   let lad_is v g = List.fold [ 0; 1; 2; 3 ] ~init:g ~f:(fun g k -> if (v lsr k) land 1 = 1 then pin_hi (lad k) g else pin_lo (lad k) g) in
   let w ?inv ?irq ?(watch = 0) name edges = loc ?inv ?irq ~watch ~policy:Policy.recover name edges in
   let rise g = g |> rises lclk
   and fall g = g |> falls lclk in
+  let load = cnt (if v2 then Cnt_op.load_a else Cnt_op.load8) in
   let cap name next =
     let s k nx = w (Printf.sprintf "%s%d" name k) [ edge ~goto:"fast" (always |> fall) nop; edge ~goto:nx always (nop |> rx ~pin:(lad k) Rx_op.shift_msb |> cnt Cnt_op.dec) ] in
-    [ w name [ edge ~goto:next (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:(name ^ "3") (always |> rise) nop; edge ~goto:name (always |> fall) nop ]
-    ; s 3 (name ^ "2")
-    ; s 2 (name ^ "1")
-    ; s 1 (name ^ "0")
-    ; s 0 name
+    [ w name [ edge ~goto:next (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> load); edge ~goto:(name ^ if v2 then "0" else "3") (always |> rise) nop; edge ~goto:name (always |> fall) nop ]
     ]
+    @ (if v2 then [] else [ s 3 (name ^ "2"); s 2 (name ^ "1"); s 1 (name ^ "0") ])
+    @ [ s 0 name ]
   in
   let wait_rise name next ?(a = nop) () = w name [ edge ~goto:next (always |> rise) a; edge ~goto:name (always |> fall) nop ] in
+  let fin = if v2 then rx_push_commit ~partial:true nop else nop in
   let sync name next =
     w
       name
       ~watch:(bit lclk)
       ~inv:(1, waits)
-      [ edge ~goto:next (always |> rise |> lad_is 0b0000) (nop |> cnt Cnt_op.load8)
+      [ edge ~goto:next (always |> rise |> lad_is 0b0000) (nop |> load)
       ; edge ~goto:name (always |> rise |> lad_is 0b0101) nop
       ; edge ~goto:name (always |> rise |> lad_is 0b0110) nop
       ; edge ~goto:name (always |> fall) nop
       ]
   in
-  { name = "lpc_monitor"
+  (* v2: START (0000) and CYCTYPE shifted whole and pushed as one byte, 0x02 or 0x00: a full
+     push, so bits left over from a cycle cut short cannot get into it *)
+  let typ_shift = nop |> rx ~pin:(lad (if v2 then 0 else 1)) Rx_op.shift_msb in
+  let typ_push = if v2 then nop |> rx Rx_op.push else rx_push_partial nop in
+  { name = (if v2 then "lpc_monitor_v2" else "lpc_monitor")
   ; locs =
-      [ loc "idle" ~accepting:true ~policy:Policy.recover [ edge ~goto:"cyc" (always |> rise |> pin_lo lframe |> lad_is 0b0000) nop ]
+      [ loc "idle" ~accepting:true ~policy:Policy.recover [ edge ~goto:"cyc" (always |> rise |> pin_lo lframe |> lad_is 0b0000) (if v2 then nop |> rx ~pin:(lad 0) Rx_op.shift_msb else nop) ]
       ; w
           "cyc"
           ~watch:(bit lclk)
-          [ edge ~goto:"typ" (always |> rise |> lad_is 0b0010) (nop |> rx ~pin:(lad 1) Rx_op.shift_msb)
-          ; edge ~goto:"typ" (always |> rise |> lad_is 0b0000) (nop |> rx ~pin:(lad 1) Rx_op.shift_msb)
+          [ edge ~goto:"typ" (always |> rise |> lad_is 0b0010) typ_shift
+          ; edge ~goto:"typ" (always |> rise |> lad_is 0b0000) typ_shift
           ; edge ~goto:"cyc" (always |> fall) nop
           ]
-      ; w "typ" [ edge ~goto:"wtyp" (always |> pin_hi (lad 1)) (rx_push_partial nop |> cnt Cnt_op.load8); edge ~goto:"rtyp" always (rx_push_partial nop |> cnt Cnt_op.load8) ]
+      ; w "typ" [ edge ~goto:"wtyp" (always |> pin_hi (lad 1)) (typ_push |> load); edge ~goto:"rtyp" always (typ_push |> load) ]
       ; (* addresses: the write and the read path each have their own *)
         w "wtyp" [ edge ~goto:"wa1" always nop ]
       ; w "rtyp" [ edge ~goto:"ra1" always nop ]
       ]
       @ cap "wa1" "wa2" @ cap "wa2" "wd" @ cap "wd" "wt1"
-      @ [ wait_rise "wt1" "wt2" (); wait_rise "wt2" "sync_w" ~a:(nop |> reset 1) (); sync "sync_w" "we1"; wait_rise "we1" "we2" (); wait_rise "we2" "done" () ]
+      @ [ wait_rise "wt1" "wt2" (); wait_rise "wt2" "sync_w" ~a:(nop |> reset 1) (); sync "sync_w" "we1"; wait_rise "we1" "we2" (); wait_rise "we2" "done" ~a:fin () ]
       @ cap "ra1" "ra2" @ cap "ra2" "rt1"
       @ [ wait_rise "rt1" "rt2" (); wait_rise "rt2" "sync_r" ~a:(nop |> reset 1) (); sync "sync_r" "rd" ]
       @ cap "rd" "re1"
-      @ [ wait_rise "re1" "re2" (); wait_rise "re2" "done" ()
+      @ [ wait_rise "re1" "re2" (); wait_rise "re2" "done" ~a:fin ()
         ; loc "done" ~irq:true [ edge ~goto:"idle" always nop ]
         ; loc "fast" ~inv:(0, 0) ~policy:Policy.recover []
         ]
   }
 ;;
+
+let lpc_monitor = lpc_monitor_gen ~v2:false
+
+(** LPC monitor v2 (R5, R6, R8, 2026-12-11): LAD3..LAD0 taken in one shift, so LCLK may run
+    far faster than v1's 30-cycle high; per cycle the first byte is 0x02 (write) or 0x00
+    (read), the rest as v1; the bytes are committed at the cycle's end, so a cycle cut by a
+    violation leaves none. *)
+let lpc_monitor_v2 = lpc_monitor_gen ~v2:true
+
+let lpc_monitor_v2_host ~lad0 = { (lpc_v2_host ~lad0) with rx_commit = true }
 
 (* ---- RMII at 10 Mb/s: dibits on TXD[1:0] / RXD[1:0], each held 200 ns (8 cycles at 40 MHz) ---- *)
 
@@ -4654,7 +4767,7 @@ let a429_tx ~a ~b ~h ~gap =
     bit times (else UNEXPECTED in "gap"); from reset or after a violation a word is taken only
     after a bit time of NULL. The IRQ rises per good word. Policy recover: set the
     recover location to 0. *)
-let a429_monitor ~a ~b ~h ~tol =
+let a429_monitor_gen ~v2 ~a ~b ~h ~tol =
   let near k g = g |> window ((k * h) - tol - 1) ((k * h) + tol - 1) in
   let w ?inv ?irq name edges = loc ?inv ?irq name ~watch:(bit a lor bit b) ~policy:Policy.recover edges in
   let inv k = 0, (k * h) + tol in
@@ -4668,7 +4781,8 @@ let a429_monitor ~a ~b ~h ~tol =
     ]
   in
   let next ~odd ~even = [ edge ~goto:odd (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push |> cnt Cnt_op.load8); edge ~goto:even always (nop |> rx Rx_op.push |> cnt Cnt_op.load8) ] in
-  { name = "a429_monitor"
+  let good = if v2 then rx_push_commit nop else nop |> rx Rx_op.push in
+  { name = (if v2 then "a429_monitor_v2" else "a429_monitor")
   ; locs =
       [ (* a word from an idle line only after a bit time of NULL (so that after a violation
            the rest of a word is not taken for a new one) *)
@@ -4692,8 +4806,8 @@ let a429_monitor ~a ~b ~h ~tol =
         ; w "d1o" (next ~odd:"z2e" ~even:"z2o")
         ; w "d2e" (next ~odd:"z3o" ~even:"z3e")
         ; w "d2o" (next ~odd:"z3e" ~even:"z3o")
-        ; w "d3e" [ edge ~goto:"done" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push); edge ~goto:"par_bad" always (nop |> rx Rx_op.push) ]
-        ; w "d3o" [ edge ~goto:"par_bad" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push); edge ~goto:"done" always (nop |> rx Rx_op.push) ]
+        ; w "d3e" [ edge ~goto:"done" (always |> flag Flag.rx_parity) good; edge ~goto:"par_bad" always (nop |> rx Rx_op.push) ]
+        ; w "d3o" [ edge ~goto:"par_bad" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push); edge ~goto:"done" always good ]
         ; w "done" ~irq:true [ edge ~goto:"gap" always nop ]
         ; (* 4 bit times of null after the last bit's end (the clock runs from its start) *)
           w "gap" [ edge ~goto:"quiet" (always |> at ((10 * h) - tol - 1)) nop ]
@@ -4701,6 +4815,13 @@ let a429_monitor ~a ~b ~h ~tol =
         ]
   }
 ;;
+
+let a429_monitor = a429_monitor_gen ~v2:false
+
+(** ARINC 429 monitor v2 (R5, 2026-12-11): a word is committed when its 32-bit parity is
+    good, so a word with bad parity or timing never reaches the host. The two location
+    families stay: flag 6 covers 8 bits. Host: [commit_host]. *)
+let a429_monitor_v2 = a429_monitor_gen ~v2:true
 
 (* ---- EM4100 (125 kHz read-only RFID): the tag's Manchester data stream ---- *)
 
@@ -4741,7 +4862,7 @@ let em4100_tag ~m ~h =
     column parities are the host's (rows of 5 bits do not fit the 8-bit counter). The IRQ
     rises per frame, and the next frame's header is hunted for at once. Policy recover: set
     the recover location to 0. *)
-let em4100_monitor ~d ~h ~tol =
+let em4100_monitor_gen ~v2 ~d ~h ~tol =
   let near k g = g |> window ((k * h) - tol - 1) ((k * h) + tol - 1) in
   let w ?inv ?irq name edges = loc ?inv ?irq name ~watch:(bit d) ~policy:Policy.recover edges in
   let inv k = 0, (k * h) + tol in
@@ -4755,7 +4876,7 @@ let em4100_monitor ~d ~h ~tol =
     ]
   in
   let nx k = edge ~goto:("m" ^ Int.to_string (k + 1)) (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt (if k = 5 then Cnt_op.load7 else Cnt_op.load8)) in
-  { name = "em4100_monitor"
+  { name = (if v2 then "em4100_monitor_v2" else "em4100_monitor")
   ; locs =
       [ (* the hunt: after a rise ("hr") or a fall ("hf") *)
         loc "idle" ~policy:Policy.recover [ edge ~goto:"hr" (always |> rises d) (nop |> reset 0); edge ~goto:"hf" (always |> falls d) (nop |> reset 0) ]
@@ -4771,7 +4892,7 @@ let em4100_monitor ~d ~h ~tol =
       ]
       @ List.concat_map [ 0; 1; 2; 3; 4; 5 ] ~f:(fun k -> byte k ~full:[ nx k ])
       @ (* the stop bit 0 leaves the line high after its middle *)
-      byte 6 ~full:[ edge ~goto:"done" (always |> flag Flag.cnt_zero |> pin_hi d) (rx_push_partial nop); edge ~goto:"stop_bad" (always |> flag Flag.cnt_zero) (rx_push_partial nop) ]
+      byte 6 ~full:[ edge ~goto:"done" (always |> flag Flag.cnt_zero |> pin_hi d) (if v2 then rx_push_commit ~partial:true nop else rx_push_partial nop); edge ~goto:"stop_bad" (always |> flag Flag.cnt_zero) (rx_push_partial nop) ]
       @ [ (* the hunt goes on from the stop bit's rise *)
           loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"hr" always nop ]
         ; loc "stop_bad" ~inv:(0, 0) ~policy:Policy.recover []
@@ -4779,13 +4900,20 @@ let em4100_monitor ~d ~h ~tol =
   }
 ;;
 
+let em4100_monitor = em4100_monitor_gen ~v2:false
+
+(** EM4100 decoder v2 (R5, 2026-12-11): a frame is committed at a good stop bit, so one cut
+    short or misaligned leaves no byte. The row and column parities stay the host's: rows of
+    5 bits and a count of 10 rows would need a second counter. Host: [commit_host]. *)
+let em4100_monitor_v2 = em4100_monitor_gen ~v2:true
+
 (* ---- DHT22 / AM2302: one open-drain data line, pulse-width coded bits ---- *)
 
 (* the sensor's 40 bits, shared by the host and the monitor: five byte families from the
    response's end (the line falls, clock 0 from it); each bit is ~50 us low, then high for
    26-28 us (0) or ~70 us (1): sampled 48 us after the rise. The bytes are pushed MSB
    first; after the 5th byte the sensor holds the line low ~50 us and releases it ("tail"). *)
-let dht_bit_locs ~d ~u =
+let dht_bit_locs ~v2 ~d ~u =
   let us n = (n * u) - 1 in
   let w ?inv name edges = loc ?inv name ~watch:(bit d) ~policy:Policy.recover edges in
   let shift = nop |> rx ~pin:d Rx_op.shift_msb |> cnt Cnt_op.dec in
@@ -4798,7 +4926,14 @@ let dht_bit_locs ~d ~u =
     ; w ("bh1" ^ s) ~inv:(0, us 80) [ edge ~goto:("be" ^ s) (always |> falls d |> window (us 60) (us 80)) (nop |> reset 0) ]
     ; w ("be" ^ s) [ next; edge ~goto:("bl" ^ s) always nop ]
     ])
-  @ [ w "tail" ~inv:(0, us 65) [ edge ~goto:"done" (always |> rises d |> window (us 35) (us 65)) nop ]; loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"idle" always nop ] ]
+  @ [ w "tail" ~inv:(0, us 65) [ edge ~goto:(if v2 then "sum" else "done") (always |> rises d |> window (us 35) (us 65)) nop ] ]
+  @ (if v2
+     then
+       [ loc "sum" ~policy:Policy.recover [ edge ~goto:"done" (always |> flag Flag.crc_good) (rx_push_commit ~partial:true nop); edge ~goto:"sum_bad" always nop ]
+       ; loc "sum_bad" ~inv:(0, 0) ~policy:Policy.recover []
+       ]
+     else [])
+  @ [ loc "done" ~irq:true ~policy:Policy.recover [ edge ~goto:"idle" always nop ] ]
 ;;
 
 (** DHT22 / AM2302 host (Drive; WO-4.2 batch 2, 2026-12-07), [u] cycles per microsecond, on
@@ -4810,10 +4945,10 @@ let dht_bit_locs ~d ~u =
     host checks it, the engine cannot add). The IRQ rises per reading. A bit outside its
     window is UNEXPECTED, a missing edge a TIMEOUT. Policy recover: set the recover location
     to 0. *)
-let dht22_host ~d ~u ~tstart =
+let dht22_host_gen ~v2 ~d ~u ~tstart =
   let us n = (n * u) - 1 in
   let w ?inv name edges = loc ?inv name ~watch:(bit d) ~policy:Policy.recover edges in
-  { name = "dht22_host"
+  { name = (if v2 then "dht22_host_v2" else "dht22_host")
   ; locs =
       [ loc "idle" ~entry:(nop |> release d) ~accepting:true ~policy:Policy.recover [ edge ~goto:"start" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load |> set d false |> reset 0) ]
       ; loc "start" ~policy:Policy.recover [ edge ~goto:"rel" (always |> at tstart) (nop |> release d |> reset 0) ]
@@ -4822,18 +4957,27 @@ let dht22_host ~d ~u ~tstart =
       ; w "rl" ~inv:(0, us 90) [ edge ~goto:"rh" (always |> rises d |> window (us 70) (us 90)) (nop |> reset 0) ]
       ; w "rh" ~inv:(0, us 90) [ edge ~goto:"bl0" (always |> falls d |> window (us 70) (us 90)) (nop |> cnt Cnt_op.load8 |> reset 0) ]
       ]
-      @ dht_bit_locs ~d ~u
+      @ dht_bit_locs ~v2 ~d ~u
   }
 ;;
+
+let dht22_host = dht22_host_gen ~v2:false
+
+(** DHT22 host v2 (R5, R7, 2026-12-11): the checksum is checked on chip (crc_cfg 3: the sum
+    of the first four bytes) and commits the reading; a bad one is a TIMEOUT in "sum_bad" and
+    leaves no byte, so the host needs no checksum code. Host: [dht22_v2_host]. *)
+let dht22_host_v2 = dht22_host_gen ~v2:true
+
+let dht22_v2_host = { Spec.Host.default with rx_commit = true; crc_mode = 3 }
 
 (** DHT22 / AM2302 bus monitor (Check), as [dht22_host] but it drives nothing: the host's
     start must hold the line low at least 1 ms (a shorter low is UNEXPECTED in "st"), then the
     response and the 40 bits are checked and pushed as there. A start is taken only after the
     line has been high for 100 us. *)
-let dht22_monitor ~d ~u =
+let dht22_monitor_gen ~v2 ~d ~u =
   let us n = (n * u) - 1 in
   let w ?inv name edges = loc ?inv name ~watch:(bit d) ~policy:Policy.recover edges in
-  { name = "dht22_monitor"
+  { name = (if v2 then "dht22_monitor_v2" else "dht22_monitor")
   ; locs =
       [ (* a start only after the line has been high 100 us (longer than any high within a
            reading: after a violation the rest of it is not taken for starts) *)
@@ -4844,9 +4988,14 @@ let dht22_monitor ~d ~u =
       ; w "rl" ~inv:(0, us 90) [ edge ~goto:"rh" (always |> rises d |> window (us 70) (us 90)) (nop |> reset 0) ]
       ; w "rh" ~inv:(0, us 90) [ edge ~goto:"bl0" (always |> falls d |> window (us 70) (us 90)) (nop |> cnt Cnt_op.load8 |> reset 0) ]
       ]
-      @ dht_bit_locs ~d ~u
+      @ dht_bit_locs ~v2 ~d ~u
   }
 ;;
+
+let dht22_monitor = dht22_monitor_gen ~v2:false
+
+(** DHT22 monitor v2: as [dht22_host_v2]. *)
+let dht22_monitor_v2 = dht22_monitor_gen ~v2:true
 
 (* ---- Quadrature encoder (A / B / Z) and STEP / DIR ---- *)
 
@@ -5034,6 +5183,42 @@ let smbus_monitor ~scl ~sda ~u =
   }
 ;;
 
+(** SMBus monitor v2 (R5, R7, 2026-12-11): the PEC is checked on chip (crc_cfg 1: CRC-8 over
+    the pushed bytes, the repeated START's address included) and a good one commits the
+    transaction at its STOP; a bad or missing PEC is a TIMEOUT in "pec_bad". A START or STOP
+    inside a byte or in an ACK bit is a TIMEOUT in "cut" (v1 dropped the bits silently).
+    Every violation leaves no byte, so the host reads whole checked transactions only. A
+    byte's first bit is taken at the SCL fall ("hi0": a START or STOP is still possible while
+    SCL is high, and a commit without a byte needs no bits shifted since the last push).
+    Timeouts as v1. Host: [smbus_v2_host], recover location 0. *)
+let smbus_monitor_v2 ~scl ~sda ~u =
+  let us n = (n * u) - 1 in
+  let t25 = 25_000 * u / 512 in
+  let l ?inv ?irq ?prescale name edges = loc ?inv ?irq ?prescale name ~policy:Policy.recover edges in
+  let low name edges = l name ~prescale:Prescale.div512 ~inv:(0, t25) edges in
+  let high name edges = l name ~inv:(0, us 50) edges in
+  let shift = nop |> rx ~pin:sda Rx_op.shift_msb |> cnt Cnt_op.dec |> reset 0 in
+  let cut = edge ~goto:"cut" (always |> changes sda) nop in
+  { name = "smbus_monitor_v2"
+  ; locs =
+      [ l "idle" [ edge ~goto:"st" (always |> falls sda |> pin_hi scl) nop ]
+      ; l "st" [ edge ~goto:"lo0" (always |> falls scl) (nop |> cnt Cnt_op.load8 |> reset 0) ]
+      ; low "lo0" [ edge ~goto:"hi0" (always |> rises scl) (nop |> reset 0) ]
+      ; high "hi0" [ edge ~goto:"lo" (always |> falls scl) shift; edge ~goto:"stop" (always |> rises sda) nop; edge ~goto:"st" (always |> falls sda) nop ]
+      ; low "lo" [ edge ~goto:"hi" (always |> rises scl) shift ]
+      ; high "hi" [ edge ~goto:"alo" (always |> falls scl |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> reset 0); edge ~goto:"lo" (always |> falls scl) (nop |> reset 0); cut ]
+      ; low "alo" [ edge ~goto:"ahi" (always |> rises scl) (nop |> reset 0) ]
+      ; high "ahi" [ edge ~goto:"lo0" (always |> falls scl) (nop |> cnt Cnt_op.load8 |> reset 0); cut ]
+      ; l "stop" [ edge ~goto:"done" (always |> flag Flag.crc_good) (rx_push_commit ~partial:true nop); edge ~goto:"pec_bad" always nop ]
+      ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
+      ; l "pec_bad" ~inv:(0, 0) []
+      ; l "cut" ~inv:(0, 0) []
+      ]
+  }
+;;
+
+let smbus_v2_host = { Spec.Host.default with rx_commit = true; crc_mode = 1 }
+
 (* ---- HDMI-CEC: one open-drain line, bit periods of 2.4 ms ---- *)
 
 (** HDMI-CEC initiator (Drive; WO-4.2 batch 2, 2026-12-07) on the open-drain line [d], [u]
@@ -5092,7 +5277,7 @@ let cec_initiator ~d ~u =
     staying high 2.75 ms after an ACK bit ends the frame: the IRQ rises (the host checks that
     the last EOM was 1). A start is taken only after the line has been high 2.8 ms. Policy
     recover: set the recover location to 0. *)
-let cec_monitor ~d ~u =
+let cec_monitor_gen ~v2 ~d ~u =
   let tk us = (us * u / 64) - 1 in
   let w ?inv ?irq name edges = loc ?inv ?irq name ~prescale:Prescale.div64 ~watch:(bit d) ~policy:Policy.recover edges in
   let next_fall = window (tk 2050) (tk 2750) in
@@ -5106,7 +5291,7 @@ let cec_monitor ~d ~u =
     ]
   in
   let fall_to g p act = edge ~goto:(p ^ "l") (always |> falls d |> next_fall |> g) (act |> reset 0) in
-  { name = "cec_monitor"
+  { name = (if v2 then "cec_monitor_v2" else "cec_monitor")
   ; locs =
       [ (* a start only after the line has been high 2.8 ms (longer than any high within a
            frame: after a violation the rest of it is not taken for starts) *)
@@ -5124,11 +5309,17 @@ let cec_monitor ~d ~u =
           ~fall:
             [ fall_to Fn.id "d" (rx_push_partial nop |> cnt Cnt_op.load7)
             ; (* no next fall: the frame has ended *)
-              edge ~goto:"done" (always |> at (tk 2750) |> pin_hi d) (rx_push_partial nop)
+              edge ~goto:"done" (always |> at (tk 2750) |> pin_hi d) (if v2 then rx_push_commit ~partial:true nop else rx_push_partial nop)
             ]
       @ [ loc "done" ~irq:true ~prescale:Prescale.div64 ~policy:Policy.recover [ edge ~goto:"idle" always nop ] ]
   }
 ;;
+
+let cec_monitor = cec_monitor_gen ~v2:false
+
+(** CEC monitor v2 (R5, 2026-12-11): a frame is committed when the line stays high after its
+    last ACK bit, so a frame broken by a violation leaves no byte. Host: [commit_host]. *)
+let cec_monitor_v2 = cec_monitor_gen ~v2:true
 
 (* ---- Modbus RTU: 8E1 characters on an RS-485 line, frames delimited by silence ---- *)
 

@@ -107,51 +107,53 @@ let step c lv =
 
 (* ---- Drive ---- *)
 
+let check_run ?(v2 = false) ?(hp = hp) ?(bad_resp = false) ?(mute = false) index arg nbytes =
+  let t = H.create () in
+  let spec = (if v2 then Protocols.sd_host_v2 else Protocols.sd_host) ~clk ~cmd ~dat0 ~hp ~ncr:64 ~nac:100 in
+  if v2 then H.load_v2 ~rx_lanes:[ 1 ] t spec (Protocols.sd_v2_host ~dat0) else H.load t ~rx_lanes:[ 1 ] spec;
+  Layout.Lane_cfg.iter2 t.H.i.host.lane0 (Protocols.sd_cmd_lane_cfg ~dir:0 ~clk ~cmd) ~f:H.set;
+  Layout.Lane_cfg.iter2 t.H.i.host.lane1 (Protocols.sd_cmd_lane_cfg ~dir:1 ~clk ~cmd) ~f:H.set;
+  H.set t.i.host.pin_src (Layout.Pin_src.lane0_and_engine lsl (3 * cmd));
+  H.set t.i.host.recover_loc 0;
+  H.set t.i.host.rx_wm 31;
+  let c = card () in
+  c.bad_resp <- bad_resp;
+  c.mute <- mute;
+  let clash = ref 0 and high_changes = ref 0 and prev = ref 0 in
+  t.device
+  <- (fun ~out ~oe ->
+       if c.cmd_level >= 0 && oe land (1 lsl cmd) <> 0 then Int.incr clash;
+       let lv = H.pullups ~out ~oe in
+       (* the host must change CMD while CLK is low (the card samples on the rise) *)
+       if oe land (1 lsl cmd) <> 0 && b lv clk = 1 && b !prev clk = 1 && b lv cmd <> b !prev cmd then Int.incr high_changes;
+       prev := lv;
+       step c lv);
+  H.start t ();
+  H.push_tx t ([ 0x40 lor index; arg lsr 24; (arg lsr 16) land 0xFF; (arg lsr 8) land 0xFF; arg land 0xFF ] @ List.init nbytes ~f:(fun _ -> 0));
+  let irqs = ref 0 and log = ref [] in
+  let t0 = t.cycle in
+  while t.cycle - t0 < 40_000 do
+    if not (H.getb t.o.status.irq) then H.cycle t
+    else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
+    else (Int.incr irqs; H.pulse t t.i.host.irq_ack 1)
+  done;
+  let got = H.drain_rx t in
+  printf "card saw: %s\n" (String.concat ~sep:"; " (List.rev c.seen));
+  let resp, data = List.split_n got 6 in
+  printf "  response bytes %s (direction, index, status, CRC7, end, idle)\n" (hex resp);
+  if not (List.is_empty data)
+  then (
+    let block, crcb = List.split_n data 8 in
+    let nibs l = List.concat_map l ~f:(fun x -> [ x lsr 4; x land 15 ]) in
+    let ok = List.for_all [ 0; 1; 2; 3 ] ~f:(fun k ->
+      crc16 (List.map (nibs block) ~f:(fun n -> b n k)) = List.fold (List.map (nibs crcb) ~f:(fun n -> b n k)) ~init:0 ~f:(fun a x -> (a lsl 1) lor x)) in
+    printf "  block %s (card %s), CRC16 on DAT0..3 %s\n" (hex block) (hex (blk arg)) (if ok then "good" else "BAD"));
+  printf "  IRQs %d; cycles with two drivers on CMD: %d; host CMD changes while CLK high: %d\n" !irqs !clash !high_changes;
+  List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name)
+;;
+
 let%expect_test "SD host (Drive): CMD13 (response only), CMD17 (a 4-bit block), then card faults" =
-  let run ?(bad_resp = false) ?(mute = false) index arg nbytes =
-    let t = H.create () in
-    let spec = Protocols.sd_host ~clk ~cmd ~dat0 ~hp ~ncr:64 ~nac:100 in
-    H.load t ~rx_lanes:[ 1 ] spec;
-    Layout.Lane_cfg.iter2 t.H.i.host.lane0 (Protocols.sd_cmd_lane_cfg ~dir:0 ~clk ~cmd) ~f:H.set;
-    Layout.Lane_cfg.iter2 t.H.i.host.lane1 (Protocols.sd_cmd_lane_cfg ~dir:1 ~clk ~cmd) ~f:H.set;
-    H.set t.i.host.pin_src (Layout.Pin_src.lane0_and_engine lsl (3 * cmd));
-    H.set t.i.host.recover_loc 0;
-    H.set t.i.host.rx_wm 31;
-    let c = card () in
-    c.bad_resp <- bad_resp;
-    c.mute <- mute;
-    let clash = ref 0 and high_changes = ref 0 and prev = ref 0 in
-    t.device
-    <- (fun ~out ~oe ->
-         if c.cmd_level >= 0 && oe land (1 lsl cmd) <> 0 then Int.incr clash;
-         let lv = H.pullups ~out ~oe in
-         (* the host must change CMD while CLK is low (the card samples on the rise) *)
-         if oe land (1 lsl cmd) <> 0 && b lv clk = 1 && b !prev clk = 1 && b lv cmd <> b !prev cmd then Int.incr high_changes;
-         prev := lv;
-         step c lv);
-    H.start t ();
-    H.push_tx t ([ 0x40 lor index; arg lsr 24; (arg lsr 16) land 0xFF; (arg lsr 8) land 0xFF; arg land 0xFF ] @ List.init nbytes ~f:(fun _ -> 0));
-    let irqs = ref 0 and log = ref [] in
-    let t0 = t.cycle in
-    while t.cycle - t0 < 40_000 do
-      if not (H.getb t.o.status.irq) then H.cycle t
-      else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
-      else (Int.incr irqs; H.pulse t t.i.host.irq_ack 1)
-    done;
-    let got = H.drain_rx t in
-    printf "card saw: %s\n" (String.concat ~sep:"; " (List.rev c.seen));
-    let resp, data = List.split_n got 6 in
-    printf "  response bytes %s (direction, index, status, CRC7, end, idle)\n" (hex resp);
-    if not (List.is_empty data)
-    then (
-      let block, crcb = List.split_n data 8 in
-      let nibs l = List.concat_map l ~f:(fun x -> [ x lsr 4; x land 15 ]) in
-      let ok = List.for_all [ 0; 1; 2; 3 ] ~f:(fun k ->
-        crc16 (List.map (nibs block) ~f:(fun n -> b n k)) = List.fold (List.map (nibs crcb) ~f:(fun n -> b n k)) ~init:0 ~f:(fun a x -> (a lsl 1) lor x)) in
-      printf "  block %s (card %s), CRC16 on DAT0..3 %s\n" (hex block) (hex (blk arg)) (if ok then "good" else "BAD"));
-    printf "  IRQs %d; cycles with two drivers on CMD: %d; host CMD changes while CLK high: %d\n" !irqs !clash !high_changes;
-    List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name)
-  in
+  let run = check_run ~v2:false in
   run 13 0x00010000 0;
   run 17 0x00000040 16;
   run 13 0x00010000 0 ~bad_resp:true;
@@ -188,6 +190,49 @@ let cmd_wave frames =
       cyc !lv hp;
       cyc (!lv lor (1 lsl clk)) hp));
   List.rev !out
+;;
+
+(* v2 (R6, R8; 2026-12-11): the 4-bit block at v1's clock, then at the half periods v1
+   cannot run. Planted bugs: mutation/mutate.py "rework: sd ..." *)
+let%expect_test "SD host v2 (4 DAT pins per shift): CMD17 at half periods 32, 14, 12, 10" =
+  List.iter [ 32; 14; 12; 10 ] ~f:(fun hp ->
+    printf "-- v2, hp %d\n" hp;
+    check_run ~v2:true ~hp 17 0x00000040 16);
+  printf "-- v1, hp 14\n";
+  check_run ~hp:14 17 0x00000040 16;
+  [%expect {|
+    -- v2, hp 32
+    card saw: CMD17 arg 00000040 CRC good
+      response bytes 22 00 00 12 00 cf (direction, index, status, CRC7, end, idle)
+      block 47 64 81 9e bb d8 f5 12 (card 47 64 81 9e bb d8 f5 12), CRC16 on DAT0..3 good
+      IRQs 1; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
+    -- v2, hp 14
+    card saw: CMD17 arg 00000040 CRC good
+      response bytes 22 00 00 12 00 cf (direction, index, status, CRC7, end, idle)
+      block 47 64 81 9e bb d8 f5 12 (card 47 64 81 9e bb d8 f5 12), CRC16 on DAT0..3 good
+      IRQs 1; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
+    -- v2, hp 12
+    card saw: CMD17 arg 00000040 CRC good
+      response bytes 22 00 00 12 00 cf (direction, index, status, CRC7, end, idle)
+      block 47 64 81 9e bb d8 f5 12 (card 47 64 81 9e bb d8 f5 12), CRC16 on DAT0..3 good
+      IRQs 1; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
+    -- v2, hp 10
+    card saw: CMD17 arg 00000040 CRC good; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD
+      response bytes 22 00 00 12 00 cf (direction, index, status, CRC7, end, idle)
+      IRQs 0; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
+      TIMEOUT in b_lo
+      TIMEOUT in r_lo
+      TIMEOUT in r_lo
+      TIMEOUT in r_lo
+    -- v1, hp 14
+    card saw: CMD17 arg 00000040 CRC good; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD
+      response bytes 22 00 00 12 00 cf (direction, index, status, CRC7, end, idle)
+      IRQs 0; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
+      TIMEOUT in b_hi
+      TIMEOUT in r_lo
+      TIMEOUT in r_lo
+      TIMEOUT in r_lo
+    |}]
 ;;
 
 let%expect_test "SD CMD monitor (Check): a command and its response, then bad CRCs" =
@@ -236,11 +281,12 @@ let%expect_test "SD CMD monitor (Check): a command and its response, then bad CR
 ;;
 
 let%expect_test "SD spec sizes and compiler warnings" =
-  List.iter [ Protocols.sd_host ~clk ~cmd ~dat0 ~hp ~ncr:64 ~nac:100; Protocols.sd_cmd_monitor ~clk ~cmd ] ~f:(fun (s : Spec.t) ->
+  List.iter [ Protocols.sd_host ~clk ~cmd ~dat0 ~hp ~ncr:64 ~nac:100; Protocols.sd_host_v2 ~clk ~cmd ~dat0 ~hp ~ncr:64 ~nac:100; Protocols.sd_cmd_monitor ~clk ~cmd ] ~f:(fun (s : Spec.t) ->
     ignore (Spec.compile ~warn:ignore ~rx_lanes:[ 1 ] s : _ array);
     printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     sd_host: 25 locations, warnings []
+    sd_host_v2: 22 locations, warnings []
     sd_cmd_monitor: 5 locations, warnings []
     |}]
 ;;
