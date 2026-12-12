@@ -47,7 +47,7 @@ let%expect_test "image: header, size, zero-filled store" =
   let c = Loader.of_spec ~rx_lanes:[ 1 ] (Protocols.can_uart_bridge ~can_pin:0 ~uart_pin:1 ~n:Test_can.n ~baud:16) in
   printf "CAN bridge needs lanes: %d\n" (List.nth_exn c.header 6 lsr 4);
   [%expect {|
-    208 bytes; header 53 50 45 58 02 40 04 20 71 b2 68 a2 03 00 00 00
+    208 bytes; header 53 50 45 58 03 80 04 20 97 55 38 09 03 00 00 00
     nonzero store bytes after location 2: 0
     CRC-32 matches the model's: true
     CAN bridge needs lanes: 2
@@ -98,9 +98,9 @@ let%expect_test "refused before any write: version, lanes, corrupted file" =
       w := 0;
       printf "%s: %s; write frames %d\n" name (show (Loader.load tr img)) !w);
   [%expect {|
-    format version 1: Error: format version 1, chip has 2; write frames 0
+    format version 1: Error: format version 1, chip has 3; write frames 0
     needs 3 lanes: Error: needs 3 lanes, chip has 2; write frames 0
-    a store byte flipped: Error: image CRC c24407bc does not match its header a268b271; write frames 0
+    a store byte flipped: Error: image CRC 6914e05a does not match its header 09385597; write frames 0
     |}]
 ;;
 
@@ -124,7 +124,7 @@ let%expect_test "packet regions: above the spec region, inside the store, no ove
   List.iter
     [ "two lanes", [ 0, 0x100, 0x80; 1, 0x180, 0x80 ]
     ; "inside the spec region", [ 0, 0xB0, 0x10 ]
-    ; "past the store", [ 1, 0xF00, 0x101 ]
+    ; "past the store", [ 1, 0x1F00, 0x101 ] (* X1: the store is 8192 bytes *)
     ; "empty", [ 0, 0x100, 0 ]
     ; "overlap", [ 0, 0x100, 0x81; 1, 0x180, 0x80 ]
     ; "lane 2", [ 2, 0x100, 1 ]
@@ -140,7 +140,7 @@ let%expect_test "packet regions: above the spec region, inside the store, no ove
   [%expect {|
     two lanes: Ok
     inside the spec region: Error: lane 0: region starts at 176, inside the spec region (ends at 192)
-    past the store: Error: lane 1: region ends at 4097, past the store (4096)
+    past the store: Error: lane 1: region ends at 8193, past the store (8192)
     empty: Error: lane 0: empty region
     overlap: Error: lanes 0 and 1: regions overlap
     lane 2: Error: lane 2: no such lane

@@ -27,7 +27,7 @@ let collect t ~rx ~viols =
   if not (H.getb t.o.status.vlog_empty)
   then (
     let w = H.get t.o.status.vlog_data in
-    viols := (w lsr 16, (w lsr 10) land 0x3F, (w lsr 8) land 3) :: !viols;
+    viols := ((w lsr 16) land 0xFFFF_FFFF, ((w lsr 10) land 0x3F) lor (((w lsr 48) land 1) lsl 6), (w lsr 8) land 3) :: !viols;
     H.pulse t t.i.host.vlog_pop 1)
 ;;
 

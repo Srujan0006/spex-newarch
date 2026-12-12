@@ -262,8 +262,7 @@ let edge_of t (e : edge) : int Edge.t =
   ; cnt_op = a.cnt_op
   ; rx_pin = a.rx_pin
   ; stress = e.stress
-  ; target = index_of t e.goto
-  ; valid = 1
+  ; target = stored_target (index_of t e.goto)
   }
 ;;
 
@@ -502,6 +501,9 @@ let lane_conflicts ?(rx_lanes = []) (t : t) =
   List.rev !errors
 ;;
 
+(** X1: an unused edge slot: all zero (stored target 0 is target 127, no edge) *)
+let no_edge = Bits.zero edge_bits
+
 (** Compile to one 512-bit record per location. Entry-time warnings go to [warn]
     (stderr by default). A spec whose engine may load TX while a TX lane is active is
     rejected ([lane_conflicts]); [lane_check = false] skips that check (tests of the RTL
@@ -514,7 +516,8 @@ let compile
   (t : t)
   : Bits.t array
   =
-  if List.length t.locs > num_locs then raise_s [%message "too many locations" t.name];
+  (* X1: target 127 is "no edge", so an edge cannot reach location 127: 127 at most *)
+  if List.length t.locs > num_locs - 1 then raise_s [%message "too many locations" t.name];
   (* [lane_check = false] (tests of the RTL with random specs) skips the rules too *)
   (let errs, ws = if lane_check then check_rules ?host t else [], [] in
    List.iter ws ~f:warn;
@@ -536,14 +539,17 @@ let compile
       List.init num_edges ~f:(fun k ->
         match List.nth l.edges k with
         | Some e -> Pack_edge.pack (edge_of t e)
-        | None -> Bits.zero edge_bits)
+        | None -> no_edge)
     in
     Bits.concat_lsb (hdr :: edges))
   |> Array.of_list
 ;;
 
-(** The spec region as the loader writes it: the spec's records, then zero records (no
-    valid edges) up to [spec_locs] (default [num_locs], the whole store), 4 words each.
+(** X1: a record with no edges (header 0, every edge [no_edge]) *)
+let empty_record = Bits.concat_lsb (Bits.zero header_bits :: List.init num_edges ~f:(fun _ -> no_edge))
+
+(** The spec region as the loader writes it: the spec's records, then empty records (no
+    edges) up to [spec_locs] (default [num_locs], the whole store), 4 words each.
     The image check (CRC-32 over the spec region) needs every word of it written. *)
 let store_image ?lane_check ?rx_lanes ?(spec_locs = num_locs) (t : t) =
   if spec_locs < 1 || spec_locs > num_locs then raise_s [%message "spec_locs out of range" (spec_locs : int)];
@@ -555,7 +561,7 @@ let store_image ?lane_check ?rx_lanes ?(spec_locs = num_locs) (t : t) =
     and b = a % beats in
     if loc < Array.length records
     then Bits.select records.(loc) (((b + 1) * beat_bits) - 1) (b * beat_bits)
-    else Bits.zero beat_bits)
+    else Bits.select empty_record (((b + 1) * beat_bits) - 1) (b * beat_bits))
 ;;
 
 (** Split a record into the 128-bit words written to the location store at
@@ -571,7 +577,9 @@ let decode record : int Header.t * int Edge.t array =
   let edges =
     Array.init num_edges ~f:(fun k ->
       let lo = header_bits + (edge_bits * k) in
-      Edge.Of_bits.unpack (Bits.select record (lo + edge_bits - 1) lo) |> Edge.map ~f:Bits.to_int)
+      Edge.Of_bits.unpack (Bits.select record (lo + edge_bits - 1) lo)
+      |> Edge.map ~f:Bits.to_int
+      |> fun (e : int Edge.t) -> { e with target = stored_target e.target })
   in
   hdr, edges
 ;;
@@ -588,7 +596,7 @@ let listing (t : t) =
       hdr.watch
       hdr.policy;
     Array.iteri edges ~f:(fun j (e : int Edge.t) ->
-      if e.valid = 1
+      if e.target <> no_target
       then
         Stdio.printf
           "     e%d pins %02x/%02x chg %02x c%d in [%d,%d] flag %s%d -> %d\n"

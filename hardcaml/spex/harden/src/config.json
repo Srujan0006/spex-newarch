@@ -3,8 +3,7 @@
   "meta": {
     "flow": "Classic",
     "substituting_steps": {
-      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
-      "+OpenROAD.ResizerTimingPostGRT": "Odb.InsertECOBuffers"
+      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes"
     }
   },
   "PL_TARGET_DENSITY_PCT": 55,
@@ -18,7 +17,7 @@
   "LINTER_INCLUDE_PDK_MODELS": 1,
   "CLOCK_PORT": "clk",
   "MACROS": {
-    "RM_IHPSG13_1P_256x64_c2_bm_bist": {
+    "RM_IHPSG13_1P_512x64_c2_bm_bist": {
       "instances": {
         "u_rec0": {
           "location": [
@@ -30,36 +29,36 @@
         "u_rec1": {
           "location": [
             486.68,
-            544.32
+            468.72
           ],
           "orientation": "N"
         }
       },
       "gds": [
-        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x64_c2_bm_bist.gds"
+        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x64_c2_bm_bist.gds"
       ],
       "lef": [
-        "pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_256x64_c2_bm_bist.lef"
+        "pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_512x64_c2_bm_bist.lef"
       ],
       "lib": {
         "nom_typ_1p20V_25C": [
-          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x64_c2_bm_bist_typ_1p20V_25C.lib"
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x64_c2_bm_bist_typ_1p20V_25C.lib"
         ],
         "nom_fast_1p32V_m40C": [
-          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x64_c2_bm_bist_fast_1p32V_m55C.lib"
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x64_c2_bm_bist_fast_1p32V_m55C.lib"
         ],
         "nom_slow_1p08V_125C": [
-          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x64_c2_bm_bist_slow_1p08V_125C.lib"
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x64_c2_bm_bist_slow_1p08V_125C.lib"
         ]
       },
       "nl": [
-        "dir::RM_IHPSG13_1P_256x64_c2_bm_bist.v"
+        "dir::RM_IHPSG13_1P_512x64_c2_bm_bist.v"
       ],
       "spice": [
-        "pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_256x64_c2_bm_bist.cdl"
+        "pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_512x64_c2_bm_bist.cdl"
       ]
     },
-    "RM_IHPSG13_1P_256x32_c2_bm_bist": {
+    "RM_IHPSG13_1P_512x32_c2_bm_bist": {
       "instances": {
         "u_cov": {
           "location": [
@@ -70,27 +69,27 @@
         }
       },
       "gds": [
-        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x32_c2_bm_bist.gds"
+        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x32_c2_bm_bist.gds"
       ],
       "lef": [
-        "pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_256x32_c2_bm_bist.lef"
+        "pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_512x32_c2_bm_bist.lef"
       ],
       "lib": {
         "nom_typ_1p20V_25C": [
-          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x32_c2_bm_bist_typ_1p20V_25C.lib"
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib"
         ],
         "nom_fast_1p32V_m40C": [
-          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x32_c2_bm_bist_fast_1p32V_m55C.lib"
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_fast_1p32V_m55C.lib"
         ],
         "nom_slow_1p08V_125C": [
-          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x32_c2_bm_bist_slow_1p08V_125C.lib"
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_slow_1p08V_125C.lib"
         ]
       },
       "nl": [
-        "dir::RM_IHPSG13_1P_256x32_c2_bm_bist.v"
+        "dir::RM_IHPSG13_1P_512x32_c2_bm_bist.v"
       ],
       "spice": [
-        "pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_256x32_c2_bm_bist.cdl"
+        "pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_512x32_c2_bm_bist.cdl"
       ]
     }
   },
@@ -108,15 +107,15 @@
   "FP_MACRO_HORIZONTAL_HALO": 2.0,
   "FP_MACRO_VERTICAL_HALO": 0.48,
   "ROUTING_OBSTRUCTIONS": [
-    "Metal2 486.68 3.78 1271.16 119.96",
-    "Metal3 486.68 3.78 1271.16 119.96",
-    "Metal4 486.68 3.78 1271.16 119.96",
-    "Metal2 486.68 546.92 1271.16 663.10",
-    "Metal3 486.68 546.92 1271.16 663.10",
-    "Metal4 486.68 546.92 1271.16 663.10",
-    "Metal2 3.36 3.78 420.00 119.96",
-    "Metal3 3.36 3.78 420.00 119.96",
-    "Metal4 3.36 3.78 420.00 119.96"
+    "Metal2 486.68 3.78 1271.16 192.52",
+    "Metal3 486.68 3.78 1271.16 192.52",
+    "Metal4 486.68 3.78 1271.16 192.52",
+    "Metal2 486.68 471.32 1271.16 660.06",
+    "Metal3 486.68 471.32 1271.16 660.06",
+    "Metal4 486.68 471.32 1271.16 660.06",
+    "Metal2 3.36 3.78 420.00 192.52",
+    "Metal3 3.36 3.78 420.00 192.52",
+    "Metal4 3.36 3.78 420.00 192.52"
   ],
   "MAGIC_MACRO_STD_CELL_SOURCE": "PDK",
   "MAGIC_EXT_ABSTRACT_CELLS": [
@@ -152,7 +151,7 @@
   "FP_OBSTRUCTIONS": [
     [
       486.68,
-      663.1,
+      660.06,
       1271.16,
       706.86
     ],
@@ -161,12 +160,6 @@
       3.78,
       1721.28,
       706.86
-    ],
-    [
-      486.0,
-      470.0,
-      492.0,
-      478.0
     ]
   ],
   "CTS_OBSTRUCTION_AWARE": true,
@@ -185,15 +178,5 @@
   "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 50,
   "PNR_SDC_FILE": "dir::pnr.sdc",
   "RT_CLOCK_MIN_LAYER": "Metal3",
-  "GRT_OVERFLOW_ITERS": 150,
-  "INSERT_ECO_BUFFERS": [
-    {
-      "target": "u_cov/A_DOUT[7]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        241.92,
-        128.52
-      ]
-    }
-  ]
+  "GRT_OVERFLOW_ITERS": 150
 }

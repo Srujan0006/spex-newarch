@@ -226,7 +226,7 @@ let load ?lane_check ?rx_lanes t (spec : Spec.t) =
   pulse t h.crc_expect_we 1;
   pulse t h.verify 1;
   let n = ref 0 in
-  while getb t.o.status.verify_busy && !n < 5000 do
+  while getb t.o.status.verify_busy && !n < 10000 do
     cycle t;
     Int.incr n
   done;
@@ -285,7 +285,11 @@ let drain_vlog t =
   while not (getb t.o.status.vlog_empty) do
     let w = get t.o.status.vlog_data in
     out
-    := { ts = w lsr 16; loc = (w lsr 10) land 0x3F; kind = (w lsr 8) land 3; pins = w land 0xFF }
+    := { ts = (w lsr 16) land 0xFFFF_FFFF
+       ; loc = ((w lsr 10) land 0x3F) lor (((w lsr 48) land 1) lsl 6) (* X1: loc[6] in bit 48 *)
+       ; kind = (w lsr 8) land 3
+       ; pins = w land 0xFF
+       }
        :: !out;
     pulse t t.i.host.vlog_pop 1
   done;
@@ -311,7 +315,7 @@ let coverage t ~loc ~e =
 ;;
 
 let clear_coverage t =
-  for a = 0 to 255 do
+  for a = 0 to (Layout.num_locs * Layout.num_edges) - 1 do
     set t.i.host.cov_addr a;
     set t.i.host.cov_wdata 0;
     pulse t t.i.host.cov_we 1

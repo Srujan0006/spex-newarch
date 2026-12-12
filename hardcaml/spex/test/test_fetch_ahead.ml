@@ -211,3 +211,27 @@ let%expect_test "the prediction follows the data flag" =
     TX byte at 35: location b, first EVAL 6 cycles after the edge
     |}]
 ;;
+
+(* ENGINE.md, Fetch-ahead, Entry: fetch_ahead is read in a hit's first cycle only, so a hit
+   that waits for beats finishes if the host clears fetch_ahead in its second cycle. Oracle:
+   the latencies are those of the run that keeps fetch_ahead (the rule above), never above 6.
+   Found by P17 (2026-12-12): the hit was dropped and a normal entry restarted. *)
+let%expect_test "clearing fetch_ahead during a waiting hit: the hit still finishes" =
+  let ds = List.range 0 9 in
+  let clear_in_hit () =
+    let n = ref 0 in
+    fun (t : H.t) ->
+      (match t.model.phase with
+       | Fetch 0 when t.model.cur_loc = 1 -> Int.incr n
+       | _ -> ());
+      if !n = 2 then H.set t.i.host.fetch_ahead 0
+  in
+  let row = List.map ds ~f:(fun d -> latency ~each:(clear_in_hit ()) ~ahead:true d) in
+  let show l = String.concat ~sep:" " (List.map l ~f:Int.to_string) in
+  printf "cleared in the hit's 2nd cycle %s\nas with fetch_ahead kept: %b\n" (show row)
+    (List.equal Int.equal row (List.map ds ~f:(fun d -> Int.max 2 (6 - d))));
+  [%expect {|
+    cleared in the hit's 2nd cycle 6 5 4 3 2 2 2 2 2
+    as with fetch_ahead kept: true
+    |}]
+;;

@@ -36,7 +36,7 @@ module tb_chip;
       if (r == 12) begin
         if (flag) begin
           // a new run: the Hardcaml RAMs start at zero, so do the SRAM models
-          for (k = 0; k < 256; k = k + 1) begin
+          for (k = 0; k < 512; k = k + 1) begin  // X1: 512-word macros
             dut.u_rec0.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;
             dut.u_rec1.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;
             dut.u_cov.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;

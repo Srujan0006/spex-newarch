@@ -113,7 +113,8 @@ let load ?rx_lanes t (spec : Spec.t) =
   let crc = Model.store_crc32 (Spec.store_image ?rx_lanes spec) in
   write t ~space:Space.csr ~addr:0x18 (List.init 4 ~f:(fun k -> (crc lsr (8 * k)) land 0xFF));
   write t ~space:Space.csr ~addr:csr_ctrl [ 0x10 ];
-  ticks t 4200
+  (* the sweep: 64 x spec_locs bytes, one per cycle (X1: 8,192 at the reset spec_locs) *)
+  ticks t 8300
 ;;
 
 let start t ?(loc = 0) ?(recover = 0) ?(role = Layout.Role.drive) ?(cover = false) ?(bridge = false) () =

@@ -7,10 +7,13 @@ Starts from the SPEX v1 spike's layout A config (experiments/rtl_spike/layouts/a
 stripe step, macro routing obstructions, obstruction-aware CTS, 200 um repair wire length, strict global routing,
 30-pass detailed routing at density 40 %) and changes only the macros and the tile. LVS, Magic stream-out / LEF and the
 IR-drop report are back on (the spike skipped them): this run is for sign-off and precheck, not only timing.
-  u_rec0  1P_256x64  (486.68, 3.78)    FS, pins up    } the location store, 256 x 128 bits
-  u_rec1  1P_256x64  (486.68, 544.32)  N,  pins down  } (record macros on opposite edges, pins facing the logic)
-  u_cov   1P_256x32  (3.36, 3.78)      FS, pins up    coverage
-  corridor: placement blocked above u_rec1 (x 486.68-1271.16, y 663.10-706.86; at 6x4 it ran to the core edge). The TT I/O pins on the top edge
+  u_rec0  1P_512x64  (486.68, 3.78)    FS, pins up    } the location store, 512 x 128 bits (X1, 128 locations)
+  u_rec1  1P_512x64  (486.68, 468.72)  N,  pins down  } (record macros on opposite edges, pins facing the logic)
+  u_cov   1P_512x32  (3.36, 3.78)      FS, pins up    coverage
+  X1 (branch limits, 2026-12-12, not hardened): the 512-word macros are 191.34 um tall (256 words: 118.78). u_rec1
+  keeps its top near the old one (660.06; harden 20: 663.10) on the 3.78 um row grid, so the band between the record
+  macros shrinks from 421.76 to 273.60 um.
+  corridor: placement blocked above u_rec1 (x 486.68-1271.16, y 660.06-706.86; at 6x4 it ran to the core edge). The TT I/O pins on the top edge
   (x 29.8-191.0) stay clear of it and of every macro, as in the spike (run 40074391783 put u_rec1 under the pins at
   x 3.36: the corridor then covered them and detailed placement could not place the 17 input buffers, DPL-0036).
 x = 3.36 + 11.24 i keeps the macros on the stripe grid; the two 256x64 share an x range at the same x (same columns).
@@ -23,11 +26,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.join(HERE, "..", "..", "..", "experiments", "rtl_spike", "layouts", "a", "config.json")
 P = "pdk_dir::libs.ref/sg13cmos5l_sram"
-M64, M32 = "RM_IHPSG13_1P_256x64_c2_bm_bist", "RM_IHPSG13_1P_256x32_c2_bm_bist"
-SIZE = {M64: (784.48, 118.78), M32: (416.64, 118.78)}            # LEF, IHP-Open-PDK 2bbec755
+M64, M32 = "RM_IHPSG13_1P_512x64_c2_bm_bist", "RM_IHPSG13_1P_512x32_c2_bm_bist"
+SIZE = {M64: (784.48, 191.34), M32: (416.64, 191.34)}            # LEF, IHP-Open-PDK 2bbec755 (checked 2026-12-12)
 # 8x4 track A: run 2 (2026-11-11) moved the record macros inward (y 113.40 / 434.70): global routing failed with
 # congestion (2494 overflow; two 784 um macro walls across the die). Run 3 is back on the edges, as run 1.
-TILES = [("u_rec0", M64, 486.68, 3.78, "FS"), ("u_rec1", M64, 486.68, 544.32, "N"), ("u_cov", M32, 3.36, 3.78, "FS")]
+REC1_Y = round(3.78 + 3.78 * 123, 2)                                        # 468.72: top 660.06, on the row grid
+TILES = [("u_rec0", M64, 486.68, 3.78, "FS"), ("u_rec1", M64, 486.68, REC1_Y, "N"), ("u_cov", M32, 3.36, 3.78, "FS")]
 # run 3: a placement fence, the core logic kept to about the 6x4 core width; the 8x4 die right of it holds no
 # standard cells. Run 3 put it at x 1286.40 (the 6x4 core edge): 56.3 MHz slow, but precheck DRC failed (372, all at
 # x 1279.7): the obstruction also drops the tile stripes, and pdngen's repair stripes for the rows between the last
@@ -107,15 +111,14 @@ def main():
     # repair step: one load instead of three, and only its two nets are rerouted. No cell moves. The nearest free
     # space is beside the loads (nothing wider than 1.44 um near the pin; buf_4 is 3.84). If the RTL or an earlier
     # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
-    d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
-    d["INSERT_ECO_BUFFERS"] = [{"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]}]
+    # X1 (2026-12-12): not applied. Its placement (241.92, 128.52) is inside the 512x32 u_cov (y 3.78-195.12), and the
+    # floorplan it was measured on is gone; check the first X1 harden's sign-off report for the pin that needs it.
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
-    d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
-                            [FENCE_X, CORE[1], CORE[2], CORE[3]],                      # run 3 fence
-                            # harden 5: harden 4's 4 Metal2 spacing DRCs (all against clknet_0_clk) sat at
-                            # (488.5-490.0, 473.7-474.3); keep cells out of a 6 x 8 um box around that spot
-                            [486.0, 470.0, 492.0, 478.0]]
+    d["FP_OBSTRUCTIONS"] = [[486.68, round(REC1_Y + SIZE[M64][1], 2), 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
+                            [FENCE_X, CORE[1], CORE[2], CORE[3]]]                      # run 3 fence
+    # harden 5's 6 x 8 um keep-out box (486.0-492.0, 470.0-478.0; harden 4's Metal2 spacing DRCs against clknet_0_clk)
+    # is dropped with X1: it lies inside u_rec1 (y 468.72-660.06)
     text = json.dumps(d, indent=2) + "\n"
     path = os.path.join(HERE, "src", "config.json")
     # --check (CI, 2026-12-09): write nothing; exit 1 if config.json is not what this script

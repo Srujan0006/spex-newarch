@@ -10,10 +10,14 @@ open Layout
 (** A lane's packet-mode settings (ENGINE.md, Packet mode: lane CSR bytes 24..27). *)
 type pkt_cfg =
   { en : bool
-  ; start : int (** byte address, 12 bits *)
-  ; len : int (** bytes, 12 bits *)
+  ; start : int (** byte address, 13 bits (X1) *)
+  ; len : int (** bytes, 13 bits *)
   }
 [@@deriving sexp_of]
+
+
+(** X1: an edge is valid unless its target is [no_target] (127) *)
+let valid_of (e : int Edge.t) = e.target <> no_target
 
 let pkt_off = { en = false; start = 0; len = 0 }
 
@@ -167,7 +171,7 @@ type outputs =
   ; lane_status : int
   ; pkt_busy : bool
   ; pkt_rdata : int
-  ; pkt_cnt : int (** lane 1 in bits 23:12 *)
+  ; pkt_cnt : int (** lane 1 in bits 25:13 *)
   ; cnt : int (** R6: the bit counter, host CSR 0x29 *)
   ; crc : int (** R7: the byte CRC unit's register, host CSRs 0x2A-0x2B *)
   ; spec_locs : int
@@ -253,7 +257,7 @@ type t =
     mutable s1 : (int * int) option (* addr, offset *)
   ; mutable s2 : (int * int * int * int) option (* addr, n, min, max *)
   ; (* packet mode (ENGINE.md, Packet mode) *)
-    mutable spec_locs : int (** 1..64 *)
+    mutable spec_locs : int (** 1..128 *)
   ; pkt_p : int array (** per lane: bytes moved since GO *)
   ; pkt_on : bool array (** TX: GO seen, no END, reset or stop since *)
   ; pkt_head : int option array (** TX head register *)
@@ -272,6 +276,7 @@ type t =
   ; mutable pf_n : int (** beats requested *)
   ; mutable pf_got : int (** beats in the shadow *)
   ; mutable pf_flight : int option (** the beat arriving this cycle *)
+  ; mutable pf_cont : bool (** a hit started and not ready: it finishes without [fetch_ahead] *)
   }
 
 (* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
@@ -290,8 +295,8 @@ let decode_now t =
 
 let create () =
   let t =
-    { rec_mem = Array.init 256 ~f:(fun _ -> Hardcaml.Bits.zero beat_bits)
-    ; cov_mem = Array.create ~len:256 0
+    { rec_mem = Array.init (num_locs * beats) ~f:(fun _ -> Hardcaml.Bits.zero beat_bits)
+    ; cov_mem = Array.create ~len:(num_locs * num_edges) 0
     ; rec_rdata = Hardcaml.Bits.zero beat_bits
     ; cov_rdata = 0
     ; sync1 = 0
@@ -357,7 +362,7 @@ let create () =
     ; drops = Array.create ~len:5 0
     ; s1 = None
     ; s2 = None
-    ; spec_locs = 64
+    ; spec_locs = num_locs
     ; pkt_p = Array.create ~len:num_lanes 0
     ; pkt_on = Array.create ~len:num_lanes false
     ; pkt_head = Array.create ~len:num_lanes None
@@ -369,6 +374,7 @@ let create () =
     ; pkt_rdata = 0
     ; shadow = Array.init beats ~f:(fun _ -> Hardcaml.Bits.zero beat_bits)
     ; pf_on = false
+    ; pf_cont = false
     ; pf_loc = 0
     ; pf_n = 0
     ; pf_got = 0
@@ -467,7 +473,7 @@ let outputs t (i : inputs) =
   ; lane_status = lane_status t
   ; pkt_busy = Option.is_some t.host_req || Option.is_some t.host_inflight
   ; pkt_rdata = t.pkt_rdata
-  ; pkt_cnt = t.pkt_p.(0) lor (t.pkt_p.(1) lsl 12)
+  ; pkt_cnt = t.pkt_p.(0) lor (t.pkt_p.(1) lsl 13)
   ; cnt = t.cnt
   ; crc = t.crc
   ; spec_locs = t.spec_locs
@@ -475,9 +481,9 @@ let outputs t (i : inputs) =
 ;;
 
 (** CRC-32 (IEEE 802.3, as zlib's crc32) over the first [words] words of the location store
-    (the spec region; all 256 by default): words in address order, each as 16 bytes
+    (the spec region; all 512 by default): words in address order, each as 16 bytes
     little-endian. *)
-let store_crc32 ?(words = 256) (mem : Hardcaml.Bits.t array) =
+let store_crc32 ?(words = num_locs * beats) (mem : Hardcaml.Bits.t array) =
   let crc = ref 0xFFFF_FFFF in
   Array.iter (Array.sub mem ~pos:0 ~len:words) ~f:(fun w ->
     for k = 0 to 15 do
@@ -524,7 +530,9 @@ let step t (i : inputs) =
   let changed_all = t.changed lor chg_now lor (if in_eval then t.kept else 0) in
   (* F1: a FETCH of the location the shadow holds (or is still reading) *)
   let pf_hit =
-    match t.phase with Fetch 0 -> i.fetch_ahead && t.pf_on && t.pf_loc = t.cur_loc | _ -> false
+    match t.phase with
+    | Fetch 0 -> (i.fetch_ahead || t.pf_cont) && t.pf_on && t.pf_loc = t.cur_loc
+    | _ -> false
   in
   let pf_ready = t.pf_got = beats || (t.pf_got = beats - 1 && Option.is_some t.pf_flight) in
   let pf_entry = pf_hit && pf_ready in
@@ -562,13 +570,13 @@ let step t (i : inputs) =
   in
   let multi_eff = t.multi lor (t.changed land chg_now) in
   let relevant =
-    Array.fold t.edges ~init:t.hdr.watch ~f:(fun acc e -> if e.valid = 1 then acc lor e.chg_mask else acc)
+    Array.fold t.edges ~init:t.hdr.watch ~f:(fun acc e -> if valid_of e then acc lor e.chg_mask else acc)
   in
   let amb_pins = multi_eff land relevant in
   let amb_now = in_eval && amb_pins <> 0 in
   let fires (e : int Edge.t) =
     let c = clock_seen e in
-    e.valid = 1
+    valid_of e
     && (t.pins_s lxor e.pin_val) land e.pin_mask = 0
     && (e.chg_mask = 0 || changed_all land e.chg_mask <> 0)
     && c >= e.lo
@@ -740,7 +748,7 @@ let step t (i : inputs) =
   let locs_ok = i.start_loc < t.spec_locs && i.recover_loc < t.spec_locs in
   let pkt_busy_now = pkt_busy t in
   let pkt_refused =
-    i.pkt_req && (pkt_busy_now || (i.pkt_we && i.pkt_addr land 0xFFF < spec_end))
+    i.pkt_req && (pkt_busy_now || (i.pkt_we && i.pkt_addr land 0x1FFF < spec_end))
   in
   let err_cause =
     if (i.rec_we || i.spec_locs_we) && running
@@ -779,7 +787,7 @@ let step t (i : inputs) =
   let pkt_tx l = (pkt l).en && (lane_cfg l).dir = 0 in
   let pkt_rx l = (pkt l).en && (lane_cfg l).dir = 1 in
   let pkt_addr l = (pkt l).start + t.pkt_p.(l) in
-  let pkt_room l = t.pkt_p.(l) < (pkt l).len && pkt_addr l <= 0xFFF && pkt_addr l >= spec_end in
+  let pkt_room l = t.pkt_p.(l) < (pkt l).len && pkt_addr l <= 0x1FFF && pkt_addr l >= spec_end in
   let lane_cmds =
     Array.init num_lanes ~f:(fun l : Lane_model.cmd ->
       { go = cmd = Lane_cmd.go l
@@ -909,7 +917,7 @@ let step t (i : inputs) =
    | `None -> ());
   (* F1: the prediction, from this cycle's data flags *)
   let pf_target =
-    let leaves (e : int Edge.t) = e.valid = 1 && e.target <> t.cur_loc in
+    let leaves (e : int Edge.t) = valid_of e && e.target <> t.cur_loc in
     let flag_ok (e : int Edge.t) =
       if e.flag = 0 && e.flag_inv = 1 then t.tx_last else Bool.( <> ) (flag e.flag) (e.flag_inv = 1)
     in
@@ -923,7 +931,7 @@ let step t (i : inputs) =
     | _ -> None
   in
   let pf_read = (match grant with `Ahead -> true | _ -> false) || (pf_hit && Option.is_some fetch_rd) in
-  (* ENGINE.md, Image validation: a sweep over the whole store (256 words, 16 bytes
+  (* ENGINE.md, Image validation: a sweep over the spec region (4 words per location, 16 bytes
      each, little-endian) computes CRC-32; only a match sets image_valid *)
   let verify_go = i.verify && in_idle t && not t.sweeping in
   (* a spec_locs write is taken while Idle (also during the sweep, which it aborts) *)
@@ -998,7 +1006,12 @@ let step t (i : inputs) =
   let age = if amb_now then amb_age else if unexp_now then watched_age else 0 in
   let log_ts = (t.timestamp - age) land 0xFFFF_FFFF in
   let vlog_word =
-    (log_ts lsl 16) lor (t.cur_loc lsl 10) lor (viol_kind_now lsl 8) lor t.pins_s
+    (* X1: {7 zeros, loc[6], timestamp 32, loc[5:0], kind 2, pins 8}: loc[6] is byte 6 bit 0 *)
+    ((t.cur_loc lsr 6) lsl 48)
+    lor (log_ts lsl 16)
+    lor ((t.cur_loc land 63) lsl 10)
+    lor (viol_kind_now lsl 8)
+    lor t.pins_s
   in
   if tx_pop_now then ignore (Queue.dequeue_exn t.tx_fifo : int);
   if i.tx_push && (not i.rx_to_tx) && not tx_full_now
@@ -1276,7 +1289,7 @@ let step t (i : inputs) =
      request register: its address was checked against the old spec region *)
   if spec_we
   then (
-    t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
+    t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > num_locs then num_locs else i.spec_locs);
     Array.fill t.pkt_wreg ~pos:0 ~len:num_lanes None;
     t.host_req <- None;
     t.rmw <- None);
@@ -1292,6 +1305,7 @@ let step t (i : inputs) =
     t.pf_got <- 0;
     t.pf_flight <- None
   in
+  t.pf_cont <- pf_hit && not pf_entry;
   Option.iter pf_restart ~f:(fun l ->
     t.pf_loc <- l;
     t.pf_on <- true;

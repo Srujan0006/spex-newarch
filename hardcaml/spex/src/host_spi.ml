@@ -15,13 +15,13 @@
       0x04 OPEN_DRAIN, 0x05 MATCH_ADDR (read/write), 0x0E CNT_A (reset 7), 0x0F CNT_B (reset 8)
       (read/write; R6: what cnt_op 2 / 3 load). Read only: 0x06 FLAGS, 0x07 CUR_LOC,
       0x08..0x0B TIMESTAMP (reading 0x08 latches bits 31:8 for 0x09..0x0B).
-    - 1 location store, write only: address {loc 6, beat 2, byte 4}. Bytes are
+    - 1 location store, write only: address {loc 7, beat 2, byte 4}. Bytes are
       little-endian within a 128-bit beat; byte 15 writes the beat. Ignored while
       running (ENGINE.md), so stop the engine first.
-    - 2 coverage: address {loc 6, edge 2, byte 2}, little-endian; writing byte 3 writes
+    - 2 coverage: address {loc 7, edge 2, byte 2}, little-endian; writing byte 3 writes
       the word. Engine must be idle.
-    - 3 violation log, read only: bytes 0..5 of the head entry, little-endian; reading
-      byte 5 pops it and the address wraps to byte 0 of the next entry. 0 when empty.
+    - 3 violation log, read only: bytes 0..6 of the head entry, little-endian (X1: byte 6
+      bit 0 is loc[6]); reading byte 6 pops it and the address wraps to byte 0 of the next entry. 0 when empty.
     - 4 TX FIFO, write only: each data byte is pushed; with address bit 15 set it is
       marked as its frame's last (R3; write a frame's body at 0, its last byte at 0x8000).
     - 5 RX FIFO, read only: each data byte read pops the head (0 when empty).
@@ -29,9 +29,9 @@
       3 {crc_inv, readback, lsb_first, code 2, clk_edge, clk_pin_en, dir}, 4 {data_pin 3,
       clk_pin 3}, 5 {stuff_len 3, stuff 2}, 6 crc_width, 7 {len_en, crc_resid, skip 6}, 8-11 poly,
       12-15 init, 16-17 sync, 18-19 sync_mask, 20-21 frame_bits (all little-endian),
-      22 len_pos, 23 len_max; packet mode (ENGINE.md, Packet mode): 24-25 pkt_start (12
-      bits), 26-27 pkt_len (bits 11:0), byte 27 bit 7 pkt_en.
-    - 7 packet bytes, read/write, address = 12-bit store byte address. Each data byte
+      22 len_pos, 23 len_max; packet mode (ENGINE.md, Packet mode): 24-25 pkt_start (13
+      bits), 26-27 pkt_len (bits 12:0), byte 27 bit 7 pkt_en.
+    - 7 packet bytes, read/write, address = 13-bit store byte address. Each data byte
       written is one byte write (refused inside the spec region: host_err cause 7). A read
       returns a dummy 0 first, then the bytes from the address on: each byte is read from
       the store one byte ahead, so the port has a whole byte time to serve it.
@@ -43,7 +43,7 @@
 
     CSR 0x1C (read/write) WATERMARK {tx_wm_en, 0, 0, rx_wm 5}, 0x1D (read/write) TX_WM
     {0, 0, 0, tx_wm 5} (since F2, 2026-11-14: FIFOs 32 deep); 0x1E (read/write) SPEC_LOCS
-    (1..64, reset 64; a write while Idle clears image_valid, while running it is ignored,
+    (1..128, reset 128; a write while Idle clears image_valid, while running it is ignored,
     host_err cause 1); 0x1F (read/write) CRC_CFG {src 2, mode 1:0} (R7: the byte CRC unit; mode 0
     off, 1 CRC-8 0x07, 2 CRC-16/Modbus, 3 8-bit sum; src 0 engine RX pushes, 1 engine TX loads). CSRs 0x20..0x24 (read) drop counters: RX lane 0, RX
     lane 1, RX engine, violation log, coverage (saturating at 255). CTRL bit 5 clears them;
@@ -108,7 +108,7 @@ let lane_bytes = 28
 
 (** Record and CSR format of this chip; the host loader refuses an image built for
     another version (CSR 0x14). *)
-let format_version = 2
+let format_version = 3 (* X1: 128 locations, target 127 = no edge *)
 
 (** The lane configuration from its CSR bytes (layout in the module comment). *)
 let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
@@ -145,8 +145,8 @@ let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
 let pkt_cfg_of (b : Signal.t list) : Signal.t Engine.Pkt_cfg.t =
   let b k = List.nth_exn b k in
   { en = (b 27).:(7)
-  ; start = select (concat_msb [ b 25; b 24 ]) 11 0
-  ; len = select (concat_msb [ b 27; b 26 ]) 11 0
+  ; start = select (concat_msb [ b 25; b 24 ]) 12 0
+  ; len = select (concat_msb [ b 27; b 26 ]) 12 0
   }
 ;;
 
@@ -193,8 +193,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let out_sr = rv 8 in
   (* CSRs *)
   let config = rv 8 in
-  let start_loc = rv 6 in
-  let recover_loc = rv 6 in
+  let start_loc = rv 7 in
+  let recover_loc = rv 7 in
   let open_drain = rv 8 in
   let match_addr = rv 8 in
   let ts_snap = rv 24 in
@@ -224,25 +224,25 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let err_clear_p = rv 1 in
   let lane_we_p = rv 2 in
   let rec_we_p = rv 1 in
-  let rec_waddr = rv 8 in
+  let rec_waddr = rv 9 in
   let rec_w = rv 128 in
   let cov_we_p = rv 1 in
-  let cov_waddr = rv 8 in
+  let cov_waddr = rv 9 in
   let cov_w = rv 32 in
   let tx_push_p = rv 1 in
   let tx_data = rv 8 in
   let tx_mark = rv 1 in
   let rx_pop_p = rv 1 in
   let vlog_pop_p = rv 1 in
-  let spec_locs_r = rv 7 in
+  let spec_locs_r = rv 8 in
   let spec_we_p = rv 1 in
   (* packet space: one request per byte; a read is requested a byte ahead (pf), so the
      first data byte of a read is a dummy 0 *)
   let pkt_req_p = rv 1 in
   let pkt_we_p = rv 1 in
-  let pkt_addr_r = rv 12 in
+  let pkt_addr_r = rv 13 in
   let pkt_wdata_r = rv 8 in
-  let pf = rv 12 in
+  let pf = rv 13 in
   let pkt_first = rv 1 in
   let byte = concat_msb [ in_sr.value; mosi ] in
   let byte_done = rise &: (bitn.value ==:. 7) in
@@ -253,7 +253,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let a = addr.value in
   let next_addr =
     mux2
-      (sp Space.vlog &: (select a 2 0 ==:. 5))
+      (sp Space.vlog &: (select a 2 0 ==:. 6))
       (concat_msb [ select a 15 3; zero 3 ])
       (a +:. 1)
   in
@@ -307,9 +307,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
          (select a 3 0)
          (List.init 5 ~f:(fun k -> select st.drops ((8 * k) + 7) (8 * k))
           @ [ select st.pkt_cnt 7 0
-            ; uresize (select st.pkt_cnt 11 8) 8
-            ; select st.pkt_cnt 19 12
-            ; uresize (select st.pkt_cnt 23 20) 8
+            ; uresize (select st.pkt_cnt 12 8) 8
+            ; select st.pkt_cnt 20 13
+            ; uresize (select st.pkt_cnt 25 21) 8
             ; st.cnt
             ; select st.crc 7 0
             ; select st.crc 15 8
@@ -373,7 +373,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (wr_data &: sp Space.csr &: ~:(a.:(5)) &: a.:(4))
         [ when_ (select a 3 0 ==:. 12) [ wm <-- concat_msb [ byte.:(7); select byte 4 0 ] ]
         ; when_ (select a 3 0 ==:. 13) [ wm_tx <-- select byte 4 0 ]
-        ; when_ (select a 3 0 ==:. 14) [ spec_locs_r <-- select byte 6 0; spec_we_p <--. 1 ]
+        ; when_ (select a 3 0 ==:. 14) [ spec_locs_r <-- byte; spec_we_p <--. 1 ]
         ; when_ (select a 3 0 ==:. 15) [ crc_cfg <-- select byte 2 0 ]
         ; proc (List.mapi pin_src ~f:(fun k r -> when_ (select a 3 0 ==:. k) [ r <-- byte ]))
         ; proc
@@ -413,8 +413,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                 ; drop_clear_p <-- byte.:(5)
                 ] )
             ; of_int ~width:4 1, [ config <-- byte ]
-            ; of_int ~width:4 2, [ start_loc <-- select byte 5 0 ]
-            ; of_int ~width:4 3, [ recover_loc <-- select byte 5 0 ]
+            ; of_int ~width:4 2, [ start_loc <-- select byte 6 0 ]
+            ; of_int ~width:4 3, [ recover_loc <-- select byte 6 0 ]
             ; of_int ~width:4 4, [ open_drain <-- byte ]
             ; of_int ~width:4 5, [ match_addr <-- byte ]
             ; of_int ~width:4 14, [ cnt_a <-- byte ]
@@ -426,12 +426,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ rec_w <-- concat_msb [ byte; select rec_w.value 127 8 ]
         ; when_
             (select a 3 0 ==:. 15)
-            [ rec_we_p <--. 1; rec_waddr <-- select a 11 4 ]
+            [ rec_we_p <--. 1; rec_waddr <-- select a 12 4 ]
         ]
     ; when_
         (wr_data &: sp Space.coverage)
         [ cov_w <-- concat_msb [ byte; select cov_w.value 31 8 ]
-        ; when_ (select a 1 0 ==:. 3) [ cov_we_p <--. 1; cov_waddr <-- select a 9 2 ]
+        ; when_ (select a 1 0 ==:. 3) [ cov_we_p <--. 1; cov_waddr <-- select a 10 2 ]
         ]
     ; (* R3: address bit 15 marks the byte as its frame's last (the address auto-increments,
          so a burst from 0 never sets it) *)
@@ -439,17 +439,17 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; (* packet bytes: a write per data byte; reads requested one byte ahead *)
       when_
         (wr_data &: sp Space.pkt)
-        [ pkt_req_p <--. 1; pkt_we_p <--. 1; pkt_addr_r <-- select a 11 0; pkt_wdata_r <-- byte ]
+        [ pkt_req_p <--. 1; pkt_we_p <--. 1; pkt_addr_r <-- select a 12 0; pkt_wdata_r <-- byte ]
     ; when_
         (byte_done &: (byte_idx.value ==:. 2) &: is_read &: sp Space.pkt)
-        [ (let a0 = select (concat_msb [ select a 15 8; byte ]) 11 0 in
+        [ (let a0 = select (concat_msb [ select a 15 8; byte ]) 12 0 in
            proc [ pkt_req_p <--. 1; pkt_we_p <--. 0; pkt_addr_r <-- a0; pf <-- a0 +:. 1 ])
         ; pkt_first <--. 1
         ]
 
     ; (* reads: a FIFO entry is popped once the byte that carried it is sent *)
       when_ (rd_data &: sp Space.rx) [ rx_pop_p <--. 1 ]
-    ; when_ (rd_data &: sp Space.vlog &: (select a 2 0 ==:. 5)) [ vlog_pop_p <--. 1 ]
+    ; when_ (rd_data &: sp Space.vlog &: (select a 2 0 ==:. 6)) [ vlog_pop_p <--. 1 ]
     ; (* transmit: STATUS from CS_n low, then a new byte after each completed byte *)
       when_
         fall
@@ -490,7 +490,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; tx_mark = tx_mark.value
     ; rx_pop = rx_pop_p.value
     ; vlog_pop = vlog_pop_p.value
-    ; cov_addr = mux2 cov_we_p.value cov_waddr.value (select a 9 2)
+    ; cov_addr = mux2 cov_we_p.value cov_waddr.value (select a 10 2)
     ; cov_we = cov_we_p.value
     ; cov_wdata = cov_w.value
     ; lane0 = lane_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))

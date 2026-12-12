@@ -214,9 +214,9 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
     runs where a lane left Idle 21, cycles with a push waiting 0, runs ending with a lane error 3
     image checks passed during the runs 0, runs whose first host error is a refused start 6
     runs ending with a non-zero drop counter 10, with tx_collision set 0
-    fetch-ahead: entries from the shadow 287, cycles waiting for it 640, refetched 1652
+    fetch-ahead: entries from the shadow 285, cycles waiting for it 632, refetched 1641
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 10
+    runs ending with: coverage overrun 0, halted on violation 134, rx overflow 0, log overflow 10
     |}]
 ;;
 

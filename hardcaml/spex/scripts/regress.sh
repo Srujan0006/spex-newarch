@@ -21,7 +21,7 @@ step() {  # step NAME COMMAND... ; the step passes if the command exits 0
 chip_replay() (
   python3 scripts/fresh.py out/tb_chip.v out/spex_chip.v || return 1
   cd out && iverilog -g2012 -DFUNCTIONAL -o simv_chip tb_chip.v ../harden/src/project.v spex_chip.v \
-    "$T/RM_IHPSG13_1P_256x64_c2_bm_bist.v" "$T/RM_IHPSG13_1P_256x32_c2_bm_bist.v" "$T/RM_IHPSG13_1P_core_behavioral_bm_bist.v" \
+    "$T/RM_IHPSG13_1P_512x64_c2_bm_bist.v" "$T/RM_IHPSG13_1P_512x32_c2_bm_bist.v" "$T/RM_IHPSG13_1P_core_behavioral_bm_bist.v" \
     && vvp -n simv_chip | tee /dev/stderr | grep -q '^PASS'
 )
 engine_replay() (

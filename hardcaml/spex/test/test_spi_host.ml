@@ -53,8 +53,8 @@ let%expect_test "UART spec loaded, started and fed through SPI only; bytes decod
   uart_tx_over_spi ~half:3 ~n:16 bytes;
   uart_tx_over_spi ~half:8 ~n:16 bytes;
   [%expect {|
-    SCK half period 3 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 16458 cycles
-    SCK half period 8 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 35128 cycles
+    SCK half period 3 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 20558 cycles
+    SCK half period 8 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 39228 cycles
     |}]
 ;;
 
@@ -112,22 +112,22 @@ let%expect_test "violation log over SPI: UART Check role, low stop bit" =
   line t ([ 1, 5 ] @ bad @ [ 1, 2 * n ] @ Test_uart.frame ~n 0x42 @ [ 1, 2 * n ] @ bad2 @ [ 1, 2 * n ]);
   S.ticks t (40 * n);
   printf "STATUS: %02x\n" (S.status t);
-  (* both entries in one frame: the address wraps from byte 5 to byte 0 of the next *)
-  let e = S.read t ~space:S.Space.vlog ~addr:0 12 in
-  List.iter [ List.take e 6; List.drop e 6 ] ~f:(fun e ->
+  (* both entries in one frame: the address wraps from byte 6 to byte 0 of the next (X1: 7 bytes) *)
+  let e = S.read t ~space:S.Space.vlog ~addr:0 14 in
+  List.iter [ List.take e 7; List.drop e 7 ] ~f:(fun e ->
     let w = List.foldi e ~init:0 ~f:(fun k acc b -> acc lor (b lsl (8 * k))) in
     printf
       "log entry: ts %d loc %d %s pins %02x\n"
-      (w lsr 16)
-      ((w lsr 10) land 0x3F)
+      ((w lsr 16) land 0xFFFF_FFFF)
+      (((w lsr 10) land 0x3F) lor (((w lsr 48) land 1) lsl 6))
       (Harness.kind_name ((w lsr 8) land 3))
       (w land 0xFF));
   printf "STATUS after reading them: %02x\n" (S.status t);
   printf "RX FIFO: %s\n" (hex (S.read t ~space:S.Space.rx ~addr:0 2));
   [%expect {|
     STATUS: ac
-    log entry: ts 16776831 loc 2 TIMEOUT pins fe
-    log entry: ts 16777599 loc 2 TIMEOUT pins fe
+    log entry: ts 16780931 loc 2 TIMEOUT pins fe
+    log entry: ts 16781699 loc 2 TIMEOUT pins fe
     STATUS after reading them: a8
     RX FIFO: 42 00
     |}]
@@ -339,7 +339,7 @@ let%expect_test "drop counters, WATERMARK and tx_collision over SPI" =
   S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 0x20 ];
   printf "after CTRL bit 5: %s\n" (hex (csr 0x20 5));
   [%expect {|
-    WATERMARK 0x1C..0x1F reads back 93 1d 40 00
+    WATERMARK 0x1C..0x1F reads back 93 1d 80 00
     drop counters 0x20..0x24: 00 00 ff 00 00; 0x13 80
     after CTRL bit 5: 00 00 00 00 00
     |}]
@@ -554,9 +554,9 @@ let lane_push_over_spi ?(ks = lane_push_ks ()) () =
 let%expect_test "lane RX push timing through the pins (vectors for the netlist replay)" =
   lane_push_over_spi ();
   [%expect {|
-    none  in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 55
-    END   in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 00
-    reset in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 00
-    GO    in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 55
+    none  in t+1 (K 58): command taken cycle 20795, IRQ (readable) cycle 20796; RX 55 55
+    END   in t+1 (K 58): command taken cycle 20795, IRQ (readable) cycle 20796; RX 55 00
+    reset in t+1 (K 58): command taken cycle 20795, IRQ (readable) cycle 20796; RX 55 00
+    GO    in t+1 (K 58): command taken cycle 20795, IRQ (readable) cycle 20796; RX 55 55
     |}]
 ;;

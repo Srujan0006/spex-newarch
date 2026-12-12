@@ -18,8 +18,8 @@ open Layout
 module Pkt_cfg = struct
   type 'a t =
     { en : 'a
-    ; start : 'a [@bits 12] (** byte address *)
-    ; len : 'a [@bits 12] (** bytes *)
+    ; start : 'a [@bits 13] (** byte address *)
+    ; len : 'a [@bits 13] (** bytes *)
     }
   [@@deriving hardcaml]
 end
@@ -29,21 +29,21 @@ module Host_in = struct
     { start : 'a (** pulse: begin at [start_loc] in [role] *)
     ; stop : 'a
     ; role : 'a [@bits 2]
-    ; start_loc : 'a [@bits 6]
-    ; recover_loc : 'a [@bits 6]
+    ; start_loc : 'a [@bits 7]
+    ; recover_loc : 'a [@bits 7]
     ; cover_en : 'a
     ; open_drain : 'a [@bits 8]
     ; match_addr : 'a [@bits 8]
     ; irq_ack : 'a
     ; rec_we : 'a (** location store write, ignored while running *)
-    ; rec_waddr : 'a [@bits 8] (** {loc, beat} *)
+    ; rec_waddr : 'a [@bits 9] (** {loc, beat} *)
     ; rec_wdata : 'a [@bits 128]
     ; tx_push : 'a
     ; tx_data : 'a [@bits 8]
     ; tx_mark : 'a (** R3: the pushed byte is its frame's last (host SPI: TX address bit 15) *)
     ; rx_pop : 'a
     ; vlog_pop : 'a
-    ; cov_addr : 'a [@bits 8] (** {loc, edge}; read data appears next cycle *)
+    ; cov_addr : 'a [@bits 9] (** {loc, edge}; read data appears next cycle *)
     ; cov_we : 'a (** ignored while running *)
     ; cov_wdata : 'a [@bits 32]
     ; lane0 : 'a Lane_cfg.t [@rtlprefix "lane0_"] (** bit lane CSRs (ENGINE.md, Bit lanes) *)
@@ -72,12 +72,12 @@ module Host_in = struct
         (** bridge: lane RX bytes go into the TX FIFO instead of the RX FIFO; host TX
             pushes are refused (host_err cause 6) *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
-    ; spec_locs : 'a [@bits 7]
+    ; spec_locs : 'a [@bits 8]
     ; pkt0 : 'a Pkt_cfg.t [@rtlprefix "pkt0_"]
     ; pkt1 : 'a Pkt_cfg.t [@rtlprefix "pkt1_"]
     ; pkt_req : 'a (** host packet byte access (SPI space 7), one per request *)
     ; pkt_we : 'a
-    ; pkt_addr : 'a [@bits 12]
+    ; pkt_addr : 'a [@bits 13]
     ; pkt_wdata : 'a [@bits 8]
     }
   [@@deriving hardcaml]
@@ -87,7 +87,7 @@ module Status = struct
   type 'a t =
     { running : 'a
     ; in_entry : 'a
-    ; cur_loc : 'a [@bits 6]
+    ; cur_loc : 'a [@bits 7]
     ; accepting : 'a
     ; taken : 'a (** pulse, one cycle after the edge fired *)
     ; taken_edge : 'a [@bits 2]
@@ -98,7 +98,7 @@ module Status = struct
     ; tx_empty : 'a
     ; rx_data : 'a [@bits 8]
     ; rx_empty : 'a
-    ; vlog_data : 'a [@bits 48] (** {timestamp 32, loc 6, kind 2, pins 8} *)
+    ; vlog_data : 'a [@bits 56] (** X1: {7 zeros, loc[6], timestamp 32, loc[5:0], kind 2, pins 8} *)
     ; vlog_empty : 'a
     ; cov_rdata : 'a [@bits 32] (** {count 8, min 12, max 12} *)
     ; irq : 'a
@@ -122,10 +122,10 @@ module Status = struct
         (** per lane, lane 1 in the high byte: {done, crc_ok, sync_hit, error, 0, kind 3} *)
     ; pkt_busy : 'a (** a host packet request waits or its read is in flight *)
     ; pkt_rdata : 'a [@bits 8] (** the last host packet read *)
-    ; pkt_cnt : 'a [@bits 24] (** per lane, lane 1 high: bytes moved since GO *)
+    ; pkt_cnt : 'a [@bits 26] (** per lane, lane 1 high: bytes moved since GO *)
     ; cnt : 'a [@bits 8] (** R6: the bit counter (CSR 0x29) *)
     ; crc : 'a [@bits 16] (** R7: the byte CRC unit (CSRs 0x2A-0x2B) *)
-    ; spec_locs : 'a [@bits 7] (** 1..64 *)
+    ; spec_locs : 'a [@bits 8] (** 1..128 *)
     }
   [@@deriving hardcaml]
 end
@@ -133,11 +133,11 @@ end
 (** Single-port SRAM side: one access per cycle, like the IHP 1P macros. *)
 module Ram_out = struct
   type 'a t =
-    { rec_addr : 'a [@bits 8]
+    { rec_addr : 'a [@bits 9]
     ; rec_re : 'a
     ; rec_we : 'a
     ; rec_wdata : 'a [@bits 128]
-    ; cov_addr : 'a [@bits 8]
+    ; cov_addr : 'a [@bits 9]
     ; cov_re : 'a
     ; cov_we : 'a
     ; cov_wdata : 'a [@bits 32]
@@ -254,6 +254,9 @@ type pkt_unit =
   ; rx_req : Signal.t
   }
 
+(** X1: an edge is valid unless its target is [no_target] (127) *)
+let valid_of (e : Signal.t Edge.t) = e.target <>:. no_target
+
 let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let h = i.host in
   let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
@@ -270,7 +273,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- state ---- *)
   let phase = rv 2 in
   let beat = rv 3 in
-  let cur_loc = rv 6 in
+  let cur_loc = rv loc_bits in
   let role = rv 2 in
   let rec_b = List.init beats ~f:(fun _ -> rv beat_bits) in
   let changed = rv 8 in
@@ -306,19 +309,27 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let edges =
     List.init num_edges ~f:(fun k ->
       let lo = header_bits + (edge_bits * k) in
-      Edge.Of_signal.unpack (select record (lo + edge_bits - 1) lo))
+      let e = Edge.Of_signal.unpack (select record (lo + edge_bits - 1) lo) in
+      (* X1: the record holds the target's complement *)
+      { e with target = ~:(e.target) })
   in
   (* ---- F1: fetch-ahead (ENGINE.md, Fetch-ahead). The shadow holds the record of pf_loc,
      the predicted next location; a FETCH of it takes the shadow and runs the entry action
      in one cycle ---- *)
   let shadow = List.init beats ~f:(fun _ -> rv beat_bits) in
   let pf_on = rv 1 in
-  let pf_loc = rv 6 in
+  let pf_loc = rv loc_bits in
   let pf_n = rv 3 in
   let pf_got = rv 3 in
   let pf_infl = rv 1 in
+  (* a hit started and not ready finishes even if the host clears fetch_ahead (2026-12-12, P17) *)
+  let pf_cont = rv 1 in
   let pf_hit =
-    in_fetch &: (beat.value ==:. 0) &: h.fetch_ahead &: pf_on.value &: (pf_loc.value ==: cur_loc.value)
+    in_fetch
+    &: (beat.value ==:. 0)
+    &: (h.fetch_ahead |: pf_cont.value)
+    &: pf_on.value
+    &: (pf_loc.value ==: cur_loc.value)
   in
   let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) in
   let pf_entry = pf_hit &: pf_ready in
@@ -393,7 +404,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let pkt_ready = List.init num_lanes ~f:(fun _ -> wire 1) in
   let pkt_drop = List.init 2 ~f:(fun _ -> wire 1) in
   let pkt_busy = wire 1 in
-  let spec_locs = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:7 64)) ~width:7 in
+  let spec_locs = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 num_locs)) ~width:8 in
   let spec_end = concat_msb [ spec_locs.value; zero 6 ] in
   let lanes =
     List.init num_lanes ~f:(fun l ->
@@ -423,7 +434,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let lane_out l = match List.nth lanes l with Some (o : _ Lane.O.t) -> o.out | None -> vdd in
   let vlog_push = wire 1 in
-  let vlog_d = wire 48 in
+  let vlog_d = wire 56 in
   let vlog_q, vlog_empty, _, vlog_drop, _ =
     small_fifo spec ~depth:vlog_depth ~push:vlog_push ~pop:h.vlog_pop ~d:vlog_d
   in
@@ -502,7 +513,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let edges_next =
     List.init num_edges ~f:(fun k ->
       let lo = header_bits + (edge_bits * k) in
-      Edge.Of_signal.unpack (select record_next (lo + edge_bits - 1) lo))
+      let e = Edge.Of_signal.unpack (select record_next (lo + edge_bits - 1) lo) in
+      { e with target = ~:(e.target) })
   in
   (* in FETCH a latched change ages, a new one starts; EVAL clears them *)
   let taged_next = List.mapi tage_fetch ~f:(fun p a -> mux2 (in_fetch &: changed_all.:(p)) a (zero 3)) in
@@ -546,7 +558,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
            ; select lfsr.value 3 0 ==:. 0 |: v_eq e.hi hi_adj
            ]
     in
-    e.valid &: pin_ok &: chg_ok &: win_ok &: dat_ok &: str_ok
+    valid_of e &: pin_ok &: chg_ok &: win_ok &: dat_ok &: str_ok
   in
   (* AMBIGUOUS (ENGINE.md, Pins): a relevant pin that changed more than once before
      EVAL. multi is set in FETCH; a change in the first EVAL cycle on a pin whose change
@@ -556,8 +568,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* age of each pin's second change (the AMBIGUOUS timestamp) *)
   let ages2 = List.init 8 ~f:(fun _ -> rv 3) in
   let multi_eff = multi.value |: (changed.value &: chg_now) in
+  (* named here and used below, so the f_valid probes stay in the netlist (X1) *)
+  let valids = List.mapi edges ~f:(fun k e -> valid_of e -- Printf.sprintf "f_valid%d" k) in
   let relevant =
-    reduce ~f:( |: ) (hdr.watch :: List.map edges ~f:(fun e -> mux2 e.valid e.chg_mask (zero 8)))
+    reduce ~f:( |: ) (hdr.watch :: List.map2_exn edges valids ~f:(fun e v -> mux2 v e.chg_mask (zero 8)))
   in
   let amb_pins = multi_eff &: relevant in
   let amb_now = in_eval &: (amb_pins <>:. 0) in
@@ -582,8 +596,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (in_fetch -- "f_in_fetch" : Signal.t);
   ignore (hdr.watch -- "f_watch" : Signal.t);
   List.iteri edges ~f:(fun k e ->
-    ignore (e.chg_mask -- Printf.sprintf "f_chgmask%d" k : Signal.t);
-    ignore (e.valid -- Printf.sprintf "f_valid%d" k : Signal.t));
+    ignore (e.chg_mask -- Printf.sprintf "f_chgmask%d" k : Signal.t));
   let we = Edge.Of_signal.mux winner edges in
   let self_loop = we.target ==: cur_loc.value in
   let kept_used = mux2 any_fire we.chg_mask (zero 8) in
@@ -645,13 +658,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     concat_msb
       [ mux2 (ts_lo <: age) ts_hi_m1 (select timestamp 31 3); ts_lo -: age ]
   in
-  vlog_d <== reg spec (concat_msb [ log_ts; cur_loc.value; viol_kind_now; pins_s ]);
+  vlog_d
+  <== reg spec
+        (concat_msb
+           [ zero 7; msb cur_loc.value; log_ts; select cur_loc.value 5 0; viol_kind_now; pins_s ]);
   (* ---- the action: entry actions (last fetch beat) or the winning edge ---- *)
   let entry_now = in_fetch &: (beat.value ==:. beats) |: pf_entry in
   let ehdr = Header.map2 shadow_hdr hdr ~f:(fun s r -> mux2 pf_hit s r) in
   (* F1: the prediction: the first edge that leaves the location and whose data flag term
      holds, else the first that leaves it *)
-  let pf_leaves = List.map edges ~f:(fun e -> e.valid &: (e.target <>: cur_loc.value)) in
+  let pf_leaves = List.map edges ~f:(fun e -> valid_of e &: (e.target <>: cur_loc.value)) in
   let pf_flagged = List.map2_exn pf_leaves dat_oks ~f:( &: ) in
   let any l = reduce ~f:( |: ) l in
   let first l =
@@ -873,7 +889,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      0 and the raw clock is its offset *)
   let off_now = clip 12 c_w in
   let s1_v = rv 1 in
-  let s1_addr = rv 8 in
+  let s1_addr = rv 9 in
   let s1_raw = rv 13 in
   let s1_sat = rv 1 in
   let s1_age = rv 3 in
@@ -889,7 +905,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             (s1_raw.value -: uresize s1_age.value 13)))
   in
   let s2_v = rv 1 in
-  let s2_addr = rv 8 in
+  let s2_addr = rv 9 in
   let s2_two = rv 1 in
   let s2_off1 = rv 12 in
   let s2_off2 = rv 12 in
@@ -919,7 +935,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      computes CRC-32 (zlib) one byte per cycle; image_valid only from a matching sweep ---- *)
   let image_valid = rv 1 in
   let sweeping = rv 1 in
-  let sw_cnt = rv 13 in
+  let sw_cnt = rv 14 in
   let sw_crc = Variable.reg (Reg_spec.override spec ~clear_to:(ones 32)) ~width:32 in
   let sw_byte =
     mux
@@ -940,7 +956,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let sweep_abort = sweeping.value &: (h.start |: h.rec_we |: h.crc_expect_we |: spec_we) in
   let store_we = h.rec_we &: in_idle &: ~:(sweeping.value) in
   let locs_ok =
-    (uresize h.start_loc 7 <: spec_locs.value) &: (uresize h.recover_loc 7 <: spec_locs.value)
+    (uresize h.start_loc 8 <: spec_locs.value) &: (uresize h.recover_loc 8 <: spec_locs.value)
   in
   let start_ok = h.start &: image_valid.value &: locs_ok in
   (* R7: the byte CRC unit. Its byte is last cycle's engine push (staged, src 0) or load
@@ -975,7 +991,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           ]
       ]);
   let pkt_refused =
-    h.pkt_req &: (pkt_busy |: (h.pkt_we &: (uresize h.pkt_addr 13 <: spec_end)))
+    h.pkt_req &: (pkt_busy |: (h.pkt_we &: (uresize h.pkt_addr 14 <: spec_end)))
   in
   ignore (image_valid.value -- "f_image_valid" : Signal.t);
   ignore (sweeping.value -- "f_sweeping" : Signal.t);
@@ -986,7 +1002,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let host_cov_we = h.cov_we &: in_idle &: ~:(s2_v.value) &: ~:(s1_v.value) &: ~:(sweeping.value) in
   ignore (host_cov_we -- "f_host_cov_we" : Signal.t);
   (* host access rules: refused accesses set host_err; the first cause is kept *)
-  let recover_lat = rv 6 in
+  let recover_lat = rv loc_bits in
   let host_err = rv 1 in
   let host_err_cause = rv 3 in
   let tx_collision = rv 1 in
@@ -1222,16 +1238,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     List.init num_lanes ~f:(fun l ->
       let pk = pkt_cfg l in
       let o = List.nth_exn lanes l in
-      let p = rv 12 in
+      let p = rv 13 in
       let hv = rv 1 in
       let hd = rv 8 in
       let infl = rv 1 in
       let wv = rv 1 in
-      let wa = rv 12 in
+      let wa = rv 13 in
       let wd = rv 8 in
       let on = rv 1 in
-      let addr = uresize pk.Pkt_cfg.start 13 +: uresize p.value 13 in
-      let room = (p.value <: pk.len) &: ~:(addr.:(12)) &: (addr >=: spec_end) in
+      let addr = uresize pk.Pkt_cfg.start 14 +: uresize p.value 14 in
+      let room = (p.value <: pk.len) &: ~:(addr.:(13)) &: (addr >=: spec_end) in
       let tx_req =
         pkt_tx l &: on.value &: o.Lane.O.active &: ~:(hv.value) &: ~:(infl.value) &: room
       in
@@ -1251,7 +1267,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let u1 = List.nth_exn units 1 in
   let host_v = rv 1 in
   let host_we = rv 1 in
-  let host_a = rv 12 in
+  let host_a = rv 13 in
   let host_d = rv 8 in
   let hinfl = rv 1 in
   (* one byte selector on the store's read data for every packet reader (a lane's head, the
@@ -1287,6 +1303,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   Always.(
     compile
       [ pf_infl <-- pf_read
+      ; pf_cont <-- (pf_hit &: ~:pf_entry)
       ; when_ pf_read [ pf_n <-- pf_n.value +:. 1 ]
       ; when_ pf_infl.value [ pf_got <-- pf_got.value +:. 1 ]
       ; proc
@@ -1299,7 +1316,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (g0 -- "f_pkt_g0" : Signal.t);
   ignore (g1 -- "f_pkt_g1" : Signal.t);
   ignore (gh -- "f_pkt_gh" : Signal.t);
-  let uaddr u = mux2 u.tx_req (select u.addr 11 0) u.wa.value in
+  let uaddr u = mux2 u.tx_req (select u.addr 12 0) u.wa.value in
   (* the write-back's byte and address: its owner's, unchanged since the grant (a write
      register is not refilled, nor a host request taken, before its write) *)
   let rmw_a = mux (rmw_own.value) [ u0.wa.value; u1.wa.value; host_a.value; host_a.value ] in
@@ -1341,7 +1358,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; when_
           accept
           [ u.wv <--. 1
-          ; u.wa <-- select u.addr 11 0
+          ; u.wa <-- select u.addr 12 0
           ; u.wd <-- pd
           ; u.p <-- u.p.value +:. 1
           ]
@@ -1366,8 +1383,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           spec_we
           [ spec_locs
             <-- mux2
-                  ((h.spec_locs ==:. 0) |: (h.spec_locs >:. 64))
-                  (of_int ~width:7 64)
+                  ((h.spec_locs ==:. 0) |: (h.spec_locs >:. num_locs))
+                  (of_int ~width:8 num_locs)
                   h.spec_locs
           ]
       ]
@@ -1381,11 +1398,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           (concat_msb [ cur_loc.value; select fetch_beat 1 0 ])
           (mux2
              sweeping.value
-             (select sw_cnt.value 11 4)
+             (select sw_cnt.value 12 4)
              (mux2
                 store_we
                 h.rec_waddr
-                (mux2 pf_rd (concat_msb [ pf_loc.value; select pf_n.value 1 0 ]) (select pkt_a 11 4))))
+                (mux2 pf_rd (concat_msb [ pf_loc.value; select pf_n.value 1 0 ]) (select pkt_a 12 4))))
     ; rec_re = fetch_rd |: sweeping.value |: pkt_re |: pf_rd
     ; rec_we = store_we |: pkt_we
     ; rec_wdata = mux2 store_we h.rec_wdata merged
@@ -1476,7 +1493,7 @@ let hierarchical scope i =
 module Core_i = I
 
 (** Simulation top: the core plus behavioural single-port RAMs standing in for the
-    2 x 1P_256x64 record macros (one 256 x 128 store) and the 1P_256x32 coverage macro. *)
+    2 x 1P_512x64 record macros (one 512 x 128 store) and the 1P_512x32 coverage macro (X1). *)
 module Top = struct
   module I = struct
     type 'a t =
@@ -1511,7 +1528,7 @@ module Top = struct
 
   (** The location store: whole words (byte writes are read-modify-writes). *)
   let store ~clock (r : _ Ram_out.t) =
-    sp_ram ~clock ~size:256 ~addr:r.rec_addr ~re:r.rec_re ~we:r.rec_we ~wdata:r.rec_wdata
+    sp_ram ~clock ~size:512 ~addr:r.rec_addr ~re:r.rec_re ~we:r.rec_we ~wdata:r.rec_wdata
   ;;
 
   let create scope (i : _ I.t) : _ O.t =
@@ -1525,7 +1542,7 @@ module Top = struct
       ram_in
       { rec_rdata = store ~clock:i.clock r
       ; cov_rdata =
-          sp_ram ~clock:i.clock ~size:256 ~addr:r.cov_addr ~re:r.cov_re ~we:r.cov_we ~wdata:r.cov_wdata
+          sp_ram ~clock:i.clock ~size:512 ~addr:r.cov_addr ~re:r.cov_re ~we:r.cov_we ~wdata:r.cov_wdata
       };
     { pins_out = core.pins_out; pins_oe = core.pins_oe; status = core.status }
   ;;

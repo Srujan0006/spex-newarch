@@ -38,7 +38,7 @@ let verify t crc =
   H.set t.H.i.host.crc_expect crc;
   H.pulse t t.i.host.crc_expect_we 1;
   H.pulse t t.i.host.verify 1;
-  H.run_until ~limit:5000 t (fun () -> not (H.getb t.o.status.verify_busy))
+  H.run_until ~limit:10000 t (fun () -> not (H.getb t.o.status.verify_busy)) (* X1: 8192-byte sweep *)
 ;;
 
 let%expect_test "image check: start needs a matching sweep over the whole store" =

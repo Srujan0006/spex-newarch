@@ -10,7 +10,7 @@ SRC_DIR = $(PWD)/../src
 PROJECT_SOURCES = project.v spex_chip.v
 # IHP SRAM behavioural models (IHP-Open-PDK 2bbec755, Apache-2.0), copied into test/ by
 # hardcaml/spex/harden/sync_root.py; the RTL and the gate-level netlist both instantiate the macros
-SRAM_MODELS = $(addprefix $(PWD)/,RM_IHPSG13_1P_256x64_c2_bm_bist.v RM_IHPSG13_1P_256x32_c2_bm_bist.v RM_IHPSG13_1P_core_behavioral_bm_bist.v)
+SRAM_MODELS = $(addprefix $(PWD)/,RM_IHPSG13_1P_512x64_c2_bm_bist.v RM_IHPSG13_1P_512x32_c2_bm_bist.v RM_IHPSG13_1P_core_behavioral_bm_bist.v)
 
 ifneq ($(GATES),yes)
 

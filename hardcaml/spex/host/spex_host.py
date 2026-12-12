@@ -57,7 +57,7 @@ KINDS = ("AMBIGUOUS", "UNEXPECTED", "TIMEOUT", "UNEXPECTED+TIMEOUT")
 CRC_OFF, CRC8, CRC16_MODBUS, SUM8 = 0, 1, 2, 3
 CRC_SRC_RX, CRC_SRC_TX = 0, 1
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3  # X1: 128 locations, unused edges target 127
 HEADER_LEN = 16
 
 
@@ -305,8 +305,10 @@ class Spex:
         """Pop every violation-log entry: dicts {ts, loc, kind, pins}."""
         out = []
         while self.status() & ST_VLOG_AVAIL:
-            w = _of_le(self.read(VLOG, 0, 6))
-            out.append({"ts": w >> 16, "loc": (w >> 10) & 0x3F, "kind": KINDS[(w >> 8) & 3], "pins": w & 0xFF})
+            # X1: 7 bytes; byte 6 bit 0 is loc[6]; reading byte 6 pops
+            w = _of_le(self.read(VLOG, 0, 7))
+            loc = ((w >> 10) & 0x3F) | (((w >> 48) & 1) << 6)
+            out.append({"ts": (w >> 16) & 0xFFFFFFFF, "loc": loc, "kind": KINDS[(w >> 8) & 3], "pins": w & 0xFF})
         return out
 
     def read_coverage(self, loc, edge):
@@ -314,7 +316,7 @@ class Spex:
         w = _of_le(self.read(COVERAGE, (loc << 4) | (edge << 2), 4))
         return {"count": w >> 24, "min": (w >> 12) & 0xFFF, "max": w & 0xFFF}
 
-    def clear_coverage(self, locations=64):
+    def clear_coverage(self, locations=128):
         for loc in range(locations):
             for e in range(4):
                 self.write(COVERAGE, (loc << 4) | (e << 2), bytes(4))
@@ -339,16 +341,16 @@ class Spex:
                 "error": bool(s & 0x10), "kind": s & 7}
 
     def set_packet_region(self, lane, start, length, enable=True):
-        self.write(LANES, 32 * lane + 24, _le(start & 0xFFF, 2) + _le((length & 0xFFF) | (0x8000 if enable else 0), 2))
+        self.write(LANES, 32 * lane + 24, _le(start & 0x1FFF, 2) + _le((length & 0x1FFF) | (0x8000 if enable else 0), 2))
 
     def packet_write(self, addr, data):
-        self.write(PACKET, addr & 0xFFF, data)
+        self.write(PACKET, addr & 0x1FFF, data)  # X1: 13-bit addresses (8 KB store)
 
     def packet_read(self, addr, n):
-        return self.read(PACKET, addr & 0xFFF, n + 1)[1:]  # a dummy byte first
+        return self.read(PACKET, addr & 0x1FFF, n + 1)[1:]  # a dummy byte first
 
     def packet_count(self, lane):
-        return _of_le(self.read_csr(PKT_CNT + 2 * lane, 2)) & 0xFFF
+        return _of_le(self.read_csr(PKT_CNT + 2 * lane, 2)) & 0x1FFF
 
 
 class MachineSPI:

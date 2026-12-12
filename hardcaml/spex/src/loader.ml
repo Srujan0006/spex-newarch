@@ -6,12 +6,12 @@
     after the sweep (which covers the spec region only), and [start] follows it. The
     store above the spec region is the packet area: the loader leaves it alone.
 
-    Image file, format version 2 (all little-endian):
+    Image file, format version 3 (X1: 128 locations; unused edges have target 127; all little-endian):
     - bytes 0..3 "SPEX"; 4 format version; 5 the chip's locations; 6 caps required
       {lanes 7:4, edges per location 3:0}; 7 record bits / 16; 8..11 CRC-32 of the spec
       region; 12 spec_locs (1..locations); 13..15 zero;
     - bytes 16.. the spec region: [spec_locs * beats] words of 16 bytes, in address order,
-      byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC), zero records after
+      byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC), empty records after
       the spec's own locations.
 
     The chip side goes through [transport], which sends one CS_n-low frame and returns

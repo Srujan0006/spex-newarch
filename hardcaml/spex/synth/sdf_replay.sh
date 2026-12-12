@@ -24,7 +24,7 @@ LIB=$LIB CORNER=$C NL=$NL SPEF=$SPEF OUT=$WORK/$C.sdf sta -exit "$HERE/synth/wri
 python3 "$HERE/synth/gl_cells.py" "$ST/sg13cmos5l_stdcell.v" "$WORK/cells_func.v" > /dev/null
 python3 "$HERE/synth/sdf_delays.py" $([ "$C" = fast ] && echo --min) "$WORK/$C.sdf" "$NL" \
     "$WORK/models_$C.v" "$WORK/nl_$C.v" "$WORK/cells_func.v" \
-    "$SR/RM_IHPSG13_1P_256x64_c2_bm_bist.v" "$SR/RM_IHPSG13_1P_256x32_c2_bm_bist.v"
+    "$SR/RM_IHPSG13_1P_512x64_c2_bm_bist.v" "$SR/RM_IHPSG13_1P_512x32_c2_bm_bist.v"
 T='task tick; begin #4 clk = 1; #5 clk = 0; #1; end endtask'
 grep -qF "$T" "$HERE/out/tb_chip.v" || { echo "sdf_replay.sh: tb_chip.v's tick changed; update the sed" >&2; exit 1; }
 sed -e 's/task tick; begin #4 clk = 1; #5 clk = 0; #1; end endtask/task tick; begin #(`HP - 1.0) clk = 1; #(`HP) clk = 0; #1; end endtask/' \

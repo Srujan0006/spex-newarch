@@ -63,14 +63,18 @@ let () =
   done;
   Out_channel.write_all (dir ^ "/vectors.txt") ~data:(Buffer.contents buf);
   (* memories in the generated Verilog, to zero them on each new run *)
+  let depth = Printf.sprintf "[0:%d];" ((Layout.num_locs * Layout.beats) - 1) in
   let mems =
     In_channel.read_lines (dir ^ "/spex_sim_top.v")
     |> List.filter_map ~f:(fun l ->
       match String.split (String.strip l) ~on:' ' with
-      | [ "reg"; _; name ] when String.is_suffix name ~suffix:"[0:255];" ->
-        Some (String.chop_suffix_exn name ~suffix:"[0:255];")
+      | [ "reg"; _; name ] when String.is_suffix name ~suffix:depth ->
+        Some (String.chop_suffix_exn name ~suffix:depth)
       | _ -> None)
   in
+  (* both RAMs must be found, or a run would start from X instead of zero (X1 changed the depth) *)
+  if List.length mems <> 2
+  then failwith (Printf.sprintf "vectors: found %d RAMs of depth %s in spex_sim_top.v, expected 2" (List.length mems) depth);
   let ins = List.drop (List.zip_exn TI.Names_and_widths.port_names TI.Names_and_widths.port_widths) 2 in
   let outs = List.zip_exn TO.Names_and_widths.port_names TO.Names_and_widths.port_widths in
   let decl kind (nm, w) = Printf.sprintf "  %s [%d:0] %s;\n" kind (w - 1) nm in
@@ -89,7 +93,8 @@ let () =
   p "    fd = $fopen(\"%s/vectors.txt\", \"r\");\n" dir;
   p "    while (!$feof(fd)) begin\n      r = $fscanf(fd, \"%%h\", flag);\n      if (r == 1) begin\n";
   p "        if (flag == 1) begin\n";
-  List.iter mems ~f:(fun m -> p "          for (k = 0; k < 256; k = k + 1) dut.%s[k] = 0;\n" m);
+  (* X1: the RAMs are 512 words (num_locs x beats; coverage num_locs x num_edges) *)
+  List.iter mems ~f:(fun m -> p "          for (k = 0; k < %d; k = k + 1) dut.%s[k] = 0;\n" (Layout.num_locs * Layout.beats) m);
   p "          clear = 1; tick; clear = 0;\n        end\n";
   List.iter ins ~f:(fun (nm, _) -> p "        r = $fscanf(fd, \"%%h\", %s);\n" nm);
   List.iter outs ~f:(fun (nm, _) -> p "        r = $fscanf(fd, \"%%h\", exp_%s);\n" nm);
@@ -175,7 +180,7 @@ module tb_chip;
       if (r == 12) begin
         if (flag) begin
           // a new run: the Hardcaml RAMs start at zero, so do the SRAM models
-          for (k = 0; k < 256; k = k + 1) begin
+          for (k = 0; k < 512; k = k + 1) begin  // X1: 512-word macros
             dut.u_rec0.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;
             dut.u_rec1.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;
             dut.u_cov.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;

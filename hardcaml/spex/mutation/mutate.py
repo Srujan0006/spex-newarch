@@ -259,6 +259,27 @@ MUTANTS += [
     ("G2: the map's width ignored", "let a_rw = mux2 (m_w <>:. 0) m_w (mux2", "let a_rw = mux2 (m_w <>:. 0) (zero 2) (mux2"),
     ("G2: the R8 group no longer applies", "(mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2))", "(mux2 (m_base ==: g_base) (zero 2) (zero 2))"),
 ]
+# F1 fix (2026-12-12, P17): a started hit finishes without fetch_ahead (test_fetch_ahead.ml)
+MUTANTS += [
+    ("F1: a waiting hit is dropped when fetch_ahead is cleared", "    &: (h.fetch_ahead |: pf_cont.value)\n", "    &: (h.fetch_ahead |: gnd)\n"),
+]
+# X1 128 locations (test_x1.ml)
+MUTANTS += [
+    ("X1: target not complemented", "      (* X1: the record holds the target's complement *)\n      { e with target = ~:(e.target) })", "      (* X1: the record holds the target's complement *)\n      { e with target = e.target })"),
+    ("X1: fetch address drops loc[6]", "(concat_msb [ cur_loc.value; select fetch_beat 1 0 ])", "(concat_msb [ gnd; select cur_loc.value 5 0; select fetch_beat 1 0 ])"),
+    ("X1: log entry drops loc[6]", "[ zero 7; msb cur_loc.value; log_ts;", "[ zero 7; gnd; log_ts;"),
+    ("X1: coverage address drops loc[6]", "let cov_addr_now = concat_msb [ cur_loc.value; winner ] in", "let cov_addr_now = concat_msb [ gnd; select cur_loc.value 5 0; winner ] in"),
+    ("X1: packet store address drops bit 12", "(select pkt_a 12 4))))", "(concat_msb [ gnd; select pkt_a 11 4 ]))))"),
+    ("X1: spec_locs above 128 not clamped", "((h.spec_locs ==:. 0) |: (h.spec_locs >:. num_locs))", "(h.spec_locs ==:. 0)"),
+]
+SPI_MUTANTS_X1 = [
+    ("X1: reading log byte 6 does not pop", "when_ (rd_data &: sp Space.vlog &: (select a 2 0 ==:. 6)) [ vlog_pop_p", "when_ (rd_data &: sp Space.vlog &: (select a 2 0 ==:. 7)) [ vlog_pop_p"),
+    ("X1: log read wraps after byte 5", "(sp Space.vlog &: (select a 2 0 ==:. 6))\n      (concat_msb", "(sp Space.vlog &: (select a 2 0 ==:. 5))\n      (concat_msb"),
+]
+SPEC_MUTANTS_X1 = [
+    ("X1: compiler takes 128 locations", "if List.length t.locs > num_locs - 1 then", "if List.length t.locs > num_locs then"),
+    ("X1: unused slots stored as edges to location 0", "let no_edge = Bits.zero edge_bits", "let no_edge = Bits.(sll (of_int ~width:edge_bits no_target) (edge_bits - loc_bits))"),
+]
 SPI_MUTANTS_G2 = [
     ("G2: RX map resets to 0", "Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:5 r)) ~width:5", "Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:5 (r * 0))) ~width:5"),
     ("G2: RX map write to the wrong entry", "when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ]", "when_ (select a 2 0 ==:. (7 - k)) [ r <-- select byte 4 0 ]"),
@@ -463,8 +484,8 @@ def main():
     k = 0
     try:
         for src, (name, old, new) in (
-            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2]
-            + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
+            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_X1]
+            + [(SPEC, m) for m in SPEC_MUTANTS + SPEC_MUTANTS_X1] + [(PROTO, m) for m in PROTO_MUTANTS]
             + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
         ):
             # ONLY: substrings separated by "|", any one selects the mutant

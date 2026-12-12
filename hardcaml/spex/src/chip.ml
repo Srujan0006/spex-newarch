@@ -115,7 +115,7 @@ module Sim_top = struct
         }
     in
     let r = c.ram in
-    let sp = Engine.Top.sp_ram ~clock:i.clock ~size:256 in
+    let sp = Engine.Top.sp_ram ~clock:i.clock ~size:512 in
     Engine.Ram_in.Of_signal.assign
       ram_in
       { rec_rdata = Engine.Top.store ~clock:i.clock r

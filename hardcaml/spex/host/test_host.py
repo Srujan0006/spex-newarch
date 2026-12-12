@@ -53,7 +53,7 @@ def new():
 
 def test_identity_and_reset_values():
     b, s = new()
-    assert s.chip() == {"format_version": 2, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
+    assert s.chip() == {"format_version": 3, "lanes": 2, "edges": 4, "record16": 32, "locations": 128}
     assert s.read_csr(sh.CNT_A, 2) == bytes([7, 8])  # R6 reset values
     assert s.read_csr(sh.CONFIG2) == 0 and s.read_csr(sh.RX_GROUP) == 0 and s.read_csr(sh.CRC_CFG) == 0
     b.close()

@@ -12,7 +12,16 @@ open! Base
 open! Hardcaml
 
 let num_edges = 4
-let num_locs = 64
+let num_locs = 128
+
+(** X1 (2026-12-11): an edge's 7-bit target 127 means "no edge" (the old valid bit). The
+    record holds the target's complement ([stored_target], its own inverse), so an all-zero
+    edge word is still no edge and a zeroed store holds no edges, as before X1. *)
+let no_target = 127
+
+let stored_target t = t lxor no_target
+
+let loc_bits = 7
 let header_bits = 64
 let edge_bits = 112
 let record_bits = header_bits + (num_edges * edge_bits)
@@ -66,8 +75,7 @@ module Edge = struct
     ; cnt_op : 'a [@bits 2]
     ; rx_pin : 'a [@bits 3]
     ; stress : 'a [@bits 2] (** Stress role: 0 asap, 1 at lo, 2 at hi, 3 random *)
-    ; target : 'a [@bits 6]
-    ; valid : 'a [@bits 1]
+    ; target : 'a [@bits 7] (** stored complemented ([stored_target]); 127: no edge *)
     }
   [@@deriving hardcaml]
 end

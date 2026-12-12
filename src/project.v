@@ -19,7 +19,7 @@ module tt_um_srujan0006_newarch (
 );
     wire         miso, irq, viol, entry;
     wire [3:0]   dbg;
-    wire [7:0]   ram_rec_addr, ram_cov_addr;
+    wire [8:0]   ram_rec_addr, ram_cov_addr;
     wire         ram_rec_re, ram_rec_we, ram_cov_re, ram_cov_we;
     wire [127:0] ram_rec_wdata, ram_rec_rdata;
     wire [31:0]  ram_cov_wdata, ram_cov_rdata;
@@ -48,24 +48,24 @@ module tt_um_srujan0006_newarch (
         .ram_rec_addr(ram_rec_addr), .ram_rec_re(ram_rec_re), .ram_rec_we(ram_rec_we), .ram_rec_wdata(ram_rec_wdata),
         .ram_cov_addr(ram_cov_addr), .ram_cov_re(ram_cov_re), .ram_cov_we(ram_cov_we), .ram_cov_wdata(ram_cov_wdata));
 
-    // the location store: 256 x 128 bits in two 1P_256x64 (one beat per address, ENGINE.md FETCH);
+    // the location store: 512 x 128 bits in two 1P_512x64 (X1, 128 locations) (one beat per address, ENGINE.md FETCH);
     // whole-word writes only (packet byte writes are read-modify-writes in the core)
-    RM_IHPSG13_1P_256x64_c2_bm_bist u_rec0 (
+    RM_IHPSG13_1P_512x64_c2_bm_bist u_rec0 (
         .A_CLK(clk), .A_MEN(ram_rec_re | ram_rec_we), .A_WEN(ram_rec_we), .A_REN(ram_rec_re), .A_ADDR(ram_rec_addr),
         .A_DIN(ram_rec_wdata[63:0]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[63:0]), .A_BM({64{1'b1}}),
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
-        .A_BIST_ADDR(8'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
-    RM_IHPSG13_1P_256x64_c2_bm_bist u_rec1 (
+        .A_BIST_ADDR(9'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
+    RM_IHPSG13_1P_512x64_c2_bm_bist u_rec1 (
         .A_CLK(clk), .A_MEN(ram_rec_re | ram_rec_we), .A_WEN(ram_rec_we), .A_REN(ram_rec_re), .A_ADDR(ram_rec_addr),
         .A_DIN(ram_rec_wdata[127:64]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[127:64]), .A_BM({64{1'b1}}),
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
-        .A_BIST_ADDR(8'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
-    // coverage: 256 x 32 (ENGINE.md Coverage)
-    RM_IHPSG13_1P_256x32_c2_bm_bist u_cov (
+        .A_BIST_ADDR(9'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
+    // coverage: 512 x 32 (ENGINE.md Coverage)
+    RM_IHPSG13_1P_512x32_c2_bm_bist u_cov (
         .A_CLK(clk), .A_MEN(ram_cov_re | ram_cov_we), .A_WEN(ram_cov_we), .A_REN(ram_cov_re), .A_ADDR(ram_cov_addr),
         .A_DIN(ram_cov_wdata), .A_DLY(1'b1), .A_DOUT(ram_cov_rdata), .A_BM({32{1'b1}}),
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
-        .A_BIST_ADDR(8'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0));
+        .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0));
 
     assign uo_out = {dbg, entry, viol, irq, miso};
     wire _unused = &{ena, ui_in[7:3], 1'b0};
