@@ -46,7 +46,16 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   printf "%-11s " "$g"
   # a yosys error (a width mismatch, a syntax error) leaves no model: fail, never skip silently
   if grep -q "^ERROR" yosys_$g.err; then echo "YOSYS ERROR: $(grep -m1 '^ERROR' yosys_$g.err)"; FAILED="$FAILED $g"; continue; fi
+  if [ -n "$BMC" ]; then
+    # BMC=<depth> (formal/vacuity.py): search for a counterexample only, never a proof. P5's FIFO mutant: PDR
+    # UNDECIDED at 2400 s (Actions) and 10800 s (local) since X1, while ABC bmc3 finds it at frame 33 in 2 s
+    b=$(yosys-abc -c "read_aiger model.aig; fold; strash; bmc3 -F $BMC -T ${T:-900}" 2>&1 | grep -E "was asserted|No output asserted|Explored all reachable|Reached|timeout|failed" | tail -1)
+    case "$b" in *"was asserted"*) r="counterexample: $b" ;; *"No output asserted"*) r="no counterexample to depth $BMC" ;;
+      *"Explored all reachable"*) r="no counterexample: $b" ;;
+      *) r="TIMED OUT before depth $BMC (${T:-900} s; last: $b)" ;; esac
+  else
   r=$(yosys-abc -c "read_aiger model.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1)
+  fi
   [ -n "$und" ] && r="UNDRIVEN $und($r)"
   echo "$r"
   case "$r" in *"Property proved"*) ;; *) FAILED="$FAILED $g" ;; esac
