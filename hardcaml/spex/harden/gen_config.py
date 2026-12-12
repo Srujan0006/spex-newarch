@@ -123,12 +123,7 @@ def main():
     # u_rec0 and u_rec1 (local GRT on harden 5's placed database: 237 of 237 at x 709-882, y 119-191). Harden 5 placed
     # 54 cells in that gap, routed in from above through a 13.56 um canyon: keep cells out of it
     d["FP_OBSTRUCTIONS"] = [[COV_X, round(COV_Y + SIZE[M32][1], 2), round(COV_X + SIZE[M32][0], 2), CORE[3]],
-                            [round(3.36 + SIZE[M64][0], 2), CORE[1], REC1_X, round(3.78 + SIZE[M64][1], 2)],
-                            # X1 harden 7: harden 6 (CI run 48947552522) routed with 0 global overflow, but detailed
-                            # routing left 39 errors (26 Metal2/3 shorts, 13 Metal2 spacing) all in x 625-668,
-                            # y 244-267 above u_rec0's pins; LVS then found 7 nets merged. As harden 5 of the 6x4 /
-                            # 8x4 series did for a DRC cluster: keep cells out of a box around it
-                            [620.0, 240.0, 672.0, 272.0]]
+                            [round(3.36 + SIZE[M64][0], 2), CORE[1], REC1_X, round(3.78 + SIZE[M64][1], 2)]]
     # X1 harden 1 (CI run 48933151412, 2026-12-12): global placement stopped at 104.2 % utilisation (GPL-0301); the
     # 512-word macros take about 144k um2 more inside the run 3 fence. The fence (x 1271.16 to the core edge, about
     # 316k um2) is dropped: standard cells may use the right of the die. Run 3's DRC came from rows between the last
