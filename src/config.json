@@ -21,17 +21,17 @@
       "instances": {
         "u_rec0": {
           "location": [
-            486.68,
+            3.36,
             3.78
           ],
           "orientation": "FS"
         },
         "u_rec1": {
           "location": [
-            486.68,
-            468.72
+            801.4,
+            3.78
           ],
-          "orientation": "N"
+          "orientation": "FS"
         }
       },
       "gds": [
@@ -62,10 +62,10 @@
       "instances": {
         "u_cov": {
           "location": [
-            3.36,
-            3.78
+            1284.72,
+            514.08
           ],
-          "orientation": "FS"
+          "orientation": "N"
         }
       },
       "gds": [
@@ -107,15 +107,15 @@
   "FP_MACRO_HORIZONTAL_HALO": 2.0,
   "FP_MACRO_VERTICAL_HALO": 0.48,
   "ROUTING_OBSTRUCTIONS": [
-    "Metal2 486.68 3.78 1271.16 192.52",
-    "Metal3 486.68 3.78 1271.16 192.52",
-    "Metal4 486.68 3.78 1271.16 192.52",
-    "Metal2 486.68 471.32 1271.16 660.06",
-    "Metal3 486.68 471.32 1271.16 660.06",
-    "Metal4 486.68 471.32 1271.16 660.06",
-    "Metal2 3.36 3.78 420.00 192.52",
-    "Metal3 3.36 3.78 420.00 192.52",
-    "Metal4 3.36 3.78 420.00 192.52"
+    "Metal2 3.36 3.78 787.84 192.52",
+    "Metal3 3.36 3.78 787.84 192.52",
+    "Metal4 3.36 3.78 787.84 192.52",
+    "Metal2 801.40 3.78 1585.88 192.52",
+    "Metal3 801.40 3.78 1585.88 192.52",
+    "Metal4 801.40 3.78 1585.88 192.52",
+    "Metal2 1284.72 516.68 1701.36 705.42",
+    "Metal3 1284.72 516.68 1701.36 705.42",
+    "Metal4 1284.72 516.68 1701.36 705.42"
   ],
   "MAGIC_MACRO_STD_CELL_SOURCE": "PDK",
   "MAGIC_EXT_ABSTRACT_CELLS": [
@@ -150,9 +150,9 @@
   "//2spike": "v2 floorplan (2026-10-22): the 64x64 pair faces one 200 um logic channel (A_DOUT along the whole long edge, address at its middle, LEF 2bbec755); location-word macro left of the channel; density 45; post-GRT repair as PRISM.",
   "FP_OBSTRUCTIONS": [
     [
-      486.68,
-      660.06,
-      1271.16,
+      1284.72,
+      705.42,
+      1701.36,
       706.86
     ]
   ],
