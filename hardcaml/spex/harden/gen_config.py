@@ -86,6 +86,9 @@ def main():
     d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
     # WO-3.1 harden 4 (2026-12-02): harden 3's fresh global route at ResizerTimingPostGRT overflowed by 9 on Metal3
     # (40.36 % total); GRT-0704 suggests a 25 % layer adjustment instead of the flow's 30 %. Placement density unchanged.
+    # X1 harden 8 (2026-12-12): harden 6 (CI run 48947552522) left 39 routing errors after DRT's 30 optimization passes,
+    # still falling (25 at pass 15, 39 from pass 25 to 30); harden 7's keep-out box made it 208. 30 -> 64, LibreLane's default
+    d["DRT_OPT_ITERS"] = 64
     d["GRT_ADJUSTMENT"] = 0.10  # RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
     # X1 harden 5 (2026-12-12): hardens 3-4 ended global routing with 278 overflows (Metal3 191) at 0.18: 0.18 -> 0.10
     # WO-3.1 harden 5 (2026-12-02): harden 4 ended with 18 slow-corner slew violations (two nor4_1 drivers, 6-13 % over
