@@ -119,7 +119,11 @@ def main():
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     # the 1.44 um strip above u_cov to the core edge: no rows fit there usefully (harden 1-2: the corridor above u_rec1)
-    d["FP_OBSTRUCTIONS"] = [[COV_X, round(COV_Y + SIZE[M32][1], 2), round(COV_X + SIZE[M32][0], 2), CORE[3]]]
+    # X1 harden 6 (2026-12-12): hardens 3-5 failed global routing, every overflow around the 13.56 um gap between
+    # u_rec0 and u_rec1 (local GRT on harden 5's placed database: 237 of 237 at x 709-882, y 119-191). Harden 5 placed
+    # 54 cells in that gap, routed in from above through a 13.56 um canyon: keep cells out of it
+    d["FP_OBSTRUCTIONS"] = [[COV_X, round(COV_Y + SIZE[M32][1], 2), round(COV_X + SIZE[M32][0], 2), CORE[3]],
+                            [round(3.36 + SIZE[M64][0], 2), CORE[1], REC1_X, round(3.78 + SIZE[M64][1], 2)]]
     # X1 harden 1 (CI run 48933151412, 2026-12-12): global placement stopped at 104.2 % utilisation (GPL-0301); the
     # 512-word macros take about 144k um2 more inside the run 3 fence. The fence (x 1271.16 to the core edge, about
     # 316k um2) is dropped: standard cells may use the right of the die. Run 3's DRC came from rows between the last
