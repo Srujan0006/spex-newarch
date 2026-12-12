@@ -37,7 +37,7 @@ module tb ();
   reg clear_mem = 0;
   integer k;
   always @(posedge clear_mem) begin
-    for (k = 0; k < 256; k = k + 1) begin
+    for (k = 0; k < 512; k = k + 1) begin  // X1: 512-word macros
       user_project.u_rec0.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;
       user_project.u_rec1.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;
       user_project.u_cov.i_SRAM_1P_behavioral_bm_bist.memory[k] = 0;

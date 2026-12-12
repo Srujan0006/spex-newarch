@@ -116,7 +116,11 @@ def main():
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, round(REC1_Y + SIZE[M64][1], 2), 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
-                            [FENCE_X, CORE[1], CORE[2], CORE[3]]]                      # run 3 fence
+                            ]
+    # X1 harden 1 (CI run 48933151412, 2026-12-12): global placement stopped at 104.2 % utilisation (GPL-0301); the
+    # 512-word macros take about 144k um2 more inside the run 3 fence. The fence (x 1271.16 to the core edge, about
+    # 316k um2) is dropped: standard cells may use the right of the die. Run 3's DRC came from rows between the last
+    # stripe and the fence; with no fence the rows run to the core edge as in run 1
     # harden 5's 6 x 8 um keep-out box (486.0-492.0, 470.0-478.0; harden 4's Metal2 spacing DRCs against clknet_0_clk)
     # is dropped with X1: it lies inside u_rec1 (y 468.72-660.06)
     text = json.dumps(d, indent=2) + "\n"
