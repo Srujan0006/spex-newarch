@@ -69,7 +69,9 @@ def main():
     d["PDN_MACRO_CONNECTIONS"] = [f"{i} VPWR VGND {pw} VSS!" for i, *_ in TILES for pw in ("VDD!", "VDDARRAY!")]
     # 8x4 track A run 1 (2026-11-10): denser placement keeps the logic near the SRAM pins
     # (at the recipe's 40 % the 8x4 run spread it out: 49.1 MHz slow, slew / cap at u_rec0)
-    d["PL_TARGET_DENSITY_PCT"] = 55
+    # X1 harden 4 (2026-12-12): harden 3 (CI run 48938843340) failed global routing with 278 overflows (Metal3 191);
+    # with no fence since harden 2 there is room to spread the cells: 55 -> 45 %
+    d["PL_TARGET_DENSITY_PCT"] = 45
     # run 3c (2026-11-11): run 3b (fence at x 1271.16) failed CTS legalisation (DPL-0036): 27 clock buffers sat at the
     # core top inside the corridor above u_rec1 and no free row was within 500 um across / 100 um down. Allow 200 um
     # down, enough to reach the rows below u_rec1 (163 um)
