@@ -145,8 +145,8 @@ let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
 let pkt_cfg_of (b : Signal.t list) : Signal.t Engine.Pkt_cfg.t =
   let b k = List.nth_exn b k in
   { en = (b 27).:(7)
-  ; start = select (concat_msb [ b 25; b 24 ]) 11 0
-  ; len = select (concat_msb [ b 27; b 26 ]) 11 0
+  ; start = concat_msb [ select (b 25) 3 0; b 24 ]
+  ; len = concat_msb [ select (b 27) 3 0; b 26 ]
   }
 ;;
 
@@ -442,7 +442,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ pkt_req_p <--. 1; pkt_we_p <--. 1; pkt_addr_r <-- select a 11 0; pkt_wdata_r <-- byte ]
     ; when_
         (byte_done &: (byte_idx.value ==:. 2) &: is_read &: sp Space.pkt)
-        [ (let a0 = select (concat_msb [ select a 15 8; byte ]) 11 0 in
+        [ (let a0 = concat_msb [ select a 11 8; byte ] in
            proc [ pkt_req_p <--. 1; pkt_we_p <--. 0; pkt_addr_r <-- a0; pf <-- a0 +:. 1 ])
         ; pkt_first <--. 1
         ]
@@ -480,7 +480,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; recover_loc = recover_loc.value
     ; cover_en = config.value.:(2)
     ; open_drain = open_drain.value
-    ; match_addr = match_addr.value
+    ; match_addr = select match_addr.value 6 0
     ; irq_ack = ack_p.value
     ; rec_we = rec_we_p.value
     ; rec_waddr = rec_waddr.value

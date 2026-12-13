@@ -13,7 +13,7 @@ on:
 jobs:
   gds:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 360  # X1 harden 9 (2026-12-13): harden 8 hit 300 min inside detailed routing; 360 is the hosted-runner maximum
     steps:
       - name: checkout repo
         uses: actions/checkout@v6

@@ -169,5 +169,5 @@ let preload_timestamp t ts =
     | None -> failwith ("no register " ^ name)
   in
   Cyclesim.Reg.of_int (reg "ts_reg") ts;
-  Cyclesim.Reg.of_int (reg "ts_hi_m1") (((ts lsr 3) - 1) land 0x1FFF_FFFF)
+  Cyclesim.Reg.of_int (reg "ts_hi_m1_n") (lnot ((ts lsr 3) - 1) land 0x1FFF_FFFF)  (* held complemented *)
 ;;

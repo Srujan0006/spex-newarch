@@ -33,7 +33,7 @@ module Host_in = struct
     ; recover_loc : 'a [@bits 6]
     ; cover_en : 'a
     ; open_drain : 'a [@bits 8]
-    ; match_addr : 'a [@bits 8]
+    ; match_addr : 'a [@bits 7] (** the I2C target address (flag 7); the CSR's bit 7 stays in the host *)
     ; irq_ack : 'a
     ; rec_we : 'a (** location store write, ignored while running *)
     ; rec_waddr : 'a [@bits 8] (** {loc, beat} *)
@@ -317,8 +317,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let pf_n = rv 3 in
   let pf_got = rv 3 in
   let pf_infl = rv 1 in
+  (* a hit started and not ready finishes even if the host clears fetch_ahead (2026-12-12, P17) *)
+  let pf_cont = rv 1 in
   let pf_hit =
-    in_fetch &: (beat.value ==:. 0) &: h.fetch_ahead &: pf_on.value &: (pf_loc.value ==: cur_loc.value)
+    in_fetch
+    &: (beat.value ==:. 0)
+    &: (h.fetch_ahead |: pf_cont.value)
+    &: pf_on.value
+    &: (pf_loc.value ==: cur_loc.value)
   in
   let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) in
   let pf_entry = pf_hit &: pf_ready in
@@ -340,7 +346,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       if k = beats - 1 then mux2 pf_infl.value i.ram.rec_rdata s.value else s.value)
   in
   let shadow_hdr =
-    Header.Of_signal.unpack (select (List.hd_exn shadow).value (header_bits - 1) 0)
+    (* each field straight from beat 0: only the fields the entry uses are built *)
+    let s0 = (List.hd_exn shadow).value in
+    (* offsets in pack order (to_list); looked up by name, so map's order does not matter *)
+    let _, offs =
+      List.fold (Header.to_list Header.port_names_and_widths) ~init:(0, []) ~f:(fun (o, acc) (n, w) ->
+        o + w, (n, o) :: acc)
+    in
+    Header.map Header.port_names_and_widths ~f:(fun (n, w) ->
+      let o = List.Assoc.find_exn offs n ~equal:String.equal in
+      select s0 (o + w - 1) o)
   in
   let clock_v = List.map clocks ~f:(fun c -> c.value) in
   let clk_of sel = mux sel (clock_v @ [ List.nth_exn clock_v 2 ]) in
@@ -441,7 +456,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; tx_empty
     ; rx_full
     ; flag6
-    ; select rx_sr.value 7 1 ==: select h.match_addr 6 0
+    ; select rx_sr.value 7 1 ==: h.match_addr
     ]
     @ List.mapi lane_flags ~f:(fun k f ->
       (* R7: flag 14 reads the byte CRC unit's check while it is on *)
@@ -491,30 +506,40 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      registers. EVAL then compares the raw clock with them:
        lo <= v <= hi  <=>  (clock >= lo + age | lo = 0) & clock <= hi + age
        v = x          <=>  clock = x + age | (x = 0 & clock < age) *)
-  let record_next =
-    List.mapi rec_b ~f:(fun k b ->
-      mux2
-        fetch0
-        (List.nth_exn shadow_rec k)
-        (mux2 (in_fetch &: (beat.value ==:. k + 1)) i.ram.rec_rdata b.value))
-    |> concat_lsb
+  (* a field of the next record, muxed from its beat (no field crosses a beat), so only the
+     bits the window registers read are built (Verilator UNUSEDSIGNAL, 2026-12-13) *)
+  let field_next ~lsb ~width =
+    let k = lsb / beat_bits and o = lsb % beat_bits in
+    assert (o + width <= beat_bits);
+    let sel s = select s (o + width - 1) o in
+    mux2
+      fetch0
+      (sel (List.nth_exn shadow_rec k))
+      (mux2 (in_fetch &: (beat.value ==:. k + 1)) (sel i.ram.rec_rdata) (sel (List.nth_exn rec_b k).value))
+  in
+  let edge_field_lsb name =
+    let rec go acc = function
+      | [] -> failwith name
+      | (n, w) :: r -> if String.equal n name then acc else go (acc + w) r
+    in
+    go 0 (Edge.to_list Edge.port_names_and_widths)
   in
   let edges_next =
     List.init num_edges ~f:(fun k ->
-      let lo = header_bits + (edge_bits * k) in
-      Edge.Of_signal.unpack (select record_next (lo + edge_bits - 1) lo))
+      let f name width = field_next ~lsb:(header_bits + (edge_bits * k) + edge_field_lsb name) ~width in
+      f "chg_mask" 8, f "lo" clock_bits, f "hi" clock_bits)
   in
   (* in FETCH a latched change ages, a new one starts; EVAL clears them *)
   let taged_next = List.mapi tage_fetch ~f:(fun p a -> mux2 (in_fetch &: changed_all.:(p)) a (zero 3)) in
   let adj =
-    List.map edges_next ~f:(fun (e : Signal.t Edge.t) ->
+    List.map edges_next ~f:(fun (chg_mask, lo, hi) ->
       let age_next =
-        List.mapi taged_next ~f:(fun p a -> mux2 e.chg_mask.:(p) a (zero 3)) |> max3
+        List.mapi taged_next ~f:(fun p a -> mux2 chg_mask.:(p) a (zero 3)) |> max3
       in
       let a17 = uresize age_next (clock_bits + 1) in
       ( reg spec age_next
-      , reg spec (uresize e.lo (clock_bits + 1) +: a17)
-      , reg spec (uresize e.hi (clock_bits + 1) +: a17) ))
+      , reg spec (uresize lo (clock_bits + 1) +: a17)
+      , reg spec (uresize hi (clock_bits + 1) +: a17) ))
   in
   (* R3: flag 0 inverted reads tx_last; input 0 is ~(that code & tx_last), from
      registers, so the flag mux and its inversion stay as they were *)
@@ -556,8 +581,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* age of each pin's second change (the AMBIGUOUS timestamp) *)
   let ages2 = List.init 8 ~f:(fun _ -> rv 3) in
   let multi_eff = multi.value |: (changed.value &: chg_now) in
+  (* named here and used below, so the f_valid probes stay in the netlist (N27) *)
+  let valids = List.mapi edges ~f:(fun k e -> e.valid -- Printf.sprintf "f_valid%d" k) in
   let relevant =
-    reduce ~f:( |: ) (hdr.watch :: List.map edges ~f:(fun e -> mux2 e.valid e.chg_mask (zero 8)))
+    reduce ~f:( |: ) (hdr.watch :: List.map2_exn edges valids ~f:(fun e v -> mux2 v e.chg_mask (zero 8)))
   in
   let amb_pins = multi_eff &: relevant in
   let amb_now = in_eval &: (amb_pins <>:. 0) in
@@ -582,8 +609,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (in_fetch -- "f_in_fetch" : Signal.t);
   ignore (hdr.watch -- "f_watch" : Signal.t);
   List.iteri edges ~f:(fun k e ->
-    ignore (e.chg_mask -- Printf.sprintf "f_chgmask%d" k : Signal.t);
-    ignore (e.valid -- Printf.sprintf "f_valid%d" k : Signal.t));
+    ignore (e.chg_mask -- Printf.sprintf "f_chgmask%d" k : Signal.t));
   let we = Edge.Of_signal.mux winner edges in
   let self_loop = we.target ==: cur_loc.value in
   let kept_used = mux2 any_fire we.chg_mask (zero 8) in
@@ -625,10 +651,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* timestamp - age without a 32-bit subtract: a 3-bit subtract on the low bits,
      and a register that always holds timestamp[31:3] - 1 for the borrow case *)
   let ts_hi_m1 =
-    reg_fb
-      (Reg_spec.override spec ~clear_to:(ones 29))
-      ~width:29
-      ~f:(fun x -> mux2 (select timestamp 2 0 ==:. 7) (x +:. 1) x)
+    (* held complemented, so it clears to 0: ~(x + 1) = ~x - 1 *)
+    ~:(reg_fb spec ~width:29 ~f:(fun x -> mux2 (select timestamp 2 0 ==:. 7) (x -:. 1) x) -- "ts_hi_m1_n")
     -- "ts_hi_m1"
   in
   (* AMBIGUOUS: the second change on the lowest ambiguous pin (age 0 if it is seen in
@@ -762,10 +786,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      byte was complete; nothing when rx_n is 0. The staged byte is registered (for a full
      push it equals rx_sr in the next cycle, as before) *)
   let partial = ~:entry_now &: we.rx_pin.:(0) in
-  let rx_k = of_int ~width:4 8 -: rx_n.value in
+  let rx_k = zero 3 -: select rx_n.value 2 0 in  (* (8 - rx_n) mod 8, rx_n 0..8 *)
   let aligned =
     mux
-      (select rx_k 2 0)
+      rx_k
       (List.init 8 ~f:(fun k ->
          mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)))
   in
@@ -923,7 +947,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let sw_crc = Variable.reg (Reg_spec.override spec ~clear_to:(ones 32)) ~width:32 in
   let sw_byte =
     mux
-      (select (sw_cnt.value -:. 1) 3 0)
+      (select sw_cnt.value 3 0 -:. 1)
       (List.init 16 ~f:(fun k -> select i.ram.rec_rdata ((8 * k) + 7) (8 * k)))
   in
   let crc_byte crc b =
@@ -1212,7 +1236,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- SRAM ports ---- *)
   (* F1: on a hit the engine reads the shadow's missing beats instead *)
   let fetch_rd = in_fetch &: mux2 pf_hit ~:(pf_n.value.:(2)) (beat.value <:. beats) in
-  let fetch_beat = uresize (mux2 pf_hit (select pf_n.value 1 0) (select beat.value 1 0)) 3 -- "f_beat" in
+  let fetch_beat = mux2 pf_hit (select pf_n.value 1 0) (select beat.value 1 0) -- "f_beat" in
   (* ---- packet mode (ENGINE.md, Packet mode): the store port goes to the engine (FETCH,
      the sweep, a record write), then lane 0, lane 1, the host; one access per cycle ---- *)
   let byte_of w k = mux k (List.init 16 ~f:(fun j -> select w ((8 * j) + 7) (8 * j))) in
@@ -1287,6 +1311,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   Always.(
     compile
       [ pf_infl <-- pf_read
+      ; pf_cont <-- (pf_hit &: ~:pf_entry)
       ; when_ pf_read [ pf_n <-- pf_n.value +:. 1 ]
       ; when_ pf_infl.value [ pf_got <-- pf_got.value +:. 1 ]
       ; proc
@@ -1378,7 +1403,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     { rec_addr =
         mux2
           fetch_rd
-          (concat_msb [ cur_loc.value; select fetch_beat 1 0 ])
+          (concat_msb [ cur_loc.value; fetch_beat ])
           (mux2
              sweeping.value
              (select sw_cnt.value 11 4)

@@ -146,7 +146,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      (m = 4 mid), against the two registered bounds. err = q - m is odd: err >= 2 (retard)
      is q > m + 1, and err <= -2 (advance) is ph <= mid (c = -3) or ph < mid *)
   let win_lo, win_hi =
-    let m4 = sll (uresize (srl c.div_int 1) 19) 2 in
+    let m4 = concat_msb [ zero 2; select c.div_int 15 1; zero 2 ] in  (* (div_int / 2) * 4, 19 bits *)
     let dv = uresize c.div_int 19 in
     reg spec (m4 -: dv), reg spec (m4 +: dv)
   in

@@ -72,8 +72,8 @@ MUTANTS = [
     ("AMBIGUOUS only when no edge fires", "  let viol_now = timeout_now |: unexp_now |: amb_now in",
      "  let viol_now = timeout_now |: unexp_now |: (amb_now &: ~:any_fire) in"),
     ("AMBIGUOUS: chg_mask left out of the relevant mask",
-     "reduce ~f:( |: ) (hdr.watch :: List.map edges ~f:(fun e -> mux2 e.valid e.chg_mask (zero 8)))",
-     "reduce ~f:( |: ) (hdr.watch :: List.map edges ~f:(fun e -> mux2 e.valid (zero 8) (zero 8)))"),
+     "(fun e v -> mux2 v e.chg_mask (zero 8))",
+     "(fun e v -> mux2 v (e.chg_mask &: zero 8) (zero 8))"),
     # host access rules (test_host_access.ml, formal P8 / P9)
     ("store write while running reaches the SRAM", "let store_we = h.rec_we &: in_idle &: ~:(sweeping.value) in",
      "let store_we = h.rec_we &: ~:(sweeping.value) in"),
@@ -93,8 +93,8 @@ MUTANTS = [
      '(log_shift sll ~:(tx_sr.value) we.tx_pin &: tmask)'),
     ("timestamp counter is only 24 bits", 'reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg"',
      'reg_fb spec ~width:32 ~f:(fun t -> uresize (select t 23 0 +:. 1) 32) -- "ts_reg"'),
-    ("logged timestamp borrow register is only 21 bits", '(x +:. 1) x)\n    -- "ts_hi_m1"',
-     '(uresize (select x 20 0 +:. 1) 29) x)\n    -- "ts_hi_m1"'),
+    ("logged timestamp borrow register is only 21 bits", '(x -:. 1) x) -- "ts_hi_m1_n")',
+     '(uresize (select x 20 0 -:. 1) 29) x) -- "ts_hi_m1_n")'),
 ]
 
 # bit lanes in the engine (test_lockstep.ml lane push collisions, test_can.ml)
@@ -215,9 +215,9 @@ MUTANTS += [
     ("R7: flag 14 ignores the CRC unit", "if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f",
      "if k = 6 then mux2 gnd crc_good.value f else f"),
     # F1 fetch-ahead (test_fetch_ahead.ml, test_lockstep.ml; P24)
-    ("F1: fetch_ahead ignored (always on)", "(beat.value ==:. 0) &: h.fetch_ahead &: pf_on.value &: (pf_loc.value ==: cur_loc.value)",
-     "(beat.value ==:. 0) &: (h.fetch_ahead |: vdd) &: pf_on.value &: (pf_loc.value ==: cur_loc.value)"),
-    ("F1: hit without comparing the location", "&: pf_on.value &: (pf_loc.value ==: cur_loc.value)", "&: pf_on.value &: ((pf_loc.value ==: cur_loc.value) |: vdd)"),
+    ("F1: fetch_ahead ignored (always on)", "    &: (h.fetch_ahead |: pf_cont.value)\n    &: pf_on.value\n",
+     "    &: (h.fetch_ahead |: pf_cont.value |: vdd)\n    &: pf_on.value\n"),
+    ("F1: hit without comparing the location", "    &: pf_on.value\n    &: (pf_loc.value ==: cur_loc.value)\n", "    &: pf_on.value\n    &: ((pf_loc.value ==: cur_loc.value) |: vdd)\n"),
     ("F1: entry one beat early", "let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) in",
      "let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) |: (pf_got.value ==:. beats - 1) |: ((pf_got.value ==:. beats - 2) &: pf_infl.value) in"),
     ("F1: the beat arriving in the entry cycle is lost", "if k = beats - 1 then mux2 pf_infl.value i.ram.rec_rdata s.value else s.value", "if k = beats - 1 then s.value else s.value"),
@@ -244,8 +244,8 @@ MUTANTS += [
      "mux2 (entry_now |: vdd) (concat_msb [ vdd; select tx_sr.value 7 1 ]) a_tsh"),
     ("R8: TX width read with an RX op too", "let a_tw = mux2 (we.rx_op ==:. Rx_op.none) (select we.rx_pin 1 0) (zero 2) in",
      "let a_tw = mux2 (we.rx_op ==:. Rx_op.none |: vdd) (select we.rx_pin 1 0) (zero 2) in"),
-    ("R8: RX group base ignored (every pin grouped)", "let a_rw = mux2 (we.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in",
-     "let a_rw = mux2 (we.rx_pin ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2) in"),
+    ("R8: RX group base ignored (every pin grouped)", "(mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2)) in",
+     "(mux2 (m_base ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2)) in"),
     ("R8: LSB-first group bits reversed", "      ; concat_msb [ select a_rg 3 0; select rx_sr.value 7 4 ]\n",
      "      ; concat_msb [ a_rg.:(0); a_rg.:(1); a_rg.:(2); a_rg.:(3); select rx_sr.value 7 4 ]\n"),
     ("R8: rx_n counts one per group shift", "    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)",
@@ -258,6 +258,10 @@ MUTANTS += [
     ("G2: the map's base ignored", "let a_rg = log_shift srl pins_s m_base &: wmask a_rw in", "let a_rg = log_shift srl pins_s we.rx_pin &: wmask a_rw in"),
     ("G2: the map's width ignored", "let a_rw = mux2 (m_w <>:. 0) m_w (mux2", "let a_rw = mux2 (m_w <>:. 0) (zero 2) (mux2"),
     ("G2: the R8 group no longer applies", "(mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2))", "(mux2 (m_base ==: g_base) (zero 2) (zero 2))"),
+]
+# F1 fix (2026-12-12, P17): a started hit finishes without fetch_ahead (test_fetch_ahead.ml)
+MUTANTS += [
+    ("F1: a waiting hit is dropped when fetch_ahead is cleared", "    &: (h.fetch_ahead |: pf_cont.value)\n", "    &: (h.fetch_ahead |: gnd)\n"),
 ]
 SPI_MUTANTS_G2 = [
     ("G2: RX map resets to 0", "Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:5 r)) ~width:5", "Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:5 (r * 0))) ~width:5"),

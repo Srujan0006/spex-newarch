@@ -12,6 +12,22 @@ module Top_circuit = Circuit.With_interface (Engine.Top.I) (Engine.Top.O)
 module Chip_circuit = Circuit.With_interface (Chip.I) (Chip.O)
 module Lane_circuit = Circuit.With_interface (Lane.I) (Lane.O)
 
+(* Hardcaml writes a multi-way mux as an [always @*] case block with non-blocking [<=], which
+   Verilator's lint flags (COMBDLY, 75 in the chip, TT gds Verilator.Lint). In a combinational
+   block [=] gives the same logic: rewrite [<=] to [=] inside [always @*] blocks only; the
+   clocked [always @(posedge ...)] blocks keep [<=]. *)
+let blocking_comb file =
+  let lines = Stdio.In_channel.read_lines file in
+  let in_comb = ref false in
+  let fix l =
+    if String.equal (String.strip l) "always @* begin" then (in_comb := true; l)
+    else if !in_comb && String.equal l "    end" then (in_comb := false; l)
+    else if !in_comb then String.substr_replace_all l ~pattern:" <= " ~with_:" = "
+    else l
+  in
+  Stdio.Out_channel.write_lines file (List.map lines ~f:fix)
+;;
+
 let () =
   let argv = Sys.get_argv () in
   let dir = if Array.length argv > 1 then argv.(1) else "out" in
@@ -33,5 +49,7 @@ let () =
     ~output_mode:(To_file (dir ^ "/spex_lane.v"))
     Verilog
     (Lane_circuit.create_exn ~name:"spex_lane" (Lane.create (scope ())));
+  List.iter [ "spex_core.v"; "spex_sim_top.v"; "spex_chip.v"; "spex_lane.v" ] ~f:(fun f ->
+    blocking_comb (dir ^ "/" ^ f));
   Stdio.printf "wrote %s/spex_core.v, %s/spex_sim_top.v, %s/spex_chip.v and %s/spex_lane.v\n" dir dir dir dir
 ;;

@@ -8,7 +8,7 @@ module spex_props (
     input host_cover_en, input host_irq_ack, input [31:0] ram_cov_rdata,
     input host_vlog_pop, input [7:0] host_open_drain, input [127:0] ram_rec_rdata,
     input [5:0] host_start_loc, input [5:0] host_recover_loc, input [1:0] host_role,
-    input [7:0] host_match_addr, input host_rx_pop, input [7:0] host_tx_data, input host_tx_mark,
+    input [6:0] host_match_addr, input host_rx_pop, input [7:0] host_tx_data, input host_tx_mark,
     input host_tx_push, input [7:0] pins_in, input [7:0] pins_hn, input host_stop, input host_start,
     input host_cov_re, input [1:0] host_lane_we, input host_err_clear,
     input host_verify, input [31:0] host_crc_expect, input host_crc_expect_we,
@@ -43,7 +43,7 @@ module spex_props (
     wire st_tx_collision; wire [39:0] st_drops;
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
     wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [6:0] st_spec_locs;
-    wire f_fetch_rd, f_spec_we; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
+    wire f_fetch_rd, f_spec_we; wire [1:0] f_beat;  // a FETCH read cycle and its beat (P13)
     wire [511:0] f_rec;  // the active record (P24)
     wire [127:0] f_shadow0, f_shadow1, f_shadow2, f_shadow3;  // the fetch-ahead shadow
     wire [511:0] f_shadow = {f_shadow3, f_shadow2, f_shadow1, f_shadow0};
@@ -424,7 +424,7 @@ module spex_props (
 `ifdef P13
     always @* if (!init && f_fetch_rd) begin
         assert (ram_rec_re && !ram_rec_we);
-        assert (ram_rec_addr == {st_cur_loc, f_beat[1:0]});
+        assert (ram_rec_addr == {st_cur_loc, f_beat});
     end
 `endif
     // P24 (F1, 2026-12-11): the record the engine evaluates is the store's. One store bit, at

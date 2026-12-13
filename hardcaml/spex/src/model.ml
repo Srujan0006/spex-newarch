@@ -268,6 +268,7 @@ type t =
   ; (* F1 (ENGINE.md, Fetch-ahead) *)
     shadow : Hardcaml.Bits.t array
   ; mutable pf_on : bool
+  ; mutable pf_cont : bool (** a hit started and not ready: it finishes without [fetch_ahead] *)
   ; mutable pf_loc : int
   ; mutable pf_n : int (** beats requested *)
   ; mutable pf_got : int (** beats in the shadow *)
@@ -369,6 +370,7 @@ let create () =
     ; pkt_rdata = 0
     ; shadow = Array.init beats ~f:(fun _ -> Hardcaml.Bits.zero beat_bits)
     ; pf_on = false
+    ; pf_cont = false
     ; pf_loc = 0
     ; pf_n = 0
     ; pf_got = 0
@@ -524,7 +526,7 @@ let step t (i : inputs) =
   let changed_all = t.changed lor chg_now lor (if in_eval then t.kept else 0) in
   (* F1: a FETCH of the location the shadow holds (or is still reading) *)
   let pf_hit =
-    match t.phase with Fetch 0 -> i.fetch_ahead && t.pf_on && t.pf_loc = t.cur_loc | _ -> false
+    match t.phase with Fetch 0 -> (i.fetch_ahead || t.pf_cont) && t.pf_on && t.pf_loc = t.cur_loc | _ -> false
   in
   let pf_ready = t.pf_got = beats || (t.pf_got = beats - 1 && Option.is_some t.pf_flight) in
   let pf_entry = pf_hit && pf_ready in
@@ -1292,6 +1294,7 @@ let step t (i : inputs) =
     t.pf_got <- 0;
     t.pf_flight <- None
   in
+  t.pf_cont <- pf_hit && not pf_entry;
   Option.iter pf_restart ~f:(fun l ->
     t.pf_loc <- l;
     t.pf_on <- true;
