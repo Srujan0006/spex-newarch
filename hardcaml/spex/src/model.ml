@@ -60,7 +60,6 @@ type inputs =
   ; cnt_b : int (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
   ; crc_cfg : int (** R7: CSR 0x1F {src 2, mode 1:0} *)
   ; rx_group : int (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
-  ; rx_map : int list (** G2: CSRs 0x30..0x37 {width code 4:3, base 2:0}, reset {0, r} *)
   ; keep_chg : bool (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
   ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
   ; spec_locs : int
@@ -117,7 +116,6 @@ let idle_inputs =
   ; cnt_b = 8
   ; crc_cfg = 0
   ; rx_group = 0
-  ; rx_map = List.init 8 ~f:Fn.id
   ; keep_chg = false
   ; spec_locs_we = false
   ; spec_locs = 0
@@ -609,15 +607,7 @@ let step t (i : inputs) =
      bits 1:0 (1, 2, 4 or 8 pins); the RX group from CSR rx_group *)
   let width_of code = match code land 3 with 0 -> 1 | 1 -> 2 | 2 -> 4 | _ -> 8 in
   let tx_w = if entry_now || we.rx_op <> Rx_op.none then 1 else width_of we.rx_pin in
-  (* G2 (2026-12-11): the edge's rx_pin picks a map entry {width code, base}; a width
-     code 0 on rx_group's base takes rx_group's width (the R8 rule) *)
-  let m = List.nth_exn i.rx_map we.rx_pin in
-  let rx_base = m land 7 in
-  let rx_w =
-    if m lsr 3 land 3 <> 0 then width_of (m lsr 3)
-    else if rx_base = i.rx_group land 7 then width_of (i.rx_group lsr 3)
-    else 1
-  in
+  let rx_w = if we.rx_pin = i.rx_group land 7 then width_of (i.rx_group lsr 3) else 1 in
   let n_pout, n_poe =
     if act_en && drive
     then (
@@ -647,7 +637,7 @@ let step t (i : inputs) =
       | 2 -> reverse8 loaded
       | _ -> ((0xFF lsl (8 - tx_w)) lor (t.tx_sr lsr tx_w)) land 0xFF)
   in
-  let rx_g = (t.pins_s lsr rx_base) land ((1 lsl rx_w) - 1) in
+  let rx_g = (t.pins_s lsr we.rx_pin) land ((1 lsl rx_w) - 1) in
   let n_rx_sr =
     if not act_en
     then t.rx_sr

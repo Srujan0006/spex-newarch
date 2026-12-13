@@ -214,7 +214,6 @@ MUTANTS += [
      "let crc_v = mux2 h.crc_cfg.:(2) eng_push tx_ld in\n  let crc_b = mux2 h.crc_cfg.:(2) eng_d tx_ld_d in"),
     ("R7: flag 14 ignores the CRC unit", "if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f",
      "if k = 6 then mux2 gnd crc_good.value f else f"),
-    # F1 fetch-ahead (test_fetch_ahead.ml, test_lockstep.ml; P24)
     # M1 kept changes (test_keep_chg.ml; P23)
     ("M1: kept never cleared by a use", "(changed_all &: ~:(hdr.watch) &: ~:kept_used)", "(changed_all &: ~:(hdr.watch) &: ~:(kept_used &: zero 8))"),
     ("M1: kept one cycle only (not until used)", "(changed_all &: ~:(hdr.watch) &: ~:kept_used)", "((changed.value |: chg_now) &: ~:(hdr.watch) &: ~:kept_used)"),
@@ -228,8 +227,8 @@ MUTANTS += [
      "mux2 (entry_now |: vdd) (concat_msb [ vdd; select tx_sr.value 7 1 ]) a_tsh"),
     ("R8: TX width read with an RX op too", "let a_tw = mux2 (we.rx_op ==:. Rx_op.none) (select we.rx_pin 1 0) (zero 2) in",
      "let a_tw = mux2 (we.rx_op ==:. Rx_op.none |: vdd) (select we.rx_pin 1 0) (zero 2) in"),
-    ("R8: RX group base ignored (every pin grouped)", "(mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2)) in",
-     "(mux2 (m_base ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2)) in"),
+    ("R8: RX group base ignored (every pin grouped)", "let a_rw = mux2 (we.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in",
+     "let a_rw = mux2 (we.rx_pin ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2) in"),
     ("R8: LSB-first group bits reversed", "      ; concat_msb [ select a_rg 3 0; select rx_sr.value 7 4 ]\n",
      "      ; concat_msb [ a_rg.:(0); a_rg.:(1); a_rg.:(2); a_rg.:(3); select rx_sr.value 7 4 ]\n"),
     ("R8: rx_n counts one per group shift", "    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)",
@@ -237,18 +236,6 @@ MUTANTS += [
 ]
 
 # bit lane (test_lane.ml lockstep and loopback, test_can.ml)
-# G2 RX group per edge (test_rx_map.ml)
-MUTANTS += [
-    ("G2: the map's base ignored", "let a_rg = log_shift srl pins_s m_base &: wmask a_rw in", "let a_rg = log_shift srl pins_s we.rx_pin &: wmask a_rw in"),
-    ("G2: the map's width ignored", "let a_rw = mux2 (m_w <>:. 0) m_w (mux2", "let a_rw = mux2 (m_w <>:. 0) (zero 2) (mux2"),
-    ("G2: the R8 group no longer applies", "(mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2))", "(mux2 (m_base ==: g_base) (zero 2) (zero 2))"),
-]
-SPI_MUTANTS_G2 = [
-    ("G2: RX map resets to 0", "Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:5 r)) ~width:5", "Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:5 (r * 0))) ~width:5"),
-    ("G2: RX map write to the wrong entry", "when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ]", "when_ (select a 2 0 ==:. (7 - k)) [ r <-- select byte 4 0 ]"),
-    ("G2: 0x38-0x3F read the map", "(mux2 a.:(3) (zero 8) (mux (select a 2 0)", "(mux2 gnd (zero 8) (mux (select a 2 0)"),
-]
-
 LANE_MUTANTS = [
     # WO-1.2 round 2 END push stage (test_drops.ml "lane END push stage")
     ("END's staged push dropped by a lane reset (stop)", "  let end_push_r = reg spec end_push in",
@@ -447,7 +434,7 @@ def main():
     k = 0
     try:
         for src, (name, old, new) in (
-            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2]
+            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS]
             + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
             + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
         ):
