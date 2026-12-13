@@ -27,7 +27,7 @@ module tb_chip;
   initial begin
     errors = 0; cyc = 0;
 `ifndef VEC
-  `define VEC "/home/lenovo/JaneStreet/SPEX/hardcaml/spex/out/vectors_chip.txt"
+  `define VEC "vectors_chip.txt"  // run from the output directory
 `endif
     fd = $fopen(`VEC, "r");
     while (!$feof(fd)) begin

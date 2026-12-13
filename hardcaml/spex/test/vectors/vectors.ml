@@ -86,7 +86,7 @@ let () =
   p ");\n";
   p "  task tick; begin #5 clock = 1; #5 clock = 0; end endtask\n";
   p "  initial begin\n    errors = 0; cyc = 0;\n";
-  p "    fd = $fopen(\"%s/vectors.txt\", \"r\");\n" dir;
+  p "    fd = $fopen(\"vectors.txt\", \"r\");  // run from the output directory\n";
   p "    while (!$feof(fd)) begin\n      r = $fscanf(fd, \"%%h\", flag);\n      if (r == 1) begin\n";
   p "        if (flag == 1) begin\n";
   List.iter mems ~f:(fun m -> p "          for (k = 0; k < 256; k = k + 1) dut.%s[k] = 0;\n" m);
@@ -167,7 +167,7 @@ module tb_chip;
   initial begin
     errors = 0; cyc = 0;
 |};
-  p "`ifndef VEC\n  `define VEC \"%s/vectors_chip.txt\"\n`endif\n" dir;
+  p "`ifndef VEC\n  `define VEC \"vectors_chip.txt\"  // run from the output directory\n`endif\n";
   p "    fd = $fopen(`VEC, \"r\");\n";
   p "%s" {|    while (!$feof(fd)) begin
       r = $fscanf(fd, "%h %h %h %h %h %h %h %h %h %h %h %h", flag, cs_n, sck, mosi, uio_in,

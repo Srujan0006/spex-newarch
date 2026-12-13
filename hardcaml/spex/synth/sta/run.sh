@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")"
 V=${1:-../../out/spex_core.v}; TAG=${2:-now}
-LIB=/home/lenovo/pdk/ihp/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_slow_1p08V_125C.lib
+LIB=${PDK_ROOT:-$HOME/pdk}/ihp/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_slow_1p08V_125C.lib
 yosys -q -l $TAG.synth.log -p "read_verilog $V; synth -top spex_core -flatten; dfflibmap -liberty $LIB; abc -D 20800 -liberty $LIB; opt_clean; hilomap -hicell sg13cmos5l_tiehi L_HI -locell sg13cmos5l_tielo L_LO; write_verilog -noattr $TAG.v"
 cat > $TAG.tcl <<T
 read_liberty $LIB

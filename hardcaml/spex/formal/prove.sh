@@ -34,8 +34,11 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     printf "%-11s " "$g"
     [ -z "$und" ] || { echo "UNDRIVEN $und(base [$base] step [$step])"; FAILED="$FAILED $g"; continue; }
-    case "$base$step" in *FAILED*|"") echo "asserted: base [$base] step [$step]"; FAILED="$FAILED $g" ;;
-      *) echo "Property proved (k-induction, K=$KG).  base [$base] step [$step]" ;; esac
+    # proved only if base and step both end PASSED; a time-out (no output), UNKNOWN or ERROR is not a proof
+    case "$base$step" in
+      *FAILED*) echo "asserted: base [$base] step [$step]"; FAILED="$FAILED $g" ;;
+      *"Status: PASSED"*"Status: PASSED"*) echo "Property proved (k-induction, K=$KG).  base [$base] step [$step]" ;;
+      *) echo "UNDECIDED: base [$base] step [$step]"; FAILED="$FAILED $g" ;; esac
     continue
   fi
   yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig" 2> yosys_$g.err || true

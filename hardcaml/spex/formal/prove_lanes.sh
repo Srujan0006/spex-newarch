@@ -12,6 +12,7 @@
 # left out, -DNO_LEMMAS) up to that depth: for the mutant runs of formal/vacuity.py.
 set -e
 cd "$(dirname "$0")"
+FAILED=""
 V=${1:-../out/spex_lane.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_lane.v || exit 2
@@ -24,17 +25,22 @@ for g in ${PROPS:-L1 L3 L2 L5 L6 L7}; do
     # a BMC that runs to the end prints "Status: PASSED"; anything else is a time-out
     case "$r" in *FAILED*) echo "counterexample: $r" ;; *PASSED*) echo "no counterexample to depth $BMC" ;;
       *) echo "TIMED OUT before depth $BMC (${T:-900} s; last: $r)" ;; esac
+    FAILED="$FAILED $g"  # a BMC search is never a proof
   elif [ $g = L1 ]; then
     yosys -q -p "read_verilog -formal $V; expose spex_lane/g_*; read_verilog -sv -formal -D$g lane_props.sv; prep -top $TOP; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model_$g.aig"
-    yosys-abc -c "read_aiger model_$g.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1
+    r=$(yosys-abc -c "read_aiger model_$g.aig; fold; strash; pdr -T ${T:-900}" 2>&1 | grep -E "Property proved|asserted|Output .* was asserted|failed|UNDECIDED" | tail -1)
+    echo "$r"
+    case "$r" in *"Property proved"*) ;; *) FAILED="$FAILED $g" ;; esac
   else
     yosys -q -p "read_verilog -formal $V; expose spex_lane/g_*; read_verilog -sv -formal -D$g lane_props.sv; prep -top $TOP; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2"
     base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $K model_$g.smt2 | grep -E "Status|Assert failed" | tr '\n' ' ')
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $K model_$g.smt2 | grep -E "Status|Assert failed" | tr '\n' ' ')
     case "$base$step" in
-      *FAILED*) echo "FAILED: base [$base] induction [$step]" ;;
+      *FAILED*) echo "FAILED: base [$base] induction [$step]"; FAILED="$FAILED $g" ;;
       *PASSED*PASSED*) echo "Property proved (k-induction, k = $K)" ;;
-      *) echo "UNDECIDED: base [$base] induction [$step]" ;;
+      *) echo "UNDECIDED: base [$base] induction [$step]"; FAILED="$FAILED $g" ;;
     esac
   fi
 done
+# exit 1 if any group was not proved (regress.sh counts the exit status)
+[ -z "$FAILED" ] || { echo "NOT PROVED:$FAILED"; exit 1; }

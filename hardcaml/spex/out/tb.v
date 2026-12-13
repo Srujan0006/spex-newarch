@@ -181,7 +181,7 @@ module tb;
   task tick; begin #5 clock = 1; #5 clock = 0; end endtask
   initial begin
     errors = 0; cyc = 0;
-    fd = $fopen("/home/lenovo/JaneStreet/SPEX/hardcaml/spex/out/vectors.txt", "r");
+    fd = $fopen("vectors.txt", "r");  // run from the output directory
     while (!$feof(fd)) begin
       r = $fscanf(fd, "%h", flag);
       if (r == 1) begin
