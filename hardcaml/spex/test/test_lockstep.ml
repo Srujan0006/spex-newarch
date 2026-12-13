@@ -93,7 +93,7 @@ let run_one ~seed ~cycles =
   H.set h.open_drain (if int 2 = 0 then int 256 else 0);
   H.set h.cover_en (int 2);
   H.set h.recover_loc (int nlocs);
-  H.set h.match_addr (int 256);
+  H.set h.match_addr (int 256 land 0x7F);  (* the same draw as before the port became 7 bits *)
   (* bit lanes: random configurations; lane outputs on random pins *)
   Layout.Lane_cfg.iter2 h.lane0 (Test_lane.random_cfg rs) ~f:H.set;
   Layout.Lane_cfg.iter2 h.lane1 (Test_lane.random_cfg rs) ~f:H.set;

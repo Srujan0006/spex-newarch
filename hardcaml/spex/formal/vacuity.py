@@ -48,6 +48,9 @@ TARGETS = {
     "R8: TX width read with an RX op too": "P22 (an action changes only drive_mask and send-group pins, group pins take tx_sr)",
     "R8: RX group base ignored (every pin grouped)": "P19 (rx_n counts the bits shifted in since the last push, by RX group width)",
     "R8: rx_n counts one per group shift": "P19 (rx_n counts the bits shifted in since the last push, by RX group width)",
+    "G2: the map's base ignored": "P25 (an RX shift takes the group of the edge's map entry)",
+    "G2: the map's width ignored": "P25 (an RX shift takes the group of the edge's map entry)",
+    "G2: the R8 group no longer applies": "P25 (an RX shift takes the group of the edge's map entry)",
     "M1: kept never cleared by a use": "P23 (kept changes: empty unless EVAL with keep_chg, no watched pins, never silently dropped)",
     "M1: kept one cycle only (not until used)": "P23 (kept changes: empty unless EVAL with keep_chg, no watched pins, never dropped)",
     "M1: watched changes kept": "P23 (kept changes: empty unless EVAL with keep_chg, no watched pins, never silently dropped)",
@@ -127,7 +130,8 @@ def main():
             group = "CHECK_ROLE" if group == "P2" else group
             # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit
-            lim = "T=2400 " if group == "P5" else ""
+            # since X1 (2026-12-12) PDR no longer finds it in 2400 s (10800 s locally); a BMC search does, frame 33 in 2 s
+            lim = "BMC=100 " if group == "P5" else ""
             p = subprocess.run(f"{lim}PROPS={group} formal/prove.sh {out.resolve()}/spex_core.v", shell=True, capture_output=True, text=True)
             res = p.stdout.strip().replace("\n", "; ")
             rows.append((name, TARGETS[name], res))

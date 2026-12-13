@@ -51,7 +51,9 @@
     0 / 1, little-endian 12 bits. 0x29 (read) the bit counter (R6); 0x2A-0x2B (read) the byte
     CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {keep_chg 0} (M1: keep unused
     unwatched pin changes in EVAL); 0x2C (read/write) RX_GROUP {width 4:3 (1, 2, 4, 8
-    pins), base 2:0} (R8: an RX shift of pin base takes the group).
+    pins), base 2:0} (R8: an RX shift of pin base takes the group); 0x30..0x37 (read/write)
+    RX_MAP[r] {width 4:3, base 2:0}, reset {0, r} (G2: an RX shift of an edge with rx_pin r
+    takes the group of entry r); 0x38..0x3F read 0.
 
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
@@ -143,8 +145,8 @@ let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
 let pkt_cfg_of (b : Signal.t list) : Signal.t Engine.Pkt_cfg.t =
   let b k = List.nth_exn b k in
   { en = (b 27).:(7)
-  ; start = select (concat_msb [ b 25; b 24 ]) 11 0
-  ; len = select (concat_msb [ b 27; b 26 ]) 11 0
+  ; start = concat_msb [ select (b 25) 3 0; b 24 ]
+  ; len = concat_msb [ select (b 27) 3 0; b 26 ]
   }
 ;;
 
@@ -209,6 +211,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let cnt_b = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in
   let crc_cfg = rv 3 in
   let rx_group = rv 5 in
+  (* G2 (2026-12-11): the RX map, reset entry r = {0, r} *)
+  let rx_map =
+    List.init 8 ~f:(fun r -> Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:5 r)) ~width:5)
+  in
   let config2 = rv 1 in
   let lane_regs = List.init 2 ~f:(fun _ -> List.init lane_bytes ~f:(fun _ -> rv 8)) in
   (* host-side strobes and data, one cycle after the byte that causes them *)
@@ -313,6 +319,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ]))
       csr_rd
   in
+  (* G2: 0x30..0x37 the RX map; 0x38..0x3F read 0 *)
+  let csr_rd =
+    mux2
+      (a.:(5) &: a.:(4))
+      (mux2 a.:(3) (zero 8) (mux (select a 2 0) (List.map rx_map ~f:(fun r -> uresize r.value 8))))
+      csr_rd
+  in
   let data_rd =
     mux
       space
@@ -371,6 +384,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 12))
         [ rx_group <-- select byte 4 0 ]
     ; when_
+        (wr_data &: sp Space.csr &: a.:(5) &: a.:(4) &: ~:(a.:(3)))
+        [ proc (List.mapi rx_map ~f:(fun k r -> when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ])) ]
+    ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
         [ config2 <-- select byte 0 0 ]
     ; when_
@@ -426,7 +442,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ pkt_req_p <--. 1; pkt_we_p <--. 1; pkt_addr_r <-- select a 11 0; pkt_wdata_r <-- byte ]
     ; when_
         (byte_done &: (byte_idx.value ==:. 2) &: is_read &: sp Space.pkt)
-        [ (let a0 = select (concat_msb [ select a 15 8; byte ]) 11 0 in
+        [ (let a0 = concat_msb [ select a 11 8; byte ] in
            proc [ pkt_req_p <--. 1; pkt_we_p <--. 0; pkt_addr_r <-- a0; pf <-- a0 +:. 1 ])
         ; pkt_first <--. 1
         ]
@@ -464,7 +480,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; recover_loc = recover_loc.value
     ; cover_en = config.value.:(2)
     ; open_drain = open_drain.value
-    ; match_addr = match_addr.value
+    ; match_addr = select match_addr.value 6 0
     ; irq_ack = ack_p.value
     ; rec_we = rec_we_p.value
     ; rec_waddr = rec_waddr.value
@@ -497,6 +513,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cnt_b = cnt_b.value
     ; crc_cfg = crc_cfg.value
     ; rx_group = rx_group.value
+    ; rx_map = concat_lsb (List.map rx_map ~f:(fun r -> r.value))
     ; keep_chg = config2.value
     ; spec_locs_we = spec_we_p.value
     ; spec_locs = spec_locs_r.value
