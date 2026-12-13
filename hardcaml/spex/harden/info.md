@@ -32,7 +32,7 @@ Blocks:
   commit on, the host sees received bytes only once the spec commits the frame, and a violation drops a half
   frame. A byte CRC unit (CRC-8 as in SMBus PEC, CRC-16/Modbus, or an 8-bit sum) checks the bytes the engine
   frames.
-- A host SPI target (mode 0, SCK up to clk / 6) for everything: CSRs, the spec image (checked by CRC before
+- A host SPI target (mode 0, SCK up to clk / 8) for everything: CSRs, the spec image (checked by CRC before
   `start` is accepted), FIFOs, log and coverage.
 
 The protocols tested so far: UART TX and RX (8N1, and 8E1/8O1 with the parity bit sent and checked in silicon), SPI controller and target (modes 0 to 3), I2C controller and target
@@ -53,11 +53,15 @@ loaded over SPI.
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
 10BASE-T MAU test suite, test 14.2.4). The pulse shape at the connector depends on the board's transmit network.
 
-Timing closes at the 20.8 ns flow clock with worst setup slack 4.84 ns (slow), 6.33 ns (typical) and 6.25 ns (fast).
-At the slow corner the worst path is register to register, so the chip runs at up to 62.7 MHz there. At the other two
+Timing closes at the 20.8 ns flow clock with worst setup slack 3.48 ns (slow), 6.50 ns (typical) and 6.36 ns (fast).
+At the slow corner the worst path is register to register, so the chip runs at up to 57.7 MHz there. At the other two
 corners the worst path reported is a protocol pin into its falling-edge register, a half-cycle path, so
-1/(20.8 ns - slack) is only a lower bound: at least 69.1 MHz (typical) and 68.7 MHz (fast). The specs assume a 40 MHz
-clock.
+1/(20.8 ns - slack) is only a lower bound: at least 69.9 MHz (typical) and 69.2 MHz (fast). The specs assume a 40 MHz
+clock. Worst hold slack is 12.5 ps at the fast corner, after 250 ps of clock uncertainty and a 5 % derate.
+
+The host SPI port samples SCK through a two-flop synchroniser and changes MISO a few clocks after the falling edge, so
+SCK must stay at or below clk / 8 (6 MHz at 48 MHz): at clk / 6 a mode-0 host's sampling edge leaves no margin for the
+output path in the worst phase.
 
 The sign-off has no setup, hold, slew or capacitance violations at any corner, and needs no design-rule waivers.
 

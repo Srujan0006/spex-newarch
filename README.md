@@ -13,11 +13,11 @@ SPEX does not run a program. It runs a **timed-automaton specification** of the 
 
 The engine is checked against an independent reference model on every cycle of every test, and formal proofs on the RTL hold for every spec that could be loaded (the SRAM contents are free in the proofs). The v1 specs were model-checked with TChecker; the new_arch specs are not yet.
 
-**Status (2026-12-11):** the engine (Hardcaml, `hardcaml/spex/`) hardens at 8x4 with the pre-freeze RTL batches
-(harden 20): LVS clean, 0 routing DRC, Tiny Tapeout precheck passed, no setup, hold, slew or capacitance violations,
-up to 62.7 MHz at the slow corner (the specs assume 40 MHz). The routed netlist matches the Hardcaml simulation through the chip's
-pins, both without delays and with extracted cell and wire delays at all three corners (59.6 MHz at the slow
-corner, 48 MHz at the others). This repository holds the code; the design documents are kept separately.
+**Status (2026-12-13):** the engine (Hardcaml, `hardcaml/spex/`) hardens at 8x4 with the pre-freeze RTL batches and
+lint-clean RTL (commit e313e65, sequentially equivalent to harden 20): LVS clean, 0 routing DRC, Tiny Tapeout precheck
+passed, no setup, hold, slew or capacitance violations, up to 57.7 MHz at the slow corner (the specs assume 40 MHz).
+The routed netlist matches the Hardcaml simulation through the chip's pins, both without delays and with extracted
+cell and wire delays at all three corners (48 MHz). The host SPI clock must stay at or below clk / 8. This repository holds the code; the design documents are kept separately.
 
 ## Layout
 

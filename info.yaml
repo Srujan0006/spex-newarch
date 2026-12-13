@@ -26,7 +26,7 @@ project:
 pinout:
   # Inputs
   ui[0]: "HOST_CS_N (host SPI, active low)"
-  ui[1]: "HOST_SCK (host SPI clock, mode 0, up to clk/6)"
+  ui[1]: "HOST_SCK (host SPI clock, mode 0, up to clk/8)"
   ui[2]: "HOST_MOSI (host SPI data in)"
   ui[3]: ""
   ui[4]: ""

@@ -13,7 +13,7 @@ A transport sends one CS_n-low frame and returns the MISO bytes, one per byte se
         def xfer(self, data):  # bytes -> bytes of the same length
             ...
 
-`MachineSPI` wraps MicroPython's machine.SPI (mode 0, SCK <= clk / 6) and a CS pin.
+`MachineSPI` wraps MicroPython's machine.SPI (mode 0, SCK <= clk / 8: at clk / 6 MISO has no margin in the worst phase) and a CS pin.
 
 Frame: command byte {bit 7 read, bits 2:0 space}, 16-bit address MSB first, then data
 with auto-increment. MISO gives STATUS during the command byte.

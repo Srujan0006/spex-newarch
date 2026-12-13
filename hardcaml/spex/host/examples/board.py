@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Shared setup for the examples: the RP2040 demo board's SPI wiring (MicroPython).
-SPI0 SCK GP2 -> ui[1], MOSI GP3 -> ui[2], MISO GP4 <- uo[0], CS GP5 -> ui[0]; SCK <= clk / 6."""
+SPI0 SCK GP2 -> ui[1], MOSI GP3 -> ui[2], MISO GP4 <- uo[0], CS GP5 -> ui[0]; SCK <= clk / 8 (6 MHz at 48 MHz)."""
 from machine import SPI, Pin
 import spex_host as sh
 
