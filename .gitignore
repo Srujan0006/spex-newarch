@@ -49,3 +49,6 @@ test/sim_build/
 !/docs/info.md
 !/hardcaml/spex/harden/info.md
 hardcaml/spex/formal/yosys_*.err
+
+# FPGA bring-up images (fpga/make_images.sh)
+hardcaml/spex/fpga/images/

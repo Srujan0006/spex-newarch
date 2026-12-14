@@ -7,7 +7,8 @@ name: spex_verify
 on:
   push:
     paths: ["hardcaml/spex/src/**", "hardcaml/spex/test/**", "hardcaml/spex/bin/**", "hardcaml/spex/formal/**",
-            "hardcaml/spex/mutation/**"]
+            "hardcaml/spex/mutation/**", "hardcaml/spex/host/**", "hardcaml/spex/fpga/**",
+            ".github/workflows/spex_verify.yaml"]
   workflow_dispatch:
     inputs:
       what:
@@ -115,8 +116,39 @@ jobs:
           name: vacuity-${{ matrix.shard }}
           path: hardcaml/spex/vacuity_${{ matrix.shard }}.log
 
+  # the host library and the board bring-up script against the simulation, their planted bugs, and the
+  # FPGA build (block-RAM stand-ins replay the chip vectors; yosys maps the memories to block RAM)
+  host_fpga:
+    needs: deps
+    if: github.event_name == 'push' || github.event.inputs.what == 'both'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: hardcaml/spex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.opam
+          key: ${{ env.OPAM_KEY }}
+          fail-on-cache-miss: true
+      - run: sudo apt-get update -q && sudo apt-get install -y -q opam iverilog yosys python3-pytest
+      - name: host library and bring-up script against the simulation
+        run: |
+          eval $(opam env --switch=spex)
+          dune build host/bridge/bridge.exe bin/gen.exe test/vectors/vectors.exe
+          python3 -B -m pytest -q host/test_host.py
+          python3 -B host/test_host.py --mutants
+      - name: FPGA build
+        run: |
+          eval $(opam env --switch=spex)
+          dune exec bin/gen.exe -- out
+          ./_build/default/test/vectors/vectors.exe $PWD/out
+          fpga/check.sh
+
   summary:
-    needs: [mutation, vacuity]
+    needs: [mutation, vacuity, host_fpga]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -143,7 +175,7 @@ jobs:
           EOF
           cat "$GITHUB_STEP_SUMMARY"
       - name: fail if a shard failed
-        if: (needs.mutation.result != 'success' && needs.mutation.result != 'skipped') || (needs.vacuity.result != 'success' && needs.vacuity.result != 'skipped')
+        if: (needs.mutation.result != 'success' && needs.mutation.result != 'skipped') || (needs.vacuity.result != 'success' && needs.vacuity.result != 'skipped') || (needs.host_fpga.result != 'success' && needs.host_fpga.result != 'skipped')
         run: |
-          echo "mutation: ${{ needs.mutation.result }}, vacuity: ${{ needs.vacuity.result }}"
+          echo "mutation: ${{ needs.mutation.result }}, vacuity: ${{ needs.vacuity.result }}, host_fpga: ${{ needs.host_fpga.result }}"
           exit 1
