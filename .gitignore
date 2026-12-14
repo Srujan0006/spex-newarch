@@ -11,13 +11,6 @@ __pycache__/
 # Windows download metadata
 *:Zone.Identifier
 
-# ---- v1/: SPEX v1 Python model, specs, tests, TChecker ----
-v1/tchecker/
-v1/tck_out/
-v1/scripts/mutate_model_results.json
-v1/formal/*/
-!v1/formal/*.sby
-
 # ---- hardcaml/spex/: new_arch engine (Hardcaml) ----
 hardcaml/spex/_build/
 hardcaml/spex/out/simv
@@ -29,10 +22,6 @@ hardcaml/spex/synth/net.json
 hardcaml/spex/formal/mut/
 hardcaml/spex/formal/*.aig
 hardcaml/spex/formal/*.smt2
-
-# ---- experiments/ ----
-experiments/area_probe/lib/
-experiments/area_probe/*.log
 
 # ---- Tiny Tapeout template (ttihp-verilog-template@cmos5l 231f26a) ----
 runs/

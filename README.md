@@ -11,7 +11,7 @@ SPEX does not run a program. It runs a **timed-automaton specification** of the 
 | Stress | drives at the earliest, latest, random or swept edge of every legal timing window |
 | Cover | records which spec transitions a device exercised, and the minimum and maximum measured timing of each |
 
-The engine is checked against an independent reference model on every cycle of every test, and formal proofs on the RTL hold for every spec that could be loaded (the SRAM contents are free in the proofs). The v1 specs were model-checked with TChecker; the new_arch specs are not yet.
+The engine is checked against an independent reference model on every cycle of every test, and formal proofs on the RTL hold for every spec that could be loaded (the SRAM contents are free in the proofs).
 
 **Status (2026-12-13):** the engine (Hardcaml, `hardcaml/spex/`) hardens at 8x4 with the pre-freeze RTL batches and
 lint-clean RTL (commit e313e65, sequentially equivalent to harden 20): LVS clean, 0 routing DRC, Tiny Tapeout precheck
@@ -29,14 +29,12 @@ hardcaml/spex/test/      expect tests in lockstep with the model, protocol tests
                          random specs; test/vectors/ records the replay vectors
 hardcaml/spex/formal/    formal properties (Yosys, ABC PDR, k-induction) and their vacuity mutants
 hardcaml/spex/mutation/  the RTL and compiler mutants
-hardcaml/spex/synth/     synthesis, gate-level and delay-annotated replay scripts
+hardcaml/spex/synth/     gate-level and delay-annotated replays, reset synchroniser check, pre-placement STA
 hardcaml/spex/harden/    the harden configuration; sync_root.py writes the Tiny Tapeout project at the root
 src/ test/ info.yaml     the Tiny Tapeout project (generated from hardcaml/spex/harden/)
 docs/info.md             the datasheet page (generated, same script)
-v1/                      SPEX v1 Python model, specs and TChecker exporter (earlier work)
-experiments/             area probes and floorplan experiments (earlier work)
-.github/                 CI: Tiny Tapeout gds (+ precheck, gl_test, viewer), test, docs; model and tchecker (v1/);
-                         newarch_harden (manual)
+.github/                 CI: Tiny Tapeout gds (+ precheck, gl_test, viewer), test, docs, config_check;
+                         spex_verify (tests, proofs, vacuity and mutation runs)
 ```
 
 ## Build and check
@@ -57,7 +55,6 @@ simulation through the chip's pins (cocotb, Icarus; `GATES=yes` for the gate-lev
 hardens it. After an RTL change, copy `out/spex_chip.v` to `hardcaml/spex/harden/src/`, regenerate the vectors and
 run `python3 hardcaml/spex/harden/sync_root.py` (`--check` reports a stale root).
 
-v1: `cd v1 && python3 -B -m pytest -q`.
 
 ## Licence
 

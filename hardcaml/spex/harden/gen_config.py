@@ -21,7 +21,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BASE = os.path.join(HERE, "..", "..", "..", "experiments", "rtl_spike", "layouts", "a", "config.json")
+BASE = os.path.join(HERE, "base_config.json")  # the spike layout A config (experiments/rtl_spike/layouts/a/config.json until 2026-12-14)
 P = "pdk_dir::libs.ref/sg13cmos5l_sram"
 M64, M32 = "RM_IHPSG13_1P_256x64_c2_bm_bist", "RM_IHPSG13_1P_256x32_c2_bm_bist"
 SIZE = {M64: (784.48, 118.78), M32: (416.64, 118.78)}            # LEF, IHP-Open-PDK 2bbec755

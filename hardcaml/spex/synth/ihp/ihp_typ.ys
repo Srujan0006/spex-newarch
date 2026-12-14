@@ -1,7 +1,0 @@
-# run from hardcaml/spex: yosys -s synth/ihp/ihp_typ.ys
-read_verilog out/spex_core.v
-synth -top spex_core -flatten
-dfflibmap -liberty ../../experiments/area_probe/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
-abc -liberty ../../experiments/area_probe/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
-opt_clean
-stat -liberty ../../experiments/area_probe/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
