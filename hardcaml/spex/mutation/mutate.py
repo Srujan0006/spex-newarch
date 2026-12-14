@@ -20,6 +20,7 @@ TOOLS = pathlib.Path("src/images.ml")
 TCK = pathlib.Path("src/tchecker.ml")
 LOADER = pathlib.Path("src/loader.ml")
 AHEAD = pathlib.Path("src/fetch_ahead.ml")
+CHIP = pathlib.Path("src/chip.ml")
 
 MUTANTS = [
     ("edge priority: edge 1 beats edge 0",
@@ -511,6 +512,17 @@ TCK_MUTANTS = [
     ("tchecker: entry into an expired invariant not modelled", "      | Some (c, hi) when not (List.mem rs c ~equal:Int.equal) ->", "      | Some (c, hi) when false ->"),
 ]
 
+# the chip top (chip.ml): the debug mux and the status pins (audit 2026-12-13, #5: chip.ml had no mutants)
+CHIP_MUTANTS = [
+    ("chip: dbg view 0 shows cur_loc[4:1]", "[ select s.cur_loc 3 0", "[ select s.cur_loc 4 1"),
+    ("chip: dbg view 1 fields swapped", "concat_msb [ select s.cur_loc 5 4; s.taken_edge ]",
+     "concat_msb [ s.taken_edge; select s.cur_loc 5 4 ]"),
+    ("chip: dbg view 2 halted_viol reads running", "s.running; s.halted_viol ]", "s.running; s.running ]"),
+    ("chip: dbg view 3 viol_kind reversed", "concat_msb [ s.viol_kind; s.rx_overflow", "concat_msb [ reverse s.viol_kind; s.rx_overflow"),
+    ("chip: VIOL pin shows IRQ", "  ; viol = s.viol\n", "  ; viol = s.irq\n"),
+    ("chip: ENTRY pin shows taken", "  ; entry = s.in_entry\n", "  ; entry = s.taken\n"),
+]
+
 
 def in_shard(k):
     """SHARD=i/n (GitHub Actions matrix): run only the selected mutants whose running
@@ -532,7 +544,7 @@ TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD, LEARN)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD, LEARN, CHIP)}
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
     mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
@@ -548,6 +560,7 @@ def main():
             + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
             + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
             + [(LEARN, m) for m in LEARN_MUTANTS] + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
+            + [(CHIP, m) for m in CHIP_MUTANTS]
         ):
             # ONLY: substrings separated by "|", any one selects the mutant
             if os.environ.get("ONLY") and not any(o in name for o in os.environ["ONLY"].split("|")):
