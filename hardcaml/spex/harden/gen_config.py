@@ -92,6 +92,9 @@ def main():
     # harden 7 (2026-12-03): place-and-route SDC = default SDC + a 0.010 pF limit on u_rec1/A_DOUT[6] only (harden 6:
     # 30.6 % over after a ~350 um detour to its one buffer); sign-off STA keeps the default SDC
     d["PNR_SDC_FILE"] = "dir::pnr.sdc"
+    # pd/a1 (2026-12-14): hold uncertainty 0.10 ns (setup keeps 0.25 ns) in place-and-route and sign-off alike;
+    # the default 0.25 ns put a hold delay cell on nearly every register (3727 hold endpoints after CTS, 4764 cells)
+    d["SIGNOFF_SDC_FILE"] = "dir::signoff.sdc"
     # WO-3.3 harden 8b (2026-12-04, reverted): hold margins 0.2 ns post-CTS / 0.02 ns post-GRT inserted 7184 hold
     # buffers after CTS (4438 at the template's 0.1 ns) and detailed placement failed (DPL-0036); template values kept
     # RTL batch harden 12 (2026-12-07): post-route hold margin 0.05 -> 0.1 ns; harden 13: clock nets on Metal3+ (both were
