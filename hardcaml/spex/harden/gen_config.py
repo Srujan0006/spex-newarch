@@ -20,6 +20,8 @@ import json
 import os
 import sys
 
+import pinbufs
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.join(HERE, "base_config.json")  # the spike layout A config (experiments/rtl_spike/layouts/a/config.json until 2026-12-14)
 P = "pdk_dir::libs.ref/sg13cmos5l_sram"
@@ -107,8 +109,12 @@ def main():
     # repair step: one load instead of three, and only its two nets are rerouted. No cell moves. The nearest free
     # space is beside the loads (nothing wider than 1.44 um near the pin; buf_4 is 3.84). If the RTL or an earlier
     # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
-    d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
-    d["INSERT_ECO_BUFFERS"] = [{"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]}]
+    # pd/a6 (2026-12-14): removed. Every SRAM signal pin now has its own buffer (pinbufs.py), u_cov/A_DOUT[7] included:
+    #   d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
+    #   d["INSERT_ECO_BUFFERS"] = [{"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]}]
+    # pd/a6: a buffer at every SRAM signal pin (src/project.v, written by pinbufs.py), each started one row outside
+    # its pin; detailed placement legalises them
+    d["MANUAL_GLOBAL_PLACEMENTS"] = pinbufs.placements()
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1

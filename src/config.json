@@ -3,8 +3,7 @@
   "meta": {
     "flow": "Classic",
     "substituting_steps": {
-      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
-      "+OpenROAD.ResizerTimingPostGRT": "Odb.InsertECOBuffers"
+      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes"
     }
   },
   "PL_TARGET_DENSITY_PCT": 55,
@@ -186,14 +185,2477 @@
   "PNR_SDC_FILE": "dir::pnr.sdc",
   "RT_CLOCK_MIN_LAYER": "Metal3",
   "GRT_OVERFLOW_ITERS": 150,
-  "INSERT_ECO_BUFFERS": [
-    {
-      "target": "u_cov/A_DOUT[7]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        241.92,
-        128.52
-      ]
+  "MANUAL_GLOBAL_PLACEMENTS": {
+    "pinbuf_u_rec0_A_DOUT_0": {
+      "location": [
+        495.51,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_1": {
+      "location": [
+        506.75,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_2": {
+      "location": [
+        517.99,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_3": {
+      "location": [
+        529.23,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_4": {
+      "location": [
+        540.47,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_5": {
+      "location": [
+        551.71,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_6": {
+      "location": [
+        562.95,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_7": {
+      "location": [
+        574.19,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_8": {
+      "location": [
+        585.43,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_9": {
+      "location": [
+        596.67,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_10": {
+      "location": [
+        607.91,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_11": {
+      "location": [
+        619.15,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_12": {
+      "location": [
+        630.39,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_13": {
+      "location": [
+        641.63,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_14": {
+      "location": [
+        652.87,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_15": {
+      "location": [
+        664.11,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_16": {
+      "location": [
+        675.35,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_17": {
+      "location": [
+        686.59,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_18": {
+      "location": [
+        697.83,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_19": {
+      "location": [
+        709.07,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_20": {
+      "location": [
+        720.31,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_21": {
+      "location": [
+        731.55,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_22": {
+      "location": [
+        742.79,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_23": {
+      "location": [
+        754.03,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_24": {
+      "location": [
+        765.27,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_25": {
+      "location": [
+        776.51,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_26": {
+      "location": [
+        787.75,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_27": {
+      "location": [
+        798.99,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_28": {
+      "location": [
+        810.23,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_29": {
+      "location": [
+        821.47,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_30": {
+      "location": [
+        832.71,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_31": {
+      "location": [
+        843.95,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_32": {
+      "location": [
+        910.05,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_33": {
+      "location": [
+        921.29,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_34": {
+      "location": [
+        932.53,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_35": {
+      "location": [
+        943.77,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_36": {
+      "location": [
+        955.01,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_37": {
+      "location": [
+        966.25,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_38": {
+      "location": [
+        977.49,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_39": {
+      "location": [
+        988.73,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_40": {
+      "location": [
+        999.97,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_41": {
+      "location": [
+        1011.21,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_42": {
+      "location": [
+        1022.45,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_43": {
+      "location": [
+        1033.69,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_44": {
+      "location": [
+        1044.93,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_45": {
+      "location": [
+        1056.17,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_46": {
+      "location": [
+        1067.41,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_47": {
+      "location": [
+        1078.65,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_48": {
+      "location": [
+        1089.89,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_49": {
+      "location": [
+        1101.13,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_50": {
+      "location": [
+        1112.37,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_51": {
+      "location": [
+        1123.61,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_52": {
+      "location": [
+        1134.85,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_53": {
+      "location": [
+        1146.09,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_54": {
+      "location": [
+        1157.33,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_55": {
+      "location": [
+        1168.57,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_56": {
+      "location": [
+        1179.81,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_57": {
+      "location": [
+        1191.05,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_58": {
+      "location": [
+        1202.29,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_59": {
+      "location": [
+        1213.53,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_60": {
+      "location": [
+        1224.77,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_61": {
+      "location": [
+        1236.01,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_62": {
+      "location": [
+        1247.25,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DOUT_63": {
+      "location": [
+        1258.49,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_0": {
+      "location": [
+        488.9,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_1": {
+      "location": [
+        500.14,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_2": {
+      "location": [
+        511.38,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_3": {
+      "location": [
+        522.62,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_4": {
+      "location": [
+        533.86,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_5": {
+      "location": [
+        545.1,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_6": {
+      "location": [
+        556.34,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_7": {
+      "location": [
+        567.58,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_8": {
+      "location": [
+        578.82,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_9": {
+      "location": [
+        590.06,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_10": {
+      "location": [
+        601.3,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_11": {
+      "location": [
+        612.54,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_12": {
+      "location": [
+        623.78,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_13": {
+      "location": [
+        635.02,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_14": {
+      "location": [
+        646.26,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_15": {
+      "location": [
+        657.5,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_16": {
+      "location": [
+        668.74,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_17": {
+      "location": [
+        679.98,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_18": {
+      "location": [
+        691.22,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_19": {
+      "location": [
+        702.46,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_20": {
+      "location": [
+        713.7,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_21": {
+      "location": [
+        724.94,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_22": {
+      "location": [
+        736.18,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_23": {
+      "location": [
+        747.42,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_24": {
+      "location": [
+        758.66,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_25": {
+      "location": [
+        769.9,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_26": {
+      "location": [
+        781.14,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_27": {
+      "location": [
+        792.38,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_28": {
+      "location": [
+        803.62,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_29": {
+      "location": [
+        814.86,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_30": {
+      "location": [
+        826.1,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_31": {
+      "location": [
+        837.34,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_32": {
+      "location": [
+        918.1,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_33": {
+      "location": [
+        929.34,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_34": {
+      "location": [
+        940.58,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_35": {
+      "location": [
+        951.82,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_36": {
+      "location": [
+        963.06,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_37": {
+      "location": [
+        974.3,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_38": {
+      "location": [
+        985.54,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_39": {
+      "location": [
+        996.78,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_40": {
+      "location": [
+        1008.02,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_41": {
+      "location": [
+        1019.26,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_42": {
+      "location": [
+        1030.5,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_43": {
+      "location": [
+        1041.74,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_44": {
+      "location": [
+        1052.98,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_45": {
+      "location": [
+        1064.22,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_46": {
+      "location": [
+        1075.46,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_47": {
+      "location": [
+        1086.7,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_48": {
+      "location": [
+        1097.94,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_49": {
+      "location": [
+        1109.18,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_50": {
+      "location": [
+        1120.42,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_51": {
+      "location": [
+        1131.66,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_52": {
+      "location": [
+        1142.9,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_53": {
+      "location": [
+        1154.14,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_54": {
+      "location": [
+        1165.38,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_55": {
+      "location": [
+        1176.62,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_56": {
+      "location": [
+        1187.86,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_57": {
+      "location": [
+        1199.1,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_58": {
+      "location": [
+        1210.34,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_59": {
+      "location": [
+        1221.58,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_60": {
+      "location": [
+        1232.82,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_61": {
+      "location": [
+        1244.06,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_62": {
+      "location": [
+        1255.3,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_DIN_63": {
+      "location": [
+        1266.54,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_0": {
+      "location": [
+        874.05,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_1": {
+      "location": [
+        873.54,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_2": {
+      "location": [
+        881.7,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_3": {
+      "location": [
+        880.68,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_4": {
+      "location": [
+        884.25,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_5": {
+      "location": [
+        883.23,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_6": {
+      "location": [
+        861.81,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_ADDR_7": {
+      "location": [
+        862.83,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_MEN_0": {
+      "location": [
+        872.52,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_WEN_0": {
+      "location": [
+        875.07,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec0_A_REN_0": {
+      "location": [
+        875.58,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_0": {
+      "location": [
+        495.51,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_1": {
+      "location": [
+        506.75,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_2": {
+      "location": [
+        517.99,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_3": {
+      "location": [
+        529.23,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_4": {
+      "location": [
+        540.47,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_5": {
+      "location": [
+        551.71,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_6": {
+      "location": [
+        562.95,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_7": {
+      "location": [
+        574.19,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_8": {
+      "location": [
+        585.43,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_9": {
+      "location": [
+        596.67,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_10": {
+      "location": [
+        607.91,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_11": {
+      "location": [
+        619.15,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_12": {
+      "location": [
+        630.39,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_13": {
+      "location": [
+        641.63,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_14": {
+      "location": [
+        652.87,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_15": {
+      "location": [
+        664.11,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_16": {
+      "location": [
+        675.35,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_17": {
+      "location": [
+        686.59,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_18": {
+      "location": [
+        697.83,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_19": {
+      "location": [
+        709.07,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_20": {
+      "location": [
+        720.31,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_21": {
+      "location": [
+        731.55,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_22": {
+      "location": [
+        742.79,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_23": {
+      "location": [
+        754.03,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_24": {
+      "location": [
+        765.27,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_25": {
+      "location": [
+        776.51,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_26": {
+      "location": [
+        787.75,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_27": {
+      "location": [
+        798.99,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_28": {
+      "location": [
+        810.23,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_29": {
+      "location": [
+        821.47,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_30": {
+      "location": [
+        832.71,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_31": {
+      "location": [
+        843.95,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_32": {
+      "location": [
+        910.05,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_33": {
+      "location": [
+        921.29,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_34": {
+      "location": [
+        932.53,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_35": {
+      "location": [
+        943.77,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_36": {
+      "location": [
+        955.01,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_37": {
+      "location": [
+        966.25,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_38": {
+      "location": [
+        977.49,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_39": {
+      "location": [
+        988.73,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_40": {
+      "location": [
+        999.97,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_41": {
+      "location": [
+        1011.21,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_42": {
+      "location": [
+        1022.45,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_43": {
+      "location": [
+        1033.69,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_44": {
+      "location": [
+        1044.93,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_45": {
+      "location": [
+        1056.17,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_46": {
+      "location": [
+        1067.41,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_47": {
+      "location": [
+        1078.65,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_48": {
+      "location": [
+        1089.89,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_49": {
+      "location": [
+        1101.13,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_50": {
+      "location": [
+        1112.37,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_51": {
+      "location": [
+        1123.61,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_52": {
+      "location": [
+        1134.85,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_53": {
+      "location": [
+        1146.09,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_54": {
+      "location": [
+        1157.33,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_55": {
+      "location": [
+        1168.57,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_56": {
+      "location": [
+        1179.81,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_57": {
+      "location": [
+        1191.05,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_58": {
+      "location": [
+        1202.29,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_59": {
+      "location": [
+        1213.53,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_60": {
+      "location": [
+        1224.77,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_61": {
+      "location": [
+        1236.01,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_62": {
+      "location": [
+        1247.25,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DOUT_63": {
+      "location": [
+        1258.49,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_0": {
+      "location": [
+        488.9,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_1": {
+      "location": [
+        500.14,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_2": {
+      "location": [
+        511.38,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_3": {
+      "location": [
+        522.62,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_4": {
+      "location": [
+        533.86,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_5": {
+      "location": [
+        545.1,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_6": {
+      "location": [
+        556.34,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_7": {
+      "location": [
+        567.58,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_8": {
+      "location": [
+        578.82,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_9": {
+      "location": [
+        590.06,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_10": {
+      "location": [
+        601.3,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_11": {
+      "location": [
+        612.54,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_12": {
+      "location": [
+        623.78,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_13": {
+      "location": [
+        635.02,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_14": {
+      "location": [
+        646.26,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_15": {
+      "location": [
+        657.5,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_16": {
+      "location": [
+        668.74,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_17": {
+      "location": [
+        679.98,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_18": {
+      "location": [
+        691.22,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_19": {
+      "location": [
+        702.46,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_20": {
+      "location": [
+        713.7,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_21": {
+      "location": [
+        724.94,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_22": {
+      "location": [
+        736.18,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_23": {
+      "location": [
+        747.42,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_24": {
+      "location": [
+        758.66,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_25": {
+      "location": [
+        769.9,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_26": {
+      "location": [
+        781.14,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_27": {
+      "location": [
+        792.38,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_28": {
+      "location": [
+        803.62,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_29": {
+      "location": [
+        814.86,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_30": {
+      "location": [
+        826.1,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_31": {
+      "location": [
+        837.34,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_32": {
+      "location": [
+        918.1,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_33": {
+      "location": [
+        929.34,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_34": {
+      "location": [
+        940.58,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_35": {
+      "location": [
+        951.82,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_36": {
+      "location": [
+        963.06,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_37": {
+      "location": [
+        974.3,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_38": {
+      "location": [
+        985.54,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_39": {
+      "location": [
+        996.78,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_40": {
+      "location": [
+        1008.02,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_41": {
+      "location": [
+        1019.26,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_42": {
+      "location": [
+        1030.5,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_43": {
+      "location": [
+        1041.74,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_44": {
+      "location": [
+        1052.98,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_45": {
+      "location": [
+        1064.22,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_46": {
+      "location": [
+        1075.46,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_47": {
+      "location": [
+        1086.7,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_48": {
+      "location": [
+        1097.94,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_49": {
+      "location": [
+        1109.18,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_50": {
+      "location": [
+        1120.42,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_51": {
+      "location": [
+        1131.66,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_52": {
+      "location": [
+        1142.9,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_53": {
+      "location": [
+        1154.14,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_54": {
+      "location": [
+        1165.38,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_55": {
+      "location": [
+        1176.62,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_56": {
+      "location": [
+        1187.86,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_57": {
+      "location": [
+        1199.1,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_58": {
+      "location": [
+        1210.34,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_59": {
+      "location": [
+        1221.58,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_60": {
+      "location": [
+        1232.82,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_61": {
+      "location": [
+        1244.06,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_62": {
+      "location": [
+        1255.3,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_DIN_63": {
+      "location": [
+        1266.54,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_0": {
+      "location": [
+        874.05,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_1": {
+      "location": [
+        873.54,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_2": {
+      "location": [
+        881.7,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_3": {
+      "location": [
+        880.68,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_4": {
+      "location": [
+        884.25,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_5": {
+      "location": [
+        883.23,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_6": {
+      "location": [
+        861.81,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_ADDR_7": {
+      "location": [
+        862.83,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_MEN_0": {
+      "location": [
+        872.52,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_WEN_0": {
+      "location": [
+        875.07,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_rec1_A_REN_0": {
+      "location": [
+        875.58,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_0": {
+      "location": [
+        12.19,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_1": {
+      "location": [
+        23.43,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_2": {
+      "location": [
+        34.67,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_3": {
+      "location": [
+        45.91,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_4": {
+      "location": [
+        57.15,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_5": {
+      "location": [
+        68.39,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_6": {
+      "location": [
+        79.63,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_7": {
+      "location": [
+        90.87,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_8": {
+      "location": [
+        102.11,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_9": {
+      "location": [
+        113.35,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_10": {
+      "location": [
+        124.59,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_11": {
+      "location": [
+        135.83,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_12": {
+      "location": [
+        147.07,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_13": {
+      "location": [
+        158.31,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_14": {
+      "location": [
+        169.55,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_15": {
+      "location": [
+        180.79,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_16": {
+      "location": [
+        238.73,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_17": {
+      "location": [
+        249.97,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_18": {
+      "location": [
+        261.21,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_19": {
+      "location": [
+        272.45,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_20": {
+      "location": [
+        283.69,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_21": {
+      "location": [
+        294.93,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_22": {
+      "location": [
+        306.17,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_23": {
+      "location": [
+        317.41,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_24": {
+      "location": [
+        328.65,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_25": {
+      "location": [
+        339.89,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_26": {
+      "location": [
+        351.13,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_27": {
+      "location": [
+        362.37,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_28": {
+      "location": [
+        373.61,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_29": {
+      "location": [
+        384.85,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_30": {
+      "location": [
+        396.09,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DOUT_31": {
+      "location": [
+        407.33,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_0": {
+      "location": [
+        5.58,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_1": {
+      "location": [
+        16.82,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_2": {
+      "location": [
+        28.06,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_3": {
+      "location": [
+        39.3,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_4": {
+      "location": [
+        50.54,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_5": {
+      "location": [
+        61.78,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_6": {
+      "location": [
+        73.02,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_7": {
+      "location": [
+        84.26,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_8": {
+      "location": [
+        95.5,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_9": {
+      "location": [
+        106.74,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_10": {
+      "location": [
+        117.98,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_11": {
+      "location": [
+        129.22,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_12": {
+      "location": [
+        140.46,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_13": {
+      "location": [
+        151.7,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_14": {
+      "location": [
+        162.94,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_15": {
+      "location": [
+        174.18,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_16": {
+      "location": [
+        246.78,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_17": {
+      "location": [
+        258.02,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_18": {
+      "location": [
+        269.26,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_19": {
+      "location": [
+        280.5,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_20": {
+      "location": [
+        291.74,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_21": {
+      "location": [
+        302.98,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_22": {
+      "location": [
+        314.22,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_23": {
+      "location": [
+        325.46,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_24": {
+      "location": [
+        336.7,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_25": {
+      "location": [
+        347.94,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_26": {
+      "location": [
+        359.18,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_27": {
+      "location": [
+        370.42,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_28": {
+      "location": [
+        381.66,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_29": {
+      "location": [
+        392.9,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_30": {
+      "location": [
+        404.14,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_DIN_31": {
+      "location": [
+        415.38,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_0": {
+      "location": [
+        206.81,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_1": {
+      "location": [
+        206.3,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_2": {
+      "location": [
+        214.46,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_3": {
+      "location": [
+        213.44,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_4": {
+      "location": [
+        217.01,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_5": {
+      "location": [
+        215.99,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_6": {
+      "location": [
+        194.57,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_ADDR_7": {
+      "location": [
+        195.59,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_MEN_0": {
+      "location": [
+        205.28,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_WEN_0": {
+      "location": [
+        207.83,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "pinbuf_u_cov_A_REN_0": {
+      "location": [
+        208.34,
+        124.74
+      ],
+      "orientation": "N"
     }
-  ]
+  }
 }
