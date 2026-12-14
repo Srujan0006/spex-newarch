@@ -365,6 +365,49 @@ def test_capture_to_spec():
         b.close()
 
 
+class SimIO:
+    """host/examples/bringup.py's io adapter on the simulation: pins through the bridge's DEV and
+    SAMPLE commands, waits in engine cycles, images from src/images.ml."""
+
+    def __init__(self, b):
+        self.b = b
+
+    def image_names(self):
+        return ["uart_tx", "timeout", "keep", "quadrature", "modbus_rx", "qspi_read", "smbus", "dht22",
+                "lpc_monitor", "a429_monitor", "cec_monitor"]
+
+    def image(self, name):
+        return self.b.image(name)
+
+    def wait(self, cycles):
+        self.b.ticks(cycles)
+
+    def drive(self, levels):
+        assert levels == 0xFF
+        self.b.cmd("DEV high")
+
+    def fall_together(self, mask):
+        self.b.cmd("DEV fall 0 %d" % mask)
+
+    def uart_open(self, baud):
+        assert baud == bringup.CLK_HZ // 16
+
+    def uart_read(self, n, cycles):
+        return uart_bytes("1" + self.b.cmd("SAMPLE 0 %d" % cycles))[:n]
+
+
+sys.path.insert(0, os.path.join(HERE, "examples"))
+import bringup  # noqa: E402
+
+
+def test_bringup_against_the_simulation():
+    """The board bring-up script passes every check on the simulation, so a FAIL on a board is the
+    board's (or the wiring's), not the script's."""
+    b, s = new()
+    assert bringup.run(s, SimIO(b))
+    b.close()
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),

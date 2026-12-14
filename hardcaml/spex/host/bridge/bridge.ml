@@ -12,6 +12,7 @@
                       0 takes pin 3 back to location 0, edge 1 "falls 1" goes to location 1:
                       only with keep_chg)
      DEV fall <cycle> <mask>   from that many cycles on, the pins in mask read 0 (else 1)
+     DEV high         every pin reads 1 again (undoes DEV fall)
      SAMPLE <pin> <n> n cycles; reply: the pin's level at each, as 0 / 1 characters
      EV <first> <cycle> <pins> ...   from now on the pins read [first], then [pins] from each
                       cycle (counted from this command) on; replaces DEV
@@ -63,6 +64,9 @@ let () =
        | [ "IMAGE"; name ] -> print_endline (hex (image name))
        | [ "DEV"; "fall"; c; m ] ->
          fall := Some (t.cycle + Int.of_string c, Int.of_string m);
+         print_endline "ok"
+       | [ "DEV"; "high" ] ->
+         fall := None;
          print_endline "ok"
        | [ "SAMPLE"; p; n ] ->
          let p = Int.of_string p in
