@@ -98,6 +98,11 @@ def main():
     # hand edits of config.json, recorded here)
     d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.1
     d["RT_CLOCK_MIN_LAYER"] = "Metal3"
+    # pd/a5 (2026-12-14): tighter clock sink clusters. Baseline e313e65 left both unset and CTS chose size 8,
+    # diameter 50 um (CTS-0206, run 49122583688): halve the diameter, size 16, and balance clock-tree levels
+    d["CTS_SINK_CLUSTERING_SIZE"] = 16
+    d["CTS_SINK_CLUSTERING_MAX_DIAMETER"] = 25
+    d["CTS_BALANCE_LEVELS"] = True
     # RTL batch 2 harden 16 (2026-12-09): global routing ended with 12 overflows after the default 50 congestion
     # iterations (harden 15, before the R8 restructure: 6100); 150 iterations, capacity unchanged
     d["GRT_OVERFLOW_ITERS"] = 150
