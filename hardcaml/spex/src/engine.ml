@@ -254,7 +254,7 @@ type pkt_unit =
 
 let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let h = i.host in
-  let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
+  let spec = Reg_spec.create ~clock:i.clock ~reset:i.clear () in
   let open Always in
   let rv w = Variable.reg spec ~width:w in
   (* ---- pin input stage: 2-flop synchroniser and change detect ---- *)
@@ -285,7 +285,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let crc_good = rv 1 in
   let crc_fresh = rv 1 in
   let lfsr =
-    Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:16 0xACE1)) ~width:16
+    Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:16 0xACE1)) ~width:16
   in
   let to_logged = rv 1 in
   let halted_viol = rv 1 in
@@ -356,7 +356,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let pkt_ready = List.init num_lanes ~f:(fun _ -> wire 1) in
   let pkt_drop = List.init 2 ~f:(fun _ -> wire 1) in
   let pkt_busy = wire 1 in
-  let spec_locs = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:7 64)) ~width:7 in
+  let spec_locs = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:7 64)) ~width:7 in
   let spec_end = concat_msb [ spec_locs.value; zero 6 ] in
   let lanes =
     List.init num_lanes ~f:(fun l ->
@@ -862,7 +862,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let image_valid = rv 1 in
   let sweeping = rv 1 in
   let sw_cnt = rv 13 in
-  let sw_crc = Variable.reg (Reg_spec.override spec ~clear_to:(ones 32)) ~width:32 in
+  let sw_crc = Variable.reg (Reg_spec.override spec ~reset_to:(ones 32)) ~width:32 in
   let sw_byte =
     mux
       (select sw_cnt.value 3 0 -:. 1)

@@ -832,7 +832,7 @@ module spex_lane (
     assign _429 = _106 ? _366 : _427;
     assign _431 = _108 ? _366 : _429;
     assign _3 = _431;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _393 <= _366;
         else
@@ -846,7 +846,7 @@ module spex_lane (
     assign _441 = _106 ? _433 : _439;
     assign _443 = _108 ? _433 : _441;
     assign _5 = _443;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _434 <= _433;
         else
@@ -865,7 +865,7 @@ module spex_lane (
     assign _464 = _106 ? _433 : _462;
     assign _466 = _108 ? _433 : _464;
     assign _7 = _466;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _446 <= _433;
         else
@@ -885,7 +885,7 @@ module spex_lane (
     assign _485 = _299 ? _484 : g_crc_bad;
     assign _487 = _106 ? _433 : _485;
     assign _13 = _487;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_crc_bad <= _433;
         else
@@ -906,7 +906,7 @@ module spex_lane (
     assign _490 = _488 & _489;
     assign _492 = _490 & _491;
     assign _14 = _492;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_resid_chk <= _433;
         else
@@ -916,7 +916,7 @@ module spex_lane (
     assign _514 = _106 ? _433 : _512;
     assign _516 = _108 ? _433 : _514;
     assign _15 = _516;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _498 <= _433;
         else
@@ -935,7 +935,7 @@ module spex_lane (
     assign _523 = _104 & _99;
     assign _527 = _523 & _526;
     assign _529 = _527 & _528;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _532 <= _433;
         else
@@ -944,7 +944,7 @@ module spex_lane (
     assign _370 = 3'b111;
     assign _371 = g_bitpos == _370;
     assign g_rx_push = _332 & _371;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_push_r <= _433;
         else
@@ -957,7 +957,7 @@ module spex_lane (
     assign _569 = _354 ? _568 : _544;
     assign _570 = _346 ? _569 : _544;
     assign _21 = _570;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _544 <= _433;
         else
@@ -1097,7 +1097,7 @@ module spex_lane (
     assign _574 = _346 ? _573 : g_byte;
     assign _584 = _299 ? _583 : _574;
     assign _30 = _584;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_byte <= _518;
         else
@@ -1142,7 +1142,7 @@ module spex_lane (
     assign _597 = _299 ? _596 : _590;
     assign _599 = _106 ? _366 : _597;
     assign _33 = _599;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_bitpos <= _366;
         else
@@ -1206,7 +1206,7 @@ module spex_lane (
     assign _612 = _101 ? _39 : _611;
     assign _614 = _106 ? _865 : _612;
     assign _40 = _614;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_left <= _865;
         else
@@ -1240,7 +1240,7 @@ module spex_lane (
     assign _657 = _106 ? _37 : _656;
     assign _659 = _108 ? _475 : _657;
     assign _43 = _659;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_crc <= _475;
         else
@@ -1251,7 +1251,7 @@ module spex_lane (
     assign _675 = _674 ? _672 : g_lim;
     assign _676 = g_len_cap ? _675 : g_lim;
     assign _44 = _676;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_lim <= _518;
         else
@@ -1268,7 +1268,7 @@ module spex_lane (
     assign _679 = _299 ? _678 : g_sr;
     assign _681 = _106 ? _455 : _679;
     assign _47 = _681;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_sr <= _455;
         else
@@ -1308,7 +1308,7 @@ module spex_lane (
     assign _698 = g_len_cap ? _433 : _696;
     assign _700 = _106 ? _433 : _698;
     assign _58 = _700;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_len_cap <= _433;
         else
@@ -1317,7 +1317,7 @@ module spex_lane (
     assign _703 = g_len_cap ? _702 : g_len_known;
     assign _705 = _106 ? _433 : _703;
     assign _59 = _705;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_len_known <= _433;
         else
@@ -1336,7 +1336,7 @@ module spex_lane (
     assign _709 = _299 ? _708 : _707;
     assign _711 = _106 ? _437 : _709;
     assign _60 = _711;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_last <= vdd;
         else
@@ -1350,7 +1350,7 @@ module spex_lane (
     assign _715 = _299 ? _714 : g_prev;
     assign _717 = _106 ? _437 : _715;
     assign _61 = _717;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_prev <= vdd;
         else
@@ -1360,7 +1360,7 @@ module spex_lane (
     assign _718 = _228 ? _136 : _410;
     assign _719 = _299 ? _410 : _718;
     assign _62 = _719;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _410 <= _433;
         else
@@ -1371,7 +1371,7 @@ module spex_lane (
     assign _723 = _299 ? _433 : _721;
     assign _725 = _106 ? _433 : _723;
     assign _63 = _725;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _404 <= _433;
         else
@@ -1396,7 +1396,7 @@ module spex_lane (
     assign _737 = _299 ? _736 : _731;
     assign _739 = _106 ? _455 : _737;
     assign _64 = _739;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_cnt <= _455;
         else
@@ -1417,7 +1417,7 @@ module spex_lane (
     assign _775 = _299 ? _774 : _757;
     assign _777 = _106 ? _366 : _775;
     assign _65 = _777;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_run <= _366;
         else
@@ -1449,7 +1449,7 @@ module spex_lane (
     assign _856 = _390 ? _115 : _854;
     assign _295 = ~ _289;
     assign _296 = _292 & _295;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _292 <= _433;
         else
@@ -1485,7 +1485,7 @@ module spex_lane (
             _286 = _285;
         endcase
     end
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _289 <= _433;
         else
@@ -1508,7 +1508,7 @@ module spex_lane (
                     _258 };
     assign _256 = _99 & _147;
     assign _267 = _256 ? _266 : _259;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _270 <= _455;
         else
@@ -1521,7 +1521,7 @@ module spex_lane (
     assign _224 = _221[17:0];
     assign _220 = 19'b0000000000000000000;
     assign _218 = _157 + _159;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _221 <= _220;
         else
@@ -1574,7 +1574,7 @@ module spex_lane (
     assign _809 = _805 == _808;
     assign _801 = { gnd,
                     _85 };
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _804 <= _808;
         else
@@ -1584,7 +1584,7 @@ module spex_lane (
     assign _795 = { gnd,
                     _85 };
     assign _797 = _795 - _796;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _800 <= _808;
         else
@@ -1598,7 +1598,7 @@ module spex_lane (
     assign _817 = _783 ? _816 : _786;
     assign _819 = _106 ? _518 : _817;
     assign _74 = _819;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _786 <= _518;
         else
@@ -1612,7 +1612,7 @@ module spex_lane (
     assign _822 = _783 ? _821 : g_extra;
     assign _824 = _106 ? _433 : _822;
     assign _75 = _824;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_extra <= _433;
         else
@@ -1645,7 +1645,7 @@ module spex_lane (
     assign _835 = _783 ? _834 : g_ph;
     assign _837 = _106 ? _455 : _835;
     assign _80 = _837;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_ph <= _455;
         else
@@ -1681,7 +1681,7 @@ module spex_lane (
             _179 = _178;
         endcase
     end
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _182 <= _433;
         else
@@ -1700,7 +1700,7 @@ module spex_lane (
     assign _230 = _85[15:1];
     assign _231 = { _433,
                     _230 };
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _234 <= _455;
         else
@@ -1720,7 +1720,7 @@ module spex_lane (
     assign _844 = _839 ? _843 : _842;
     assign _846 = _106 ? _433 : _844;
     assign _83 = _846;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_hoff <= _433;
         else
@@ -1744,7 +1744,7 @@ module spex_lane (
                     _155,
                     _115 };
     assign _160 = _157 - _159;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _163 <= _220;
         else
@@ -1770,7 +1770,7 @@ module spex_lane (
     assign _145 = g_mode == _922;
     assign _149 = _145 | _148;
     assign _142 = ~ _97;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _139 <= _433;
         else
@@ -1809,7 +1809,7 @@ module spex_lane (
             _133 = _132;
         endcase
     end
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _136 <= _433;
         else
@@ -1832,7 +1832,7 @@ module spex_lane (
     assign _924 = _106 ? _923 : _917;
     assign _926 = _108 ? _115 : _924;
     assign _102 = _926;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             g_mode <= _115;
         else
@@ -1853,7 +1853,7 @@ module spex_lane (
     assign _108 = reset;
     assign _950 = _108 ? _437 : _948;
     assign _109 = _950;
-    always @(posedge _91) begin
+    always @(posedge _91 or posedge _89) begin
         if (_89)
             _387 <= vdd;
         else

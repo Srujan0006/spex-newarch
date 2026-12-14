@@ -54,6 +54,9 @@ and create_raw ~waves ~internal =
   let o = Cyclesim.outputs sim in
   i.clear := Bits.vdd;
   Cyclesim.cycle sim;
+  (* pd/b1: registers reset asynchronously; Cyclesim ignores a reset port in [cycle] and loads
+     reset values only in [Cyclesim.reset], so apply them here, where the clear edge did *)
+  Cyclesim.reset sim;
   i.clear := Bits.gnd;
   (* R6: the host SPI's reset values of cnt_a and cnt_b *)
   i.host.cnt_a := Bits.of_int ~width:8 7;

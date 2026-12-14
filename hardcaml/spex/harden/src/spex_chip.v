@@ -1803,7 +1803,7 @@ module spex_chip (
     wire _1047;
     wire _1051;
     wire _1054;
-    wire [15:0] _848;
+    wire [15:0] _847;
     wire _4284;
     wire _4283;
     wire _4285;
@@ -2343,7 +2343,7 @@ module spex_chip (
     wire [7:0] _158;
     reg [7:0] f_tx_sr;
     wire _746;
-    wire [7:0] _5178;
+    wire [7:0] _5177;
     wire _5181;
     wire [7:0] _5182;
     wire [7:0] _5183;
@@ -5578,7 +5578,7 @@ module spex_chip (
     wire _7467;
     wire _7469;
     wire _7471;
-    wire [6:0] _1608;
+    wire [6:0] _1607;
     wire _7418;
     wire [6:0] _7412;
     wire [6:0] _7413;
@@ -5805,7 +5805,7 @@ module spex_chip (
         endcase
     end
     assign _1 = _1276;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1297 <= _1296;
         else
@@ -5819,7 +5819,7 @@ module spex_chip (
     assign _1281 = _1277 < _1280;
     assign _1284 = _1281 ? _1283 : _1282;
     assign _2 = _1284;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1293 <= _1303;
         else
@@ -5834,7 +5834,7 @@ module spex_chip (
     assign _1285 = 16'b1111111111111111;
     assign _1286 = _1280 == _1285;
     assign _3 = _1286;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1289 <= _1288;
         else
@@ -5842,7 +5842,7 @@ module spex_chip (
     end
     assign _1310 = _1289 ? _1309 : _1308;
     assign _4 = _1310;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1527 <= _1526;
         else
@@ -5877,7 +5877,7 @@ module spex_chip (
     assign _1312 = _1311 < _1280;
     assign _1315 = _1312 ? _1309 : _1313;
     assign _5 = _1315;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1524 <= _1526;
         else
@@ -5900,7 +5900,7 @@ module spex_chip (
     assign _1436 = _1432 & _1435;
     assign _1445 = _1436 & _1444;
     assign _6 = _1445;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1509 <= _1288;
         else
@@ -5925,7 +5925,7 @@ module spex_chip (
                      _1498 };
     assign _1500 = _1484 ? _1499 : _1487;
     assign _7 = _1500;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1487 <= _1486;
         else
@@ -5944,7 +5944,7 @@ module spex_chip (
     assign _1559 = ~ _1503;
     assign _1561 = _1559 & _1560;
     assign _11 = _1443;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1579 <= _1519;
         else
@@ -5954,7 +5954,7 @@ module spex_chip (
     assign _1572 = _1570 ? _1571 : _1564;
     assign _1573 = _1484 ? _1572 : _1564;
     assign _12 = _1573;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1564 <= _1519;
         else
@@ -5970,7 +5970,7 @@ module spex_chip (
                      _1587 };
     assign _1589 = _1583 ? _1588 : _1586;
     assign _14 = _1589;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1586 <= _1585;
         else
@@ -6053,7 +6053,7 @@ module spex_chip (
     assign _2362 = _2360 ? _2356 : _2361;
     assign _1596 = _1592 ? _1497 : _1595;
     assign _15 = _1596;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1595 <= _1519;
         else
@@ -6061,7 +6061,7 @@ module spex_chip (
     end
     assign _1623 = _1619 ? _1595 : _1622;
     assign _16 = _1623;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1622 <= _1519;
         else
@@ -6070,7 +6070,7 @@ module spex_chip (
     assign f_pkt_pd1 = g_byte_0;
     assign _1993 = f_pkt_acc1 ? f_pkt_pd1 : f_pkt_wd1;
     assign _18 = _1993;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_pkt_wd1 <= _1519;
         else
@@ -6079,7 +6079,7 @@ module spex_chip (
     assign f_pkt_pd0 = g_byte;
     assign _2341 = f_pkt_acc0 ? f_pkt_pd0 : f_pkt_wd0;
     assign _20 = _2341;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_pkt_wd0 <= _1519;
         else
@@ -6132,7 +6132,7 @@ module spex_chip (
     assign _2509 = _2507 ? _2508 : _2504;
     assign _2510 = _1583 ? _2509 : _2504;
     assign _24 = _2510;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2504 <= _1519;
         else
@@ -6171,7 +6171,7 @@ module spex_chip (
     assign _2631 = _2549 ? _1519 : _2629;
     assign _2633 = _2546 ? _1519 : _2631;
     assign _26 = _2633;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_poe <= _1519;
         else
@@ -6480,7 +6480,7 @@ module spex_chip (
     assign _2760 = _2557 ? _2759 : f_pout;
     assign _2762 = _2546 ? _1519 : _2760;
     assign _28 = _2762;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_pout <= _1519;
         else
@@ -6520,7 +6520,7 @@ module spex_chip (
                      _2716,
                      _2725 };
     assign _2764 = _2726 & _2763;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2808 <= _2751;
         else
@@ -6529,7 +6529,7 @@ module spex_chip (
     assign _2815 = { _2808,
                      _2811,
                      _2814 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2774 <= _1288;
         else
@@ -6539,7 +6539,7 @@ module spex_chip (
                      _2776,
                      _2777,
                      _2780 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2770 <= _2751;
         else
@@ -6562,7 +6562,7 @@ module spex_chip (
             _2816 = _2815;
         endcase
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2821 <= _1288;
         else
@@ -6580,7 +6580,7 @@ module spex_chip (
                      _109 };
     assign _2877 = _2853 ? _2876 : _2856;
     assign _34 = _2877;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2856 <= _1519;
         else
@@ -6591,7 +6591,7 @@ module spex_chip (
     assign _3092 = 5'b11111;
     assign _3093 = _36 == _3092;
     assign _3094 = _2881 & _3093;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3095 <= _1519;
         else
@@ -6601,7 +6601,7 @@ module spex_chip (
     assign _3086 = 5'b11110;
     assign _3087 = _36 == _3086;
     assign _3088 = _2881 & _3087;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3089 <= _1519;
         else
@@ -6611,7 +6611,7 @@ module spex_chip (
     assign _3080 = 5'b11101;
     assign _3081 = _36 == _3080;
     assign _3082 = _2881 & _3081;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3083 <= _1519;
         else
@@ -6621,7 +6621,7 @@ module spex_chip (
     assign _3074 = 5'b11100;
     assign _3075 = _36 == _3074;
     assign _3076 = _2881 & _3075;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3077 <= _1519;
         else
@@ -6631,7 +6631,7 @@ module spex_chip (
     assign _3068 = 5'b11011;
     assign _3069 = _36 == _3068;
     assign _3070 = _2881 & _3069;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3071 <= _1519;
         else
@@ -6641,7 +6641,7 @@ module spex_chip (
     assign _3062 = 5'b11010;
     assign _3063 = _36 == _3062;
     assign _3064 = _2881 & _3063;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3065 <= _1519;
         else
@@ -6651,7 +6651,7 @@ module spex_chip (
     assign _3056 = 5'b11001;
     assign _3057 = _36 == _3056;
     assign _3058 = _2881 & _3057;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3059 <= _1519;
         else
@@ -6661,7 +6661,7 @@ module spex_chip (
     assign _3050 = 5'b11000;
     assign _3051 = _36 == _3050;
     assign _3052 = _2881 & _3051;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3053 <= _1519;
         else
@@ -6671,7 +6671,7 @@ module spex_chip (
     assign _3044 = 5'b10111;
     assign _3045 = _36 == _3044;
     assign _3046 = _2881 & _3045;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3047 <= _1519;
         else
@@ -6681,7 +6681,7 @@ module spex_chip (
     assign _3038 = 5'b10110;
     assign _3039 = _36 == _3038;
     assign _3040 = _2881 & _3039;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3041 <= _1519;
         else
@@ -6691,7 +6691,7 @@ module spex_chip (
     assign _3032 = 5'b10101;
     assign _3033 = _36 == _3032;
     assign _3034 = _2881 & _3033;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3035 <= _1519;
         else
@@ -6701,7 +6701,7 @@ module spex_chip (
     assign _3026 = 5'b10100;
     assign _3027 = _36 == _3026;
     assign _3028 = _2881 & _3027;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3029 <= _1519;
         else
@@ -6711,7 +6711,7 @@ module spex_chip (
     assign _3020 = 5'b10011;
     assign _3021 = _36 == _3020;
     assign _3022 = _2881 & _3021;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3023 <= _1519;
         else
@@ -6721,7 +6721,7 @@ module spex_chip (
     assign _3014 = 5'b10010;
     assign _3015 = _36 == _3014;
     assign _3016 = _2881 & _3015;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3017 <= _1519;
         else
@@ -6731,7 +6731,7 @@ module spex_chip (
     assign _3008 = 5'b10001;
     assign _3009 = _36 == _3008;
     assign _3010 = _2881 & _3009;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3011 <= _1519;
         else
@@ -6741,7 +6741,7 @@ module spex_chip (
     assign _3002 = 5'b10000;
     assign _3003 = _36 == _3002;
     assign _3004 = _2881 & _3003;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3005 <= _1519;
         else
@@ -6751,7 +6751,7 @@ module spex_chip (
     assign _2996 = 5'b01111;
     assign _2997 = _36 == _2996;
     assign _2998 = _2881 & _2997;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2999 <= _1519;
         else
@@ -6761,7 +6761,7 @@ module spex_chip (
     assign _2990 = 5'b01110;
     assign _2991 = _36 == _2990;
     assign _2992 = _2881 & _2991;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2993 <= _1519;
         else
@@ -6771,7 +6771,7 @@ module spex_chip (
     assign _2984 = 5'b01101;
     assign _2985 = _36 == _2984;
     assign _2986 = _2881 & _2985;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2987 <= _1519;
         else
@@ -6781,7 +6781,7 @@ module spex_chip (
     assign _2978 = 5'b01100;
     assign _2979 = _36 == _2978;
     assign _2980 = _2881 & _2979;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2981 <= _1519;
         else
@@ -6791,7 +6791,7 @@ module spex_chip (
     assign _2972 = 5'b01011;
     assign _2973 = _36 == _2972;
     assign _2974 = _2881 & _2973;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2975 <= _1519;
         else
@@ -6801,7 +6801,7 @@ module spex_chip (
     assign _2966 = 5'b01010;
     assign _2967 = _36 == _2966;
     assign _2968 = _2881 & _2967;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2969 <= _1519;
         else
@@ -6811,7 +6811,7 @@ module spex_chip (
     assign _2960 = 5'b01001;
     assign _2961 = _36 == _2960;
     assign _2962 = _2881 & _2961;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2963 <= _1519;
         else
@@ -6821,7 +6821,7 @@ module spex_chip (
     assign _2954 = 5'b01000;
     assign _2955 = _36 == _2954;
     assign _2956 = _2881 & _2955;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2957 <= _1519;
         else
@@ -6831,7 +6831,7 @@ module spex_chip (
     assign _2948 = 5'b00111;
     assign _2949 = _36 == _2948;
     assign _2950 = _2881 & _2949;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2951 <= _1519;
         else
@@ -6841,7 +6841,7 @@ module spex_chip (
     assign _2942 = 5'b00110;
     assign _2943 = _36 == _2942;
     assign _2944 = _2881 & _2943;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2945 <= _1519;
         else
@@ -6851,7 +6851,7 @@ module spex_chip (
     assign _2936 = 5'b00101;
     assign _2937 = _36 == _2936;
     assign _2938 = _2881 & _2937;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2939 <= _1519;
         else
@@ -6861,7 +6861,7 @@ module spex_chip (
     assign _2930 = 5'b00100;
     assign _2931 = _36 == _2930;
     assign _2932 = _2881 & _2931;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2933 <= _1519;
         else
@@ -6871,7 +6871,7 @@ module spex_chip (
     assign _2924 = 5'b00011;
     assign _2925 = _36 == _2924;
     assign _2926 = _2881 & _2925;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2927 <= _1519;
         else
@@ -6881,7 +6881,7 @@ module spex_chip (
     assign _2918 = 5'b00010;
     assign _2919 = _36 == _2918;
     assign _2920 = _2881 & _2919;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2921 <= _1519;
         else
@@ -6891,7 +6891,7 @@ module spex_chip (
     assign _2912 = 5'b00001;
     assign _2913 = _36 == _2912;
     assign _2914 = _2881 & _2913;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2915 <= _1519;
         else
@@ -6904,7 +6904,7 @@ module spex_chip (
     assign _2883 = _36 + _2912;
     assign _2884 = _2881 ? _2883 : _36;
     assign _2890 = _187 ? _2889 : _2884;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2893 <= _2906;
         else
@@ -6913,7 +6913,7 @@ module spex_chip (
     assign _36 = _2893;
     assign _2907 = _36 == _2906;
     assign _2908 = _2881 & _2907;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2909 <= _1519;
         else
@@ -6923,7 +6923,7 @@ module spex_chip (
     assign _2902 = _2887 + _2912;
     assign _2903 = _2900 ? _2902 : _2887;
     assign _37 = _2903;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2887 <= _2906;
         else
@@ -7008,7 +7008,7 @@ module spex_chip (
     assign _3637 = _3103 == _3636;
     assign _3638 = _3100 & _3637;
     assign _3635 = 48'b000000000000000000000000000000000000000000000000;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3639 <= _3635;
         else
@@ -7018,7 +7018,7 @@ module spex_chip (
     assign _3630 = 3'b110;
     assign _3631 = _3103 == _3630;
     assign _3632 = _3100 & _3631;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3633 <= _3635;
         else
@@ -7028,7 +7028,7 @@ module spex_chip (
     assign _3624 = 3'b101;
     assign _3625 = _3103 == _3624;
     assign _3626 = _3100 & _3625;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3627 <= _3635;
         else
@@ -7038,7 +7038,7 @@ module spex_chip (
     assign _3618 = 3'b100;
     assign _3619 = _3103 == _3618;
     assign _3620 = _3100 & _3619;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3621 <= _3635;
         else
@@ -7048,7 +7048,7 @@ module spex_chip (
     assign _3612 = 3'b011;
     assign _3613 = _3103 == _3612;
     assign _3614 = _3100 & _3613;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3615 <= _3635;
         else
@@ -7058,7 +7058,7 @@ module spex_chip (
     assign _3606 = 3'b010;
     assign _3607 = _3103 == _3606;
     assign _3608 = _3100 & _3607;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3609 <= _3635;
         else
@@ -7068,7 +7068,7 @@ module spex_chip (
     assign _3600 = 3'b001;
     assign _3601 = _3103 == _3600;
     assign _3602 = _3100 & _3601;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3603 <= _3635;
         else
@@ -7078,7 +7078,7 @@ module spex_chip (
     assign _3105 = _3103 + _3600;
     assign _3106 = _3100 ? _3105 : _3103;
     assign _39 = _3106;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3103 <= _1296;
         else
@@ -7097,7 +7097,7 @@ module spex_chip (
     assign _3112 = _3110 == _3636;
     assign _3118 = _3112 ? _3117 : ts_hi_m1_n;
     assign _40 = _3118;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             ts_hi_m1_n <= _3114;
         else
@@ -7121,7 +7121,7 @@ module spex_chip (
     assign _3120 = _375 == _1510;
     assign _3140 = _3120 ? _3139 : _3123;
     assign _41 = _3140;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3123 <= _1296;
         else
@@ -7145,7 +7145,7 @@ module spex_chip (
     assign _3141 = _375 == _1510;
     assign _3161 = _3141 ? _3160 : _3144;
     assign _42 = _3161;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3144 <= _1296;
         else
@@ -7170,7 +7170,7 @@ module spex_chip (
     assign _3162 = _375 == _1510;
     assign _3182 = _3162 ? _3181 : _3165;
     assign _43 = _3182;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3165 <= _1296;
         else
@@ -7194,7 +7194,7 @@ module spex_chip (
     assign _3183 = _375 == _1510;
     assign _3203 = _3183 ? _3202 : _3186;
     assign _44 = _3203;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3186 <= _1296;
         else
@@ -7220,7 +7220,7 @@ module spex_chip (
     assign _3204 = _375 == _1510;
     assign _3224 = _3204 ? _3223 : _3207;
     assign _45 = _3224;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3207 <= _1296;
         else
@@ -7244,7 +7244,7 @@ module spex_chip (
     assign _3225 = _375 == _1510;
     assign _3245 = _3225 ? _3244 : _3228;
     assign _46 = _3245;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3228 <= _1296;
         else
@@ -7269,7 +7269,7 @@ module spex_chip (
     assign _3246 = _375 == _1510;
     assign _3266 = _3246 ? _3265 : _3249;
     assign _47 = _3266;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3249 <= _1296;
         else
@@ -7293,7 +7293,7 @@ module spex_chip (
     assign _3267 = _375 == _1510;
     assign _3287 = _3267 ? _3286 : _3270;
     assign _48 = _3287;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3270 <= _1296;
         else
@@ -7336,7 +7336,7 @@ module spex_chip (
     assign _3288 = _375 == _1510;
     assign _3310 = _3288 ? _3309 : _3295;
     assign _49 = _3310;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3293 <= _1296;
         else
@@ -7362,7 +7362,7 @@ module spex_chip (
     assign _3311 = _375 == _1510;
     assign _3332 = _3311 ? _3331 : _3317;
     assign _50 = _3332;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3315 <= _1296;
         else
@@ -7390,7 +7390,7 @@ module spex_chip (
     assign _3333 = _375 == _1510;
     assign _3354 = _3333 ? _3353 : _3339;
     assign _51 = _3354;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3337 <= _1296;
         else
@@ -7416,7 +7416,7 @@ module spex_chip (
     assign _3355 = _375 == _1510;
     assign _3376 = _3355 ? _3375 : _3361;
     assign _52 = _3376;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3359 <= _1296;
         else
@@ -7446,7 +7446,7 @@ module spex_chip (
     assign _3377 = _375 == _1510;
     assign _3398 = _3377 ? _3397 : _3383;
     assign _53 = _3398;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3381 <= _1296;
         else
@@ -7472,7 +7472,7 @@ module spex_chip (
     assign _3399 = _375 == _1510;
     assign _3420 = _3399 ? _3419 : _3405;
     assign _54 = _3420;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3403 <= _1296;
         else
@@ -7500,7 +7500,7 @@ module spex_chip (
     assign _3421 = _375 == _1510;
     assign _3442 = _3421 ? _3441 : _3427;
     assign _55 = _3442;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3425 <= _1296;
         else
@@ -7526,7 +7526,7 @@ module spex_chip (
     assign _3443 = _375 == _1510;
     assign _3464 = _3443 ? _3463 : _3449;
     assign _56 = _3464;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3447 <= _1296;
         else
@@ -7553,14 +7553,14 @@ module spex_chip (
                      _1439,
                      _2805,
                      _398 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3580 <= _3635;
         else
             _3580 <= _3577;
     end
     assign _57 = _3580;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3597 <= _3635;
         else
@@ -7570,7 +7570,7 @@ module spex_chip (
     assign _3590 = _3588 + _3600;
     assign _3591 = _3585 ? _3590 : _3588;
     assign _58 = _3591;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3588 <= _1296;
         else
@@ -7681,7 +7681,7 @@ module spex_chip (
     assign _3685 = _3682 ? _3684 : _3678;
     assign _3687 = _3651 ? _1519 : _3685;
     assign _66 = _3687;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3678 <= _1519;
         else
@@ -7709,7 +7709,7 @@ module spex_chip (
     assign _3727 = _3724 ? _3726 : _3720;
     assign _3729 = _3651 ? _1519 : _3727;
     assign _67 = _3729;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3720 <= _1519;
         else
@@ -7724,7 +7724,7 @@ module spex_chip (
     assign _3773 = _3770 ? _3772 : _3766;
     assign _3775 = _3651 ? _1519 : _3773;
     assign _68 = _3775;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3766 <= _1519;
         else
@@ -7737,7 +7737,7 @@ module spex_chip (
     assign _3786 = _3783 ? _3785 : _3779;
     assign _3788 = _3651 ? _1519 : _3786;
     assign _69 = _3788;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3779 <= _1519;
         else
@@ -7753,7 +7753,7 @@ module spex_chip (
     assign _3803 = _3801 ? _3802 : _1288;
     assign _3804 = _3797 ? _3803 : _1288;
     assign _70 = _3804;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3651 <= _1288;
         else
@@ -7761,7 +7761,7 @@ module spex_chip (
     end
     assign _3820 = _3651 ? _1519 : _3818;
     assign _71 = _3820;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3811 <= _1519;
         else
@@ -7831,7 +7831,7 @@ module spex_chip (
     assign _3876 = _3871 ? _3875 : _3874;
     assign _3878 = _3824 ? _1288 : _3876;
     assign _74 = _3878;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3874 <= _1288;
         else
@@ -7849,7 +7849,7 @@ module spex_chip (
     assign _3890 = _3889 ? _1497 : _2639;
     assign _3891 = _3886 ? _3890 : _2639;
     assign _78 = _3891;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2639 <= _1519;
         else
@@ -7860,7 +7860,7 @@ module spex_chip (
     assign _3895 = _3894 ? _1497 : _2642;
     assign _3896 = _3886 ? _3895 : _2642;
     assign _79 = _3896;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2642 <= _1519;
         else
@@ -7871,7 +7871,7 @@ module spex_chip (
     assign _3900 = _3899 ? _1497 : _2645;
     assign _3901 = _3886 ? _3900 : _2645;
     assign _80 = _3901;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2645 <= _1519;
         else
@@ -7922,7 +7922,7 @@ module spex_chip (
     assign _3956 = _3903 ? _1296 : _3954;
     assign _3958 = _3662 ? _1296 : _3956;
     assign _81 = _3958;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3920 <= _1296;
         else
@@ -7941,7 +7941,7 @@ module spex_chip (
     assign _4013 = _3960 ? _1296 : _4011;
     assign _4015 = _3704 ? _1296 : _4013;
     assign _82 = _4015;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3977 <= _1296;
         else
@@ -7971,7 +7971,7 @@ module spex_chip (
     assign _4037 = _4026 ? _4036 : _4024;
     assign _4038 = _4021 ? _4037 : _4024;
     assign _84 = _4038;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4024 <= _4023;
         else
@@ -7981,7 +7981,7 @@ module spex_chip (
     assign _4039 = 32'b00000000000000000000000000000001;
     assign _4040 = ts_reg + _4039;
     assign _85 = _4040;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             ts_reg <= _1486;
         else
@@ -7995,7 +7995,7 @@ module spex_chip (
     assign _4113 = _4109 ? _4101 : _4112;
     assign _4115 = _3824 ? _1296 : _4113;
     assign _88 = _4115;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4112 <= _1296;
         else
@@ -8029,7 +8029,7 @@ module spex_chip (
     assign _4129 = _4122 ? _1511 : _4127;
     assign _4130 = _4118 ? _4129 : _2751;
     assign _90 = _4130;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4065 <= _2751;
         else
@@ -8040,7 +8040,7 @@ module spex_chip (
     assign _4070 = _4067 | _4069;
     assign _4074 = _4070 | _4073;
     assign _91 = _1435;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1503 <= _1288;
         else
@@ -8064,7 +8064,7 @@ module spex_chip (
     assign _1484 = _1480 & _1483;
     assign _4134 = _1484 ? _4133 : _1288;
     assign _92 = _4134;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1545 <= _1288;
         else
@@ -8089,7 +8089,7 @@ module spex_chip (
     assign _4138 = _4136 ? _4137 : _1288;
     assign _4139 = _3797 ? _4138 : _1288;
     assign _93 = _4139;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3824 <= _1288;
         else
@@ -8097,7 +8097,7 @@ module spex_chip (
     end
     assign _4143 = _3824 ? _1288 : _4141;
     assign _94 = _4143;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4107 <= _1288;
         else
@@ -8106,7 +8106,7 @@ module spex_chip (
     assign _95 = _4107;
     assign _96 = f_tx_empty;
     assign _97 = _1440;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1443 <= _1519;
         else
@@ -8119,7 +8119,7 @@ module spex_chip (
     assign _4144 = ~ _1435;
     assign _4145 = _1432 & _4144;
     assign _98 = _4145;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1435 <= _1288;
         else
@@ -8132,7 +8132,7 @@ module spex_chip (
     assign _4147 = _3808 ? _3875 : _2814;
     assign _4149 = _2546 ? _1288 : _4147;
     assign _99 = _4149;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2814 <= _1288;
         else
@@ -8143,7 +8143,7 @@ module spex_chip (
     assign _4154 = _3776 ? _3875 : _4152;
     assign _4156 = _2546 ? _1288 : _4154;
     assign _101 = _4156;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4152 <= _1288;
         else
@@ -8173,7 +8173,7 @@ module spex_chip (
     assign _4169 = _4167 ? _3875 : _2811;
     assign _4171 = _2546 ? _1288 : _4169;
     assign _106 = _4171;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2811 <= _1288;
         else
@@ -8190,7 +8190,7 @@ module spex_chip (
     assign _4174 = _4173 ? _1497 : _2636;
     assign _4175 = _3797 ? _4174 : _2636;
     assign _108 = _4175;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2636 <= _1519;
         else
@@ -8217,7 +8217,7 @@ module spex_chip (
     assign _4179 = _4177 ? _4178 : _1288;
     assign _4180 = _3797 ? _4179 : _1288;
     assign _114 = _4180;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4183 <= _1288;
         else
@@ -8226,7 +8226,7 @@ module spex_chip (
     assign _4189 = _4183 ? _1288 : _4187;
     assign _4191 = _2546 ? _1288 : _4189;
     assign _115 = _4191;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2849 <= _1288;
         else
@@ -8243,7 +8243,7 @@ module spex_chip (
     assign _4200 = _4196 & _4199;
     assign _4203 = _4200 ? _3875 : _1288;
     assign _116 = _4203;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3583 <= _1288;
         else
@@ -8255,7 +8255,7 @@ module spex_chip (
     assign _3100 = _186 & _3099;
     assign _4204 = _3100 ^ _3585;
     assign _4210 = _4204 ? _4209 : _117;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4213 <= _2429;
         else
@@ -8270,7 +8270,7 @@ module spex_chip (
     assign _4218 = _4216 ? _4217 : _2836;
     assign _4219 = _3886 ? _4218 : _2836;
     assign _118 = _4219;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2836 <= _2906;
         else
@@ -8292,7 +8292,7 @@ module spex_chip (
     assign _4226 = _4222 ? _4225 : _2824;
     assign _4227 = _3886 ? _4226 : _2824;
     assign _119 = _4227;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2824 <= _2823;
         else
@@ -8320,7 +8320,7 @@ module spex_chip (
     assign _4239 = _4228 ? _4238 : _2780;
     assign _4241 = _2546 ? _1288 : _4239;
     assign _121 = _4241;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2780 <= _1288;
         else
@@ -8432,7 +8432,7 @@ module spex_chip (
     assign _1362 = { gnd,
                      _1361 };
     assign _1363 = _1362 + _1345;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1366 <= _1365;
         else
@@ -8453,7 +8453,7 @@ module spex_chip (
     assign _1343 = { gnd,
                      _1342 };
     assign _1346 = _1343 + _1345;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1349 <= _1365;
         else
@@ -8592,7 +8592,7 @@ module spex_chip (
     assign _715 = { gnd,
                     _714 };
     assign _716 = _715 + _698;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _719 <= _1365;
         else
@@ -8612,7 +8612,7 @@ module spex_chip (
     assign _454 = { gnd,
                     _453 };
     assign _699 = _454 + _698;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _702 <= _1365;
         else
@@ -8653,7 +8653,7 @@ module spex_chip (
     assign _4258 = _4257 ? _4255 : _1439;
     assign _4245 = _2546 ? _2542 : _4244;
     assign _123 = _4245;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4244 <= _2823;
         else
@@ -8667,7 +8667,7 @@ module spex_chip (
     assign _4260 = _4246 ? _4259 : _1439;
     assign _4261 = _2546 ? _2537 : _4260;
     assign _124 = _4261;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1439 <= _2823;
         else
@@ -8708,7 +8708,7 @@ module spex_chip (
     assign _4262 = _375 == _1511;
     assign _4270 = _4262 ? _4269 : _4264;
     assign _125 = _4270;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2793 <= _1288;
         else
@@ -8822,7 +8822,7 @@ module spex_chip (
     assign _1154 = { gnd,
                      _1153 };
     assign _1155 = _1154 + _1137;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1158 <= _1365;
         else
@@ -8842,7 +8842,7 @@ module spex_chip (
     assign _1091 = { gnd,
                      _1090 };
     assign _1138 = _1091 + _1137;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1141 <= _1365;
         else
@@ -8915,7 +8915,7 @@ module spex_chip (
     assign _4277 = _4271 ? _4276 : _4274;
     assign _4279 = _2546 ? _1519 : _4277;
     assign _126 = _4279;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _868 <= _1519;
         else
@@ -8930,7 +8930,7 @@ module spex_chip (
     assign _1047 = _927 == _1001;
     assign _1051 = _1047 | _1050;
     assign _1054 = _926 ? _1053 : _1051;
-    assign _848 = 16'b1010110011100001;
+    assign _847 = 16'b1010110011100001;
     assign _4284 = _849[10:10];
     assign _4283 = _849[12:12];
     assign _4285 = _4283 ^ _4284;
@@ -8942,9 +8942,9 @@ module spex_chip (
     assign _4288 = { _4280,
                      _4287 };
     assign _127 = _4288;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
-            _849 <= _848;
+            _849 <= _847;
         else
             _849 <= _127;
     end
@@ -8982,7 +8982,7 @@ module spex_chip (
     assign _4289 = _1430[1:0];
     assign _4290 = _2546 ? _4289 : _820;
     assign _128 = _4290;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _820 <= _2751;
         else
@@ -8997,7 +8997,7 @@ module spex_chip (
     assign _4297 = _3960 ? _1288 : _4295;
     assign _4299 = _3704 ? _1288 : _4297;
     assign _129 = _4299;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _814 <= _1288;
         else
@@ -9142,7 +9142,7 @@ module spex_chip (
     assign _4605 = _4603[6:0];
     assign _4607 = { _4605,
                      _1288 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4601 <= _1519;
         else
@@ -9177,7 +9177,7 @@ module spex_chip (
     assign _4773 = _4309 ? _4772 : _3647;
     assign _4778 = _4303 ? _4777 : _4773;
     assign _130 = _4778;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3647 <= _1410;
         else
@@ -9193,7 +9193,7 @@ module spex_chip (
     assign _4796 = _4792 ? _3875 : _4794;
     assign _4798 = _4303 ? _1288 : _4796;
     assign _131 = _4798;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4312 <= _1288;
         else
@@ -9216,7 +9216,7 @@ module spex_chip (
     assign _4800 = _4300 == _1569;
     assign _4805 = _4800 ? _4804 : _4802;
     assign _4305 = f_act_en & _3836;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4308 <= _1288;
         else
@@ -9230,7 +9230,7 @@ module spex_chip (
     assign _4303 = _2546 | _4302;
     assign _4808 = _4303 ? _1288 : _4806;
     assign _132 = _4808;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _810 <= _1288;
         else
@@ -9248,7 +9248,7 @@ module spex_chip (
     assign _4841 = _3960 ? _1288 : _4839;
     assign _4843 = _3704 ? _1288 : _4841;
     assign _133 = _4843;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _807 <= _1288;
         else
@@ -9260,7 +9260,7 @@ module spex_chip (
     assign _4848 = _4846 ? _4847 : _800;
     assign _4849 = _3886 ? _4848 : _800;
     assign _134 = _4849;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _800 <= _1296;
         else
@@ -9281,7 +9281,7 @@ module spex_chip (
     assign _4860 = _4859 ? _1497 : _4829;
     assign _4861 = _4118 ? _4860 : _4829;
     assign _135 = _4861;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4829 <= _1519;
         else
@@ -9298,7 +9298,7 @@ module spex_chip (
     assign _4872 = _4871 ? _1497 : _4826;
     assign _4873 = _4118 ? _4872 : _4826;
     assign _136 = _4873;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4826 <= _1519;
         else
@@ -9317,7 +9317,7 @@ module spex_chip (
     assign _4884 = _4883 ? _1497 : _4821;
     assign _4885 = _4118 ? _4884 : _4821;
     assign _137 = _4885;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4821 <= _1519;
         else
@@ -9334,7 +9334,7 @@ module spex_chip (
     assign _4896 = _4895 ? _1497 : _4818;
     assign _4897 = _4118 ? _4896 : _4818;
     assign _138 = _4897;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4818 <= _1519;
         else
@@ -9354,7 +9354,7 @@ module spex_chip (
     assign _4917 = _1825 ? _4916 : g_crc_bad;
     assign _4919 = _3960 ? _1288 : _4917;
     assign _139 = _4919;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_crc_bad <= _1288;
         else
@@ -9375,7 +9375,7 @@ module spex_chip (
     assign _4922 = _4920 & _4921;
     assign _4924 = _4922 & _4923;
     assign _140 = _4924;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_resid_chk <= _1288;
         else
@@ -9385,7 +9385,7 @@ module spex_chip (
     assign _4943 = _3960 ? _1288 : _4941;
     assign _4945 = _3704 ? _1288 : _4943;
     assign _141 = _4945;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _797 <= _1288;
         else
@@ -9397,7 +9397,7 @@ module spex_chip (
     assign _4952 = _3903 ? _1288 : _4950;
     assign _4954 = _3662 ? _1288 : _4952;
     assign _142 = _4954;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _789 <= _1288;
         else
@@ -9415,7 +9415,7 @@ module spex_chip (
     assign _4987 = _3903 ? _1288 : _4985;
     assign _4989 = _3662 ? _1288 : _4987;
     assign _143 = _4989;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _786 <= _1288;
         else
@@ -9432,7 +9432,7 @@ module spex_chip (
     assign _5000 = _4999 ? _1497 : _4975;
     assign _5001 = _4118 ? _5000 : _4975;
     assign _144 = _5001;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4975 <= _1519;
         else
@@ -9449,7 +9449,7 @@ module spex_chip (
     assign _5012 = _5011 ? _1497 : _4972;
     assign _5013 = _4118 ? _5012 : _4972;
     assign _145 = _5013;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4972 <= _1519;
         else
@@ -9468,7 +9468,7 @@ module spex_chip (
     assign _5024 = _5023 ? _1497 : _4967;
     assign _5025 = _4118 ? _5024 : _4967;
     assign _146 = _5025;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4967 <= _1519;
         else
@@ -9485,7 +9485,7 @@ module spex_chip (
     assign _5036 = _5035 ? _1497 : _4964;
     assign _5037 = _4118 ? _5036 : _4964;
     assign _147 = _5037;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4964 <= _1519;
         else
@@ -9505,7 +9505,7 @@ module spex_chip (
     assign _5057 = _2192 ? _5056 : g_crc_bad_0;
     assign _5059 = _3903 ? _1288 : _5057;
     assign _148 = _5059;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_crc_bad_0 <= _1288;
         else
@@ -9525,7 +9525,7 @@ module spex_chip (
     assign _5062 = _5060 & _5061;
     assign _5064 = _5062 & _5063;
     assign _149 = _5064;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_resid_chk_0 <= _1288;
         else
@@ -9535,7 +9535,7 @@ module spex_chip (
     assign _5083 = _3903 ? _1288 : _5081;
     assign _5085 = _3662 ? _1288 : _5083;
     assign _150 = _5085;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _783 <= _1288;
         else
@@ -9545,7 +9545,7 @@ module spex_chip (
     assign _5088 = _5087 ? _1497 : _773;
     assign _5089 = _3797 ? _5088 : _773;
     assign _151 = _5089;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _773 <= _1519;
         else
@@ -9590,7 +9590,7 @@ module spex_chip (
     assign _5093 = _187 | _5092;
     assign _5104 = _5093 ? _1288 : _5102;
     assign _152 = _5104;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5098 <= _1288;
         else
@@ -9605,7 +9605,7 @@ module spex_chip (
     assign _4779 = ~ f_entry_now;
     assign _4780 = _3737 & _4779;
     assign _4782 = _4780 & _4781;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4785 <= _1288;
         else
@@ -9620,7 +9620,7 @@ module spex_chip (
     assign _5117 = ~ _5116;
     assign _5120 = _5117 | _5119;
     assign _5131 = _5120 ? _5130 : _5123;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5134 <= _2823;
         else
@@ -9635,7 +9635,7 @@ module spex_chip (
     assign _5137 = _4193 & _5136;
     assign _5140 = _5137 ? _3875 : _1288;
     assign _155 = _5140;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2896 <= _1288;
         else
@@ -9656,7 +9656,7 @@ module spex_chip (
     assign _5124 = _2881 ^ _2900;
     assign _5130 = _5124 ? _5129 : f_rx_used;
     assign _5149 = _187 ? _5123 : _5130;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5152 <= _2823;
         else
@@ -9724,21 +9724,21 @@ module spex_chip (
     end
     assign _5176 = f_act_en ? _5175 : f_tx_sr;
     assign _158 = _5176;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tx_sr <= _1519;
         else
             f_tx_sr <= _158;
     end
     assign _746 = f_tx_sr[0:0];
-    assign _5178 = 8'b00001000;
+    assign _5177 = 8'b00001000;
     assign _5181 = _3799 == _2353;
     assign _5182 = _5181 ? _1497 : _5179;
     assign _5183 = _3797 ? _5182 : _5179;
     assign _159 = _5183;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
-            _5179 <= _5178;
+            _5179 <= _5177;
         else
             _5179 <= _159;
     end
@@ -9747,7 +9747,7 @@ module spex_chip (
     assign _5189 = _5188 ? _1497 : _5186;
     assign _5190 = _3797 ? _5189 : _5186;
     assign _160 = _5190;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5186 <= _4681;
         else
@@ -9788,7 +9788,7 @@ module spex_chip (
     end
     assign _5205 = f_act_en ? _5204 : _740;
     assign _161 = _5205;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _740 <= _1519;
         else
@@ -9804,7 +9804,7 @@ module spex_chip (
     assign _4397 = ~ _3655;
     assign _5211 = _5208 ? _3875 : _1288;
     assign _162 = _5211;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4082 <= _1288;
         else
@@ -9826,7 +9826,7 @@ module spex_chip (
     assign _2253 = _2252 & _2002;
     assign _2293 = _2253 & _2292;
     assign _2295 = _2293 & _2294;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2298 <= _1288;
         else
@@ -9893,7 +9893,7 @@ module spex_chip (
     assign _5243 = _2281 ? _5242 : _5214;
     assign _5244 = _2273 ? _5243 : _5214;
     assign _163 = _5244;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5214 <= _1288;
         else
@@ -9929,7 +9929,7 @@ module spex_chip (
     assign _5266 = _3903 ? _3875 : _5264;
     assign _5268 = _3662 ? _3875 : _5266;
     assign _164 = _5268;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_lane0_out <= vdd;
         else
@@ -9951,7 +9951,7 @@ module spex_chip (
                      _2149 };
     assign _2147 = _2002 & _2032;
     assign _2158 = _2147 ? _2157 : _2150;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2161 <= _1410;
         else
@@ -10020,7 +10020,7 @@ module spex_chip (
     assign _5300 = _1914 ? _5299 : _5271;
     assign _5301 = _1906 ? _5300 : _5271;
     assign _165 = _5301;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5271 <= _1288;
         else
@@ -10056,7 +10056,7 @@ module spex_chip (
     assign _5323 = _3960 ? _3875 : _5321;
     assign _5325 = _3704 ? _3875 : _5323;
     assign _166 = _5325;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_lane1_out <= vdd;
         else
@@ -10090,7 +10090,7 @@ module spex_chip (
                      _1782 };
     assign _1780 = _1632 & _1662;
     assign _1791 = _1780 ? _1790 : _1783;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1794 <= _1410;
         else
@@ -10103,7 +10103,7 @@ module spex_chip (
     assign _1748 = _1745[17:0];
     assign _1744 = 19'b0000000000000000000;
     assign _1742 = _1679 + _1681;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1745 <= _1744;
         else
@@ -10155,7 +10155,7 @@ module spex_chip (
     assign _5372 = _5368 == _1365;
     assign _5364 = { gnd,
                      _1676 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5367 <= _1365;
         else
@@ -10165,7 +10165,7 @@ module spex_chip (
     assign _5358 = { gnd,
                      _1676 };
     assign _5360 = _5358 - _5359;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5363 <= _1365;
         else
@@ -10182,7 +10182,7 @@ module spex_chip (
     assign _5339 = _5338 ? _1497 : _5328;
     assign _5340 = _4118 ? _5339 : _5328;
     assign _167 = _5340;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5328 <= _1519;
         else
@@ -10195,7 +10195,7 @@ module spex_chip (
     assign _5380 = _5346 ? _5379 : _5349;
     assign _5382 = _3960 ? _1519 : _5380;
     assign _168 = _5382;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5349 <= _1519;
         else
@@ -10209,7 +10209,7 @@ module spex_chip (
     assign _5385 = _5346 ? _5384 : g_extra;
     assign _5387 = _3960 ? _1288 : _5385;
     assign _169 = _5387;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_extra <= _1288;
         else
@@ -10257,7 +10257,7 @@ module spex_chip (
     assign _5407 = _5406 ? _5404 : g_lim;
     assign _5408 = g_len_cap ? _5407 : g_lim;
     assign _170 = _5408;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_lim <= _1519;
         else
@@ -10276,7 +10276,7 @@ module spex_chip (
     assign _5419 = _5418 ? _1497 : _1852;
     assign _5420 = _4118 ? _5419 : _1852;
     assign _171 = _5420;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1852 <= _1519;
         else
@@ -10293,7 +10293,7 @@ module spex_chip (
     assign _5431 = _5430 ? _1497 : _1849;
     assign _5432 = _4118 ? _5431 : _1849;
     assign _172 = _5432;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1849 <= _1519;
         else
@@ -10309,7 +10309,7 @@ module spex_chip (
     assign _5435 = _1825 ? _5434 : g_sr;
     assign _5437 = _3960 ? _1410 : _5435;
     assign _173 = _5437;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_sr <= _1410;
         else
@@ -10327,7 +10327,7 @@ module spex_chip (
     assign _5448 = _5447 ? _1497 : _5397;
     assign _5449 = _4118 ? _5448 : _5397;
     assign _174 = _5449;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5397 <= _1519;
         else
@@ -10363,7 +10363,7 @@ module spex_chip (
     assign _5471 = g_len_cap ? _1288 : _5469;
     assign _5473 = _3960 ? _1288 : _5471;
     assign _175 = _5473;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_len_cap <= _1288;
         else
@@ -10372,7 +10372,7 @@ module spex_chip (
     assign _5476 = g_len_cap ? _5475 : g_len_known;
     assign _5478 = _3960 ? _1288 : _5476;
     assign _176 = _5478;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_len_known <= _1288;
         else
@@ -10399,7 +10399,7 @@ module spex_chip (
     assign _5280 = _5278[1:1];
     assign _5482 = _2481 ? _2876 : _5481;
     assign _177 = _5482;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5481 <= _1519;
         else
@@ -10409,7 +10409,7 @@ module spex_chip (
     assign _4592 = _4404 == _3092;
     assign _4593 = _4401 & _4592;
     assign _4590 = 9'b000000000;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4594 <= _4590;
         else
@@ -10418,7 +10418,7 @@ module spex_chip (
     end
     assign _4586 = _4404 == _3086;
     assign _4587 = _4401 & _4586;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4588 <= _4590;
         else
@@ -10427,7 +10427,7 @@ module spex_chip (
     end
     assign _4580 = _4404 == _3080;
     assign _4581 = _4401 & _4580;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4582 <= _4590;
         else
@@ -10436,7 +10436,7 @@ module spex_chip (
     end
     assign _4574 = _4404 == _3074;
     assign _4575 = _4401 & _4574;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4576 <= _4590;
         else
@@ -10445,7 +10445,7 @@ module spex_chip (
     end
     assign _4568 = _4404 == _3068;
     assign _4569 = _4401 & _4568;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4570 <= _4590;
         else
@@ -10454,7 +10454,7 @@ module spex_chip (
     end
     assign _4562 = _4404 == _3062;
     assign _4563 = _4401 & _4562;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4564 <= _4590;
         else
@@ -10463,7 +10463,7 @@ module spex_chip (
     end
     assign _4556 = _4404 == _3056;
     assign _4557 = _4401 & _4556;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4558 <= _4590;
         else
@@ -10472,7 +10472,7 @@ module spex_chip (
     end
     assign _4550 = _4404 == _3050;
     assign _4551 = _4401 & _4550;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4552 <= _4590;
         else
@@ -10481,7 +10481,7 @@ module spex_chip (
     end
     assign _4544 = _4404 == _3044;
     assign _4545 = _4401 & _4544;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4546 <= _4590;
         else
@@ -10490,7 +10490,7 @@ module spex_chip (
     end
     assign _4538 = _4404 == _3038;
     assign _4539 = _4401 & _4538;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4540 <= _4590;
         else
@@ -10499,7 +10499,7 @@ module spex_chip (
     end
     assign _4532 = _4404 == _3032;
     assign _4533 = _4401 & _4532;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4534 <= _4590;
         else
@@ -10508,7 +10508,7 @@ module spex_chip (
     end
     assign _4526 = _4404 == _3026;
     assign _4527 = _4401 & _4526;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4528 <= _4590;
         else
@@ -10517,7 +10517,7 @@ module spex_chip (
     end
     assign _4520 = _4404 == _3020;
     assign _4521 = _4401 & _4520;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4522 <= _4590;
         else
@@ -10526,7 +10526,7 @@ module spex_chip (
     end
     assign _4514 = _4404 == _3014;
     assign _4515 = _4401 & _4514;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4516 <= _4590;
         else
@@ -10535,7 +10535,7 @@ module spex_chip (
     end
     assign _4508 = _4404 == _3008;
     assign _4509 = _4401 & _4508;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4510 <= _4590;
         else
@@ -10544,7 +10544,7 @@ module spex_chip (
     end
     assign _4502 = _4404 == _3002;
     assign _4503 = _4401 & _4502;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4504 <= _4590;
         else
@@ -10553,7 +10553,7 @@ module spex_chip (
     end
     assign _4496 = _4404 == _2996;
     assign _4497 = _4401 & _4496;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4498 <= _4590;
         else
@@ -10562,7 +10562,7 @@ module spex_chip (
     end
     assign _4490 = _4404 == _2990;
     assign _4491 = _4401 & _4490;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4492 <= _4590;
         else
@@ -10571,7 +10571,7 @@ module spex_chip (
     end
     assign _4484 = _4404 == _2984;
     assign _4485 = _4401 & _4484;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4486 <= _4590;
         else
@@ -10580,7 +10580,7 @@ module spex_chip (
     end
     assign _4478 = _4404 == _2978;
     assign _4479 = _4401 & _4478;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4480 <= _4590;
         else
@@ -10589,7 +10589,7 @@ module spex_chip (
     end
     assign _4472 = _4404 == _2972;
     assign _4473 = _4401 & _4472;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4474 <= _4590;
         else
@@ -10598,7 +10598,7 @@ module spex_chip (
     end
     assign _4466 = _4404 == _2966;
     assign _4467 = _4401 & _4466;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4468 <= _4590;
         else
@@ -10607,7 +10607,7 @@ module spex_chip (
     end
     assign _4460 = _4404 == _2960;
     assign _4461 = _4401 & _4460;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4462 <= _4590;
         else
@@ -10616,7 +10616,7 @@ module spex_chip (
     end
     assign _4454 = _4404 == _2954;
     assign _4455 = _4401 & _4454;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4456 <= _4590;
         else
@@ -10625,7 +10625,7 @@ module spex_chip (
     end
     assign _4448 = _4404 == _2948;
     assign _4449 = _4401 & _4448;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4450 <= _4590;
         else
@@ -10634,7 +10634,7 @@ module spex_chip (
     end
     assign _4442 = _4404 == _2942;
     assign _4443 = _4401 & _4442;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4444 <= _4590;
         else
@@ -10643,7 +10643,7 @@ module spex_chip (
     end
     assign _4436 = _4404 == _2936;
     assign _4437 = _4401 & _4436;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4438 <= _4590;
         else
@@ -10652,7 +10652,7 @@ module spex_chip (
     end
     assign _4430 = _4404 == _2930;
     assign _4431 = _4401 & _4430;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4432 <= _4590;
         else
@@ -10661,7 +10661,7 @@ module spex_chip (
     end
     assign _4424 = _4404 == _2924;
     assign _4425 = _4401 & _4424;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4426 <= _4590;
         else
@@ -10670,7 +10670,7 @@ module spex_chip (
     end
     assign _4418 = _4404 == _2918;
     assign _4419 = _4401 & _4418;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4420 <= _4590;
         else
@@ -10679,7 +10679,7 @@ module spex_chip (
     end
     assign _4412 = _4404 == _2912;
     assign _4413 = _4401 & _4412;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4414 <= _4590;
         else
@@ -10689,7 +10689,7 @@ module spex_chip (
     assign _5484 = _4404 + _2912;
     assign _5485 = _4401 ? _5484 : _4404;
     assign _179 = _5485;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4404 <= _2906;
         else
@@ -10701,7 +10701,7 @@ module spex_chip (
     assign _5491 = _5487 ? g_byte_0 : _5490;
     assign _5494 = _3697 ? _5493 : _5491;
     assign _180 = _5494;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5490 <= _1519;
         else
@@ -10713,7 +10713,7 @@ module spex_chip (
     assign _5503 = _3759 ? _5502 : _5500;
     assign _5504 = _187 ? _5499 : _5503;
     assign _181 = _5504;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5499 <= _1519;
         else
@@ -10774,7 +10774,7 @@ module spex_chip (
     assign _5512 = _5506 ? _1288 : _5510;
     assign _5513 = f_act_en ? _5512 : f_rx_msb;
     assign _182 = _5513;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_rx_msb <= _1288;
         else
@@ -10893,14 +10893,14 @@ module spex_chip (
     end
     assign _5564 = f_act_en ? _5563 : f_rx_sr;
     assign _183 = _5564;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_rx_sr <= _1519;
         else
             f_rx_sr <= _183;
     end
     assign _4379 = f_partial ? _4378 : f_rx_sr;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_eng_d <= _1519;
         else
@@ -10926,7 +10926,7 @@ module spex_chip (
     assign _5576 = _5572 & _5575;
     assign _5578 = _5576 ? _5577 : _5516;
     assign _184 = _5578;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5516 <= _2906;
         else
@@ -10960,7 +10960,7 @@ module spex_chip (
     assign _5598 = _5579 ? _5596 : _5597;
     assign _5599 = f_act_en ? _5598 : f_rx_n;
     assign _185 = _5599;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_rx_n <= _2429;
         else
@@ -11009,7 +11009,7 @@ module spex_chip (
     assign _3736 = f_a_rx_op == _1569;
     assign _3737 = f_act_en & _3736;
     assign _3749 = _3737 & _3748;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_eng_push <= _1288;
         else
@@ -11023,7 +11023,7 @@ module spex_chip (
     assign _3759 = _3757 & _3758;
     assign _5608 = _3759 ? _5607 : _5605;
     assign _5116 = _1430[6:6];
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5602 <= _1288;
         else
@@ -11034,7 +11034,7 @@ module spex_chip (
     assign _187 = _5603;
     assign _5610 = _187 ? _1288 : _5608;
     assign _188 = _5610;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_eng_wait <= _1288;
         else
@@ -11051,7 +11051,7 @@ module spex_chip (
     assign _5612 = _5487 ? _3875 : _3690;
     assign _5615 = _3697 ? _5614 : _5612;
     assign _189 = _5615;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3690 <= _1288;
         else
@@ -11068,7 +11068,7 @@ module spex_chip (
                      _191 };
     assign _5620 = _5208 ? _1497 : _4391;
     assign _192 = _5620;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4391 <= _1519;
         else
@@ -11079,7 +11079,7 @@ module spex_chip (
     assign _5208 = _1480 & _5207;
     assign _5622 = _5208 ? _5621 : _4388;
     assign _193 = _5622;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4388 <= _1288;
         else
@@ -11088,7 +11088,7 @@ module spex_chip (
     assign _4392 = { _4388,
                      _4391 };
     assign _4394 = _308 ? _4393 : _4392;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4408 <= _4590;
         else
@@ -11131,7 +11131,7 @@ module spex_chip (
     assign _5642 = _5641 ? _5639 : g_lim_0;
     assign _5643 = g_len_cap_0 ? _5642 : g_lim_0;
     assign _194 = _5643;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_lim_0 <= _1519;
         else
@@ -11150,7 +11150,7 @@ module spex_chip (
     assign _5654 = _5653 ? _1497 : _2219;
     assign _5655 = _4118 ? _5654 : _2219;
     assign _195 = _5655;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2219 <= _1519;
         else
@@ -11167,7 +11167,7 @@ module spex_chip (
     assign _5666 = _5665 ? _1497 : _2216;
     assign _5667 = _4118 ? _5666 : _2216;
     assign _196 = _5667;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2216 <= _1519;
         else
@@ -11183,7 +11183,7 @@ module spex_chip (
     assign _5670 = _2192 ? _5669 : g_sr_0;
     assign _5672 = _3903 ? _1410 : _5670;
     assign _197 = _5672;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_sr_0 <= _1410;
         else
@@ -11201,7 +11201,7 @@ module spex_chip (
     assign _5683 = _5682 ? _1497 : _5632;
     assign _5684 = _4118 ? _5683 : _5632;
     assign _198 = _5684;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5632 <= _1519;
         else
@@ -11238,7 +11238,7 @@ module spex_chip (
     assign _5706 = g_len_cap_0 ? _1288 : _5704;
     assign _5708 = _3903 ? _1288 : _5706;
     assign _199 = _5708;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_len_cap_0 <= _1288;
         else
@@ -11247,7 +11247,7 @@ module spex_chip (
     assign _5711 = g_len_cap_0 ? _5710 : g_len_known_0;
     assign _5713 = _3903 ? _1288 : _5711;
     assign _200 = _5713;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_len_known_0 <= _1288;
         else
@@ -11304,7 +11304,7 @@ module spex_chip (
     assign _5714 = f_pkt_addr0[11:0];
     assign _5715 = f_pkt_acc0 ? _5714 : f_pkt_wa0;
     assign _201 = _5715;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_pkt_wa0 <= _1526;
         else
@@ -11315,7 +11315,7 @@ module spex_chip (
     assign _5716 = f_pkt_addr1[11:0];
     assign _5717 = f_pkt_acc1 ? _5716 : f_pkt_wa1;
     assign _202 = _5717;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_pkt_wa1 <= _1526;
         else
@@ -11324,7 +11324,7 @@ module spex_chip (
     assign _2512 = f_pkt_tx_req1 ? _2511 : f_pkt_wa1;
     assign _5718 = _1619 ? _1605 : _2350;
     assign _203 = _5718;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2350 <= _1526;
         else
@@ -11335,7 +11335,7 @@ module spex_chip (
     assign _2517 = f_rmw_go ? _2351 : _2516;
     assign _5719 = _2517[3:0];
     assign _204 = _5719;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2859 <= _2429;
         else
@@ -11379,7 +11379,7 @@ module spex_chip (
     end
     assign _5723 = _2455 ? _2876 : _5722;
     assign _205 = _5723;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5722 <= _1519;
         else
@@ -11412,7 +11412,7 @@ module spex_chip (
     assign _5727 = _2273 ? _5726 : g_byte;
     assign _5737 = _2192 ? _5736 : _5727;
     assign _208 = _5737;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_byte <= _1519;
         else
@@ -11444,7 +11444,7 @@ module spex_chip (
     assign _5750 = _2192 ? _5749 : _5743;
     assign _5752 = _3903 ? _1296 : _5750;
     assign _209 = _5752;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_bitpos <= _1296;
         else
@@ -11482,7 +11482,7 @@ module spex_chip (
     assign _5766 = _5765 ? _1497 : _5755;
     assign _5767 = _4118 ? _5766 : _5755;
     assign _210 = _5767;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5755 <= _1519;
         else
@@ -11499,7 +11499,7 @@ module spex_chip (
     assign _5781 = _5780 ? _1497 : _5770;
     assign _5782 = _4118 ? _5781 : _5770;
     assign _211 = _5782;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5770 <= _1519;
         else
@@ -11516,7 +11516,7 @@ module spex_chip (
     assign _5796 = _5795 ? _1497 : _5785;
     assign _5797 = _4118 ? _5796 : _5785;
     assign _212 = _5797;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5785 <= _1519;
         else
@@ -11533,7 +11533,7 @@ module spex_chip (
     assign _5811 = _5810 ? _1497 : _5800;
     assign _5812 = _4118 ? _5811 : _5800;
     assign _213 = _5812;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5800 <= _1519;
         else
@@ -11564,7 +11564,7 @@ module spex_chip (
     assign _5823 = _5822 ? _1497 : _5695;
     assign _5824 = _4118 ? _5823 : _5695;
     assign _214 = _5824;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5695 <= _1519;
         else
@@ -11588,7 +11588,7 @@ module spex_chip (
     assign _5835 = _5834 ? _1497 : _2236;
     assign _5836 = _4118 ? _5835 : _2236;
     assign _215 = _5836;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2236 <= _1519;
         else
@@ -11611,7 +11611,7 @@ module spex_chip (
     assign _5850 = _5849 ? _1497 : _5839;
     assign _5851 = _4118 ? _5850 : _5839;
     assign _216 = _5851;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5839 <= _1519;
         else
@@ -11631,7 +11631,7 @@ module spex_chip (
     assign _5867 = _5853 ? _5866 : _5865;
     assign _5869 = _3903 ? _2823 : _5867;
     assign _217 = _5869;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_left <= _2823;
         else
@@ -11658,7 +11658,7 @@ module spex_chip (
     assign _5883 = _5882 ? _1497 : _5872;
     assign _5884 = _4118 ? _5883 : _5872;
     assign _218 = _5884;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5872 <= _1519;
         else
@@ -11675,7 +11675,7 @@ module spex_chip (
     assign _5898 = _5897 ? _1497 : _5887;
     assign _5899 = _4118 ? _5898 : _5887;
     assign _219 = _5899;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5887 <= _1519;
         else
@@ -11692,7 +11692,7 @@ module spex_chip (
     assign _5913 = _5912 ? _1497 : _5902;
     assign _5914 = _4118 ? _5913 : _5902;
     assign _220 = _5914;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5902 <= _1519;
         else
@@ -11709,7 +11709,7 @@ module spex_chip (
     assign _5928 = _5927 ? _1497 : _5917;
     assign _5929 = _4118 ? _5928 : _5917;
     assign _221 = _5929;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5917 <= _1519;
         else
@@ -11737,7 +11737,7 @@ module spex_chip (
     assign _5974 = _3903 ? _5973 : _5972;
     assign _5976 = _3662 ? _1486 : _5974;
     assign _222 = _5976;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_crc <= _1486;
         else
@@ -11752,7 +11752,7 @@ module spex_chip (
     assign _5980 = _2192 ? _5979 : _5978;
     assign _5982 = _3903 ? _3875 : _5980;
     assign _223 = _5982;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_last <= vdd;
         else
@@ -11766,7 +11766,7 @@ module spex_chip (
     assign _5986 = _2192 ? _5985 : g_prev;
     assign _5988 = _3903 ? _3875 : _5986;
     assign _224 = _5988;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_prev <= vdd;
         else
@@ -11776,7 +11776,7 @@ module spex_chip (
     assign _5989 = _2119 ? _2020 : _3937;
     assign _5990 = _2192 ? _3937 : _5989;
     assign _225 = _5990;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3937 <= _1288;
         else
@@ -11787,7 +11787,7 @@ module spex_chip (
     assign _5994 = _2192 ? _1288 : _5992;
     assign _5996 = _3903 ? _1288 : _5994;
     assign _226 = _5996;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3931 <= _1288;
         else
@@ -11812,7 +11812,7 @@ module spex_chip (
     assign _6008 = _2192 ? _6007 : _6002;
     assign _6010 = _3903 ? _1410 : _6008;
     assign _227 = _6010;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_cnt <= _1410;
         else
@@ -11826,7 +11826,7 @@ module spex_chip (
     assign _6046 = _2192 ? _6045 : _6028;
     assign _6048 = _3903 ? _1296 : _6046;
     assign _228 = _6048;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_run <= _1296;
         else
@@ -11844,7 +11844,7 @@ module spex_chip (
     assign _6059 = _6058 ? _1497 : _2195;
     assign _6060 = _4118 ? _6059 : _2195;
     assign _229 = _6060;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2195 <= _1519;
         else
@@ -11859,7 +11859,7 @@ module spex_chip (
     assign _3842 = _3839 & _3841;
     assign _2188 = ~ _2182;
     assign _2189 = _2185 & _2188;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2185 <= _1288;
         else
@@ -11895,7 +11895,7 @@ module spex_chip (
             _2179 = _2178;
         endcase
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2182 <= _1288;
         else
@@ -11909,7 +11909,7 @@ module spex_chip (
     assign _2138 = ~ g_hoff;
     assign _2115 = _2112[17:0];
     assign _2109 = _2049 + _2051;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2112 <= _1744;
         else
@@ -11961,7 +11961,7 @@ module spex_chip (
     assign _6107 = _6103 == _1365;
     assign _6099 = { gnd,
                      _2046 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6102 <= _1365;
         else
@@ -11970,7 +11970,7 @@ module spex_chip (
     assign _6093 = { gnd,
                      _2046 };
     assign _6095 = _6093 - _5359;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6098 <= _1365;
         else
@@ -11987,7 +11987,7 @@ module spex_chip (
     assign _6074 = _6073 ? _1497 : _6063;
     assign _6075 = _4118 ? _6074 : _6063;
     assign _230 = _6075;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6063 <= _1519;
         else
@@ -12000,7 +12000,7 @@ module spex_chip (
     assign _6115 = _6081 ? _6114 : _6084;
     assign _6117 = _3903 ? _1519 : _6115;
     assign _231 = _6117;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6084 <= _1519;
         else
@@ -12014,7 +12014,7 @@ module spex_chip (
     assign _6120 = _6081 ? _6119 : g_extra_0;
     assign _6122 = _3903 ? _1288 : _6120;
     assign _232 = _6122;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_extra_0 <= _1288;
         else
@@ -12043,7 +12043,7 @@ module spex_chip (
     assign _6133 = _6081 ? _6132 : g_ph;
     assign _6135 = _3903 ? _1410 : _6133;
     assign _233 = _6135;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_ph <= _1410;
         else
@@ -12078,7 +12078,7 @@ module spex_chip (
             _2071 = _2070;
         endcase
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2074 <= _1288;
         else
@@ -12097,7 +12097,7 @@ module spex_chip (
     assign _2121 = _2046[15:1];
     assign _2122 = { _1288,
                      _2121 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2125 <= _1410;
         else
@@ -12116,7 +12116,7 @@ module spex_chip (
     assign _6142 = _6137 ? _6141 : _6140;
     assign _6144 = _3903 ? _1288 : _6142;
     assign _234 = _6144;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_hoff <= _1288;
         else
@@ -12145,7 +12145,7 @@ module spex_chip (
     assign _6155 = _6154 ? _1497 : _2045;
     assign _6156 = _4118 ? _6155 : _2045;
     assign _235 = _6156;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2045 <= _1519;
         else
@@ -12162,7 +12162,7 @@ module spex_chip (
     assign _6167 = _6166 ? _1497 : _2042;
     assign _6168 = _4118 ? _6167 : _2042;
     assign _236 = _6168;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2042 <= _1519;
         else
@@ -12175,7 +12175,7 @@ module spex_chip (
                      _2047,
                      _2751 };
     assign _2052 = _2049 - _2051;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2055 <= _1744;
         else
@@ -12202,7 +12202,7 @@ module spex_chip (
     assign _2033 = ~ _2032;
     assign _2034 = _2029 | _2033;
     assign _2026 = ~ _2004;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2023 <= _1288;
         else
@@ -12227,7 +12227,7 @@ module spex_chip (
     assign _6179 = _6178 ? _1497 : _2007;
     assign _6180 = _4118 ? _6179 : _2007;
     assign _237 = _6180;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2007 <= _1519;
         else
@@ -12254,7 +12254,7 @@ module spex_chip (
             _2017 = _2016;
         endcase
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2020 <= _1288;
         else
@@ -12285,7 +12285,7 @@ module spex_chip (
     assign _6195 = _6187 ? _6194 : _6190;
     assign _6209 = _4021 ? _6208 : _6195;
     assign _238 = _6209;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6190 <= _1526;
         else
@@ -12301,7 +12301,7 @@ module spex_chip (
     assign _6212 = _6187 ? _6192 : _6211;
     assign _6215 = _4021 ? _6214 : _6212;
     assign _239 = _6215;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1605 <= _1526;
         else
@@ -12317,7 +12317,7 @@ module spex_chip (
     assign _6219 = _6187 ? _1288 : _6217;
     assign _6223 = _4021 ? _6222 : _6219;
     assign _240 = _6223;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1602 <= _1288;
         else
@@ -12325,7 +12325,7 @@ module spex_chip (
     end
     assign _6227 = _1619 ? _1602 : _6226;
     assign _241 = _6227;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6226 <= _1288;
         else
@@ -12334,7 +12334,7 @@ module spex_chip (
     assign _6228 = ~ _6226;
     assign _6229 = f_pkt_gh & _6228;
     assign _242 = _6229;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2853 <= _1288;
         else
@@ -12350,7 +12350,7 @@ module spex_chip (
     assign _6232 = _6187 ? _3875 : _6202;
     assign _6236 = _4021 ? _6235 : _6232;
     assign _244 = _6236;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6202 <= _1288;
         else
@@ -12374,7 +12374,7 @@ module spex_chip (
     assign _6241 = _6187 ? _3875 : _6239;
     assign _6245 = _4021 ? _6244 : _6241;
     assign _245 = _6245;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1599 <= _1288;
         else
@@ -12385,7 +12385,7 @@ module spex_chip (
     assign _6256 = _1619 ? _3875 : _6254;
     assign _6258 = f_spec_we ? _1288 : _6256;
     assign _246 = _6258;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2498 <= _1288;
         else
@@ -12418,7 +12418,7 @@ module spex_chip (
     assign _6269 = _6268 ? _1497 : _1978;
     assign _6270 = _4118 ? _6269 : _1978;
     assign _247 = _6270;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1978 <= _1519;
         else
@@ -12435,7 +12435,7 @@ module spex_chip (
     assign _6281 = _6280 ? _1497 : _1974;
     assign _6282 = _4118 ? _6281 : _1974;
     assign _248 = _6282;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1974 <= _1519;
         else
@@ -12460,7 +12460,7 @@ module spex_chip (
     assign _6293 = _6292 ? _1497 : _1969;
     assign _6294 = _4118 ? _6293 : _1969;
     assign _249 = _6294;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1969 <= _1519;
         else
@@ -12479,7 +12479,7 @@ module spex_chip (
     assign _6298 = f_pkt_acc1 ? _3875 : _6296;
     assign _6300 = f_spec_we ? _1288 : _6298;
     assign _250 = _6300;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_pkt_wv1 <= _1288;
         else
@@ -12501,7 +12501,7 @@ module spex_chip (
     assign _1886 = _1885 & _1632;
     assign _1926 = _1886 & _1925;
     assign _1928 = _1926 & _1927;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1931 <= _1288;
         else
@@ -12509,7 +12509,7 @@ module spex_chip (
     end
     assign _1879 = g_bitpos_0 == _3636;
     assign g_rx_push = _1874 & _1879;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_push_r <= _1288;
         else
@@ -12522,7 +12522,7 @@ module spex_chip (
     assign _6309 = f_pkt_acc1 ? _6308 : _6306;
     assign _6311 = _6302 ? _1526 : _6309;
     assign _251 = _6311;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1965 <= _1526;
         else
@@ -12535,7 +12535,7 @@ module spex_chip (
     assign _6320 = _6302 ? _1288 : _6318;
     assign _6322 = _6317 ? _1288 : _6320;
     assign _252 = _6322;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2481 <= _1288;
         else
@@ -12546,7 +12546,7 @@ module spex_chip (
     assign _6324 = _6302 ? _3875 : _2470;
     assign _6326 = _6317 ? _1288 : _6324;
     assign _253 = _6326;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2470 <= _1288;
         else
@@ -12575,7 +12575,7 @@ module spex_chip (
     assign _6337 = _6336 ? _1497 : _2326;
     assign _6338 = _4118 ? _6337 : _2326;
     assign _254 = _6338;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2326 <= _1519;
         else
@@ -12592,7 +12592,7 @@ module spex_chip (
     assign _6349 = _6348 ? _1497 : _2322;
     assign _6350 = _4118 ? _6349 : _2322;
     assign _255 = _6350;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2322 <= _1519;
         else
@@ -12617,7 +12617,7 @@ module spex_chip (
     assign _6361 = _6360 ? _1497 : _2317;
     assign _6362 = _4118 ? _6361 : _2317;
     assign _256 = _6362;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2317 <= _1519;
         else
@@ -12633,7 +12633,7 @@ module spex_chip (
     assign _6371 = f_pkt_acc0 ? _6370 : _6368;
     assign _6373 = _6364 ? _1526 : _6371;
     assign _257 = _6373;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2313 <= _1526;
         else
@@ -12648,7 +12648,7 @@ module spex_chip (
     assign _6381 = _6364 ? _3875 : _2444;
     assign _6383 = _6379 ? _1288 : _6381;
     assign _258 = _6383;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2444 <= _1288;
         else
@@ -12668,7 +12668,7 @@ module spex_chip (
     assign _6386 = f_pkt_g1 ? _1510 : _1511;
     assign _6388 = f_pkt_g0 ? _2751 : _6386;
     assign _259 = _6388;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1957 <= _2751;
         else
@@ -12687,7 +12687,7 @@ module spex_chip (
     assign _6392 = f_pkt_acc0 ? _3875 : _6390;
     assign _6394 = f_spec_we ? _1288 : _6392;
     assign _260 = _6394;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_pkt_wv0 <= _1288;
         else
@@ -12700,7 +12700,7 @@ module spex_chip (
     assign _6399 = _6397 | _6398;
     assign _6401 = f_spec_we ? _1288 : _6399;
     assign _261 = _6401;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1941 <= _1288;
         else
@@ -12718,7 +12718,7 @@ module spex_chip (
     assign _6404 = _6364 ? _1288 : _6402;
     assign _6406 = _6379 ? _1288 : _6404;
     assign _262 = _6406;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2455 <= _1288;
         else
@@ -12737,7 +12737,7 @@ module spex_chip (
     assign _6379 = _6378 | _2549;
     assign _6417 = _6379 ? _1288 : _6415;
     assign _263 = _6417;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2450 <= _1288;
         else
@@ -12757,7 +12757,7 @@ module spex_chip (
     assign _6430 = _6429 ? _1497 : _2256;
     assign _6431 = _4118 ? _6430 : _2256;
     assign _265 = _6431;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2256 <= _1519;
         else
@@ -12784,7 +12784,7 @@ module spex_chip (
     assign _6435 = _266 & _6434;
     assign _6438 = _6435 ? _6437 : _4385;
     assign _267 = _6438;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4385 <= _2906;
         else
@@ -12885,7 +12885,7 @@ module spex_chip (
     assign _6442 = _1906 ? _6441 : g_byte_0;
     assign _6452 = _1825 ? _6451 : _6442;
     assign _269 = _6452;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_byte_0 <= _1519;
         else
@@ -12926,7 +12926,7 @@ module spex_chip (
     assign _6465 = _1825 ? _6464 : _6458;
     assign _6467 = _3960 ? _1296 : _6465;
     assign _270 = _6467;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_bitpos_0 <= _1296;
         else
@@ -12964,7 +12964,7 @@ module spex_chip (
     assign _6481 = _6480 ? _1497 : _6470;
     assign _6482 = _4118 ? _6481 : _6470;
     assign _271 = _6482;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6470 <= _1519;
         else
@@ -12981,7 +12981,7 @@ module spex_chip (
     assign _6496 = _6495 ? _1497 : _6485;
     assign _6497 = _4118 ? _6496 : _6485;
     assign _272 = _6497;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6485 <= _1519;
         else
@@ -12998,7 +12998,7 @@ module spex_chip (
     assign _6511 = _6510 ? _1497 : _6500;
     assign _6512 = _4118 ? _6511 : _6500;
     assign _273 = _6512;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6500 <= _1519;
         else
@@ -13015,7 +13015,7 @@ module spex_chip (
     assign _6526 = _6525 ? _1497 : _6515;
     assign _6527 = _4118 ? _6526 : _6515;
     assign _274 = _6527;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6515 <= _1519;
         else
@@ -13046,7 +13046,7 @@ module spex_chip (
     assign _6538 = _6537 ? _1497 : _5460;
     assign _6539 = _4118 ? _6538 : _5460;
     assign _275 = _6539;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _5460 <= _1519;
         else
@@ -13070,7 +13070,7 @@ module spex_chip (
     assign _6550 = _6549 ? _1497 : _1869;
     assign _6551 = _4118 ? _6550 : _1869;
     assign _276 = _6551;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1869 <= _1519;
         else
@@ -13095,7 +13095,7 @@ module spex_chip (
     assign _6565 = _6564 ? _1497 : _6554;
     assign _6566 = _4118 ? _6565 : _6554;
     assign _277 = _6566;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6554 <= _1519;
         else
@@ -13115,7 +13115,7 @@ module spex_chip (
     assign _6582 = _6568 ? _6581 : _6580;
     assign _6584 = _3960 ? _2823 : _6582;
     assign _278 = _6584;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_left_0 <= _2823;
         else
@@ -13142,7 +13142,7 @@ module spex_chip (
     assign _6598 = _6597 ? _1497 : _6587;
     assign _6599 = _4118 ? _6598 : _6587;
     assign _279 = _6599;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6587 <= _1519;
         else
@@ -13159,7 +13159,7 @@ module spex_chip (
     assign _6613 = _6612 ? _1497 : _6602;
     assign _6614 = _4118 ? _6613 : _6602;
     assign _280 = _6614;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6602 <= _1519;
         else
@@ -13176,7 +13176,7 @@ module spex_chip (
     assign _6628 = _6627 ? _1497 : _6617;
     assign _6629 = _4118 ? _6628 : _6617;
     assign _281 = _6629;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6617 <= _1519;
         else
@@ -13193,7 +13193,7 @@ module spex_chip (
     assign _6643 = _6642 ? _1497 : _6632;
     assign _6644 = _4118 ? _6643 : _6632;
     assign _282 = _6644;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _6632 <= _1519;
         else
@@ -13221,7 +13221,7 @@ module spex_chip (
     assign _6689 = _3960 ? _6688 : _6687;
     assign _6691 = _3704 ? _1486 : _6689;
     assign _283 = _6691;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_crc_0 <= _1486;
         else
@@ -13236,7 +13236,7 @@ module spex_chip (
     assign _6695 = _1825 ? _6694 : _6693;
     assign _6697 = _3960 ? _3875 : _6695;
     assign _284 = _6697;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_last_0 <= vdd;
         else
@@ -13250,7 +13250,7 @@ module spex_chip (
     assign _6701 = _1825 ? _6700 : g_prev_0;
     assign _6703 = _3960 ? _3875 : _6701;
     assign _285 = _6703;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_prev_0 <= vdd;
         else
@@ -13260,7 +13260,7 @@ module spex_chip (
     assign _6704 = _1752 ? _1650 : _3994;
     assign _6705 = _1825 ? _3994 : _6704;
     assign _286 = _6705;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3994 <= _1288;
         else
@@ -13271,7 +13271,7 @@ module spex_chip (
     assign _6709 = _1825 ? _1288 : _6707;
     assign _6711 = _3960 ? _1288 : _6709;
     assign _287 = _6711;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _3988 <= _1288;
         else
@@ -13296,7 +13296,7 @@ module spex_chip (
     assign _6723 = _1825 ? _6722 : _6717;
     assign _6725 = _3960 ? _1410 : _6723;
     assign _288 = _6725;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_cnt_0 <= _1410;
         else
@@ -13310,7 +13310,7 @@ module spex_chip (
     assign _6761 = _1825 ? _6760 : _6743;
     assign _6763 = _3960 ? _1296 : _6761;
     assign _289 = _6763;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_run_0 <= _1296;
         else
@@ -13328,7 +13328,7 @@ module spex_chip (
     assign _6774 = _6773 ? _1497 : _1828;
     assign _6775 = _4118 ? _6774 : _1828;
     assign _290 = _6775;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1828 <= _1519;
         else
@@ -13343,7 +13343,7 @@ module spex_chip (
     assign _3858 = _3855 & _3857;
     assign _1821 = ~ _1815;
     assign _1822 = _1818 & _1821;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1818 <= _1288;
         else
@@ -13379,7 +13379,7 @@ module spex_chip (
             _1812 = _1811;
         endcase
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1815 <= _1288;
         else
@@ -13415,7 +13415,7 @@ module spex_chip (
     assign _6317 = _6316 | _2549;
     assign _6786 = _6317 ? _1288 : _6784;
     assign _291 = _6786;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2476 <= _1288;
         else
@@ -13435,7 +13435,7 @@ module spex_chip (
     assign _6799 = _6798 ? _1497 : _1889;
     assign _6800 = _4118 ? _6799 : _1889;
     assign _293 = _6800;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1889 <= _1519;
         else
@@ -13453,7 +13453,7 @@ module spex_chip (
     assign _6811 = _5346 ? _6810 : g_ph_0;
     assign _6813 = _3960 ? _1410 : _6811;
     assign _294 = _6813;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_ph_0 <= _1410;
         else
@@ -13468,7 +13468,7 @@ module spex_chip (
     assign _1698 = _1695[2:2];
     assign _1697 = _1695[1:1];
     assign _296 = pins_hn;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1695 <= _1519;
         else
@@ -13495,7 +13495,7 @@ module spex_chip (
             _1704 = _1703;
         endcase
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1707 <= _1288;
         else
@@ -13514,7 +13514,7 @@ module spex_chip (
     assign _1754 = _1676[15:1];
     assign _1755 = { _1288,
                      _1754 };
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1758 <= _1410;
         else
@@ -13533,7 +13533,7 @@ module spex_chip (
     assign _6820 = _6815 ? _6819 : _6818;
     assign _6822 = _3960 ? _1288 : _6820;
     assign _297 = _6822;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_hoff_0 <= _1288;
         else
@@ -13562,7 +13562,7 @@ module spex_chip (
     assign _6833 = _6832 ? _1497 : _1675;
     assign _6834 = _4118 ? _6833 : _1675;
     assign _298 = _6834;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1675 <= _1519;
         else
@@ -13579,7 +13579,7 @@ module spex_chip (
     assign _6845 = _6844 ? _1497 : _1672;
     assign _6846 = _4118 ? _6845 : _1672;
     assign _299 = _6846;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1672 <= _1519;
         else
@@ -13592,7 +13592,7 @@ module spex_chip (
                      _1677,
                      _2751 };
     assign _1682 = _1679 - _1681;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1685 <= _1744;
         else
@@ -13617,7 +13617,7 @@ module spex_chip (
     assign _1663 = ~ _1662;
     assign _1664 = _1659 | _1663;
     assign _1656 = ~ _1634;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1653 <= _1288;
         else
@@ -13642,7 +13642,7 @@ module spex_chip (
     assign _6857 = _6856 ? _1497 : _1637;
     assign _6858 = _4118 ? _6857 : _1637;
     assign _300 = _6858;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1637 <= _1519;
         else
@@ -13669,7 +13669,7 @@ module spex_chip (
             _1647 = _1646;
         endcase
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1650 <= _1288;
         else
@@ -13693,7 +13693,7 @@ module spex_chip (
     assign _6869 = _6868 ? _1497 : _1631;
     assign _6870 = _4118 ? _6869 : _1631;
     assign _301 = _6870;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1631 <= _1519;
         else
@@ -13714,7 +13714,7 @@ module spex_chip (
     assign _3704 = _3703 | _2549;
     assign _6950 = _3704 ? _2751 : _6948;
     assign _302 = _6950;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_mode <= _2751;
         else
@@ -13738,7 +13738,7 @@ module spex_chip (
     assign _4118 = _1480 & _4117;
     assign _6963 = _4118 ? _6962 : _2001;
     assign _304 = _6963;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2001 <= _1519;
         else
@@ -13800,7 +13800,7 @@ module spex_chip (
     assign _3662 = _3661 | _2549;
     assign _7047 = _3662 ? _2751 : _7045;
     assign _306 = _7047;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_mode_0 <= _2751;
         else
@@ -13813,7 +13813,7 @@ module spex_chip (
     assign _2228 = _2207 & g_data_left;
     assign _2241 = _2228 & _2240;
     assign g_rx_push_0 = _2241 & _2246;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             g_push_r_0 <= _1288;
         else
@@ -13826,7 +13826,7 @@ module spex_chip (
     assign _7050 = _7049 ? _1497 : _1430;
     assign _7051 = _3797 ? _7050 : _1430;
     assign _307 = _7051;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1430 <= _1519;
         else
@@ -13839,7 +13839,7 @@ module spex_chip (
     assign _4401 = _4399 & _4400;
     assign _7052 = _4401 ^ _6435;
     assign _7058 = _7052 ? _7057 : _309;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7061 <= _2823;
         else
@@ -13873,7 +13873,7 @@ module spex_chip (
     assign _7067 = f_act_en & _7066;
     assign _7071 = _7067 ? _7070 : f_tx_last;
     assign _310 = _7071;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tx_last <= _1288;
         else
@@ -13932,7 +13932,7 @@ module spex_chip (
     assign _997 = { gnd,
                     _996 };
     assign _998 = _997 + _980;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1001 <= _1365;
         else
@@ -13952,7 +13952,7 @@ module spex_chip (
     assign _934 = { gnd,
                     _933 };
     assign _981 = _934 + _980;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _984 <= _1365;
         else
@@ -13976,7 +13976,7 @@ module spex_chip (
     assign _7093 = _7080 ? _7092 : _7087;
     assign _7095 = _2546 ? _1410 : _7093;
     assign _311 = _7095;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _437 <= _1410;
         else
@@ -14017,7 +14017,7 @@ module spex_chip (
     assign _1252 = _1251 ? _1250 : _1242;
     assign _1271 = _1252 < _1270;
     assign _1272 = _1271 ? _1270 : _1252;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_adjage3 <= _1296;
         else
@@ -14051,7 +14051,7 @@ module spex_chip (
     assign _7096 = _375 == _1510;
     assign _7100 = _7096 ? _7099 : _383;
     assign _312 = _7100;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _383 <= _1585;
         else
@@ -14069,7 +14069,7 @@ module spex_chip (
     assign _1116 = _1115 ? _1114 : _1106;
     assign _1135 = _1116 < _1134;
     assign _1136 = _1135 ? _1134 : _1116;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_adjage2 <= _1296;
         else
@@ -14103,7 +14103,7 @@ module spex_chip (
     assign _7101 = _375 == _1510;
     assign _7105 = _7101 ? _7104 : _386;
     assign _313 = _7105;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _386 <= _1585;
         else
@@ -14121,7 +14121,7 @@ module spex_chip (
     assign _959 = _958 ? _957 : _949;
     assign _978 = _959 < _977;
     assign _979 = _978 ? _977 : _959;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_adjage1 <= _1296;
         else
@@ -14135,7 +14135,7 @@ module spex_chip (
     assign _7106 = _375 == _1510;
     assign _7110 = _7106 ? _689 : _7109;
     assign _314 = _7110;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage0 <= _1296;
         else
@@ -14165,7 +14165,7 @@ module spex_chip (
     assign _7111 = _375 == _1510;
     assign _7115 = _7111 ? _663 : _7114;
     assign _315 = _7115;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage1 <= _1296;
         else
@@ -14197,7 +14197,7 @@ module spex_chip (
     assign _7116 = _375 == _1510;
     assign _7120 = _7116 ? _635 : _7119;
     assign _316 = _7120;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage2 <= _1296;
         else
@@ -14227,7 +14227,7 @@ module spex_chip (
     assign _7121 = _375 == _1510;
     assign _7125 = _7121 ? _609 : _7124;
     assign _317 = _7125;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage3 <= _1296;
         else
@@ -14261,7 +14261,7 @@ module spex_chip (
     assign _7126 = _375 == _1510;
     assign _7130 = _7126 ? _579 : _7129;
     assign _318 = _7130;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage4 <= _1296;
         else
@@ -14291,7 +14291,7 @@ module spex_chip (
     assign _7131 = _375 == _1510;
     assign _7135 = _7131 ? _553 : _7134;
     assign _319 = _7135;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage5 <= _1296;
         else
@@ -14323,7 +14323,7 @@ module spex_chip (
     assign _7136 = _375 == _1510;
     assign _7140 = _7136 ? _525 : _7139;
     assign _320 = _7140;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage6 <= _1296;
         else
@@ -14353,7 +14353,7 @@ module spex_chip (
     assign _7141 = _375 == _1510;
     assign _7145 = _7141 ? _499 : _7144;
     assign _321 = _7145;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_tage7 <= _1296;
         else
@@ -14379,7 +14379,7 @@ module spex_chip (
     assign _7146 = _375 == _1510;
     assign _7150 = _7146 ? _7149 : _389;
     assign _322 = _7150;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _389 <= _1585;
         else
@@ -14397,7 +14397,7 @@ module spex_chip (
     assign _585 = _584 ? _583 : _529;
     assign _696 = _585 < _695;
     assign _697 = _696 ? _695 : _585;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_adjage0 <= _1296;
         else
@@ -14430,7 +14430,7 @@ module spex_chip (
     assign _7152 = _483 + _7151;
     assign _7154 = _2546 ? _4590 : _7152;
     assign _323 = _7154;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _483 <= _4590;
         else
@@ -14458,7 +14458,7 @@ module spex_chip (
     assign _7166 = _7156 ? _7165 : _7163;
     assign _7168 = _2546 ? _1410 : _7166;
     assign _324 = _7168;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _434 <= _1410;
         else
@@ -14521,7 +14521,7 @@ module spex_chip (
     assign _7180 = _7176 & _7179;
     assign _7185 = _7180 ? _7184 : _7183;
     assign _325 = _7185;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7183 <= _1288;
         else
@@ -14529,7 +14529,7 @@ module spex_chip (
     end
     assign _7186 = f_in_eval & _7183;
     assign _7195 = _7186 ? _7194 : _1519;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7198 <= _1519;
         else
@@ -14537,7 +14537,7 @@ module spex_chip (
     end
     assign f_kept = _7198;
     assign _420 = f_kept & _419;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _414 <= _1519;
         else
@@ -14550,7 +14550,7 @@ module spex_chip (
     assign _7203 = _7199 ? f_changed_all : _7202;
     assign _7205 = _2546 ? _1519 : _7203;
     assign _327 = _7205;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_changed <= _1519;
         else
@@ -14567,13 +14567,13 @@ module spex_chip (
     assign _910 = _879[7:0];
     assign _908 = _879[15:8];
     assign _329 = pins_in;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _395 <= _1519;
         else
             _395 <= _329;
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _398 <= _1519;
         else
@@ -14616,7 +14616,7 @@ module spex_chip (
     assign _7217 = _7207 ? _7216 : _7214;
     assign _7219 = _2546 ? _1410 : _7217;
     assign _330 = _7219;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_clk0 <= _1410;
         else
@@ -14654,7 +14654,7 @@ module spex_chip (
     assign _7232 = _7220 ? _7231 : _7229;
     assign _7234 = _2546 ? _1296 : _7232;
     assign _331 = _7234;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_beat <= _1296;
         else
@@ -14665,7 +14665,7 @@ module spex_chip (
     assign _7235 = _375 == _1510;
     assign _7239 = _7235 ? _7238 : _380;
     assign _332 = _7239;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _380 <= _1585;
         else
@@ -14701,7 +14701,7 @@ module spex_chip (
     assign _7243 = _7241 ? _7242 : _1288;
     assign _7244 = _3797 ? _7243 : _1288;
     assign _333 = _7244;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2549 <= _1288;
         else
@@ -14713,7 +14713,7 @@ module spex_chip (
     assign _7248 = _7246 ? _7247 : _2542;
     assign _7249 = _3797 ? _7248 : _2542;
     assign _334 = _7249;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2542 <= _2823;
         else
@@ -14727,7 +14727,7 @@ module spex_chip (
     assign _7253 = _7251 ? _7252 : _2537;
     assign _7254 = _3797 ? _7253 : _2537;
     assign _335 = _7254;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2537 <= _2823;
         else
@@ -14741,7 +14741,7 @@ module spex_chip (
     assign _7261 = _7260 ? _1497 : _7257;
     assign _7262 = _3886 ? _7261 : _7257;
     assign _336 = _7262;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7257 <= _1519;
         else
@@ -14750,7 +14750,7 @@ module spex_chip (
     assign _7269 = _7268 ? _1497 : _7265;
     assign _7270 = _3886 ? _7269 : _7265;
     assign _337 = _7270;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7265 <= _1519;
         else
@@ -14759,7 +14759,7 @@ module spex_chip (
     assign _7277 = _7276 ? _1497 : _7273;
     assign _7278 = _3886 ? _7277 : _7273;
     assign _338 = _7278;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7273 <= _1519;
         else
@@ -14768,7 +14768,7 @@ module spex_chip (
     assign _7285 = _7284 ? _1497 : _7281;
     assign _7286 = _3886 ? _7285 : _7281;
     assign _339 = _7286;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7281 <= _1519;
         else
@@ -14899,7 +14899,7 @@ module spex_chip (
     assign _7297 = _7292 ? _7472 : _7295;
     assign _7405 = f_sweeping ? _7404 : _7297;
     assign _342 = _7405;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7295 <= _7472;
         else
@@ -14933,13 +14933,13 @@ module spex_chip (
     assign _7467 = _7466 | f_spec_we;
     assign _7469 = _7467 ? _1288 : f_image_valid;
     assign _7471 = _7292 ? _1288 : _7469;
-    assign _1608 = 7'b1000000;
-    assign _7418 = _1608 < _7408;
+    assign _1607 = 7'b1000000;
+    assign _7418 = _1607 < _7408;
     assign _7412 = _1497[6:0];
     assign _7413 = _7411 ? _7412 : _7408;
     assign _7414 = _3886 ? _7413 : _7408;
     assign _343 = _7414;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7408 <= _1506;
         else
@@ -14947,12 +14947,12 @@ module spex_chip (
     end
     assign _7416 = _7408 == _1506;
     assign _7419 = _7416 | _7418;
-    assign _7421 = _7419 ? _1608 : _7408;
+    assign _7421 = _7419 ? _1607 : _7408;
     assign _7422 = f_spec_we ? _7421 : _1609;
     assign _344 = _7422;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
-            _1609 <= _1608;
+            _1609 <= _1607;
         else
             _1609 <= _344;
     end
@@ -14963,7 +14963,7 @@ module spex_chip (
     assign _7424 = _7292 ? _1303 : f_sw_cnt;
     assign _7427 = f_sweeping ? _7426 : _7424;
     assign _345 = _7427;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_sw_cnt <= _1303;
         else
@@ -14976,7 +14976,7 @@ module spex_chip (
     assign _7430 = _7411 ? _3875 : _1288;
     assign _7431 = _3886 ? _7430 : _1288;
     assign _346 = _7431;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _4043 <= _1288;
         else
@@ -15004,7 +15004,7 @@ module spex_chip (
     assign _3886 = _3884 & _3885;
     assign _7441 = _3886 ? _7440 : _1288;
     assign _347 = _7441;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7456 <= _1288;
         else
@@ -15017,7 +15017,7 @@ module spex_chip (
     assign _1583 = _1480 & _1582;
     assign _7445 = _1583 ? _7444 : _1288;
     assign _348 = _7445;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1948 <= _1288;
         else
@@ -15034,7 +15034,7 @@ module spex_chip (
     assign _7449 = _7447 ? _7448 : _1288;
     assign _7450 = _3797 ? _7449 : _1288;
     assign _349 = _7450;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7289 <= _1288;
         else
@@ -15045,7 +15045,7 @@ module spex_chip (
     assign _7452 = _7292 ? _3875 : f_sweeping;
     assign _7465 = f_sweeping ? _7464 : _7452;
     assign _350 = _7465;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_sweeping <= _1288;
         else
@@ -15053,7 +15053,7 @@ module spex_chip (
     end
     assign _7479 = f_sweeping ? _7478 : _7471;
     assign _351 = _7479;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             f_image_valid <= _1288;
         else
@@ -15076,7 +15076,7 @@ module spex_chip (
     assign _3797 = _3794 & _3796;
     assign _7484 = _3797 ? _7483 : _1288;
     assign _352 = _7484;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _2530 <= _1288;
         else
@@ -15086,7 +15086,7 @@ module spex_chip (
     assign _2546 = _2534 & _2545;
     assign _7511 = _2546 ? _1510 : _7509;
     assign _353 = _7511;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _375 <= _2751;
         else
@@ -15164,7 +15164,7 @@ module spex_chip (
     assign _7534 = _1473 ? _7533 : _7521;
     assign _7535 = _1468 ? _7534 : _1567;
     assign _355 = _7535;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1567 <= _1410;
         else
@@ -15194,13 +15194,13 @@ module spex_chip (
         endcase
     end
     assign _357 = mosi;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1493 <= _1288;
         else
             _1493 <= _357;
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1496 <= _1288;
         else
@@ -15209,7 +15209,7 @@ module spex_chip (
     assign _7536 = _1497[6:0];
     assign _7537 = _1462 ? _7536 : _1490;
     assign _358 = _7537;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1490 <= _1506;
         else
@@ -15222,7 +15222,7 @@ module spex_chip (
     assign _7545 = _1468 ? _7544 : _1477;
     assign _7547 = _7541 ? _1519 : _7545;
     assign _359 = _7547;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1477 <= _1519;
         else
@@ -15238,7 +15238,7 @@ module spex_chip (
     assign _7554 = _1468 ? _7553 : _1471;
     assign _7556 = _7541 ? _2751 : _7554;
     assign _360 = _7556;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1471 <= _2751;
         else
@@ -15257,7 +15257,7 @@ module spex_chip (
     assign _7559 = _1462 ? _7558 : _1465;
     assign _7561 = _7541 ? _1296 : _7559;
     assign _361 = _7561;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1465 <= _1296;
         else
@@ -15265,20 +15265,20 @@ module spex_chip (
     end
     assign _4026 = _1465 == _1296;
     assign _7656 = _4026 ? _7655 : _7567;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1460 <= _1288;
         else
             _1460 <= _1456;
     end
     assign _363 = sck;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1453 <= _1288;
         else
             _1453 <= _363;
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1456 <= _1288;
         else
@@ -15289,7 +15289,7 @@ module spex_chip (
     assign _4021 = _4020 & _1460;
     assign _7657 = _4021 ? _7656 : _7564;
     assign _7540 = ~ _1449;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7539 <= vdd;
         else
@@ -15298,7 +15298,7 @@ module spex_chip (
     assign _7541 = _7539 & _7540;
     assign _7661 = _7541 ? _7660 : _7657;
     assign _364 = _7661;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _7564 <= _1519;
         else
@@ -15309,13 +15309,13 @@ module spex_chip (
     assign _366 = clear;
     assign _368 = clock;
     assign _370 = cs_n;
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1447 <= vdd;
         else
             _1447 <= _370;
     end
-    always @(posedge _368) begin
+    always @(posedge _368 or posedge _366) begin
         if (_366)
             _1449 <= vdd;
         else

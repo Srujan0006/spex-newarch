@@ -1804,7 +1804,7 @@ module spex_sim_top (
     wire _1886;
     wire _1890;
     wire _1893;
-    wire [15:0] _1687;
+    wire [15:0] _1686;
     wire _3813;
     wire _3812;
     wire _3814;
@@ -3462,7 +3462,7 @@ module spex_sim_top (
     wire f_pkt_tx_req1;
     wire _5106;
     wire _5167;
-    wire [6:0] _446;
+    wire [6:0] _445;
     wire _5147;
     wire [6:0] _269;
     wire _5145;
@@ -4841,7 +4841,7 @@ module spex_sim_top (
     assign _466 = 8'b00000000;
     assign _488 = _464 ? _487 : _467;
     assign _5 = _488;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _467 <= _466;
         else
@@ -4858,7 +4858,7 @@ module spex_sim_top (
     assign _744 = _493 ? _699 : _742;
     assign _746 = _491 ? _699 : _744;
     assign _8 = _746;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _700 <= _699;
         else
@@ -4877,7 +4877,7 @@ module spex_sim_top (
     assign _995 = _751 ? _699 : _993;
     assign _997 = _749 ? _699 : _995;
     assign _9 = _997;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _951 <= _699;
         else
@@ -4913,7 +4913,7 @@ module spex_sim_top (
     assign _1129 = _1126 ? _1128 : _1122;
     assign _1131 = _16 ? _466 : _1129;
     assign _11 = _1131;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1122 <= _466;
         else
@@ -4941,7 +4941,7 @@ module spex_sim_top (
     assign _1247 = _1244 ? _1246 : _1240;
     assign _1249 = _16 ? _466 : _1247;
     assign _12 = _1249;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1240 <= _466;
         else
@@ -4956,7 +4956,7 @@ module spex_sim_top (
     assign _2279 = _2276 ? _2278 : _2272;
     assign _2281 = _16 ? _466 : _2279;
     assign _13 = _2281;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2272 <= _466;
         else
@@ -4969,7 +4969,7 @@ module spex_sim_top (
     assign _2294 = _2291 ? _2293 : _2287;
     assign _2296 = _16 ? _466 : _2294;
     assign _14 = _2296;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2287 <= _466;
         else
@@ -4983,7 +4983,7 @@ module spex_sim_top (
     assign _16 = host_drop_clear;
     assign _2323 = _16 ? _466 : _2321;
     assign _17 = _2323;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2314 <= _466;
         else
@@ -5001,7 +5001,7 @@ module spex_sim_top (
     assign _2376 = _2371 ? _2375 : _2374;
     assign _2378 = _31 ? _2373 : _2376;
     assign _19 = _2378;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2374 <= _2373;
         else
@@ -5012,7 +5012,7 @@ module spex_sim_top (
     assign _2460 = _2456 ? _2448 : _2459;
     assign _2462 = _31 ? _699 : _2460;
     assign _24 = _2462;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2459 <= _699;
         else
@@ -5068,7 +5068,7 @@ module spex_sim_top (
     assign _31 = host_err_clear;
     assign _2466 = _31 ? _2373 : _2464;
     assign _32 = _2466;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2454 <= _2373;
         else
@@ -5081,7 +5081,7 @@ module spex_sim_top (
     assign _2473 = _2311 ? _2375 : _2471;
     assign _2475 = _2468 ? _2373 : _2473;
     assign _34 = _2475;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2471 <= _2373;
         else
@@ -5091,7 +5091,7 @@ module spex_sim_top (
     assign _2480 = _2284 ? _2375 : _2478;
     assign _2482 = _2468 ? _2373 : _2480;
     assign _36 = _2482;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2478 <= _2373;
         else
@@ -5120,7 +5120,7 @@ module spex_sim_top (
     assign _2558 = _2553 ? _2375 : _2556;
     assign _2560 = _2468 ? _2373 : _2558;
     assign _41 = _2560;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2556 <= _2373;
         else
@@ -5133,7 +5133,7 @@ module spex_sim_top (
     assign _2572 = _45 ? _2373 : _2570;
     assign _2574 = _2468 ? _2373 : _2572;
     assign _46 = _2574;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2568 <= _2373;
         else
@@ -5149,7 +5149,7 @@ module spex_sim_top (
     assign _2610 = _2576 ? _2609 : _2563;
     assign _2612 = _2468 ? _2373 : _2610;
     assign _47 = _2612;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2563 <= _2373;
         else
@@ -5217,7 +5217,7 @@ module spex_sim_top (
         endcase
     end
     assign _57 = _2631;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2651 <= _699;
         else
@@ -5231,7 +5231,7 @@ module spex_sim_top (
     assign _2635 = _2632 < _2634;
     assign _2638 = _2635 ? _2637 : _2636;
     assign _58 = _2638;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2647 <= _2657;
         else
@@ -5245,7 +5245,7 @@ module spex_sim_top (
     assign _2639 = 16'b1111111111111111;
     assign _2640 = _2634 == _2639;
     assign _59 = _2640;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2643 <= _2373;
         else
@@ -5253,7 +5253,7 @@ module spex_sim_top (
     end
     assign _2664 = _2643 ? _2663 : _2662;
     assign _60 = _2664;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2703 <= _2702;
         else
@@ -5288,7 +5288,7 @@ module spex_sim_top (
     assign _2666 = _2665 < _2634;
     assign _2669 = _2666 ? _2663 : _2667;
     assign _61 = _2669;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2700 <= _2702;
         else
@@ -5309,7 +5309,7 @@ module spex_sim_top (
     assign _2670 = _2297 & _2300;
     assign _2672 = _2670 & _2671;
     assign _62 = _2672;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2685 <= _2373;
         else
@@ -5335,7 +5335,7 @@ module spex_sim_top (
             _2727[_2679] <= _2718;
     end
     assign _65 = _2308;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2678 <= _466;
         else
@@ -5344,7 +5344,7 @@ module spex_sim_top (
     assign _2305 = { _2304,
                      f_winner };
     assign _66 = _2305;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2308 <= _466;
         else
@@ -5357,14 +5357,14 @@ module spex_sim_top (
     assign _2297 = _2220 & _70;
     assign _2674 = _2297 & _2673;
     assign _71 = _2674;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2300 <= _2373;
         else
             _2300 <= _71;
     end
     assign _72 = _2300;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2399 <= _2373;
         else
@@ -5383,7 +5383,7 @@ module spex_sim_top (
     assign _3286 = _2743 == _2435;
     assign _3287 = _2740 & _3286;
     assign _3284 = 48'b000000000000000000000000000000000000000000000000;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3288 <= _3284;
         else
@@ -5392,7 +5392,7 @@ module spex_sim_top (
     end
     assign _3280 = _2743 == _2436;
     assign _3281 = _2740 & _3280;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3282 <= _3284;
         else
@@ -5401,7 +5401,7 @@ module spex_sim_top (
     end
     assign _3274 = _2743 == _2437;
     assign _3275 = _2740 & _3274;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3276 <= _3284;
         else
@@ -5410,7 +5410,7 @@ module spex_sim_top (
     end
     assign _3268 = _2743 == _702;
     assign _3269 = _2740 & _3268;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3270 <= _3284;
         else
@@ -5419,7 +5419,7 @@ module spex_sim_top (
     end
     assign _3262 = _2743 == _2441;
     assign _3263 = _2740 & _3262;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3264 <= _3284;
         else
@@ -5428,7 +5428,7 @@ module spex_sim_top (
     end
     assign _3256 = _2743 == _701;
     assign _3257 = _2740 & _3256;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3258 <= _3284;
         else
@@ -5437,7 +5437,7 @@ module spex_sim_top (
     end
     assign _3250 = _2743 == _740;
     assign _3251 = _2740 & _3250;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3252 <= _3284;
         else
@@ -5447,7 +5447,7 @@ module spex_sim_top (
     assign _2745 = _2743 + _740;
     assign _2746 = _2740 ? _2745 : _2743;
     assign _76 = _2746;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2743 <= _699;
         else
@@ -5463,7 +5463,7 @@ module spex_sim_top (
     assign _2752 = _2750 == _2435;
     assign _2758 = _2752 ? _2757 : ts_hi_m1_n;
     assign _77 = _2758;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             ts_hi_m1_n <= _2754;
         else
@@ -5487,7 +5487,7 @@ module spex_sim_top (
     assign _2760 = _1255 == _2686;
     assign _2780 = _2760 ? _2779 : _2763;
     assign _78 = _2780;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2763 <= _699;
         else
@@ -5511,7 +5511,7 @@ module spex_sim_top (
     assign _2781 = _1255 == _2686;
     assign _2801 = _2781 ? _2800 : _2784;
     assign _79 = _2801;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2784 <= _699;
         else
@@ -5536,7 +5536,7 @@ module spex_sim_top (
     assign _2802 = _1255 == _2686;
     assign _2822 = _2802 ? _2821 : _2805;
     assign _80 = _2822;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2805 <= _699;
         else
@@ -5560,7 +5560,7 @@ module spex_sim_top (
     assign _2823 = _1255 == _2686;
     assign _2843 = _2823 ? _2842 : _2826;
     assign _81 = _2843;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2826 <= _699;
         else
@@ -5586,7 +5586,7 @@ module spex_sim_top (
     assign _2844 = _1255 == _2686;
     assign _2864 = _2844 ? _2863 : _2847;
     assign _82 = _2864;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2847 <= _699;
         else
@@ -5610,7 +5610,7 @@ module spex_sim_top (
     assign _2865 = _1255 == _2686;
     assign _2885 = _2865 ? _2884 : _2868;
     assign _83 = _2885;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2868 <= _699;
         else
@@ -5635,7 +5635,7 @@ module spex_sim_top (
     assign _2886 = _1255 == _2686;
     assign _2906 = _2886 ? _2905 : _2889;
     assign _84 = _2906;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2889 <= _699;
         else
@@ -5659,7 +5659,7 @@ module spex_sim_top (
     assign _2907 = _1255 == _2686;
     assign _2927 = _2907 ? _2926 : _2910;
     assign _85 = _2927;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2910 <= _699;
         else
@@ -5702,7 +5702,7 @@ module spex_sim_top (
     assign _2928 = _1255 == _2686;
     assign _2949 = _2928 ? _2948 : _2934;
     assign _86 = _2949;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2932 <= _699;
         else
@@ -5728,7 +5728,7 @@ module spex_sim_top (
     assign _2950 = _1255 == _2686;
     assign _2971 = _2950 ? _2970 : _2956;
     assign _87 = _2971;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2954 <= _699;
         else
@@ -5756,7 +5756,7 @@ module spex_sim_top (
     assign _2972 = _1255 == _2686;
     assign _2993 = _2972 ? _2992 : _2978;
     assign _88 = _2993;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2976 <= _699;
         else
@@ -5782,7 +5782,7 @@ module spex_sim_top (
     assign _2994 = _1255 == _2686;
     assign _3015 = _2994 ? _3014 : _3000;
     assign _89 = _3015;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2998 <= _699;
         else
@@ -5812,7 +5812,7 @@ module spex_sim_top (
     assign _3016 = _1255 == _2686;
     assign _3037 = _3016 ? _3036 : _3022;
     assign _90 = _3037;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3020 <= _699;
         else
@@ -5838,7 +5838,7 @@ module spex_sim_top (
     assign _3038 = _1255 == _2686;
     assign _3059 = _3038 ? _3058 : _3044;
     assign _91 = _3059;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3042 <= _699;
         else
@@ -5866,7 +5866,7 @@ module spex_sim_top (
     assign _3060 = _1255 == _2686;
     assign _3081 = _3060 ? _3080 : _3066;
     assign _92 = _3081;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3064 <= _699;
         else
@@ -5892,7 +5892,7 @@ module spex_sim_top (
     assign _3082 = _1255 == _2686;
     assign _3103 = _3082 ? _3102 : _3088;
     assign _93 = _3103;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3086 <= _699;
         else
@@ -5919,14 +5919,14 @@ module spex_sim_top (
                      _2304,
                      _3218,
                      _1283 };
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3222 <= _3284;
         else
             _3222 <= _3219;
     end
     assign _94 = _3222;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3246 <= _3284;
         else
@@ -5945,7 +5945,7 @@ module spex_sim_top (
     assign _2740 = _291 & _2739;
     assign _3225 = _2740 ^ _3224;
     assign _3231 = _3225 ? _3230 : _95;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3234 <= _2625;
         else
@@ -5958,7 +5958,7 @@ module spex_sim_top (
     assign _3224 = _97 & _3223;
     assign _3240 = _3224 ? _3239 : _3237;
     assign _98 = _3240;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3237 <= _699;
         else
@@ -5987,7 +5987,7 @@ module spex_sim_top (
     assign _3501 = 5'b11111;
     assign _3502 = _101 == _3501;
     assign _3503 = _3295 & _3502;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3504 <= _466;
         else
@@ -5997,7 +5997,7 @@ module spex_sim_top (
     assign _3495 = 5'b11110;
     assign _3496 = _101 == _3495;
     assign _3497 = _3295 & _3496;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3498 <= _466;
         else
@@ -6007,7 +6007,7 @@ module spex_sim_top (
     assign _3489 = 5'b11101;
     assign _3490 = _101 == _3489;
     assign _3491 = _3295 & _3490;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3492 <= _466;
         else
@@ -6017,7 +6017,7 @@ module spex_sim_top (
     assign _3483 = 5'b11100;
     assign _3484 = _101 == _3483;
     assign _3485 = _3295 & _3484;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3486 <= _466;
         else
@@ -6027,7 +6027,7 @@ module spex_sim_top (
     assign _3477 = 5'b11011;
     assign _3478 = _101 == _3477;
     assign _3479 = _3295 & _3478;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3480 <= _466;
         else
@@ -6037,7 +6037,7 @@ module spex_sim_top (
     assign _3471 = 5'b11010;
     assign _3472 = _101 == _3471;
     assign _3473 = _3295 & _3472;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3474 <= _466;
         else
@@ -6047,7 +6047,7 @@ module spex_sim_top (
     assign _3465 = 5'b11001;
     assign _3466 = _101 == _3465;
     assign _3467 = _3295 & _3466;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3468 <= _466;
         else
@@ -6057,7 +6057,7 @@ module spex_sim_top (
     assign _3459 = 5'b11000;
     assign _3460 = _101 == _3459;
     assign _3461 = _3295 & _3460;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3462 <= _466;
         else
@@ -6067,7 +6067,7 @@ module spex_sim_top (
     assign _3453 = 5'b10111;
     assign _3454 = _101 == _3453;
     assign _3455 = _3295 & _3454;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3456 <= _466;
         else
@@ -6077,7 +6077,7 @@ module spex_sim_top (
     assign _3447 = 5'b10110;
     assign _3448 = _101 == _3447;
     assign _3449 = _3295 & _3448;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3450 <= _466;
         else
@@ -6087,7 +6087,7 @@ module spex_sim_top (
     assign _3441 = 5'b10101;
     assign _3442 = _101 == _3441;
     assign _3443 = _3295 & _3442;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3444 <= _466;
         else
@@ -6097,7 +6097,7 @@ module spex_sim_top (
     assign _3435 = 5'b10100;
     assign _3436 = _101 == _3435;
     assign _3437 = _3295 & _3436;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3438 <= _466;
         else
@@ -6107,7 +6107,7 @@ module spex_sim_top (
     assign _3429 = 5'b10011;
     assign _3430 = _101 == _3429;
     assign _3431 = _3295 & _3430;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3432 <= _466;
         else
@@ -6117,7 +6117,7 @@ module spex_sim_top (
     assign _3423 = 5'b10010;
     assign _3424 = _101 == _3423;
     assign _3425 = _3295 & _3424;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3426 <= _466;
         else
@@ -6127,7 +6127,7 @@ module spex_sim_top (
     assign _3417 = 5'b10001;
     assign _3418 = _101 == _3417;
     assign _3419 = _3295 & _3418;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3420 <= _466;
         else
@@ -6137,7 +6137,7 @@ module spex_sim_top (
     assign _3411 = 5'b10000;
     assign _3412 = _101 == _3411;
     assign _3413 = _3295 & _3412;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3414 <= _466;
         else
@@ -6147,7 +6147,7 @@ module spex_sim_top (
     assign _3405 = 5'b01111;
     assign _3406 = _101 == _3405;
     assign _3407 = _3295 & _3406;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3408 <= _466;
         else
@@ -6157,7 +6157,7 @@ module spex_sim_top (
     assign _3399 = 5'b01110;
     assign _3400 = _101 == _3399;
     assign _3401 = _3295 & _3400;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3402 <= _466;
         else
@@ -6167,7 +6167,7 @@ module spex_sim_top (
     assign _3393 = 5'b01101;
     assign _3394 = _101 == _3393;
     assign _3395 = _3295 & _3394;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3396 <= _466;
         else
@@ -6177,7 +6177,7 @@ module spex_sim_top (
     assign _3387 = 5'b01100;
     assign _3388 = _101 == _3387;
     assign _3389 = _3295 & _3388;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3390 <= _466;
         else
@@ -6187,7 +6187,7 @@ module spex_sim_top (
     assign _3381 = 5'b01011;
     assign _3382 = _101 == _3381;
     assign _3383 = _3295 & _3382;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3384 <= _466;
         else
@@ -6197,7 +6197,7 @@ module spex_sim_top (
     assign _3375 = 5'b01010;
     assign _3376 = _101 == _3375;
     assign _3377 = _3295 & _3376;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3378 <= _466;
         else
@@ -6207,7 +6207,7 @@ module spex_sim_top (
     assign _3369 = 5'b01001;
     assign _3370 = _101 == _3369;
     assign _3371 = _3295 & _3370;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3372 <= _466;
         else
@@ -6217,7 +6217,7 @@ module spex_sim_top (
     assign _3363 = 5'b01000;
     assign _3364 = _101 == _3363;
     assign _3365 = _3295 & _3364;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3366 <= _466;
         else
@@ -6227,7 +6227,7 @@ module spex_sim_top (
     assign _3357 = 5'b00111;
     assign _3358 = _101 == _3357;
     assign _3359 = _3295 & _3358;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3360 <= _466;
         else
@@ -6237,7 +6237,7 @@ module spex_sim_top (
     assign _3351 = 5'b00110;
     assign _3352 = _101 == _3351;
     assign _3353 = _3295 & _3352;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3354 <= _466;
         else
@@ -6247,7 +6247,7 @@ module spex_sim_top (
     assign _3345 = 5'b00101;
     assign _3346 = _101 == _3345;
     assign _3347 = _3295 & _3346;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3348 <= _466;
         else
@@ -6257,7 +6257,7 @@ module spex_sim_top (
     assign _3339 = 5'b00100;
     assign _3340 = _101 == _3339;
     assign _3341 = _3295 & _3340;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3342 <= _466;
         else
@@ -6267,7 +6267,7 @@ module spex_sim_top (
     assign _3333 = 5'b00011;
     assign _3334 = _101 == _3333;
     assign _3335 = _3295 & _3334;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3336 <= _466;
         else
@@ -6277,7 +6277,7 @@ module spex_sim_top (
     assign _3327 = 5'b00010;
     assign _3328 = _101 == _3327;
     assign _3329 = _3295 & _3328;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3330 <= _466;
         else
@@ -6286,7 +6286,7 @@ module spex_sim_top (
     end
     assign _3322 = _101 == _2615;
     assign _3323 = _3295 & _3322;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3324 <= _466;
         else
@@ -6298,7 +6298,7 @@ module spex_sim_top (
     assign _3297 = _101 + _2615;
     assign _3298 = _3295 ? _3297 : _101;
     assign _3304 = _292 ? _3303 : _3298;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3307 <= _2613;
         else
@@ -6307,7 +6307,7 @@ module spex_sim_top (
     assign _101 = _3307;
     assign _3316 = _101 == _2613;
     assign _3317 = _3295 & _3316;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3318 <= _466;
         else
@@ -6317,7 +6317,7 @@ module spex_sim_top (
     assign _3311 = _3301 + _2615;
     assign _3312 = _3309 ? _3311 : _3301;
     assign _102 = _3312;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3301 <= _2613;
         else
@@ -6394,7 +6394,7 @@ module spex_sim_top (
     assign _3506 = 32'b00000000000000000000000000000001;
     assign _3507 = ts_reg + _3506;
     assign _106 = _3507;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             ts_reg <= _2730;
         else
@@ -6404,25 +6404,25 @@ module spex_sim_top (
     assign _3216 = { _2590,
                      f_unexp_now };
     assign _3218 = f_amb_now ? _3509 : _3216;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3510 <= _3509;
         else
             _3510 <= _3218;
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3513 <= _2373;
         else
             _3513 <= f_viol_now;
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3516 <= _3509;
         else
             _3516 <= f_winner;
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3519 <= _2373;
         else
@@ -6460,7 +6460,7 @@ module spex_sim_top (
     assign _3590 = _433 ? _466 : _3588;
     assign _3592 = _2468 ? _466 : _3590;
     assign _116 = _3592;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_poe <= _466;
         else
@@ -6895,7 +6895,7 @@ module spex_sim_top (
     assign _3679 = _3674 ? _6111 : _3677;
     assign _3790 = f_sweeping ? _3789 : _3679;
     assign _122 = _3790;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3677 <= _6111;
         else
@@ -7041,7 +7041,7 @@ module spex_sim_top (
     assign _2152 = { gnd,
                      _2151 };
     assign _2153 = _2152 + _2135;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2156 <= _2155;
         else
@@ -7062,7 +7062,7 @@ module spex_sim_top (
     assign _2089 = { gnd,
                      _2088 };
     assign _2136 = _2089 + _2135;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2139 <= _2155;
         else
@@ -7201,7 +7201,7 @@ module spex_sim_top (
     assign _1594 = { gnd,
                      _1593 };
     assign _1595 = _1594 + _1577;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1598 <= _2155;
         else
@@ -7221,7 +7221,7 @@ module spex_sim_top (
     assign _1333 = { gnd,
                      _1332 };
     assign _1578 = _1333 + _1577;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1581 <= _2155;
         else
@@ -7277,7 +7277,7 @@ module spex_sim_top (
     assign _3791 = _1255 == _2687;
     assign _3799 = _3791 ? _3798 : _3793;
     assign _125 = _3799;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2588 <= _2373;
         else
@@ -7391,7 +7391,7 @@ module spex_sim_top (
     assign _1994 = { gnd,
                      _1993 };
     assign _1995 = _1994 + _1977;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1998 <= _2155;
         else
@@ -7411,7 +7411,7 @@ module spex_sim_top (
     assign _1931 = { gnd,
                      _1930 };
     assign _1978 = _1931 + _1977;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1981 <= _2155;
         else
@@ -7483,7 +7483,7 @@ module spex_sim_top (
     assign _3806 = _3800 ? _3805 : _3803;
     assign _3808 = _2468 ? _466 : _3806;
     assign _126 = _3808;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1707 <= _466;
         else
@@ -7498,7 +7498,7 @@ module spex_sim_top (
     assign _1886 = _1766 == _1840;
     assign _1890 = _1886 | _1889;
     assign _1893 = _1765 ? _1892 : _1890;
-    assign _1687 = 16'b1010110011100001;
+    assign _1686 = 16'b1010110011100001;
     assign _3813 = _1688[10:10];
     assign _3812 = _1688[12:12];
     assign _3814 = _3812 ^ _3813;
@@ -7510,9 +7510,9 @@ module spex_sim_top (
     assign _3817 = { _3809,
                      _3816 };
     assign _127 = _3817;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
-            _1688 <= _1687;
+            _1688 <= _1686;
         else
             _1688 <= _127;
     end
@@ -7550,7 +7550,7 @@ module spex_sim_top (
     assign _129 = host_role;
     assign _3818 = _2468 ? _129 : _1659;
     assign _130 = _3818;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1659 <= _3509;
         else
@@ -7565,7 +7565,7 @@ module spex_sim_top (
     assign _3825 = _751 ? _2373 : _3823;
     assign _3827 = _749 ? _2373 : _3825;
     assign _131 = _3827;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1006 <= _2373;
         else
@@ -7710,7 +7710,7 @@ module spex_sim_top (
     assign _4127 = _4125[6:0];
     assign _4129 = { _4127,
                      _2373 };
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4123 <= _466;
         else
@@ -7745,7 +7745,7 @@ module spex_sim_top (
     assign _4295 = _3837 ? _4294 : _451;
     assign _4300 = _3831 ? _4299 : _4295;
     assign _132 = _4300;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _451 <= _2203;
         else
@@ -7761,7 +7761,7 @@ module spex_sim_top (
     assign _4318 = _4314 ? _2375 : _4316;
     assign _4320 = _3831 ? _2373 : _4318;
     assign _133 = _4320;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3840 <= _2373;
         else
@@ -7784,7 +7784,7 @@ module spex_sim_top (
     assign _4322 = _3828 == _2602;
     assign _4327 = _4322 ? _4326 : _4324;
     assign _3833 = f_act_en & _2336;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3836 <= _2373;
         else
@@ -7798,7 +7798,7 @@ module spex_sim_top (
     assign _3831 = _2468 | _3830;
     assign _4330 = _3831 ? _2373 : _4328;
     assign _134 = _4330;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1652 <= _2373;
         else
@@ -7816,7 +7816,7 @@ module spex_sim_top (
     assign _4348 = _751 ? _2373 : _4346;
     assign _4350 = _749 ? _2373 : _4348;
     assign _135 = _4350;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1003 <= _2373;
         else
@@ -7841,7 +7841,7 @@ module spex_sim_top (
     assign _4369 = _933 ? _4368 : g_crc_bad;
     assign _4371 = _751 ? _2373 : _4369;
     assign _142 = _4371;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_crc_bad <= _2373;
         else
@@ -7862,7 +7862,7 @@ module spex_sim_top (
     assign _4374 = _4372 & _4373;
     assign _4376 = _4374 & _4375;
     assign _143 = _4376;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_resid_chk <= _2373;
         else
@@ -7872,7 +7872,7 @@ module spex_sim_top (
     assign _4395 = _751 ? _2373 : _4393;
     assign _4397 = _749 ? _2373 : _4395;
     assign _144 = _4397;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1000 <= _2373;
         else
@@ -7884,7 +7884,7 @@ module spex_sim_top (
     assign _4404 = _493 ? _2373 : _4402;
     assign _4406 = _491 ? _2373 : _4404;
     assign _145 = _4406;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1016 <= _2373;
         else
@@ -7902,7 +7902,7 @@ module spex_sim_top (
     assign _4424 = _493 ? _2373 : _4422;
     assign _4426 = _491 ? _2373 : _4424;
     assign _146 = _4426;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1013 <= _2373;
         else
@@ -7922,7 +7922,7 @@ module spex_sim_top (
     assign _4445 = _682 ? _4444 : g_crc_bad_0;
     assign _4447 = _493 ? _2373 : _4445;
     assign _151 = _4447;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_crc_bad_0 <= _2373;
         else
@@ -7942,7 +7942,7 @@ module spex_sim_top (
     assign _4450 = _4448 & _4449;
     assign _4452 = _4450 & _4451;
     assign _152 = _4452;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_resid_chk_0 <= _2373;
         else
@@ -7952,7 +7952,7 @@ module spex_sim_top (
     assign _4471 = _493 ? _2373 : _4469;
     assign _4473 = _491 ? _2373 : _4471;
     assign _153 = _4473;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1010 <= _2373;
         else
@@ -7998,7 +7998,7 @@ module spex_sim_top (
     assign _4477 = _292 | _4476;
     assign _4488 = _4477 ? _2373 : _4486;
     assign _156 = _4488;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4482 <= _2373;
         else
@@ -8013,7 +8013,7 @@ module spex_sim_top (
     assign _4301 = ~ f_entry_now;
     assign _4302 = _2238 & _4301;
     assign _4304 = _4302 & _4303;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4307 <= _2373;
         else
@@ -8028,7 +8028,7 @@ module spex_sim_top (
     assign _4500 = ~ _290;
     assign _4503 = _4500 | _4502;
     assign _4514 = _4503 ? _4513 : _4506;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4517 <= _4528;
         else
@@ -8053,7 +8053,7 @@ module spex_sim_top (
     assign _4507 = _3295 ^ _3309;
     assign _4513 = _4507 ? _4512 : f_rx_used;
     assign _4526 = _292 ? _4506 : _4513;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4529 <= _4528;
         else
@@ -8122,7 +8122,7 @@ module spex_sim_top (
     end
     assign _4553 = f_act_en ? _4552 : f_tx_sr;
     assign _163 = _4553;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tx_sr <= _466;
         else
@@ -8167,7 +8167,7 @@ module spex_sim_top (
     end
     assign _4567 = f_act_en ? _4566 : _454;
     assign _170 = _4567;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _454 <= _466;
         else
@@ -8183,7 +8183,7 @@ module spex_sim_top (
     assign _4573 = f_act_en & _4572;
     assign _4577 = _4573 ? _4576 : f_tx_last;
     assign _171 = _4577;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tx_last <= _2373;
         else
@@ -8242,7 +8242,7 @@ module spex_sim_top (
     assign _1836 = { gnd,
                      _1835 };
     assign _1837 = _1836 + _1819;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1840 <= _2155;
         else
@@ -8262,7 +8262,7 @@ module spex_sim_top (
     assign _1773 = { gnd,
                      _1772 };
     assign _1820 = _1773 + _1819;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1823 <= _2155;
         else
@@ -8286,7 +8286,7 @@ module spex_sim_top (
     assign _4599 = _4586 ? _4598 : _4593;
     assign _4601 = _2468 ? _2203 : _4599;
     assign _172 = _4601;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1322 <= _2203;
         else
@@ -8327,7 +8327,7 @@ module spex_sim_top (
     assign _2114 = _2113 ? _2112 : _2104;
     assign _2133 = _2114 < _2132;
     assign _2134 = _2133 ? _2132 : _2114;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_adjage3 <= _699;
         else
@@ -8361,7 +8361,7 @@ module spex_sim_top (
     assign _4602 = _1255 == _2686;
     assign _4606 = _4602 ? _4605 : _1271;
     assign _173 = _4606;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1271 <= _1267;
         else
@@ -8379,7 +8379,7 @@ module spex_sim_top (
     assign _1956 = _1955 ? _1954 : _1946;
     assign _1975 = _1956 < _1974;
     assign _1976 = _1975 ? _1974 : _1956;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_adjage2 <= _699;
         else
@@ -8413,7 +8413,7 @@ module spex_sim_top (
     assign _4607 = _1255 == _2686;
     assign _4611 = _4607 ? _4610 : _1274;
     assign _174 = _4611;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1274 <= _1267;
         else
@@ -8431,7 +8431,7 @@ module spex_sim_top (
     assign _1798 = _1797 ? _1796 : _1788;
     assign _1817 = _1798 < _1816;
     assign _1818 = _1817 ? _1816 : _1798;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_adjage1 <= _699;
         else
@@ -8445,7 +8445,7 @@ module spex_sim_top (
     assign _4612 = _1255 == _2686;
     assign _4616 = _4612 ? _1568 : _4615;
     assign _175 = _4616;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage0 <= _699;
         else
@@ -8475,7 +8475,7 @@ module spex_sim_top (
     assign _4617 = _1255 == _2686;
     assign _4621 = _4617 ? _1542 : _4620;
     assign _176 = _4621;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage1 <= _699;
         else
@@ -8507,7 +8507,7 @@ module spex_sim_top (
     assign _4622 = _1255 == _2686;
     assign _4626 = _4622 ? _1514 : _4625;
     assign _177 = _4626;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage2 <= _699;
         else
@@ -8537,7 +8537,7 @@ module spex_sim_top (
     assign _4627 = _1255 == _2686;
     assign _4631 = _4627 ? _1488 : _4630;
     assign _178 = _4631;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage3 <= _699;
         else
@@ -8571,7 +8571,7 @@ module spex_sim_top (
     assign _4632 = _1255 == _2686;
     assign _4636 = _4632 ? _1458 : _4635;
     assign _179 = _4636;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage4 <= _699;
         else
@@ -8601,7 +8601,7 @@ module spex_sim_top (
     assign _4637 = _1255 == _2686;
     assign _4641 = _4637 ? _1432 : _4640;
     assign _180 = _4641;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage5 <= _699;
         else
@@ -8633,7 +8633,7 @@ module spex_sim_top (
     assign _4642 = _1255 == _2686;
     assign _4646 = _4642 ? _1404 : _4645;
     assign _181 = _4646;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage6 <= _699;
         else
@@ -8663,7 +8663,7 @@ module spex_sim_top (
     assign _4647 = _1255 == _2686;
     assign _4651 = _4647 ? _1378 : _4650;
     assign _182 = _4651;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_tage7 <= _699;
         else
@@ -8765,7 +8765,7 @@ module spex_sim_top (
     assign _186 = host_pkt_wdata;
     assign _4659 = _4655 ? _186 : _4658;
     assign _187 = _4659;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4658 <= _466;
         else
@@ -8774,7 +8774,7 @@ module spex_sim_top (
     assign f_pkt_pd1 = g_byte;
     assign _4666 = f_pkt_acc1 ? f_pkt_pd1 : f_pkt_wd1;
     assign _189 = _4666;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_pkt_wd1 <= _466;
         else
@@ -8783,7 +8783,7 @@ module spex_sim_top (
     assign f_pkt_pd0 = g_byte_0;
     assign _4673 = f_pkt_acc0 ? f_pkt_pd0 : f_pkt_wd0;
     assign _191 = _4673;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_pkt_wd0 <= _466;
         else
@@ -8850,7 +8850,7 @@ module spex_sim_top (
     assign _195 = host_recover_loc;
     assign _4677 = _2468 ? _195 : _4676;
     assign _196 = _4677;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4676 <= _4528;
         else
@@ -8865,7 +8865,7 @@ module spex_sim_top (
     assign _4692 = _4678 ? _4691 : _2304;
     assign _4693 = _2468 ? _193 : _4692;
     assign _197 = _4693;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2304 <= _4528;
         else
@@ -8878,7 +8878,7 @@ module spex_sim_top (
     assign _4695 = _3674 ? _2657 : f_sw_cnt;
     assign _4698 = f_sweeping ? _4697 : _4695;
     assign _198 = _4698;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_sw_cnt <= _2657;
         else
@@ -8902,7 +8902,7 @@ module spex_sim_top (
     assign _4702 = f_pkt_addr0[11:0];
     assign _4703 = f_pkt_acc0 ? _4702 : f_pkt_wa0;
     assign _201 = _4703;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_pkt_wa0 <= _2702;
         else
@@ -8913,7 +8913,7 @@ module spex_sim_top (
     assign _4707 = f_pkt_addr1[11:0];
     assign _4708 = f_pkt_acc1 ? _4707 : f_pkt_wa1;
     assign _202 = _4708;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_pkt_wa1 <= _2702;
         else
@@ -8922,7 +8922,7 @@ module spex_sim_top (
     assign _5109 = f_pkt_tx_req1 ? _5108 : f_pkt_wa1;
     assign _4712 = _4655 ? _205 : _4711;
     assign _203 = _4712;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4711 <= _2702;
         else
@@ -8946,7 +8946,7 @@ module spex_sim_top (
     assign _207 = host_pkt_we;
     assign _4716 = _4655 ? _207 : _4715;
     assign _208 = _4716;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4715 <= _2373;
         else
@@ -8955,7 +8955,7 @@ module spex_sim_top (
     assign _4770 = ~ _4715;
     assign _4771 = f_pkt_gh & _4770;
     assign _209 = _4771;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _464 <= _2373;
         else
@@ -8972,7 +8972,7 @@ module spex_sim_top (
     assign _4783 = _4655 ? _2375 : _4781;
     assign _4785 = f_spec_we ? _2373 : _4783;
     assign _213 = _4785;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4768 <= _2373;
         else
@@ -9042,7 +9042,7 @@ module spex_sim_top (
     assign _4816 = _1079 ? _4815 : _4788;
     assign _4817 = _1071 ? _4816 : _4788;
     assign _214 = _4817;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4788 <= _2373;
         else
@@ -9078,7 +9078,7 @@ module spex_sim_top (
     assign _4839 = _493 ? _2375 : _4837;
     assign _4841 = _491 ? _2375 : _4839;
     assign _215 = _4841;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_lane0_out <= vdd;
         else
@@ -9112,7 +9112,7 @@ module spex_sim_top (
                     _641 };
     assign _639 = _407 & _525;
     assign _650 = _639 ? _649 : _642;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _653 <= _2203;
         else
@@ -9125,7 +9125,7 @@ module spex_sim_top (
     assign _607 = _604[17:0];
     assign _603 = 19'b0000000000000000000;
     assign _601 = _537 + _539;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _604 <= _603;
         else
@@ -9177,7 +9177,7 @@ module spex_sim_top (
     assign _4873 = _4869 == _2155;
     assign _4865 = { gnd,
                      _396 };
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4868 <= _2155;
         else
@@ -9187,7 +9187,7 @@ module spex_sim_top (
     assign _4859 = { gnd,
                      _396 };
     assign _4861 = _4859 - _4860;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4864 <= _2155;
         else
@@ -9201,7 +9201,7 @@ module spex_sim_top (
     assign _4881 = _4847 ? _4880 : _4850;
     assign _4883 = _493 ? _466 : _4881;
     assign _220 = _4883;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4850 <= _466;
         else
@@ -9215,7 +9215,7 @@ module spex_sim_top (
     assign _4886 = _4847 ? _4885 : g_extra;
     assign _4888 = _493 ? _2373 : _4886;
     assign _221 = _4888;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_extra <= _2373;
         else
@@ -9263,7 +9263,7 @@ module spex_sim_top (
     assign _4904 = _4903 ? _4901 : g_lim;
     assign _4905 = g_len_cap ? _4904 : g_lim;
     assign _224 = _4905;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_lim <= _466;
         else
@@ -9280,7 +9280,7 @@ module spex_sim_top (
     assign _4908 = _682 ? _4907 : g_sr;
     assign _4910 = _493 ? _2203 : _4908;
     assign _227 = _4910;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_sr <= _2203;
         else
@@ -9317,7 +9317,7 @@ module spex_sim_top (
     assign _4927 = g_len_cap ? _2373 : _4925;
     assign _4929 = _493 ? _2373 : _4927;
     assign _232 = _4929;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_len_cap <= _2373;
         else
@@ -9326,7 +9326,7 @@ module spex_sim_top (
     assign _4932 = g_len_cap ? _4931 : g_len_known;
     assign _4934 = _493 ? _2373 : _4932;
     assign _233 = _4934;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_len_known <= _2373;
         else
@@ -9355,7 +9355,7 @@ module spex_sim_top (
     assign _4947 = _4942 ? _2373 : _4945;
     assign _4949 = _4940 ? _2373 : _4947;
     assign _234 = _4949;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4734 <= _2373;
         else
@@ -9363,7 +9363,7 @@ module spex_sim_top (
     end
     assign _4953 = _4734 ? _487 : _4952;
     assign _235 = _4953;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4952 <= _466;
         else
@@ -9399,7 +9399,7 @@ module spex_sim_top (
     assign _1171 = _1170 & _350;
     assign _1207 = _1171 & _1206;
     assign _1209 = _1207 & _1208;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1212 <= _2373;
         else
@@ -9466,7 +9466,7 @@ module spex_sim_top (
     assign _4984 = _1195 ? _4983 : _4956;
     assign _4985 = _1187 ? _4984 : _4956;
     assign _240 = _4985;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4956 <= _2373;
         else
@@ -9502,7 +9502,7 @@ module spex_sim_top (
     assign _5007 = _751 ? _2375 : _5005;
     assign _5009 = _749 ? _2375 : _5007;
     assign _241 = _5009;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_lane1_out <= vdd;
         else
@@ -9524,7 +9524,7 @@ module spex_sim_top (
                     _892 };
     assign _890 = _350 & _780;
     assign _901 = _890 ? _900 : _893;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _904 <= _2203;
         else
@@ -9536,7 +9536,7 @@ module spex_sim_top (
     assign _881 = ~ g_hoff;
     assign _858 = _855[17:0];
     assign _852 = _792 + _794;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _855 <= _603;
         else
@@ -9588,7 +9588,7 @@ module spex_sim_top (
     assign _5041 = _5037 == _2155;
     assign _5033 = { gnd,
                      _340 };
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5036 <= _2155;
         else
@@ -9597,7 +9597,7 @@ module spex_sim_top (
     assign _5027 = { gnd,
                      _340 };
     assign _5029 = _5027 - _4860;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5032 <= _2155;
         else
@@ -9611,7 +9611,7 @@ module spex_sim_top (
     assign _5049 = _5015 ? _5048 : _5018;
     assign _5051 = _751 ? _466 : _5049;
     assign _244 = _5051;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5018 <= _466;
         else
@@ -9625,7 +9625,7 @@ module spex_sim_top (
     assign _5054 = _5015 ? _5053 : g_extra_0;
     assign _5056 = _751 ? _2373 : _5054;
     assign _245 = _5056;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_extra_0 <= _2373;
         else
@@ -9673,7 +9673,7 @@ module spex_sim_top (
     assign _5072 = _5071 ? _5069 : g_lim_0;
     assign _5073 = g_len_cap_0 ? _5072 : g_lim_0;
     assign _248 = _5073;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_lim_0 <= _466;
         else
@@ -9690,7 +9690,7 @@ module spex_sim_top (
     assign _5076 = _933 ? _5075 : g_sr_0;
     assign _5078 = _751 ? _2203 : _5076;
     assign _251 = _5078;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_sr_0 <= _2203;
         else
@@ -9728,7 +9728,7 @@ module spex_sim_top (
     assign _5095 = g_len_cap_0 ? _2373 : _5093;
     assign _5097 = _751 ? _2373 : _5095;
     assign _258 = _5097;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_len_cap_0 <= _2373;
         else
@@ -9737,7 +9737,7 @@ module spex_sim_top (
     assign _5100 = g_len_cap_0 ? _5099 : g_len_known_0;
     assign _5102 = _751 ? _2373 : _5100;
     assign _259 = _5102;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_len_known_0 <= _2373;
         else
@@ -9780,7 +9780,7 @@ module spex_sim_top (
     assign _471 = _415[7:0];
     assign _5116 = _5115[3:0];
     assign _260 = _5116;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _470 <= _2625;
         else
@@ -9846,7 +9846,7 @@ module spex_sim_top (
     assign _5120 = f_pkt_acc1 ? _2375 : _5118;
     assign _5122 = f_spec_we ? _2373 : _5120;
     assign _265 = _5122;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_pkt_wv1 <= _2373;
         else
@@ -9861,7 +9861,7 @@ module spex_sim_top (
     assign _5131 = f_pkt_acc1 ? _5130 : _5128;
     assign _5133 = _5124 ? _2702 : _5131;
     assign _266 = _5133;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _457 <= _2702;
         else
@@ -9876,7 +9876,7 @@ module spex_sim_top (
     assign _5141 = _5124 ? _2375 : _4747;
     assign _5143 = _5139 ? _2373 : _5141;
     assign _267 = _5143;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4747 <= _2373;
         else
@@ -9891,17 +9891,17 @@ module spex_sim_top (
     assign f_pkt_tx_req1 = _4759 & _2519;
     assign _5106 = f_pkt_tx_req1 | _4762;
     assign _5167 = f_pkt_wr0 ? _2373 : f_pkt_wv0;
-    assign _446 = 7'b1000000;
-    assign _5147 = _446 < _269;
+    assign _445 = 7'b1000000;
+    assign _5147 = _445 < _269;
     assign _269 = host_spec_locs;
     assign _5145 = _269 == _2682;
     assign _5148 = _5145 | _5147;
-    assign _5150 = _5148 ? _446 : _269;
+    assign _5150 = _5148 ? _445 : _269;
     assign _5151 = f_spec_we ? _5150 : _448;
     assign _270 = _5151;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
-            _448 <= _446;
+            _448 <= _445;
         else
             _448 <= _270;
     end
@@ -9925,7 +9925,7 @@ module spex_sim_top (
     assign _5158 = f_pkt_acc0 ? _5157 : _5155;
     assign _5160 = _4942 ? _2702 : _5158;
     assign _275 = _5160;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _460 <= _2702;
         else
@@ -9937,7 +9937,7 @@ module spex_sim_top (
     assign _5163 = f_pkt_g1 ? _2686 : _2687;
     assign _5165 = f_pkt_g0 ? _3509 : _5163;
     assign _276 = _5165;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2504 <= _3509;
         else
@@ -9954,7 +9954,7 @@ module spex_sim_top (
     assign _5169 = f_pkt_acc0 ? _2375 : _5167;
     assign _5171 = f_spec_we ? _2373 : _5169;
     assign _277 = _5171;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_pkt_wv0 <= _2373;
         else
@@ -9970,7 +9970,7 @@ module spex_sim_top (
     assign _5174 = _5124 ? _2373 : _5172;
     assign _5176 = _5139 ? _2373 : _5174;
     assign _278 = _5176;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4757 <= _2373;
         else
@@ -9978,7 +9978,7 @@ module spex_sim_top (
     end
     assign _5180 = _4757 ? _487 : _5179;
     assign _279 = _5180;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5179 <= _466;
         else
@@ -9988,7 +9988,7 @@ module spex_sim_top (
     assign _4114 = _3926 == _3501;
     assign _4115 = _3923 & _4114;
     assign _4112 = 9'b000000000;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4116 <= _4112;
         else
@@ -9997,7 +9997,7 @@ module spex_sim_top (
     end
     assign _4108 = _3926 == _3495;
     assign _4109 = _3923 & _4108;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4110 <= _4112;
         else
@@ -10006,7 +10006,7 @@ module spex_sim_top (
     end
     assign _4102 = _3926 == _3489;
     assign _4103 = _3923 & _4102;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4104 <= _4112;
         else
@@ -10015,7 +10015,7 @@ module spex_sim_top (
     end
     assign _4096 = _3926 == _3483;
     assign _4097 = _3923 & _4096;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4098 <= _4112;
         else
@@ -10024,7 +10024,7 @@ module spex_sim_top (
     end
     assign _4090 = _3926 == _3477;
     assign _4091 = _3923 & _4090;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4092 <= _4112;
         else
@@ -10033,7 +10033,7 @@ module spex_sim_top (
     end
     assign _4084 = _3926 == _3471;
     assign _4085 = _3923 & _4084;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4086 <= _4112;
         else
@@ -10042,7 +10042,7 @@ module spex_sim_top (
     end
     assign _4078 = _3926 == _3465;
     assign _4079 = _3923 & _4078;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4080 <= _4112;
         else
@@ -10051,7 +10051,7 @@ module spex_sim_top (
     end
     assign _4072 = _3926 == _3459;
     assign _4073 = _3923 & _4072;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4074 <= _4112;
         else
@@ -10060,7 +10060,7 @@ module spex_sim_top (
     end
     assign _4066 = _3926 == _3453;
     assign _4067 = _3923 & _4066;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4068 <= _4112;
         else
@@ -10069,7 +10069,7 @@ module spex_sim_top (
     end
     assign _4060 = _3926 == _3447;
     assign _4061 = _3923 & _4060;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4062 <= _4112;
         else
@@ -10078,7 +10078,7 @@ module spex_sim_top (
     end
     assign _4054 = _3926 == _3441;
     assign _4055 = _3923 & _4054;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4056 <= _4112;
         else
@@ -10087,7 +10087,7 @@ module spex_sim_top (
     end
     assign _4048 = _3926 == _3435;
     assign _4049 = _3923 & _4048;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4050 <= _4112;
         else
@@ -10096,7 +10096,7 @@ module spex_sim_top (
     end
     assign _4042 = _3926 == _3429;
     assign _4043 = _3923 & _4042;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4044 <= _4112;
         else
@@ -10105,7 +10105,7 @@ module spex_sim_top (
     end
     assign _4036 = _3926 == _3423;
     assign _4037 = _3923 & _4036;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4038 <= _4112;
         else
@@ -10114,7 +10114,7 @@ module spex_sim_top (
     end
     assign _4030 = _3926 == _3417;
     assign _4031 = _3923 & _4030;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4032 <= _4112;
         else
@@ -10123,7 +10123,7 @@ module spex_sim_top (
     end
     assign _4024 = _3926 == _3411;
     assign _4025 = _3923 & _4024;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4026 <= _4112;
         else
@@ -10132,7 +10132,7 @@ module spex_sim_top (
     end
     assign _4018 = _3926 == _3405;
     assign _4019 = _3923 & _4018;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4020 <= _4112;
         else
@@ -10141,7 +10141,7 @@ module spex_sim_top (
     end
     assign _4012 = _3926 == _3399;
     assign _4013 = _3923 & _4012;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4014 <= _4112;
         else
@@ -10150,7 +10150,7 @@ module spex_sim_top (
     end
     assign _4006 = _3926 == _3393;
     assign _4007 = _3923 & _4006;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4008 <= _4112;
         else
@@ -10159,7 +10159,7 @@ module spex_sim_top (
     end
     assign _4000 = _3926 == _3387;
     assign _4001 = _3923 & _4000;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4002 <= _4112;
         else
@@ -10168,7 +10168,7 @@ module spex_sim_top (
     end
     assign _3994 = _3926 == _3381;
     assign _3995 = _3923 & _3994;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3996 <= _4112;
         else
@@ -10177,7 +10177,7 @@ module spex_sim_top (
     end
     assign _3988 = _3926 == _3375;
     assign _3989 = _3923 & _3988;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3990 <= _4112;
         else
@@ -10186,7 +10186,7 @@ module spex_sim_top (
     end
     assign _3982 = _3926 == _3369;
     assign _3983 = _3923 & _3982;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3984 <= _4112;
         else
@@ -10195,7 +10195,7 @@ module spex_sim_top (
     end
     assign _3976 = _3926 == _3363;
     assign _3977 = _3923 & _3976;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3978 <= _4112;
         else
@@ -10204,7 +10204,7 @@ module spex_sim_top (
     end
     assign _3970 = _3926 == _3357;
     assign _3971 = _3923 & _3970;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3972 <= _4112;
         else
@@ -10213,7 +10213,7 @@ module spex_sim_top (
     end
     assign _3964 = _3926 == _3351;
     assign _3965 = _3923 & _3964;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3966 <= _4112;
         else
@@ -10222,7 +10222,7 @@ module spex_sim_top (
     end
     assign _3958 = _3926 == _3345;
     assign _3959 = _3923 & _3958;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3960 <= _4112;
         else
@@ -10231,7 +10231,7 @@ module spex_sim_top (
     end
     assign _3952 = _3926 == _3339;
     assign _3953 = _3923 & _3952;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3954 <= _4112;
         else
@@ -10240,7 +10240,7 @@ module spex_sim_top (
     end
     assign _3946 = _3926 == _3333;
     assign _3947 = _3923 & _3946;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3948 <= _4112;
         else
@@ -10249,7 +10249,7 @@ module spex_sim_top (
     end
     assign _3940 = _3926 == _3327;
     assign _3941 = _3923 & _3940;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3942 <= _4112;
         else
@@ -10258,7 +10258,7 @@ module spex_sim_top (
     end
     assign _3934 = _3926 == _2615;
     assign _3935 = _3923 & _3934;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3936 <= _4112;
         else
@@ -10268,7 +10268,7 @@ module spex_sim_top (
     assign _5182 = _3926 + _2615;
     assign _5183 = _3923 ? _5182 : _3926;
     assign _281 = _5183;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3926 <= _2613;
         else
@@ -10281,7 +10281,7 @@ module spex_sim_top (
     assign _5189 = _5185 ? g_byte : _5188;
     assign _5192 = _1220 ? _5191 : _5189;
     assign _282 = _5192;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5188 <= _466;
         else
@@ -10293,7 +10293,7 @@ module spex_sim_top (
     assign _5201 = _2265 ? _5200 : _5198;
     assign _5202 = _292 ? _5197 : _5201;
     assign _283 = _5202;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5197 <= _466;
         else
@@ -10354,7 +10354,7 @@ module spex_sim_top (
     assign _5210 = _5204 ? _2373 : _5208;
     assign _5211 = f_act_en ? _5210 : f_rx_msb;
     assign _284 = _5211;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_rx_msb <= _2373;
         else
@@ -10473,14 +10473,14 @@ module spex_sim_top (
     end
     assign _5259 = f_act_en ? _5258 : f_rx_sr;
     assign _285 = _5259;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_rx_sr <= _466;
         else
             f_rx_sr <= _285;
     end
     assign _3907 = f_partial ? _3906 : f_rx_sr;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_eng_d <= _466;
         else
@@ -10522,7 +10522,7 @@ module spex_sim_top (
     assign _5279 = _5260 ? _5277 : _5278;
     assign _5280 = f_act_en ? _5279 : f_rx_n;
     assign _288 = _5280;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_rx_n <= _2625;
         else
@@ -10571,7 +10571,7 @@ module spex_sim_top (
     assign _2237 = f_a_rx_op == _2602;
     assign _2238 = f_act_en & _2237;
     assign _2255 = _2238 & _2254;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_eng_push <= _2373;
         else
@@ -10585,7 +10585,7 @@ module spex_sim_top (
     assign _2265 = _2263 & _2264;
     assign _5289 = _2265 ? _5288 : _5286;
     assign _290 = host_rx_commit;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5283 <= _2373;
         else
@@ -10596,7 +10596,7 @@ module spex_sim_top (
     assign _292 = _5284;
     assign _5291 = _292 ? _2373 : _5289;
     assign _293 = _5291;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_eng_wait <= _2373;
         else
@@ -10614,7 +10614,7 @@ module spex_sim_top (
     assign _3914 = { _299,
                      _297 };
     assign _3916 = _355 ? _3915 : _3914;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3930 <= _4112;
         else
@@ -10659,7 +10659,7 @@ module spex_sim_top (
     assign _5299 = _300 & _5298;
     assign _5302 = _5299 ? _5301 : _3913;
     assign _301 = _5302;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _3913 <= _2613;
         else
@@ -10760,7 +10760,7 @@ module spex_sim_top (
     assign _5306 = _1187 ? _5305 : g_byte;
     assign _5316 = _933 ? _5315 : _5306;
     assign _303 = _5316;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_byte <= _466;
         else
@@ -10792,7 +10792,7 @@ module spex_sim_top (
     assign _5329 = _933 ? _5328 : _5322;
     assign _5331 = _751 ? _699 : _5329;
     assign _306 = _5331;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_bitpos <= _699;
         else
@@ -10857,7 +10857,7 @@ module spex_sim_top (
     assign _5346 = _5333 ? _316 : _5345;
     assign _5348 = _751 ? _4528 : _5346;
     assign _317 = _5348;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_left <= _4528;
         else
@@ -10892,7 +10892,7 @@ module spex_sim_top (
     assign _5391 = _751 ? _310 : _5390;
     assign _5393 = _749 ? _2730 : _5391;
     assign _320 = _5393;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_crc <= _2730;
         else
@@ -10907,7 +10907,7 @@ module spex_sim_top (
     assign _5397 = _933 ? _5396 : _5395;
     assign _5399 = _751 ? _2375 : _5397;
     assign _321 = _5399;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_last <= vdd;
         else
@@ -10921,7 +10921,7 @@ module spex_sim_top (
     assign _5403 = _933 ? _5402 : g_prev;
     assign _5405 = _751 ? _2375 : _5403;
     assign _322 = _5405;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_prev <= vdd;
         else
@@ -10931,7 +10931,7 @@ module spex_sim_top (
     assign _5406 = _862 ? _769 : _976;
     assign _5407 = _933 ? _976 : _5406;
     assign _323 = _5407;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _976 <= _2373;
         else
@@ -10942,7 +10942,7 @@ module spex_sim_top (
     assign _5411 = _933 ? _2373 : _5409;
     assign _5413 = _751 ? _2373 : _5411;
     assign _324 = _5413;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _970 <= _2373;
         else
@@ -10967,7 +10967,7 @@ module spex_sim_top (
     assign _5425 = _933 ? _5424 : _5419;
     assign _5427 = _751 ? _2203 : _5425;
     assign _325 = _5427;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_cnt <= _2203;
         else
@@ -10981,7 +10981,7 @@ module spex_sim_top (
     assign _5463 = _933 ? _5462 : _5445;
     assign _5465 = _751 ? _699 : _5463;
     assign _326 = _5465;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_run <= _699;
         else
@@ -10997,7 +10997,7 @@ module spex_sim_top (
     assign _2358 = _2355 & _2357;
     assign _929 = ~ _923;
     assign _930 = _926 & _929;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _926 <= _2373;
         else
@@ -11033,7 +11033,7 @@ module spex_sim_top (
             _920 = _919;
         endcase
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _923 <= _2373;
         else
@@ -11069,7 +11069,7 @@ module spex_sim_top (
     assign _5139 = _5138 | _433;
     assign _5476 = _5139 ? _2373 : _5474;
     assign _333 = _5476;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4752 <= _2373;
         else
@@ -11090,7 +11090,7 @@ module spex_sim_top (
     assign _5489 = _5015 ? _5488 : g_ph;
     assign _5491 = _751 ? _2203 : _5489;
     assign _337 = _5491;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_ph <= _2203;
         else
@@ -11125,7 +11125,7 @@ module spex_sim_top (
             _814 = _813;
         endcase
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _817 <= _2373;
         else
@@ -11144,7 +11144,7 @@ module spex_sim_top (
     assign _864 = _340[15:1];
     assign _865 = { _2373,
                     _864 };
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _868 <= _2203;
         else
@@ -11163,7 +11163,7 @@ module spex_sim_top (
     assign _5498 = _5493 ? _5497 : _5496;
     assign _5500 = _751 ? _2373 : _5498;
     assign _338 = _5500;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_hoff <= _2373;
         else
@@ -11187,7 +11187,7 @@ module spex_sim_top (
                     _790,
                     _3509 };
     assign _795 = _792 - _794;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _798 <= _603;
         else
@@ -11212,7 +11212,7 @@ module spex_sim_top (
     assign _778 = g_mode == _2686;
     assign _782 = _778 | _781;
     assign _775 = ~ _346;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _772 <= _2373;
         else
@@ -11247,7 +11247,7 @@ module spex_sim_top (
             _766 = _765;
         endcase
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _769 <= _2373;
         else
@@ -11285,7 +11285,7 @@ module spex_sim_top (
     assign _749 = _748 | _433;
     assign _5580 = _749 ? _3509 : _5578;
     assign _351 = _5580;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_mode <= _3509;
         else
@@ -11298,7 +11298,7 @@ module spex_sim_top (
     assign _1150 = _1136 & g_data_left;
     assign _1159 = _1150 & _1158;
     assign g_rx_push = _1159 & _1164;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_push_r <= _2373;
         else
@@ -11311,7 +11311,7 @@ module spex_sim_top (
     assign _5582 = _5185 ? _2375 : _1134;
     assign _5585 = _1220 ? _5584 : _5582;
     assign _352 = _5585;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1134 <= _2373;
         else
@@ -11335,7 +11335,7 @@ module spex_sim_top (
     assign _1055 = _1054 & _407;
     assign _1091 = _1055 & _1090;
     assign _1093 = _1091 & _1092;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1096 <= _2373;
         else
@@ -11343,7 +11343,7 @@ module spex_sim_top (
     end
     assign _1048 = g_bitpos_0 == _2435;
     assign g_rx_push_0 = _1043 & _1048;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_push_r_0 <= _2373;
         else
@@ -11359,7 +11359,7 @@ module spex_sim_top (
     assign _3923 = _3921 & _3922;
     assign _5586 = _3923 ^ _5299;
     assign _5592 = _5586 ? _5591 : _356;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _5595 <= _4528;
         else
@@ -11388,7 +11388,7 @@ module spex_sim_top (
     assign _5599 = _1071 ? _5598 : g_byte_0;
     assign _5609 = _682 ? _5608 : _5599;
     assign _357 = _5609;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_byte_0 <= _466;
         else
@@ -11429,7 +11429,7 @@ module spex_sim_top (
     assign _5622 = _682 ? _5621 : _5615;
     assign _5624 = _493 ? _699 : _5622;
     assign _362 = _5624;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_bitpos_0 <= _699;
         else
@@ -11496,7 +11496,7 @@ module spex_sim_top (
     assign _5639 = _5626 ? _372 : _5638;
     assign _5641 = _493 ? _4528 : _5639;
     assign _373 = _5641;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_left_0 <= _4528;
         else
@@ -11531,7 +11531,7 @@ module spex_sim_top (
     assign _5684 = _493 ? _366 : _5683;
     assign _5686 = _491 ? _2730 : _5684;
     assign _376 = _5686;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_crc_0 <= _2730;
         else
@@ -11546,7 +11546,7 @@ module spex_sim_top (
     assign _5690 = _682 ? _5689 : _5688;
     assign _5692 = _493 ? _2375 : _5690;
     assign _377 = _5692;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_last_0 <= vdd;
         else
@@ -11560,7 +11560,7 @@ module spex_sim_top (
     assign _5696 = _682 ? _5695 : g_prev_0;
     assign _5698 = _493 ? _2375 : _5696;
     assign _378 = _5698;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_prev_0 <= vdd;
         else
@@ -11570,7 +11570,7 @@ module spex_sim_top (
     assign _5699 = _611 ? _514 : _725;
     assign _5700 = _682 ? _725 : _5699;
     assign _379 = _5700;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _725 <= _2373;
         else
@@ -11581,7 +11581,7 @@ module spex_sim_top (
     assign _5704 = _682 ? _2373 : _5702;
     assign _5706 = _493 ? _2373 : _5704;
     assign _380 = _5706;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _719 <= _2373;
         else
@@ -11606,7 +11606,7 @@ module spex_sim_top (
     assign _5718 = _682 ? _5717 : _5712;
     assign _5720 = _493 ? _2203 : _5718;
     assign _381 = _5720;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_cnt_0 <= _2203;
         else
@@ -11620,7 +11620,7 @@ module spex_sim_top (
     assign _5756 = _682 ? _5755 : _5738;
     assign _5758 = _493 ? _699 : _5756;
     assign _382 = _5758;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_run_0 <= _699;
         else
@@ -11636,7 +11636,7 @@ module spex_sim_top (
     assign _2342 = _2339 & _2341;
     assign _678 = ~ _672;
     assign _679 = _675 & _678;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _675 <= _2373;
         else
@@ -11672,7 +11672,7 @@ module spex_sim_top (
             _669 = _668;
         endcase
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _672 <= _2373;
         else
@@ -11703,7 +11703,7 @@ module spex_sim_top (
     assign _5767 = _4942 ? _2373 : _5765;
     assign _5769 = _4940 ? _2373 : _5767;
     assign _389 = _5769;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4729 <= _2373;
         else
@@ -11723,7 +11723,7 @@ module spex_sim_top (
     assign _5782 = _4847 ? _5781 : g_ph_0;
     assign _5784 = _493 ? _2203 : _5782;
     assign _391 = _5784;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_ph_0 <= _2203;
         else
@@ -11738,7 +11738,7 @@ module spex_sim_top (
     assign _556 = _553[2:2];
     assign _555 = _553[1:1];
     assign _393 = pins_hn;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _553 <= _466;
         else
@@ -11765,7 +11765,7 @@ module spex_sim_top (
             _562 = _561;
         endcase
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _565 <= _2373;
         else
@@ -11784,7 +11784,7 @@ module spex_sim_top (
     assign _613 = _396[15:1];
     assign _614 = { _2373,
                     _613 };
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _617 <= _2203;
         else
@@ -11804,7 +11804,7 @@ module spex_sim_top (
     assign _5791 = _5786 ? _5790 : _5789;
     assign _5793 = _493 ? _2373 : _5791;
     assign _394 = _5793;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_hoff_0 <= _2373;
         else
@@ -11828,7 +11828,7 @@ module spex_sim_top (
                     _535,
                     _3509 };
     assign _540 = _537 - _539;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _543 <= _603;
         else
@@ -11853,7 +11853,7 @@ module spex_sim_top (
     assign _526 = ~ _525;
     assign _527 = _523 | _526;
     assign _520 = ~ _402;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _517 <= _2373;
         else
@@ -11888,7 +11888,7 @@ module spex_sim_top (
             _511 = _510;
         endcase
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _514 <= _2373;
         else
@@ -11915,7 +11915,7 @@ module spex_sim_top (
     assign _491 = _490 | _433;
     assign _5873 = _491 ? _3509 : _5871;
     assign _403 = _5873;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             g_mode_0 <= _3509;
         else
@@ -11967,7 +11967,7 @@ module spex_sim_top (
     assign _4940 = _4939 | _433;
     assign _5881 = _4940 ? _2373 : _5879;
     assign _405 = _5881;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _4724 <= _2373;
         else
@@ -11996,7 +11996,7 @@ module spex_sim_top (
     assign f_spec_we = _411 & _2390;
     assign _5888 = f_spec_we ? _2373 : _5886;
     assign _412 = _5888;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _2491 <= _2373;
         else
@@ -12025,7 +12025,7 @@ module spex_sim_top (
     assign _5989 = _1255 == _2686;
     assign _5993 = _5989 ? _5992 : _1277;
     assign _416 = _5993;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1277 <= _1267;
         else
@@ -12043,7 +12043,7 @@ module spex_sim_top (
     assign _1464 = _1463 ? _1462 : _1408;
     assign _1575 = _1464 < _1574;
     assign _1576 = _1575 ? _1574 : _1464;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_adjage0 <= _699;
         else
@@ -12076,7 +12076,7 @@ module spex_sim_top (
     assign _5995 = _1362 + _5994;
     assign _5997 = _2468 ? _4112 : _5995;
     assign _417 = _5997;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1362 <= _4112;
         else
@@ -12104,7 +12104,7 @@ module spex_sim_top (
     assign _6009 = _5999 ? _6008 : _6006;
     assign _6011 = _2468 ? _2203 : _6009;
     assign _418 = _6011;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1319 <= _2203;
         else
@@ -12157,7 +12157,7 @@ module spex_sim_top (
     assign _420 = host_keep_chg;
     assign _6012 = f_in_eval & _420;
     assign _6021 = _6012 ? _6020 : _466;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _6024 <= _466;
         else
@@ -12165,7 +12165,7 @@ module spex_sim_top (
     end
     assign f_kept = _6024;
     assign _1305 = f_kept & _1304;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1299 <= _466;
         else
@@ -12178,7 +12178,7 @@ module spex_sim_top (
     assign _6029 = _6025 ? f_changed_all : _6028;
     assign _6031 = _2468 ? _466 : _6029;
     assign _422 = _6031;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_changed <= _466;
         else
@@ -12198,13 +12198,13 @@ module spex_sim_top (
     assign _424 = clear;
     assign _426 = clock;
     assign _428 = pins_in;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _502 <= _466;
         else
             _502 <= _428;
     end
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1283 <= _466;
         else
@@ -12247,7 +12247,7 @@ module spex_sim_top (
     assign _6043 = _6033 ? _6042 : _6040;
     assign _6045 = _2468 ? _2203 : _6043;
     assign _429 = _6045;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_clk0 <= _2203;
         else
@@ -12285,7 +12285,7 @@ module spex_sim_top (
     assign _6058 = _6046 ? _6057 : _6055;
     assign _6060 = _2468 ? _699 : _6058;
     assign _430 = _6060;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_beat <= _699;
         else
@@ -12296,7 +12296,7 @@ module spex_sim_top (
     assign _6061 = _1255 == _2686;
     assign _6065 = _6061 ? _6064 : _1268;
     assign _431 = _6065;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1268 <= _1267;
         else
@@ -12331,7 +12331,7 @@ module spex_sim_top (
     assign _6090 = _433 ? _3509 : _6088;
     assign _6092 = _2468 ? _2686 : _6090;
     assign _434 = _6092;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             _1255 <= _3509;
         else
@@ -12344,7 +12344,7 @@ module spex_sim_top (
     assign _6094 = _3674 ? _2375 : f_sweeping;
     assign _6104 = f_sweeping ? _6103 : _6094;
     assign _437 = _6104;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_sweeping <= _2373;
         else
@@ -12352,7 +12352,7 @@ module spex_sim_top (
     end
     assign _6117 = f_sweeping ? _6116 : _6110;
     assign _438 = _6117;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_image_valid <= _2373;
         else
@@ -12363,7 +12363,7 @@ module spex_sim_top (
     assign _2468 = _2467 & _2413;
     assign _6150 = _2468 ? _466 : _6148;
     assign _441 = _6150;
-    always @(posedge _426) begin
+    always @(posedge _426 or posedge _424) begin
         if (_424)
             f_pout <= _466;
         else

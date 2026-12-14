@@ -33,6 +33,9 @@ let create (cfg : int Lane_cfg.t) =
   let o = Cyclesim.outputs ~clock_edge:Before sim in
   i.clear := Bits.vdd;
   Cyclesim.cycle sim;
+  (* pd/b1: registers reset asynchronously; Cyclesim ignores a reset port in [cycle] and loads
+     reset values only in [Cyclesim.reset], so apply them here, where the clear edge did *)
+  Cyclesim.reset sim;
   i.clear := Bits.gnd;
   Lane_cfg.iter2 i.cfg cfg ~f:set;
   { sim; i; o; model = Lane_model.create (); fifo = Queue.create (); rx = Queue.create (); cycle = 0; ps = 0; pq = 0; ph_ = 0; prev_pins = 0 }
