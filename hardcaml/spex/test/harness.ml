@@ -43,6 +43,7 @@ let rec create ?(waves = false) ?(internal = false) () =
 and create_raw ~waves ~internal =
   let config = if internal then Cyclesim.Config.trace_all else Cyclesim.Config.default in
   let sim = Sim.create ~config (Engine.Top.create (Scope.create ~flatten_design:true ())) in
+  let raw = sim in
   let waves, sim =
     if waves
     then (
@@ -55,8 +56,9 @@ and create_raw ~waves ~internal =
   i.clear := Bits.vdd;
   Cyclesim.cycle sim;
   (* pd/b1: registers reset asynchronously; Cyclesim ignores a reset port in [cycle] and loads
-     reset values only in [Cyclesim.reset], so apply them here, where the clear edge did *)
-  Cyclesim.reset sim;
+     reset values only in [Cyclesim.reset], so apply them here, where the clear edge did. [raw] shares
+     the registers; resetting it, not the waveform wrapper, keeps the reset out of the recorded waves *)
+  Cyclesim.reset raw;
   i.clear := Bits.gnd;
   (* R6: the host SPI's reset values of cnt_a and cnt_b *)
   i.host.cnt_a := Bits.of_int ~width:8 7;
