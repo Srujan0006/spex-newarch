@@ -72,7 +72,7 @@ def main():
     # 80 buf / wire / fanout stages. Repair timing again after global routing (off by default), and raise the signal
     # fanout limit from the flow default of 10 (resolved config, run 43032574358) to 16 so fewer buffer trees are built
     d["RUN_POST_GRT_RESIZER_TIMING"] = True
-    d["MAX_FANOUT_CONSTRAINT"] = 16
+    d["MAX_FANOUT_CONSTRAINT"] = 24  # pd/a3 (2026-12-14): fewer fanout buffers
     # run 5 (2026-11-12): run 4's post-GRT repair_timing reported "No setup violations found" because the flow's clock
     # target is met with +1.49 ns slow, so it never worked the lane path. Ask both setup repairs (post-CTS, post-GRT) for
     # 3 ns of slack beyond the target (defaults 0.05 / 0.025): 55 MHz needs +2.61 ns on the current constraints
