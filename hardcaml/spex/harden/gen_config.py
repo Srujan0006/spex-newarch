@@ -76,8 +76,8 @@ def main():
     # run 5 (2026-11-12): run 4's post-GRT repair_timing reported "No setup violations found" because the flow's clock
     # target is met with +1.49 ns slow, so it never worked the lane path. Ask both setup repairs (post-CTS, post-GRT) for
     # 3 ns of slack beyond the target (defaults 0.05 / 0.025): 55 MHz needs +2.61 ns on the current constraints
-    d["PL_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
-    d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
+    d["PL_RESIZER_SETUP_SLACK_MARGIN"] = 1.5  # pd/a4 (2026-12-14)
+    d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 1.5  # pd/a4 (2026-12-14)
     # WO-3.1 harden 4 (2026-12-02): harden 3's fresh global route at ResizerTimingPostGRT overflowed by 9 on Metal3
     # (40.36 % total); GRT-0704 suggests a 25 % layer adjustment instead of the flow's 30 %. Placement density unchanged.
     d["GRT_ADJUSTMENT"] = 0.18  # RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
