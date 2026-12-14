@@ -34,6 +34,9 @@ let create ?(half = 3) ?(internal = false) () =
   set i.cs_n 1;
   i.clear := Bits.vdd;
   Cyclesim.cycle sim;
+  (* pd/b1: registers reset asynchronously; Cyclesim ignores a reset port in [cycle] and loads
+     reset values only in [Cyclesim.reset], so apply them here, where the clear edge did *)
+  Cyclesim.reset sim;
   i.clear := Bits.gnd;
   let t = { sim; i; o; half; cycle = 0; device = Harness.pullups; trace = None } in
   !on_create t;

@@ -168,8 +168,8 @@ let byte_of v sel =
 ;;
 
 let create (_ : Scope.t) (i : _ I.t) : _ O.t =
-  let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
-  let spec1 = Reg_spec.override spec ~clear_to:vdd in
+  let spec = Reg_spec.create ~clock:i.clock ~reset:i.clear () in
+  let spec1 = Reg_spec.override spec ~reset_to:vdd in
   let st = i.st in
   (* ---- synchronisers and edge detect ---- *)
   let cs_n = reg spec1 (reg spec1 i.cs_n) in
@@ -205,8 +205,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let wm_tx = rv 5 in
   (* R6, R7, R8 (2026-12-08): counter load values (reset 7 and 8), the byte CRC unit's
      configuration, the RX pin group *)
-  let cnt_a = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 7)) ~width:8 in
-  let cnt_b = Variable.reg (Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in
+  let cnt_a = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:8 7)) ~width:8 in
+  let cnt_b = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:8 8)) ~width:8 in
   let crc_cfg = rv 3 in
   let rx_group = rv 5 in
   let config2 = rv 1 in

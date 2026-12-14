@@ -54,8 +54,8 @@ let m_done = 3
 
 let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let c = i.cfg in
-  let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
-  let spec1 = Reg_spec.override spec ~clear_to:vdd in
+  let spec = Reg_spec.create ~clock:i.clock ~reset:i.clear () in
+  let spec1 = Reg_spec.override spec ~reset_to:vdd in
   let open Always in
   let rv w = Variable.reg spec ~width:w in
   let mode = rv 2 in

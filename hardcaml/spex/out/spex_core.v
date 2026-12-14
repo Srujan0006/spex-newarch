@@ -1957,7 +1957,7 @@ module spex_core (
     wire _1123;
     wire _1127;
     wire _1130;
-    wire [15:0] _924;
+    wire [15:0] _923;
     wire _4037;
     wire _4036;
     wire _4038;
@@ -3625,7 +3625,7 @@ module spex_core (
     wire _5480;
     wire _2327;
     wire _2328;
-    wire [6:0] _1583;
+    wire [6:0] _1582;
     wire _5437;
     wire [6:0] _319;
     wire _5435;
@@ -4879,7 +4879,7 @@ module spex_core (
         endcase
     end
     assign _1 = _1352;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1373 <= _1372;
         else
@@ -4893,7 +4893,7 @@ module spex_core (
     assign _1357 = _1353 < _1356;
     assign _1360 = _1357 ? _1359 : _1358;
     assign _2 = _1360;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1369 <= _1379;
         else
@@ -4908,7 +4908,7 @@ module spex_core (
     assign _1361 = 16'b1111111111111111;
     assign _1362 = _1356 == _1361;
     assign _3 = _1362;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1365 <= _1364;
         else
@@ -4916,7 +4916,7 @@ module spex_core (
     end
     assign _1386 = _1365 ? _1385 : _1384;
     assign _4 = _1386;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1544 <= _1543;
         else
@@ -4951,7 +4951,7 @@ module spex_core (
     assign _1388 = _1387 < _1356;
     assign _1391 = _1388 ? _1385 : _1389;
     assign _5 = _1391;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1541 <= _1543;
         else
@@ -4974,7 +4974,7 @@ module spex_core (
     assign _1508 = _1504 & _1507;
     assign _1517 = _1508 & _1516;
     assign _6 = _1517;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1526 <= _1364;
         else
@@ -5007,7 +5007,7 @@ module spex_core (
     assign _1573 = ~ _1520;
     assign _1575 = _1573 & _1574;
     assign _12 = _1515;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1579 <= _1536;
         else
@@ -5095,7 +5095,7 @@ module spex_core (
     assign _19 = host_pkt_wdata;
     assign _1598 = _1594 ? _19 : _1597;
     assign _20 = _1598;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1597 <= _1536;
         else
@@ -5104,7 +5104,7 @@ module spex_core (
     assign f_pkt_pd1 = g_byte;
     assign _1913 = f_pkt_acc1 ? f_pkt_pd1 : f_pkt_wd1;
     assign _22 = _1913;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_pkt_wd1 <= _1536;
         else
@@ -5113,7 +5113,7 @@ module spex_core (
     assign f_pkt_pd0 = g_byte_0;
     assign _2209 = f_pkt_acc0 ? f_pkt_pd0 : f_pkt_wd0;
     assign _24 = _2209;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_pkt_wd0 <= _1536;
         else
@@ -5171,7 +5171,7 @@ module spex_core (
                      _2194 };
     assign _2417 = _2393 ? _2416 : _2396;
     assign _35 = _2417;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2396 <= _1536;
         else
@@ -5187,7 +5187,7 @@ module spex_core (
     assign _2476 = _2422 ? _1372 : _2474;
     assign _2478 = _2420 ? _1372 : _2476;
     assign _38 = _2478;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2440 <= _1372;
         else
@@ -5206,7 +5206,7 @@ module spex_core (
     assign _2537 = _2483 ? _1372 : _2535;
     assign _2539 = _2481 ? _1372 : _2537;
     assign _39 = _2539;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2501 <= _1372;
         else
@@ -5241,7 +5241,7 @@ module spex_core (
     assign _2572 = _2569 ? _2571 : _2565;
     assign _2574 = _46 ? _1536 : _2572;
     assign _41 = _2574;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2565 <= _1536;
         else
@@ -5269,7 +5269,7 @@ module spex_core (
     assign _2611 = _2608 ? _2610 : _2604;
     assign _2613 = _46 ? _1536 : _2611;
     assign _42 = _2613;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2604 <= _1536;
         else
@@ -5284,7 +5284,7 @@ module spex_core (
     assign _2671 = _2668 ? _2670 : _2664;
     assign _2673 = _46 ? _1536 : _2671;
     assign _43 = _2673;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2664 <= _1536;
         else
@@ -5297,7 +5297,7 @@ module spex_core (
     assign _2686 = _2683 ? _2685 : _2679;
     assign _2688 = _46 ? _1536 : _2686;
     assign _44 = _2688;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2679 <= _1536;
         else
@@ -5311,7 +5311,7 @@ module spex_core (
     assign _46 = host_drop_clear;
     assign _2704 = _46 ? _1536 : _2702;
     assign _47 = _2704;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2695 <= _1536;
         else
@@ -5328,7 +5328,7 @@ module spex_core (
     assign _2757 = _2752 ? _2756 : _2755;
     assign _2759 = _64 ? _1364 : _2757;
     assign _49 = _2759;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2755 <= _1364;
         else
@@ -5339,7 +5339,7 @@ module spex_core (
     assign _2824 = _2820 ? _2812 : _2823;
     assign _2826 = _64 ? _1372 : _2824;
     assign _54 = _2826;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2823 <= _1372;
         else
@@ -5374,7 +5374,7 @@ module spex_core (
     assign _2779 = _2776 | _2778;
     assign _2788 = _2779 | _2787;
     assign _58 = _1507;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1520 <= _1364;
         else
@@ -5403,14 +5403,14 @@ module spex_core (
     assign _64 = host_err_clear;
     assign _2830 = _64 ? _1364 : _2828;
     assign _65 = _2830;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2818 <= _1364;
         else
             _2818 <= _65;
     end
     assign _67 = _1512;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1515 <= _1536;
         else
@@ -5423,7 +5423,7 @@ module spex_core (
     assign _2831 = ~ _1507;
     assign _2832 = _1504 & _2831;
     assign _68 = _2832;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1507 <= _1364;
         else
@@ -5436,7 +5436,7 @@ module spex_core (
     assign _2839 = _2692 ? _2756 : _2837;
     assign _2841 = _2834 ? _1364 : _2839;
     assign _71 = _2841;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2837 <= _1364;
         else
@@ -5446,7 +5446,7 @@ module spex_core (
     assign _2846 = _2676 ? _2756 : _2844;
     assign _2848 = _2834 ? _1364 : _2846;
     assign _73 = _2848;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2844 <= _1364;
         else
@@ -5475,7 +5475,7 @@ module spex_core (
     assign _2864 = _2859 ? _2756 : _2862;
     assign _2866 = _2834 ? _1364 : _2864;
     assign _78 = _2866;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2862 <= _1364;
         else
@@ -5488,7 +5488,7 @@ module spex_core (
     assign _2878 = _82 ? _1364 : _2876;
     assign _2880 = _2834 ? _1364 : _2878;
     assign _83 = _2880;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2874 <= _1364;
         else
@@ -5504,7 +5504,7 @@ module spex_core (
     assign _2916 = _2882 ? _2915 : _2869;
     assign _2918 = _2834 ? _1364 : _2916;
     assign _84 = _2918;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2869 <= _1364;
         else
@@ -5539,7 +5539,7 @@ module spex_core (
     assign _3488 = _2945 == _2799;
     assign _3489 = _2942 & _3488;
     assign _3486 = 48'b000000000000000000000000000000000000000000000000;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3490 <= _3486;
         else
@@ -5548,7 +5548,7 @@ module spex_core (
     end
     assign _3482 = _2945 == _2800;
     assign _3483 = _2942 & _3482;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3484 <= _3486;
         else
@@ -5557,7 +5557,7 @@ module spex_core (
     end
     assign _3476 = _2945 == _2801;
     assign _3477 = _2942 & _3476;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3478 <= _3486;
         else
@@ -5566,7 +5566,7 @@ module spex_core (
     end
     assign _3470 = _2945 == _2442;
     assign _3471 = _2942 & _3470;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3472 <= _3486;
         else
@@ -5575,7 +5575,7 @@ module spex_core (
     end
     assign _3464 = _2945 == _2805;
     assign _3465 = _2942 & _3464;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3466 <= _3486;
         else
@@ -5584,7 +5584,7 @@ module spex_core (
     end
     assign _3458 = _2945 == _2441;
     assign _3459 = _2942 & _3458;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3460 <= _3486;
         else
@@ -5593,7 +5593,7 @@ module spex_core (
     end
     assign _3452 = _2945 == _2472;
     assign _3453 = _2942 & _3452;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3454 <= _3486;
         else
@@ -5603,7 +5603,7 @@ module spex_core (
     assign _2947 = _2945 + _2472;
     assign _2948 = _2942 ? _2947 : _2945;
     assign _96 = _2948;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2945 <= _1372;
         else
@@ -5619,7 +5619,7 @@ module spex_core (
     assign _2954 = _2952 == _2799;
     assign _2960 = _2954 ? _2959 : ts_hi_m1_n;
     assign _97 = _2960;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             ts_hi_m1_n <= _2956;
         else
@@ -5643,7 +5643,7 @@ module spex_core (
     assign _2962 = _458 == _1527;
     assign _2982 = _2962 ? _2981 : _2965;
     assign _98 = _2982;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2965 <= _1372;
         else
@@ -5667,7 +5667,7 @@ module spex_core (
     assign _2983 = _458 == _1527;
     assign _3003 = _2983 ? _3002 : _2986;
     assign _99 = _3003;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2986 <= _1372;
         else
@@ -5692,7 +5692,7 @@ module spex_core (
     assign _3004 = _458 == _1527;
     assign _3024 = _3004 ? _3023 : _3007;
     assign _100 = _3024;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3007 <= _1372;
         else
@@ -5716,7 +5716,7 @@ module spex_core (
     assign _3025 = _458 == _1527;
     assign _3045 = _3025 ? _3044 : _3028;
     assign _101 = _3045;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3028 <= _1372;
         else
@@ -5742,7 +5742,7 @@ module spex_core (
     assign _3046 = _458 == _1527;
     assign _3066 = _3046 ? _3065 : _3049;
     assign _102 = _3066;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3049 <= _1372;
         else
@@ -5766,7 +5766,7 @@ module spex_core (
     assign _3067 = _458 == _1527;
     assign _3087 = _3067 ? _3086 : _3070;
     assign _103 = _3087;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3070 <= _1372;
         else
@@ -5791,7 +5791,7 @@ module spex_core (
     assign _3088 = _458 == _1527;
     assign _3108 = _3088 ? _3107 : _3091;
     assign _104 = _3108;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3091 <= _1372;
         else
@@ -5815,7 +5815,7 @@ module spex_core (
     assign _3109 = _458 == _1527;
     assign _3129 = _3109 ? _3128 : _3112;
     assign _105 = _3129;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3112 <= _1372;
         else
@@ -5858,7 +5858,7 @@ module spex_core (
     assign _3130 = _458 == _1527;
     assign _3151 = _3130 ? _3150 : _3136;
     assign _106 = _3151;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3134 <= _1372;
         else
@@ -5884,7 +5884,7 @@ module spex_core (
     assign _3152 = _458 == _1527;
     assign _3173 = _3152 ? _3172 : _3158;
     assign _107 = _3173;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3156 <= _1372;
         else
@@ -5912,7 +5912,7 @@ module spex_core (
     assign _3174 = _458 == _1527;
     assign _3195 = _3174 ? _3194 : _3180;
     assign _108 = _3195;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3178 <= _1372;
         else
@@ -5938,7 +5938,7 @@ module spex_core (
     assign _3196 = _458 == _1527;
     assign _3217 = _3196 ? _3216 : _3202;
     assign _109 = _3217;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3200 <= _1372;
         else
@@ -5968,7 +5968,7 @@ module spex_core (
     assign _3218 = _458 == _1527;
     assign _3239 = _3218 ? _3238 : _3224;
     assign _110 = _3239;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3222 <= _1372;
         else
@@ -5994,7 +5994,7 @@ module spex_core (
     assign _3240 = _458 == _1527;
     assign _3261 = _3240 ? _3260 : _3246;
     assign _111 = _3261;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3244 <= _1372;
         else
@@ -6022,7 +6022,7 @@ module spex_core (
     assign _3262 = _458 == _1527;
     assign _3283 = _3262 ? _3282 : _3268;
     assign _112 = _3283;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3266 <= _1372;
         else
@@ -6048,7 +6048,7 @@ module spex_core (
     assign _3284 = _458 == _1527;
     assign _3305 = _3284 ? _3304 : _3290;
     assign _113 = _3305;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3288 <= _1372;
         else
@@ -6075,14 +6075,14 @@ module spex_core (
                      _1511,
                      _3420,
                      _481 };
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3424 <= _3486;
         else
             _3424 <= _3421;
     end
     assign _114 = _3424;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3448 <= _3486;
         else
@@ -6098,7 +6098,7 @@ module spex_core (
     assign _2942 = _232 & _2941;
     assign _3427 = _2942 ^ _3426;
     assign _3433 = _3427 ? _3432 : _115;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3436 <= _2297;
         else
@@ -6111,7 +6111,7 @@ module spex_core (
     assign _3426 = _117 & _3425;
     assign _3442 = _3426 ? _3441 : _3439;
     assign _118 = _3442;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3439 <= _1372;
         else
@@ -6140,7 +6140,7 @@ module spex_core (
     assign _3703 = 5'b11111;
     assign _3704 = _121 == _3703;
     assign _3705 = _3497 & _3704;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3706 <= _1536;
         else
@@ -6150,7 +6150,7 @@ module spex_core (
     assign _3697 = 5'b11110;
     assign _3698 = _121 == _3697;
     assign _3699 = _3497 & _3698;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3700 <= _1536;
         else
@@ -6160,7 +6160,7 @@ module spex_core (
     assign _3691 = 5'b11101;
     assign _3692 = _121 == _3691;
     assign _3693 = _3497 & _3692;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3694 <= _1536;
         else
@@ -6170,7 +6170,7 @@ module spex_core (
     assign _3685 = 5'b11100;
     assign _3686 = _121 == _3685;
     assign _3687 = _3497 & _3686;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3688 <= _1536;
         else
@@ -6180,7 +6180,7 @@ module spex_core (
     assign _3679 = 5'b11011;
     assign _3680 = _121 == _3679;
     assign _3681 = _3497 & _3680;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3682 <= _1536;
         else
@@ -6190,7 +6190,7 @@ module spex_core (
     assign _3673 = 5'b11010;
     assign _3674 = _121 == _3673;
     assign _3675 = _3497 & _3674;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3676 <= _1536;
         else
@@ -6200,7 +6200,7 @@ module spex_core (
     assign _3667 = 5'b11001;
     assign _3668 = _121 == _3667;
     assign _3669 = _3497 & _3668;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3670 <= _1536;
         else
@@ -6210,7 +6210,7 @@ module spex_core (
     assign _3661 = 5'b11000;
     assign _3662 = _121 == _3661;
     assign _3663 = _3497 & _3662;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3664 <= _1536;
         else
@@ -6220,7 +6220,7 @@ module spex_core (
     assign _3655 = 5'b10111;
     assign _3656 = _121 == _3655;
     assign _3657 = _3497 & _3656;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3658 <= _1536;
         else
@@ -6230,7 +6230,7 @@ module spex_core (
     assign _3649 = 5'b10110;
     assign _3650 = _121 == _3649;
     assign _3651 = _3497 & _3650;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3652 <= _1536;
         else
@@ -6240,7 +6240,7 @@ module spex_core (
     assign _3643 = 5'b10101;
     assign _3644 = _121 == _3643;
     assign _3645 = _3497 & _3644;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3646 <= _1536;
         else
@@ -6250,7 +6250,7 @@ module spex_core (
     assign _3637 = 5'b10100;
     assign _3638 = _121 == _3637;
     assign _3639 = _3497 & _3638;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3640 <= _1536;
         else
@@ -6260,7 +6260,7 @@ module spex_core (
     assign _3631 = 5'b10011;
     assign _3632 = _121 == _3631;
     assign _3633 = _3497 & _3632;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3634 <= _1536;
         else
@@ -6270,7 +6270,7 @@ module spex_core (
     assign _3625 = 5'b10010;
     assign _3626 = _121 == _3625;
     assign _3627 = _3497 & _3626;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3628 <= _1536;
         else
@@ -6280,7 +6280,7 @@ module spex_core (
     assign _3619 = 5'b10001;
     assign _3620 = _121 == _3619;
     assign _3621 = _3497 & _3620;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3622 <= _1536;
         else
@@ -6290,7 +6290,7 @@ module spex_core (
     assign _3613 = 5'b10000;
     assign _3614 = _121 == _3613;
     assign _3615 = _3497 & _3614;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3616 <= _1536;
         else
@@ -6300,7 +6300,7 @@ module spex_core (
     assign _3607 = 5'b01111;
     assign _3608 = _121 == _3607;
     assign _3609 = _3497 & _3608;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3610 <= _1536;
         else
@@ -6310,7 +6310,7 @@ module spex_core (
     assign _3601 = 5'b01110;
     assign _3602 = _121 == _3601;
     assign _3603 = _3497 & _3602;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3604 <= _1536;
         else
@@ -6320,7 +6320,7 @@ module spex_core (
     assign _3595 = 5'b01101;
     assign _3596 = _121 == _3595;
     assign _3597 = _3497 & _3596;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3598 <= _1536;
         else
@@ -6330,7 +6330,7 @@ module spex_core (
     assign _3589 = 5'b01100;
     assign _3590 = _121 == _3589;
     assign _3591 = _3497 & _3590;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3592 <= _1536;
         else
@@ -6340,7 +6340,7 @@ module spex_core (
     assign _3583 = 5'b01011;
     assign _3584 = _121 == _3583;
     assign _3585 = _3497 & _3584;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3586 <= _1536;
         else
@@ -6350,7 +6350,7 @@ module spex_core (
     assign _3577 = 5'b01010;
     assign _3578 = _121 == _3577;
     assign _3579 = _3497 & _3578;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3580 <= _1536;
         else
@@ -6360,7 +6360,7 @@ module spex_core (
     assign _3571 = 5'b01001;
     assign _3572 = _121 == _3571;
     assign _3573 = _3497 & _3572;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3574 <= _1536;
         else
@@ -6370,7 +6370,7 @@ module spex_core (
     assign _3565 = 5'b01000;
     assign _3566 = _121 == _3565;
     assign _3567 = _3497 & _3566;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3568 <= _1536;
         else
@@ -6380,7 +6380,7 @@ module spex_core (
     assign _3559 = 5'b00111;
     assign _3560 = _121 == _3559;
     assign _3561 = _3497 & _3560;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3562 <= _1536;
         else
@@ -6390,7 +6390,7 @@ module spex_core (
     assign _3553 = 5'b00110;
     assign _3554 = _121 == _3553;
     assign _3555 = _3497 & _3554;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3556 <= _1536;
         else
@@ -6400,7 +6400,7 @@ module spex_core (
     assign _3547 = 5'b00101;
     assign _3548 = _121 == _3547;
     assign _3549 = _3497 & _3548;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3550 <= _1536;
         else
@@ -6410,7 +6410,7 @@ module spex_core (
     assign _3541 = 5'b00100;
     assign _3542 = _121 == _3541;
     assign _3543 = _3497 & _3542;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3544 <= _1536;
         else
@@ -6420,7 +6420,7 @@ module spex_core (
     assign _3535 = 5'b00011;
     assign _3536 = _121 == _3535;
     assign _3537 = _3497 & _3536;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3538 <= _1536;
         else
@@ -6430,7 +6430,7 @@ module spex_core (
     assign _3529 = 5'b00010;
     assign _3530 = _121 == _3529;
     assign _3531 = _3497 & _3530;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3532 <= _1536;
         else
@@ -6439,7 +6439,7 @@ module spex_core (
     end
     assign _3524 = _121 == _2921;
     assign _3525 = _3497 & _3524;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3526 <= _1536;
         else
@@ -6451,7 +6451,7 @@ module spex_core (
     assign _3499 = _121 + _2921;
     assign _3500 = _3497 ? _3499 : _121;
     assign _3506 = _233 ? _3505 : _3500;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3509 <= _2919;
         else
@@ -6460,7 +6460,7 @@ module spex_core (
     assign _121 = _3509;
     assign _3518 = _121 == _2919;
     assign _3519 = _3497 & _3518;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3520 <= _1536;
         else
@@ -6470,7 +6470,7 @@ module spex_core (
     assign _3513 = _3503 + _2921;
     assign _3514 = _3511 ? _3513 : _3503;
     assign _122 = _3514;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3503 <= _2919;
         else
@@ -6547,7 +6547,7 @@ module spex_core (
     assign _3708 = 32'b00000000000000000000000000000001;
     assign _3709 = ts_reg + _3708;
     assign _126 = _3709;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             ts_reg <= _2939;
         else
@@ -6557,25 +6557,25 @@ module spex_core (
     assign _3418 = { _2896,
                      f_unexp_now };
     assign _3420 = f_amb_now ? _3711 : _3418;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3712 <= _3711;
         else
             _3712 <= _3420;
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3715 <= _1364;
         else
             _3715 <= f_viol_now;
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3718 <= _3711;
         else
             _3718 <= f_winner;
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3721 <= _1364;
         else
@@ -6613,7 +6613,7 @@ module spex_core (
     assign _3792 = _443 ? _1536 : _3790;
     assign _3794 = _2834 ? _1536 : _3792;
     assign _136 = _3794;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_poe <= _1536;
         else
@@ -7048,7 +7048,7 @@ module spex_core (
     assign _3881 = _3876 ? _6111 : _3879;
     assign _3989 = f_sweeping ? _3988 : _3881;
     assign _142 = _3989;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3879 <= _6111;
         else
@@ -7084,7 +7084,7 @@ module spex_core (
     assign _3991 = _3876 ? _1379 : f_sw_cnt;
     assign _3994 = f_sweeping ? _3993 : _3991;
     assign _143 = _3994;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_sw_cnt <= _1379;
         else
@@ -7205,7 +7205,7 @@ module spex_core (
     assign _1438 = { gnd,
                      _1437 };
     assign _1439 = _1438 + _1421;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1442 <= _1441;
         else
@@ -7226,7 +7226,7 @@ module spex_core (
     assign _1419 = { gnd,
                      _1418 };
     assign _1422 = _1419 + _1421;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1425 <= _1441;
         else
@@ -7365,7 +7365,7 @@ module spex_core (
     assign _798 = { gnd,
                     _797 };
     assign _799 = _798 + _781;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _802 <= _1441;
         else
@@ -7385,7 +7385,7 @@ module spex_core (
     assign _537 = { gnd,
                     _536 };
     assign _782 = _537 + _781;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _785 <= _1441;
         else
@@ -7430,7 +7430,7 @@ module spex_core (
     assign _149 = host_recover_loc;
     assign _3998 = _2834 ? _149 : _3997;
     assign _150 = _3998;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _3997 <= _1510;
         else
@@ -7444,7 +7444,7 @@ module spex_core (
     assign _4013 = _3999 ? _4012 : _1511;
     assign _4014 = _2834 ? _147 : _4013;
     assign _151 = _4014;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1511 <= _1510;
         else
@@ -7485,7 +7485,7 @@ module spex_core (
     assign _4015 = _458 == _1528;
     assign _4023 = _4015 ? _4022 : _4017;
     assign _152 = _4023;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2894 <= _1364;
         else
@@ -7599,7 +7599,7 @@ module spex_core (
     assign _1230 = { gnd,
                      _1229 };
     assign _1231 = _1230 + _1213;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1234 <= _1441;
         else
@@ -7619,7 +7619,7 @@ module spex_core (
     assign _1167 = { gnd,
                      _1166 };
     assign _1214 = _1167 + _1213;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1217 <= _1441;
         else
@@ -7692,7 +7692,7 @@ module spex_core (
     assign _4030 = _4024 ? _4029 : _4027;
     assign _4032 = _2834 ? _1536 : _4030;
     assign _153 = _4032;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _944 <= _1536;
         else
@@ -7707,7 +7707,7 @@ module spex_core (
     assign _1123 = _1003 == _1077;
     assign _1127 = _1123 | _1126;
     assign _1130 = _1002 ? _1129 : _1127;
-    assign _924 = 16'b1010110011100001;
+    assign _923 = 16'b1010110011100001;
     assign _4037 = _925[10:10];
     assign _4036 = _925[12:12];
     assign _4038 = _4036 ^ _4037;
@@ -7719,9 +7719,9 @@ module spex_core (
     assign _4041 = { _4033,
                      _4040 };
     assign _154 = _4041;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
-            _925 <= _924;
+            _925 <= _923;
         else
             _925 <= _154;
     end
@@ -7759,7 +7759,7 @@ module spex_core (
     assign _156 = host_role;
     assign _4042 = _2834 ? _156 : _896;
     assign _157 = _4042;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _896 <= _3711;
         else
@@ -7774,7 +7774,7 @@ module spex_core (
     assign _4049 = _2483 ? _1364 : _4047;
     assign _4051 = _2481 ? _1364 : _4049;
     assign _158 = _4051;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _890 <= _1364;
         else
@@ -7919,7 +7919,7 @@ module spex_core (
     assign _4351 = _4349[6:0];
     assign _4353 = { _4351,
                      _1364 };
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4347 <= _1536;
         else
@@ -7954,7 +7954,7 @@ module spex_core (
     assign _4519 = _4061 ? _4518 : _2389;
     assign _4524 = _4055 ? _4523 : _4519;
     assign _159 = _4524;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2389 <= _1486;
         else
@@ -7970,7 +7970,7 @@ module spex_core (
     assign _4542 = _4538 ? _2756 : _4540;
     assign _4544 = _4055 ? _1364 : _4542;
     assign _160 = _4544;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4064 <= _1364;
         else
@@ -7993,7 +7993,7 @@ module spex_core (
     assign _4546 = _4052 == _2908;
     assign _4551 = _4546 ? _4550 : _4548;
     assign _4057 = f_act_en & _2717;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4060 <= _1364;
         else
@@ -8007,7 +8007,7 @@ module spex_core (
     assign _4055 = _2834 | _4054;
     assign _4554 = _4055 ? _1364 : _4552;
     assign _161 = _4554;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _886 <= _1364;
         else
@@ -8025,7 +8025,7 @@ module spex_core (
     assign _4572 = _2483 ? _1364 : _4570;
     assign _4574 = _2481 ? _1364 : _4572;
     assign _162 = _4574;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _883 <= _1364;
         else
@@ -8050,7 +8050,7 @@ module spex_core (
     assign _4593 = _1781 ? _4592 : g_crc_bad;
     assign _4595 = _2483 ? _1364 : _4593;
     assign _169 = _4595;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_crc_bad <= _1364;
         else
@@ -8071,7 +8071,7 @@ module spex_core (
     assign _4598 = _4596 & _4597;
     assign _4600 = _4598 & _4599;
     assign _170 = _4600;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_resid_chk <= _1364;
         else
@@ -8081,7 +8081,7 @@ module spex_core (
     assign _4619 = _2483 ? _1364 : _4617;
     assign _4621 = _2481 ? _1364 : _4619;
     assign _171 = _4621;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _876 <= _1364;
         else
@@ -8093,7 +8093,7 @@ module spex_core (
     assign _4628 = _2422 ? _1364 : _4626;
     assign _4630 = _2420 ? _1364 : _4628;
     assign _172 = _4630;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _868 <= _1364;
         else
@@ -8111,7 +8111,7 @@ module spex_core (
     assign _4648 = _2422 ? _1364 : _4646;
     assign _4650 = _2420 ? _1364 : _4648;
     assign _173 = _4650;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _865 <= _1364;
         else
@@ -8131,7 +8131,7 @@ module spex_core (
     assign _4669 = _2093 ? _4668 : g_crc_bad_0;
     assign _4671 = _2422 ? _1364 : _4669;
     assign _178 = _4671;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_crc_bad_0 <= _1364;
         else
@@ -8151,7 +8151,7 @@ module spex_core (
     assign _4674 = _4672 & _4673;
     assign _4676 = _4674 & _4675;
     assign _179 = _4676;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_resid_chk_0 <= _1364;
         else
@@ -8161,7 +8161,7 @@ module spex_core (
     assign _4695 = _2422 ? _1364 : _4693;
     assign _4697 = _2420 ? _1364 : _4695;
     assign _180 = _4697;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _862 <= _1364;
         else
@@ -8206,7 +8206,7 @@ module spex_core (
     assign _4701 = _233 | _4700;
     assign _4712 = _4701 ? _1364 : _4710;
     assign _183 = _4712;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4706 <= _1364;
         else
@@ -8221,7 +8221,7 @@ module spex_core (
     assign _4525 = ~ f_entry_now;
     assign _4526 = _2630 & _4525;
     assign _4528 = _4526 & _4527;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4531 <= _1364;
         else
@@ -8236,7 +8236,7 @@ module spex_core (
     assign _4724 = ~ _231;
     assign _4727 = _4724 | _4726;
     assign _4738 = _4727 ? _4737 : _4730;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4741 <= _1510;
         else
@@ -8261,7 +8261,7 @@ module spex_core (
     assign _4731 = _3497 ^ _3511;
     assign _4737 = _4731 ? _4736 : f_rx_used;
     assign _4750 = _233 ? _4730 : _4737;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4753 <= _1510;
         else
@@ -8329,7 +8329,7 @@ module spex_core (
     end
     assign _4777 = f_act_en ? _4776 : f_tx_sr;
     assign _190 = _4777;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tx_sr <= _1536;
         else
@@ -8374,7 +8374,7 @@ module spex_core (
     end
     assign _4791 = f_act_en ? _4790 : _823;
     assign _197 = _4791;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _823 <= _1536;
         else
@@ -8405,7 +8405,7 @@ module spex_core (
     assign _2138 = _2137 & _405;
     assign _2174 = _2138 & _2173;
     assign _2176 = _2174 & _2175;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2179 <= _1364;
         else
@@ -8472,7 +8472,7 @@ module spex_core (
     assign _4822 = _2162 ? _4821 : _4794;
     assign _4823 = _2154 ? _4822 : _4794;
     assign _200 = _4823;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4794 <= _1364;
         else
@@ -8508,7 +8508,7 @@ module spex_core (
     assign _4845 = _2422 ? _2756 : _4843;
     assign _4847 = _2420 ? _2756 : _4845;
     assign _201 = _4847;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_lane0_out <= vdd;
         else
@@ -8530,7 +8530,7 @@ module spex_core (
                      _2052 };
     assign _2050 = _405 & _1942;
     assign _2061 = _2050 ? _2060 : _2053;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2064 <= _1486;
         else
@@ -8543,7 +8543,7 @@ module spex_core (
     assign _2018 = _2015[17:0];
     assign _2014 = 19'b0000000000000000000;
     assign _2012 = _1952 + _1954;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2015 <= _2014;
         else
@@ -8595,7 +8595,7 @@ module spex_core (
     assign _4879 = _4875 == _1441;
     assign _4871 = { gnd,
                      _395 };
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4874 <= _1441;
         else
@@ -8605,7 +8605,7 @@ module spex_core (
     assign _4865 = { gnd,
                      _395 };
     assign _4867 = _4865 - _4866;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4870 <= _1441;
         else
@@ -8619,7 +8619,7 @@ module spex_core (
     assign _4887 = _4853 ? _4886 : _4856;
     assign _4889 = _2422 ? _1536 : _4887;
     assign _204 = _4889;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4856 <= _1536;
         else
@@ -8633,7 +8633,7 @@ module spex_core (
     assign _4892 = _4853 ? _4891 : g_extra;
     assign _4894 = _2422 ? _1364 : _4892;
     assign _205 = _4894;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_extra <= _1364;
         else
@@ -8681,7 +8681,7 @@ module spex_core (
     assign _4910 = _4909 ? _4907 : g_lim;
     assign _4911 = g_len_cap ? _4910 : g_lim;
     assign _208 = _4911;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_lim <= _1536;
         else
@@ -8698,7 +8698,7 @@ module spex_core (
     assign _4914 = _2093 ? _4913 : g_sr;
     assign _4916 = _2422 ? _1486 : _4914;
     assign _211 = _4916;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_sr <= _1486;
         else
@@ -8736,7 +8736,7 @@ module spex_core (
     assign _4933 = g_len_cap ? _1364 : _4931;
     assign _4935 = _2422 ? _1364 : _4933;
     assign _218 = _4935;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_len_cap <= _1364;
         else
@@ -8745,7 +8745,7 @@ module spex_core (
     assign _4938 = g_len_cap ? _4937 : g_len_known;
     assign _4940 = _2422 ? _1364 : _4938;
     assign _219 = _4940;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_len_known <= _1364;
         else
@@ -8772,7 +8772,7 @@ module spex_core (
     assign _4802 = _4800[1:1];
     assign _4944 = _2323 ? _2416 : _4943;
     assign _220 = _4944;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4943 <= _1536;
         else
@@ -8782,7 +8782,7 @@ module spex_core (
     assign _4338 = _4150 == _3703;
     assign _4339 = _4147 & _4338;
     assign _4336 = 9'b000000000;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4340 <= _4336;
         else
@@ -8791,7 +8791,7 @@ module spex_core (
     end
     assign _4332 = _4150 == _3697;
     assign _4333 = _4147 & _4332;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4334 <= _4336;
         else
@@ -8800,7 +8800,7 @@ module spex_core (
     end
     assign _4326 = _4150 == _3691;
     assign _4327 = _4147 & _4326;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4328 <= _4336;
         else
@@ -8809,7 +8809,7 @@ module spex_core (
     end
     assign _4320 = _4150 == _3685;
     assign _4321 = _4147 & _4320;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4322 <= _4336;
         else
@@ -8818,7 +8818,7 @@ module spex_core (
     end
     assign _4314 = _4150 == _3679;
     assign _4315 = _4147 & _4314;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4316 <= _4336;
         else
@@ -8827,7 +8827,7 @@ module spex_core (
     end
     assign _4308 = _4150 == _3673;
     assign _4309 = _4147 & _4308;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4310 <= _4336;
         else
@@ -8836,7 +8836,7 @@ module spex_core (
     end
     assign _4302 = _4150 == _3667;
     assign _4303 = _4147 & _4302;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4304 <= _4336;
         else
@@ -8845,7 +8845,7 @@ module spex_core (
     end
     assign _4296 = _4150 == _3661;
     assign _4297 = _4147 & _4296;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4298 <= _4336;
         else
@@ -8854,7 +8854,7 @@ module spex_core (
     end
     assign _4290 = _4150 == _3655;
     assign _4291 = _4147 & _4290;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4292 <= _4336;
         else
@@ -8863,7 +8863,7 @@ module spex_core (
     end
     assign _4284 = _4150 == _3649;
     assign _4285 = _4147 & _4284;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4286 <= _4336;
         else
@@ -8872,7 +8872,7 @@ module spex_core (
     end
     assign _4278 = _4150 == _3643;
     assign _4279 = _4147 & _4278;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4280 <= _4336;
         else
@@ -8881,7 +8881,7 @@ module spex_core (
     end
     assign _4272 = _4150 == _3637;
     assign _4273 = _4147 & _4272;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4274 <= _4336;
         else
@@ -8890,7 +8890,7 @@ module spex_core (
     end
     assign _4266 = _4150 == _3631;
     assign _4267 = _4147 & _4266;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4268 <= _4336;
         else
@@ -8899,7 +8899,7 @@ module spex_core (
     end
     assign _4260 = _4150 == _3625;
     assign _4261 = _4147 & _4260;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4262 <= _4336;
         else
@@ -8908,7 +8908,7 @@ module spex_core (
     end
     assign _4254 = _4150 == _3619;
     assign _4255 = _4147 & _4254;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4256 <= _4336;
         else
@@ -8917,7 +8917,7 @@ module spex_core (
     end
     assign _4248 = _4150 == _3613;
     assign _4249 = _4147 & _4248;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4250 <= _4336;
         else
@@ -8926,7 +8926,7 @@ module spex_core (
     end
     assign _4242 = _4150 == _3607;
     assign _4243 = _4147 & _4242;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4244 <= _4336;
         else
@@ -8935,7 +8935,7 @@ module spex_core (
     end
     assign _4236 = _4150 == _3601;
     assign _4237 = _4147 & _4236;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4238 <= _4336;
         else
@@ -8944,7 +8944,7 @@ module spex_core (
     end
     assign _4230 = _4150 == _3595;
     assign _4231 = _4147 & _4230;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4232 <= _4336;
         else
@@ -8953,7 +8953,7 @@ module spex_core (
     end
     assign _4224 = _4150 == _3589;
     assign _4225 = _4147 & _4224;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4226 <= _4336;
         else
@@ -8962,7 +8962,7 @@ module spex_core (
     end
     assign _4218 = _4150 == _3583;
     assign _4219 = _4147 & _4218;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4220 <= _4336;
         else
@@ -8971,7 +8971,7 @@ module spex_core (
     end
     assign _4212 = _4150 == _3577;
     assign _4213 = _4147 & _4212;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4214 <= _4336;
         else
@@ -8980,7 +8980,7 @@ module spex_core (
     end
     assign _4206 = _4150 == _3571;
     assign _4207 = _4147 & _4206;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4208 <= _4336;
         else
@@ -8989,7 +8989,7 @@ module spex_core (
     end
     assign _4200 = _4150 == _3565;
     assign _4201 = _4147 & _4200;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4202 <= _4336;
         else
@@ -8998,7 +8998,7 @@ module spex_core (
     end
     assign _4194 = _4150 == _3559;
     assign _4195 = _4147 & _4194;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4196 <= _4336;
         else
@@ -9007,7 +9007,7 @@ module spex_core (
     end
     assign _4188 = _4150 == _3553;
     assign _4189 = _4147 & _4188;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4190 <= _4336;
         else
@@ -9016,7 +9016,7 @@ module spex_core (
     end
     assign _4182 = _4150 == _3547;
     assign _4183 = _4147 & _4182;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4184 <= _4336;
         else
@@ -9025,7 +9025,7 @@ module spex_core (
     end
     assign _4176 = _4150 == _3541;
     assign _4177 = _4147 & _4176;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4178 <= _4336;
         else
@@ -9034,7 +9034,7 @@ module spex_core (
     end
     assign _4170 = _4150 == _3535;
     assign _4171 = _4147 & _4170;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4172 <= _4336;
         else
@@ -9043,7 +9043,7 @@ module spex_core (
     end
     assign _4164 = _4150 == _3529;
     assign _4165 = _4147 & _4164;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4166 <= _4336;
         else
@@ -9052,7 +9052,7 @@ module spex_core (
     end
     assign _4158 = _4150 == _2921;
     assign _4159 = _4147 & _4158;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4160 <= _4336;
         else
@@ -9062,7 +9062,7 @@ module spex_core (
     assign _4946 = _4150 + _2921;
     assign _4947 = _4147 ? _4946 : _4150;
     assign _222 = _4947;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4150 <= _2919;
         else
@@ -9074,7 +9074,7 @@ module spex_core (
     assign _4953 = _4949 ? g_byte : _4952;
     assign _4956 = _2584 ? _4955 : _4953;
     assign _223 = _4956;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4952 <= _1536;
         else
@@ -9086,7 +9086,7 @@ module spex_core (
     assign _4965 = _2657 ? _4964 : _4962;
     assign _4966 = _233 ? _4961 : _4965;
     assign _224 = _4966;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4961 <= _1536;
         else
@@ -9147,7 +9147,7 @@ module spex_core (
     assign _4974 = _4968 ? _1364 : _4972;
     assign _4975 = f_act_en ? _4974 : f_rx_msb;
     assign _225 = _4975;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_rx_msb <= _1364;
         else
@@ -9266,14 +9266,14 @@ module spex_core (
     end
     assign _5023 = f_act_en ? _5022 : f_rx_sr;
     assign _226 = _5023;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_rx_sr <= _1536;
         else
             f_rx_sr <= _226;
     end
     assign _4131 = f_partial ? _4130 : f_rx_sr;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_eng_d <= _1536;
         else
@@ -9315,7 +9315,7 @@ module spex_core (
     assign _5043 = _5024 ? _5041 : _5042;
     assign _5044 = f_act_en ? _5043 : f_rx_n;
     assign _229 = _5044;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_rx_n <= _2297;
         else
@@ -9364,7 +9364,7 @@ module spex_core (
     assign _2629 = f_a_rx_op == _2908;
     assign _2630 = f_act_en & _2629;
     assign _2647 = _2630 & _2646;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_eng_push <= _1364;
         else
@@ -9378,7 +9378,7 @@ module spex_core (
     assign _2657 = _2655 & _2656;
     assign _5053 = _2657 ? _5052 : _5050;
     assign _231 = host_rx_commit;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5047 <= _1364;
         else
@@ -9389,7 +9389,7 @@ module spex_core (
     assign _233 = _5048;
     assign _5055 = _233 ? _1364 : _5053;
     assign _234 = _5055;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_eng_wait <= _1364;
         else
@@ -9406,7 +9406,7 @@ module spex_core (
     assign _5057 = _4949 ? _2756 : _2577;
     assign _5060 = _2584 ? _5059 : _5057;
     assign _235 = _5060;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2577 <= _1364;
         else
@@ -9426,7 +9426,7 @@ module spex_core (
     assign _4138 = { _241,
                      _239 };
     assign _4140 = _410 ? _4139 : _4138;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4154 <= _4336;
         else
@@ -9493,7 +9493,7 @@ module spex_core (
     assign _5095 = _1850 ? _5094 : _5067;
     assign _5096 = _1842 ? _5095 : _5067;
     assign _242 = _5096;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5067 <= _1364;
         else
@@ -9536,7 +9536,7 @@ module spex_core (
     assign _5118 = _2483 ? _2756 : _5116;
     assign _5120 = _2481 ? _2756 : _5118;
     assign _243 = _5120;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_lane1_out <= vdd;
         else
@@ -9558,7 +9558,7 @@ module spex_core (
     assign _5535 = _2498 ? _3711 : _5533;
     assign _1777 = ~ _1771;
     assign _1778 = _1774 & _1777;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1774 <= _1364;
         else
@@ -9594,7 +9594,7 @@ module spex_core (
             _1768 = _1767;
         endcase
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1771 <= _1364;
         else
@@ -9617,7 +9617,7 @@ module spex_core (
                      _1740 };
     assign _1738 = _351 & _1627;
     assign _1749 = _1738 ? _1748 : _1741;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1752 <= _1486;
         else
@@ -9629,7 +9629,7 @@ module spex_core (
     assign _1729 = ~ g_hoff;
     assign _1706 = _1703[17:0];
     assign _1700 = _1637 + _1639;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1703 <= _2014;
         else
@@ -9681,7 +9681,7 @@ module spex_core (
     assign _5152 = _5148 == _1441;
     assign _5144 = { gnd,
                      _343 };
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5147 <= _1441;
         else
@@ -9690,7 +9690,7 @@ module spex_core (
     assign _5138 = { gnd,
                      _343 };
     assign _5140 = _5138 - _4866;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5143 <= _1441;
         else
@@ -9704,7 +9704,7 @@ module spex_core (
     assign _5160 = _5126 ? _5159 : _5129;
     assign _5162 = _2483 ? _1536 : _5160;
     assign _252 = _5162;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5129 <= _1536;
         else
@@ -9718,7 +9718,7 @@ module spex_core (
     assign _5165 = _5126 ? _5164 : g_extra_0;
     assign _5167 = _2483 ? _1364 : _5165;
     assign _253 = _5167;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_extra_0 <= _1364;
         else
@@ -9763,7 +9763,7 @@ module spex_core (
     assign _1826 = _1825 & _351;
     assign _1862 = _1826 & _1861;
     assign _1864 = _1862 & _1863;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1867 <= _1364;
         else
@@ -9802,7 +9802,7 @@ module spex_core (
     assign _5183 = _5182 ? _5180 : g_lim_0;
     assign _5184 = g_len_cap_0 ? _5183 : g_lim_0;
     assign _256 = _5184;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_lim_0 <= _1536;
         else
@@ -9819,7 +9819,7 @@ module spex_core (
     assign _5187 = _1781 ? _5186 : g_sr_0;
     assign _5189 = _2483 ? _1486 : _5187;
     assign _259 = _5189;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_sr_0 <= _1486;
         else
@@ -9857,7 +9857,7 @@ module spex_core (
     assign _5206 = g_len_cap_0 ? _1364 : _5204;
     assign _5208 = _2483 ? _1364 : _5206;
     assign _266 = _5208;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_len_cap_0 <= _1364;
         else
@@ -9866,7 +9866,7 @@ module spex_core (
     assign _5211 = g_len_cap_0 ? _5210 : g_len_known_0;
     assign _5213 = _2483 ? _1364 : _5211;
     assign _267 = _5213;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_len_known_0 <= _1364;
         else
@@ -9923,7 +9923,7 @@ module spex_core (
     assign _5214 = f_pkt_addr0[11:0];
     assign _5215 = f_pkt_acc0 ? _5214 : f_pkt_wa0;
     assign _268 = _5215;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_pkt_wa0 <= _1543;
         else
@@ -9934,7 +9934,7 @@ module spex_core (
     assign _5216 = f_pkt_addr1[11:0];
     assign _5217 = f_pkt_acc1 ? _5216 : f_pkt_wa1;
     assign _269 = _5217;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_pkt_wa1 <= _1543;
         else
@@ -9950,7 +9950,7 @@ module spex_core (
     assign _5221 = ~ _5220;
     assign _5222 = f_pkt_gh & _5221;
     assign _272 = _5222;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2393 <= _1364;
         else
@@ -9961,7 +9961,7 @@ module spex_core (
     assign _274 = host_pkt_we;
     assign _5223 = _1594 ? _274 : _5220;
     assign _275 = _5223;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5220 <= _1364;
         else
@@ -9987,7 +9987,7 @@ module spex_core (
     assign _5232 = f_pkt_acc1 ? _5231 : _5229;
     assign _5234 = _5225 ? _1543 : _5232;
     assign _280 = _5234;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1898 <= _1543;
         else
@@ -10002,7 +10002,7 @@ module spex_core (
     assign _5242 = _5225 ? _2756 : _2338;
     assign _5244 = _5240 ? _1364 : _5242;
     assign _281 = _5244;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2338 <= _1364;
         else
@@ -10028,7 +10028,7 @@ module spex_core (
     assign _5255 = _1594 ? _2756 : _5253;
     assign _5257 = f_spec_we ? _1364 : _5255;
     assign _282 = _5257;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2366 <= _1364;
         else
@@ -10044,7 +10044,7 @@ module spex_core (
     assign _1594 = _1592 & _1593;
     assign _5259 = _1594 ? _271 : _2218;
     assign _286 = _5259;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2218 <= _1543;
         else
@@ -10055,7 +10055,7 @@ module spex_core (
     assign _2376 = f_rmw_go ? _2219 : _2375;
     assign _5260 = _2376[3:0];
     assign _287 = _5260;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2399 <= _2297;
         else
@@ -10099,7 +10099,7 @@ module spex_core (
     end
     assign _5264 = _2349 ? _2416 : _5263;
     assign _288 = _5264;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5263 <= _1536;
         else
@@ -10132,7 +10132,7 @@ module spex_core (
     assign _5268 = _1842 ? _5267 : g_byte;
     assign _5278 = _1781 ? _5277 : _5268;
     assign _291 = _5278;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_byte <= _1536;
         else
@@ -10168,7 +10168,7 @@ module spex_core (
     assign _5291 = _1781 ? _5290 : _5284;
     assign _5293 = _2483 ? _1372 : _5291;
     assign _294 = _5293;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_bitpos <= _1372;
         else
@@ -10233,7 +10233,7 @@ module spex_core (
     assign _5308 = _5295 ? _304 : _5307;
     assign _5310 = _2483 ? _1510 : _5308;
     assign _305 = _5310;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_left <= _1510;
         else
@@ -10267,7 +10267,7 @@ module spex_core (
     assign _5353 = _2483 ? _298 : _5352;
     assign _5355 = _2481 ? _2939 : _5353;
     assign _308 = _5355;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_crc <= _2939;
         else
@@ -10282,7 +10282,7 @@ module spex_core (
     assign _5359 = _1781 ? _5358 : _5357;
     assign _5361 = _2483 ? _2756 : _5359;
     assign _309 = _5361;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_last <= vdd;
         else
@@ -10296,7 +10296,7 @@ module spex_core (
     assign _5365 = _1781 ? _5364 : g_prev;
     assign _5367 = _2483 ? _2756 : _5365;
     assign _310 = _5367;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_prev <= vdd;
         else
@@ -10306,7 +10306,7 @@ module spex_core (
     assign _5368 = _1710 ? _1616 : _2518;
     assign _5369 = _1781 ? _2518 : _5368;
     assign _311 = _5369;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2518 <= _1364;
         else
@@ -10317,7 +10317,7 @@ module spex_core (
     assign _5373 = _1781 ? _1364 : _5371;
     assign _5375 = _2483 ? _1364 : _5373;
     assign _312 = _5375;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2512 <= _1364;
         else
@@ -10342,7 +10342,7 @@ module spex_core (
     assign _5387 = _1781 ? _5386 : _5381;
     assign _5389 = _2483 ? _1486 : _5387;
     assign _313 = _5389;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_cnt <= _1486;
         else
@@ -10356,7 +10356,7 @@ module spex_core (
     assign _5425 = _1781 ? _5424 : _5407;
     assign _5427 = _2483 ? _1372 : _5425;
     assign _314 = _5427;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_run <= _1372;
         else
@@ -10372,7 +10372,7 @@ module spex_core (
     assign _1805 = _1791 & g_data_left;
     assign _1814 = _1805 & _1813;
     assign g_rx_push = _1814 & _1819;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_push_r <= _1364;
         else
@@ -10385,7 +10385,7 @@ module spex_core (
     assign _5431 = f_pkt_acc1 ? _2756 : _5429;
     assign _5433 = f_spec_we ? _1364 : _5431;
     assign _317 = _5433;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_pkt_wv1 <= _1364;
         else
@@ -10396,17 +10396,17 @@ module spex_core (
     assign _5480 = f_pkt_g1 & _2354;
     assign _2327 = _389 & _405;
     assign _2328 = _2327 & f_pkt_wv0;
-    assign _1583 = 7'b1000000;
-    assign _5437 = _1583 < _319;
+    assign _1582 = 7'b1000000;
+    assign _5437 = _1582 < _319;
     assign _319 = host_spec_locs;
     assign _5435 = _319 == _1523;
     assign _5438 = _5435 | _5437;
-    assign _5440 = _5438 ? _1583 : _319;
+    assign _5440 = _5438 ? _1582 : _319;
     assign _5441 = f_spec_we ? _5440 : _1584;
     assign _320 = _5441;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
-            _1584 <= _1583;
+            _1584 <= _1582;
         else
             _1584 <= _320;
     end
@@ -10430,7 +10430,7 @@ module spex_core (
     assign _5444 = f_pkt_g1 ? _1527 : _1528;
     assign _5446 = f_pkt_g0 ? _3711 : _5444;
     assign _325 = _5446;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1890 <= _3711;
         else
@@ -10444,7 +10444,7 @@ module spex_core (
     assign _5450 = f_pkt_acc0 ? _2756 : _5448;
     assign _5452 = f_spec_we ? _1364 : _5450;
     assign _326 = _5452;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_pkt_wv0 <= _1364;
         else
@@ -10459,7 +10459,7 @@ module spex_core (
     assign _5461 = f_pkt_acc0 ? _5460 : _5458;
     assign _5463 = _5454 ? _1543 : _5461;
     assign _327 = _5463;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2194 <= _1543;
         else
@@ -10472,7 +10472,7 @@ module spex_core (
     assign _5472 = _5454 ? _1364 : _5470;
     assign _5474 = _5469 ? _1364 : _5472;
     assign _328 = _5474;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2323 <= _1364;
         else
@@ -10484,7 +10484,7 @@ module spex_core (
     assign _5476 = _5454 ? _2756 : _2312;
     assign _5478 = _5469 ? _1364 : _5476;
     assign _329 = _5478;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2312 <= _1364;
         else
@@ -10506,7 +10506,7 @@ module spex_core (
     assign f_spec_we = _331 & _1561;
     assign _5485 = f_spec_we ? _1364 : _5483;
     assign _332 = _5485;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1877 <= _1364;
         else
@@ -10529,7 +10529,7 @@ module spex_core (
     assign _5488 = _5225 ? _1364 : _5486;
     assign _5490 = _5240 ? _1364 : _5488;
     assign _335 = _5490;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2349 <= _1364;
         else
@@ -10548,7 +10548,7 @@ module spex_core (
     assign _5240 = _5239 | _443;
     assign _5501 = _5240 ? _1364 : _5499;
     assign _336 = _5501;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2344 <= _1364;
         else
@@ -10569,7 +10569,7 @@ module spex_core (
     assign _5514 = _5126 ? _5513 : g_ph;
     assign _5516 = _2483 ? _1486 : _5514;
     assign _340 = _5516;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_ph <= _1486;
         else
@@ -10604,7 +10604,7 @@ module spex_core (
             _1662 = _1661;
         endcase
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1665 <= _1364;
         else
@@ -10623,7 +10623,7 @@ module spex_core (
     assign _1712 = _343[15:1];
     assign _1713 = { _1364,
                      _1712 };
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1716 <= _1486;
         else
@@ -10642,7 +10642,7 @@ module spex_core (
     assign _5523 = _5518 ? _5522 : _5521;
     assign _5525 = _2483 ? _1364 : _5523;
     assign _341 = _5525;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_hoff <= _1364;
         else
@@ -10666,7 +10666,7 @@ module spex_core (
                      _1635,
                      _3711 };
     assign _1640 = _1637 - _1639;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1643 <= _2014;
         else
@@ -10692,7 +10692,7 @@ module spex_core (
     assign _1625 = g_mode == _1527;
     assign _1629 = _1625 | _1628;
     assign _1622 = ~ _349;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1619 <= _1364;
         else
@@ -10727,7 +10727,7 @@ module spex_core (
             _1613 = _1612;
         endcase
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1616 <= _1364;
         else
@@ -10754,7 +10754,7 @@ module spex_core (
     assign _2481 = _2480 | _443;
     assign _5605 = _2481 ? _3711 : _5603;
     assign _352 = _5605;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_mode <= _3711;
         else
@@ -10781,7 +10781,7 @@ module spex_core (
     assign _5609 = _353 & _5608;
     assign _5612 = _5609 ? _5611 : _4137;
     assign _354 = _5612;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _4137 <= _2919;
         else
@@ -10882,7 +10882,7 @@ module spex_core (
     assign _5616 = _2154 ? _5615 : g_byte_0;
     assign _5626 = _2093 ? _5625 : _5616;
     assign _356 = _5626;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_byte_0 <= _1536;
         else
@@ -10914,7 +10914,7 @@ module spex_core (
     assign _5639 = _2093 ? _5638 : _5632;
     assign _5641 = _2422 ? _1372 : _5639;
     assign _359 = _5641;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_bitpos_0 <= _1372;
         else
@@ -10979,7 +10979,7 @@ module spex_core (
     assign _5656 = _5643 ? _369 : _5655;
     assign _5658 = _2422 ? _1510 : _5656;
     assign _370 = _5658;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_left_0 <= _1510;
         else
@@ -11014,7 +11014,7 @@ module spex_core (
     assign _5701 = _2422 ? _363 : _5700;
     assign _5703 = _2420 ? _2939 : _5701;
     assign _373 = _5703;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_crc_0 <= _2939;
         else
@@ -11029,7 +11029,7 @@ module spex_core (
     assign _5707 = _2093 ? _5706 : _5705;
     assign _5709 = _2422 ? _2756 : _5707;
     assign _374 = _5709;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_last_0 <= vdd;
         else
@@ -11043,7 +11043,7 @@ module spex_core (
     assign _5713 = _2093 ? _5712 : g_prev_0;
     assign _5715 = _2422 ? _2756 : _5713;
     assign _375 = _5715;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_prev_0 <= vdd;
         else
@@ -11053,7 +11053,7 @@ module spex_core (
     assign _5716 = _2022 ? _1931 : _2457;
     assign _5717 = _2093 ? _2457 : _5716;
     assign _376 = _5717;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2457 <= _1364;
         else
@@ -11064,7 +11064,7 @@ module spex_core (
     assign _5721 = _2093 ? _1364 : _5719;
     assign _5723 = _2422 ? _1364 : _5721;
     assign _377 = _5723;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2451 <= _1364;
         else
@@ -11089,7 +11089,7 @@ module spex_core (
     assign _5735 = _2093 ? _5734 : _5729;
     assign _5737 = _2422 ? _1486 : _5735;
     assign _378 = _5737;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_cnt_0 <= _1486;
         else
@@ -11103,7 +11103,7 @@ module spex_core (
     assign _5773 = _2093 ? _5772 : _5755;
     assign _5775 = _2422 ? _1372 : _5773;
     assign _379 = _5775;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_run_0 <= _1372;
         else
@@ -11119,7 +11119,7 @@ module spex_core (
     assign _2723 = _2720 & _2722;
     assign _2089 = ~ _2083;
     assign _2090 = _2086 & _2089;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2086 <= _1364;
         else
@@ -11155,7 +11155,7 @@ module spex_core (
             _2080 = _2079;
         endcase
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2083 <= _1364;
         else
@@ -11191,7 +11191,7 @@ module spex_core (
     assign _5469 = _5468 | _443;
     assign _5786 = _5469 ? _1364 : _5784;
     assign _386 = _5786;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2318 <= _1364;
         else
@@ -11212,7 +11212,7 @@ module spex_core (
     assign _5799 = _4853 ? _5798 : g_ph_0;
     assign _5801 = _2422 ? _1486 : _5799;
     assign _390 = _5801;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_ph_0 <= _1486;
         else
@@ -11227,7 +11227,7 @@ module spex_core (
     assign _1968 = _1653[2:2];
     assign _1967 = _1653[1:1];
     assign _392 = pins_hn;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1653 <= _1536;
         else
@@ -11254,7 +11254,7 @@ module spex_core (
             _1974 = _1973;
         endcase
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1977 <= _1364;
         else
@@ -11273,7 +11273,7 @@ module spex_core (
     assign _2024 = _395[15:1];
     assign _2025 = { _1364,
                      _2024 };
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _2028 <= _1486;
         else
@@ -11292,7 +11292,7 @@ module spex_core (
     assign _5808 = _5803 ? _5807 : _5806;
     assign _5810 = _2422 ? _1364 : _5808;
     assign _393 = _5810;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_hoff_0 <= _1364;
         else
@@ -11316,7 +11316,7 @@ module spex_core (
                      _1950,
                      _3711 };
     assign _1955 = _1952 - _1954;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1958 <= _2014;
         else
@@ -11341,7 +11341,7 @@ module spex_core (
     assign _1940 = g_mode_0 == _1527;
     assign _1944 = _1940 | _1943;
     assign _1937 = ~ _401;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1934 <= _1364;
         else
@@ -11376,7 +11376,7 @@ module spex_core (
             _1928 = _1927;
         endcase
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1931 <= _1364;
         else
@@ -11450,7 +11450,7 @@ module spex_core (
     assign _2420 = _2419 | _443;
     assign _5894 = _2420 ? _3711 : _5892;
     assign _407 = _5894;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_mode_0 <= _3711;
         else
@@ -11463,7 +11463,7 @@ module spex_core (
     assign _2117 = _2103 & g_data_left_0;
     assign _2126 = _2117 & _2125;
     assign g_rx_push_0 = _2126 & _2131;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             g_push_r_0 <= _1364;
         else
@@ -11479,7 +11479,7 @@ module spex_core (
     assign _4147 = _4145 & _4146;
     assign _5895 = _4147 ^ _5609;
     assign _5901 = _5895 ? _5900 : _411;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _5904 <= _1510;
         else
@@ -11513,7 +11513,7 @@ module spex_core (
     assign _5910 = f_act_en & _5909;
     assign _5914 = _5910 ? _5913 : f_tx_last;
     assign _412 = _5914;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tx_last <= _1364;
         else
@@ -11572,7 +11572,7 @@ module spex_core (
     assign _1073 = { gnd,
                      _1072 };
     assign _1074 = _1073 + _1056;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1077 <= _1441;
         else
@@ -11592,7 +11592,7 @@ module spex_core (
     assign _1010 = { gnd,
                      _1009 };
     assign _1057 = _1010 + _1056;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _1060 <= _1441;
         else
@@ -11617,7 +11617,7 @@ module spex_core (
     assign _5936 = _5923 ? _5935 : _5930;
     assign _5938 = _2834 ? _1486 : _5936;
     assign _413 = _5938;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _520 <= _1486;
         else
@@ -11658,7 +11658,7 @@ module spex_core (
     assign _1328 = _1327 ? _1326 : _1318;
     assign _1347 = _1328 < _1346;
     assign _1348 = _1347 ? _1346 : _1328;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_adjage3 <= _1372;
         else
@@ -11692,7 +11692,7 @@ module spex_core (
     assign _5939 = _458 == _1527;
     assign _5943 = _5939 ? _5942 : _466;
     assign _414 = _5943;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _466 <= _462;
         else
@@ -11710,7 +11710,7 @@ module spex_core (
     assign _1192 = _1191 ? _1190 : _1182;
     assign _1211 = _1192 < _1210;
     assign _1212 = _1211 ? _1210 : _1192;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_adjage2 <= _1372;
         else
@@ -11744,7 +11744,7 @@ module spex_core (
     assign _5944 = _458 == _1527;
     assign _5948 = _5944 ? _5947 : _469;
     assign _415 = _5948;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _469 <= _462;
         else
@@ -11762,7 +11762,7 @@ module spex_core (
     assign _1035 = _1034 ? _1033 : _1025;
     assign _1054 = _1035 < _1053;
     assign _1055 = _1054 ? _1053 : _1035;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_adjage1 <= _1372;
         else
@@ -11776,7 +11776,7 @@ module spex_core (
     assign _5949 = _458 == _1527;
     assign _5953 = _5949 ? _772 : _5952;
     assign _416 = _5953;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage0 <= _1372;
         else
@@ -11806,7 +11806,7 @@ module spex_core (
     assign _5954 = _458 == _1527;
     assign _5958 = _5954 ? _746 : _5957;
     assign _417 = _5958;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage1 <= _1372;
         else
@@ -11838,7 +11838,7 @@ module spex_core (
     assign _5959 = _458 == _1527;
     assign _5963 = _5959 ? _718 : _5962;
     assign _418 = _5963;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage2 <= _1372;
         else
@@ -11868,7 +11868,7 @@ module spex_core (
     assign _5964 = _458 == _1527;
     assign _5968 = _5964 ? _692 : _5967;
     assign _419 = _5968;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage3 <= _1372;
         else
@@ -11902,7 +11902,7 @@ module spex_core (
     assign _5969 = _458 == _1527;
     assign _5973 = _5969 ? _662 : _5972;
     assign _420 = _5973;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage4 <= _1372;
         else
@@ -11932,7 +11932,7 @@ module spex_core (
     assign _5974 = _458 == _1527;
     assign _5978 = _5974 ? _636 : _5977;
     assign _421 = _5978;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage5 <= _1372;
         else
@@ -11964,7 +11964,7 @@ module spex_core (
     assign _5979 = _458 == _1527;
     assign _5983 = _5979 ? _608 : _5982;
     assign _422 = _5983;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage6 <= _1372;
         else
@@ -11994,7 +11994,7 @@ module spex_core (
     assign _5984 = _458 == _1527;
     assign _5988 = _5984 ? _582 : _5987;
     assign _423 = _5988;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_tage7 <= _1372;
         else
@@ -12021,7 +12021,7 @@ module spex_core (
     assign _5989 = _458 == _1527;
     assign _5993 = _5989 ? _5992 : _472;
     assign _426 = _5993;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _472 <= _462;
         else
@@ -12039,7 +12039,7 @@ module spex_core (
     assign _668 = _667 ? _666 : _612;
     assign _779 = _668 < _778;
     assign _780 = _779 ? _778 : _668;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_adjage0 <= _1372;
         else
@@ -12072,7 +12072,7 @@ module spex_core (
     assign _5995 = _566 + _5994;
     assign _5997 = _2834 ? _4336 : _5995;
     assign _427 = _5997;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _566 <= _4336;
         else
@@ -12100,7 +12100,7 @@ module spex_core (
     assign _6009 = _5999 ? _6008 : _6006;
     assign _6011 = _2834 ? _1486 : _6009;
     assign _428 = _6011;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _517 <= _1486;
         else
@@ -12153,7 +12153,7 @@ module spex_core (
     assign _430 = host_keep_chg;
     assign _6012 = f_in_eval & _430;
     assign _6021 = _6012 ? _6020 : _1536;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _6024 <= _1536;
         else
@@ -12161,7 +12161,7 @@ module spex_core (
     end
     assign f_kept = _6024;
     assign _503 = f_kept & _502;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _497 <= _1536;
         else
@@ -12174,7 +12174,7 @@ module spex_core (
     assign _6029 = _6025 ? f_changed_all : _6028;
     assign _6031 = _2834 ? _1536 : _6029;
     assign _432 = _6031;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_changed <= _1536;
         else
@@ -12194,13 +12194,13 @@ module spex_core (
     assign _434 = clear;
     assign _436 = clock;
     assign _438 = pins_in;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _478 <= _1536;
         else
             _478 <= _438;
     end
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _481 <= _1536;
         else
@@ -12243,7 +12243,7 @@ module spex_core (
     assign _6043 = _6033 ? _6042 : _6040;
     assign _6045 = _2834 ? _1486 : _6043;
     assign _439 = _6045;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_clk0 <= _1486;
         else
@@ -12281,7 +12281,7 @@ module spex_core (
     assign _6058 = _6046 ? _6057 : _6055;
     assign _6060 = _2834 ? _1372 : _6058;
     assign _440 = _6060;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_beat <= _1372;
         else
@@ -12292,7 +12292,7 @@ module spex_core (
     assign _6061 = _458 == _1527;
     assign _6065 = _6061 ? _6064 : _463;
     assign _441 = _6065;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _463 <= _462;
         else
@@ -12327,7 +12327,7 @@ module spex_core (
     assign _6090 = _443 ? _3711 : _6088;
     assign _6092 = _2834 ? _1527 : _6090;
     assign _444 = _6092;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             _458 <= _3711;
         else
@@ -12340,7 +12340,7 @@ module spex_core (
     assign _6094 = _3876 ? _2756 : f_sweeping;
     assign _6104 = f_sweeping ? _6103 : _6094;
     assign _447 = _6104;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_sweeping <= _1364;
         else
@@ -12348,7 +12348,7 @@ module spex_core (
     end
     assign _6117 = f_sweeping ? _6116 : _6110;
     assign _448 = _6117;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_image_valid <= _1364;
         else
@@ -12359,7 +12359,7 @@ module spex_core (
     assign _2834 = _2833 & _2784;
     assign _6150 = _2834 ? _1536 : _6148;
     assign _451 = _6150;
-    always @(posedge _436) begin
+    always @(posedge _436 or posedge _434) begin
         if (_434)
             f_pout <= _1536;
         else
