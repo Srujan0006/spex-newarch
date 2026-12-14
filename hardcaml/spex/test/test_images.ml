@@ -17,13 +17,14 @@ let%expect_test "named images: compile with their host settings, read back, cove
     printf "%-13s %2d locations, %5d bytes, read back %s, errors %d, warnings %d; host: %s\n" i.name (List.length i.spec.locs) (List.length b)
       (if ok then "ok" else "BAD") (List.length errs) (List.length warns)
       (match Images.host_settings i with [] -> "-" | l -> String.concat ~sep:", " l));
-  (* the examples' image files: "xxx.img" in host/examples/*.py *)
+  (* the examples' image files: "xxx.img" in host/examples/*.py (a bare ".img", as in bringup.py's
+     name + ".img", names no file and is skipped; bringup.py loads every image of the table) *)
   let dir = "../host/examples" in
   let named =
     Stdlib.Sys.readdir dir |> Array.to_list |> List.filter ~f:(String.is_suffix ~suffix:".py") |> List.sort ~compare:String.compare
     |> List.concat_map ~f:(fun f ->
       let s = In_channel.read_all (dir ^ "/" ^ f) in
-      String.split s ~on:'"' |> List.filter ~f:(String.is_suffix ~suffix:".img") |> List.map ~f:(fun n -> f, String.chop_suffix_exn n ~suffix:".img"))
+      String.split s ~on:'"' |> List.filter ~f:(fun n -> String.is_suffix n ~suffix:".img" && String.length n > 4) |> List.map ~f:(fun n -> f, String.chop_suffix_exn n ~suffix:".img"))
   in
   List.iter named ~f:(fun (f, n) -> printf "%s loads %s.img: %s\n" f n (if Option.is_some (Images.find n) then "in the table" else "MISSING"));
   [%expect {|

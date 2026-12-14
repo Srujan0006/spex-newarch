@@ -560,3 +560,82 @@ let%expect_test "lane RX push timing through the pins (vectors for the netlist r
     GO    in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 55
     |}]
 ;;
+
+(* The chip's debug nibble (uo[7:4], chip.ml): every value each CONFIG.dbg_sel view shows
+   while a chain of 21 timed locations runs into location 21 (0b010101), which waits for a
+   pin 3 change that never comes: TIMEOUT, halt. One run per view, dbg_sel set with the start.
+   Drive role (in Check a clock-only edge is a silent observer edge and fires only after its
+   window; the first try of this test timed out in location 0 that way); each chain edge
+   resets clock 0, as clocks are not reset by entering a location. Expected, from chip.ml's
+   port list and the datasheet: view 0 = cur_loc[3:0], all 16 values; view 1 = {cur_loc[5:4]
+   (0 or 1), taken_edge} where taken_edge is the registered winner (0 when an edge is taken,
+   the idle winner 3 otherwise); view 2 = {taken, accepting 0, running, halted_viol}; view 3
+   = {viol_kind, rx_overflow 0, cov_overrun 0}: 0 except 10_00 (TIMEOUT) in the violation's
+   cycle. The fields are per cycle (taken_edge, viol_kind are not sticky). The chip vectors
+   record only the views the vector tests select; this checks the mux itself (audit
+   2026-12-13, #5: chip.ml had no test of its own and no mutants). *)
+let%expect_test "debug nibble: the values of the four dbg_sel views over a run" =
+  let open Spec in
+  let chain =
+    List.init 21 ~f:(fun k ->
+      loc (Printf.sprintf "l%d" k) [ edge ~goto:(Printf.sprintf "l%d" (k + 1)) (always |> after 2) (nop |> reset 0) ])
+  in
+  let last = loc "l21" [ edge ~goto:"l21" (always |> window 50 60 |> changes 3) nop ] in
+  List.iter [ 0; 1; 2; 3 ] ~f:(fun sel ->
+    let t = S.create () in
+    S.load t { name = "dbg"; locs = chain @ [ last ] };
+    S.write t ~space:S.Space.csr ~addr:S.csr_config [ (sel lsl 4) lor Layout.Role.drive; 0; 0 ];
+    S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 1 ];
+    let seen = Hash_set.create (module Int) in
+    for _ = 1 to 1500 do
+      S.tick t;
+      Hash_set.add seen (S.get t.o.dbg)
+    done;
+    let bin v = String.init 4 ~f:(fun b -> if (v lsr (3 - b)) land 1 = 1 then '1' else '0') in
+    printf "view %d: %s\n" sel
+      (String.concat ~sep:" " (List.map (List.sort (Hash_set.to_list seen) ~compare) ~f:bin)));
+  [%expect {|
+    view 0: 0000 0001 0010 0011 0100 0101 0110 0111 1000 1001 1010 1011 1100 1101 1110 1111
+    view 1: 0000 0011 0100 0111
+    view 2: 0001 0010 1010
+    view 3: 0000 1000
+    |}]
+;;
+
+(* The status pins (chip.ml): VIOL pulses for one cycle per violation, ENTRY is high while a
+   location is fetched (datasheet). The same run as the debug test (a chain of timed entries,
+   then one TIMEOUT). Counted: cycles high and rising edges of VIOL, IRQ and ENTRY, and edges
+   taken (dbg view 2, bit 3). What matters: VIOL is a single-cycle pulse while IRQ stays high
+   until cleared, and ENTRY spans the fetches (several cycles per entry) where taken is one
+   cycle per edge; the exact counts are the measured ones. The chip vectors drive
+   these pins but no test compared them on their own; mutants "chip: VIOL pin shows IRQ" and
+   "chip: ENTRY pin shows taken" survived until this test (2026-12-14). *)
+let%expect_test "status pins: VIOL pulses once per violation, ENTRY is high during each FETCH" =
+  let open Spec in
+  let chain =
+    List.init 21 ~f:(fun k ->
+      loc (Printf.sprintf "l%d" k) [ edge ~goto:(Printf.sprintf "l%d" (k + 1)) (always |> after 2) (nop |> reset 0) ])
+  in
+  let last = loc "l21" [ edge ~goto:"l21" (always |> window 50 60 |> changes 3) nop ] in
+  let t = S.create () in
+  S.load t { name = "pins"; locs = chain @ [ last ] };
+  S.write t ~space:S.Space.csr ~addr:S.csr_config [ (2 lsl 4) lor Layout.Role.drive; 0; 0 ];
+  S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 1 ];
+  let high = Array.create ~len:4 0 and rises = Array.create ~len:4 0 and prev = Array.create ~len:4 0 in
+  for _ = 1 to 1500 do
+    S.tick t;
+    let v = [| S.get t.o.viol; S.get t.o.irq; S.get t.o.entry; (S.get t.o.dbg lsr 3) land 1 |] in
+    Array.iteri v ~f:(fun i x ->
+      high.(i) <- high.(i) + x;
+      if x = 1 && prev.(i) = 0 then rises.(i) <- rises.(i) + 1;
+      prev.(i) <- x)
+  done;
+  List.iteri [ "VIOL"; "IRQ"; "ENTRY"; "taken" ] ~f:(fun i n ->
+    printf "%-5s high %4d cycles, %2d rising edges\n" n high.(i) rises.(i));
+  [%expect {|
+    VIOL  high    1 cycles,  1 rising edges
+    IRQ   high 1321 cycles,  1 rising edges
+    ENTRY high  102 cycles, 21 rising edges
+    taken high   20 cycles, 20 rising edges
+    |}]
+;;
