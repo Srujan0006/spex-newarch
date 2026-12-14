@@ -116,8 +116,9 @@ jobs:
           name: vacuity-${{ matrix.shard }}
           path: hardcaml/spex/vacuity_${{ matrix.shard }}.log
 
-  # the host library and the board bring-up script against the simulation, their planted bugs, and the
-  # FPGA build (block-RAM stand-ins replay the chip vectors; yosys maps the memories to block RAM)
+  # the host library and the board bring-up script against the simulation, their planted bugs, the
+  # FPGA build (block-RAM stand-ins replay the chip vectors; yosys maps the memories to block RAM), and
+  # sigrok's protocol decoders on the protocol tests' pin waveforms (with a control that must fail)
   host_fpga:
     needs: deps
     if: github.event_name == 'push' || github.event.inputs.what == 'both'
@@ -133,7 +134,7 @@ jobs:
           path: ~/.opam
           key: ${{ env.OPAM_KEY }}
           fail-on-cache-miss: true
-      - run: sudo apt-get update -q && sudo apt-get install -y -q opam iverilog yosys python3-pytest
+      - run: sudo apt-get update -q && sudo apt-get install -y -q opam iverilog yosys python3-pytest sigrok-cli
       - name: host library and bring-up script against the simulation
         run: |
           eval $(opam env --switch=spex)
@@ -146,6 +147,11 @@ jobs:
           dune exec bin/gen.exe -- out
           ./_build/default/test/vectors/vectors.exe $PWD/out
           fpga/check.sh
+      - name: sigrok decodes the protocol waveforms
+        run: |
+          eval $(opam env --switch=spex)
+          python3 -B test/sigrok/sigrok_check.py | tee -a "$GITHUB_STEP_SUMMARY"
+          exit ${PIPESTATUS[0]}
 
   summary:
     needs: [mutation, vacuity, host_fpga]
