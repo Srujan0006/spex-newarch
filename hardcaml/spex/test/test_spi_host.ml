@@ -252,6 +252,72 @@ let packet_over_spi () =
   printf "sent on pin 0: %s; pkt_cnt %s; lane 0 status %02x\n" (hex sent) (hex cnt) (S.lane_status t 0)
 ;;
 
+(* F1 through the pins only (CSR 0x2D CONFIG2 bit 1), also recorded for the netlist replay.
+   Every transition changes pin 0 with the edge and pin 1 with the entry action, 20 cycles
+   or more after the last one. Oracle (ENGINE.md, Fetch-ahead): the entry action runs 5
+   cycles after the edge's, 1 cycle after it once the shadow is ready. A TX byte turns the
+   branch at b from a to c, so the prediction follows the data flag. *)
+let fetch_ahead_over_spi () =
+  let t = S.create () in
+  let pins = ref [] in
+  t.trace <- Some (fun _ -> pins := S.get t.o.pins_out land 7 :: !pins);
+  let open Spec in
+  let spec =
+    { name = "fetch_ahead"
+    ; locs =
+        [ loc "a" ~entry:(nop |> set 1 false |> set 2 false)
+            [ edge ~goto:"b" (always |> after 20) (nop |> set 0 true |> reset 0) ]
+        ; loc "b" ~entry:(nop |> set 1 true)
+            [ edge ~goto:"c" (always |> after 20 |> not_flag Layout.Flag.tx_empty) (nop |> set 0 false |> reset 0)
+            ; edge ~goto:"a" (always |> after 20) (nop |> set 0 false |> reset 0)
+            ]
+        ; loc "c" ~entry:(nop |> set 1 false |> set 2 true)
+            [ edge ~goto:"b" (always |> after 20) (nop |> set 0 true |> reset 0) ]
+        ]
+    }
+  in
+  S.load t spec;
+  S.start t ();
+  let phase name ahead act =
+    S.write t ~space:S.Space.csr ~addr:0x2D [ (if ahead then 2 else 0) ];
+    S.ticks t 60;
+    pins := [];
+    act ();
+    S.ticks t 400;
+    let p = Array.of_list (List.rev !pins) in
+    let bit k n = (p.(k) lsr n) land 1 in
+    let n = Array.length p in
+    let delays =
+      List.range 1 (n - 8)
+      |> List.filter ~f:(fun k -> bit k 0 <> bit (k - 1) 0)
+      |> List.map ~f:(fun k ->
+        List.range 0 8 |> List.find ~f:(fun d -> bit (k + d) 1 = bit (k + d) 0) |> Option.value ~default:99)
+    in
+    printf "%s: %d transitions, edge to entry action %s cycles, c visited %b\n" name (List.length delays)
+      (List.dedup_and_sort delays ~compare:Int.compare |> List.map ~f:Int.to_string |> String.concat ~sep:" ")
+      (Array.exists p ~f:(fun v -> v land 4 <> 0))
+  in
+  phase "off" false ignore;
+  phase "on" true ignore;
+  phase "on, store bytes read over SPI" true (fun () ->
+    ignore (S.read t ~space:S.Space.pkt ~addr:0x10 24 : int list));
+  phase "on, a TX byte waiting" true (fun () -> S.push_tx t [ 0xA5 ]);
+  phase "off again" false ignore;
+  printf "CONFIG2 %s\n" (hex (S.read t ~space:S.Space.csr ~addr:0x2D 1))
+;;
+
+let%expect_test "fetch-ahead through SPI only" =
+  fetch_ahead_over_spi ();
+  [%expect {|
+    off: 18 transitions, edge to entry action 5 cycles, c visited false
+    on: 19 transitions, edge to entry action 1 cycles, c visited false
+    on, store bytes read over SPI: 81 transitions, edge to entry action 1 cycles, c visited false
+    on, a TX byte waiting: 29 transitions, edge to entry action 1 cycles, c visited true
+    off again: 19 transitions, edge to entry action 5 cycles, c visited true
+    CONFIG2 00
+    |}]
+;;
+
 let%expect_test "packet mode through SPI only" =
   packet_over_spi ();
   [%expect {|
@@ -447,7 +513,7 @@ let%expect_test "batch 2 and 3 CSRs over SPI; keep_chg reaches the engine" =
   [@nontail];
   [%expect {|
     after reset: 0x0E-0x0F 07 08, 0x1F 00, 0x2C-0x2D 00 00
-    after 21 42 / ff / ff / ff: 0x0E-0x0F 21 42, 0x1F 07, 0x2C-0x2D 1f 01
+    after 21 42 / ff / ff / ff: 0x0E-0x0F 21 42, 0x1F 07, 0x2C-0x2D 1f 03
     keep_chg 0 over SPI: CUR_LOC 00
     keep_chg 1 over SPI: CUR_LOC 01
     |}]

@@ -59,7 +59,7 @@ let () =
    T.send (T.chip ()) (E.preamble @ f);
    ignore (T.receive ~j:4 ~seed:1 (T.rx_chip ()) (E.preamble @ f @ E.fcs f) : int * E.deframed));
   for seed = 1 to 40 do
-    ignore (Test_lockstep.run_one ~seed ~cycles:2000 : H.t)
+    ignore (Test_lockstep.run_one ~seed ~cycles:2000 () : H.t)
   done;
   Out_channel.write_all (dir ^ "/vectors.txt") ~data:(Buffer.contents buf);
   (* memories in the generated Verilog, to zero them on each new run *)
@@ -129,6 +129,7 @@ let () =
   Test_spi_host.can_tx_over_spi ();
   Test_spi_host.bridge_over_spi ();
   Test_spi_host.packet_over_spi ();
+  Test_spi_host.fetch_ahead_over_spi ();
   (* musts plan 1.4: lane RX push timing; also written alone (vectors_lanepush.txt) for the
      older netlists, which lack the later CSRs the runs above use *)
   let lp0 = Buffer.length cbuf in

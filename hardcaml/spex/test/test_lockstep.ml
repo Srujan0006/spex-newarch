@@ -76,7 +76,17 @@ let runs_start_refused = ref 0
 let runs_with_drops = ref 0
 let runs_with_collision = ref 0
 
-let run_one ~seed ~cycles =
+(* F1: entries with fetch-ahead on: from the shadow at once, after waiting, or refetched *)
+let short_entries = ref 0
+let waits = ref 0
+let misses = ref 0
+
+(* the order's section 4 (2026-12-15): runs with the store port kept busy by packet mode *)
+let pf_starved = ref 0
+let pf_reads = ref 0
+let pkt_reads = ref 0
+
+let run_one ?(packet = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create () in
@@ -98,9 +108,35 @@ let run_one ~seed ~cycles =
   Layout.Lane_cfg.iter2 h.lane0 (Test_lane.random_cfg rs) ~f:H.set;
   Layout.Lane_cfg.iter2 h.lane1 (Test_lane.random_cfg rs) ~f:H.set;
   H.set h.pin_src (if int 2 = 0 then int 0x1000000 else 0);
+  (* packet traffic has its own random stream: the runs without it keep their draws *)
+  let prs = Random.State.make [| seed; 7 |] in
+  let pint n = Random.State.int prs n in
+  if packet
+  then (
+    (* only the spec's records are protected, so host writes above them land *)
+    H.set h.spec_locs nlocs;
+    H.pulse t h.spec_locs_we 1;
+    H.set h.crc_expect
+      (Model.store_crc32 ~words:(4 * nlocs) (Spec.store_image ~lane_check:false spec));
+    H.pulse t h.crc_expect_we 1;
+    H.pulse t h.verify 1;
+    ignore (Test_packet.until t "the sweep" (fun () -> not t.model.sweeping) : int);
+    if not t.model.image_valid then failwith "packet run: image check failed";
+    List.iter [ 0; 1 ] ~f:(fun l ->
+      Test_packet.set_pkt t l ~start:((nlocs * 64) + pint 1024) ~len:(1 + pint 64)));
   H.start t ~loc:(int nlocs) ~role:(int 3) ();
   let active = ref false in
-  for _ = 1 to cycles do
+  for c = 1 to cycles do
+    (* F1: on in two of three seeds, switched now and then (no extra draws) *)
+    H.set h.fetch_ahead (Bool.to_int (packet || (seed + (c / 701)) % 3 <> 0));
+    if packet
+    then (
+      (* a host byte access whenever the port takes one, with pauses in some stretches *)
+      let pause = (c / 64) % 4 = 0 && pint 4 <> 0 in
+      H.set h.pkt_req (Bool.to_int ((not (Model.pkt_busy t.model)) && not pause));
+      H.set h.pkt_we (pint 2);
+      H.set h.pkt_addr (pint 4096);
+      H.set h.pkt_wdata (pint 256));
     H.set h.tx_push (Bool.to_int (int 8 = 0));
     (let d = int 256 in
      H.set h.tx_data d;
@@ -158,7 +194,23 @@ let run_one ~seed ~cycles =
       H.set h.cover_en (int 2))
     else H.set h.start 0;
     let was_valid = t.model.image_valid in
+    let m = t.model in
+    let eval_before = (match m.phase with Eval -> true | _ -> false) in
+    let pf_before = if packet && eval_before && m.pf_on && m.pf_n < 4 then Some (m.pf_loc, m.pf_n) else None in
+    let host_before = Option.is_some m.host_req in
+    let beat0 = H.getb h.fetch_ahead && (match t.model.phase with Fetch 0 -> true | _ -> false) in
     H.cycle t;
+    Option.iter pf_before ~f:(fun (loc, n) ->
+      if m.pf_on && m.pf_loc = loc
+      then if m.pf_n > n then Int.incr pf_reads else if m.pf_n = n then Int.incr pf_starved);
+    if packet && host_before && Option.is_none m.host_req then Int.incr pkt_reads;
+    (if beat0 && not (H.getb h.stop || H.getb h.start)
+     then
+       match t.model.phase with
+       | Eval -> Int.incr short_entries
+       | Fetch 0 -> Int.incr waits
+       | Fetch _ -> Int.incr misses
+       | Idle -> ());
     if t.model.image_valid && not was_valid then Int.incr sweeps_matched;
     if Array.exists t.model.lanes ~f:(fun l -> not (Lane_model.equal_mode l.mode Idle)) then active := true;
     if Array.exists t.model.rx_wait ~f:Option.is_some then Int.incr wait_used
@@ -175,7 +227,7 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
   and cycles = 3000 in
   let stats = Array.create ~len:6 0 in
   for seed = 1 to specs do
-    let t = run_one ~seed ~cycles in
+    let t = run_one ~seed ~cycles () in
     let s = t.model in
     stats.(0) <- stats.(0) + 1;
     if s.cov_ovr then stats.(1) <- stats.(1) + 1;
@@ -190,15 +242,39 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
     !sweeps_matched !runs_start_refused;
   printf "runs ending with a non-zero drop counter %d, with tx_collision set %d\n"
     !runs_with_drops !runs_with_collision;
+  printf "fetch-ahead: entries from the shadow %d, cycles waiting for it %d, refetched %d\n"
+    !short_entries !waits !misses;
   printf "%d specs x %d cycles = %d cycles in lockstep, no mismatch\n" specs cycles (specs * cycles);
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 20, cycles with a push waiting 0, runs ending with a lane error 3
+    runs where a lane left Idle 21, cycles with a push waiting 0, runs ending with a lane error 3
     image checks passed during the runs 0, runs whose first host error is a refused start 6
-    runs ending with a non-zero drop counter 9, with tx_collision set 0
+    runs ending with a non-zero drop counter 10, with tx_collision set 0
+    fetch-ahead: entries from the shadow 287, cycles waiting for it 640, refetched 1652
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 0, halted on violation 136, rx overflow 0, log overflow 10
+    runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 10
+    |}]
+;;
+
+let%expect_test "fetch-ahead while packet mode keeps the store port busy: RTL and model agree" =
+  let e0 = !short_entries
+  and w0 = !waits
+  and m0 = !misses in
+  let specs = 200
+  and cycles = 3000 in
+  for seed = 1001 to 1000 + specs do
+    ignore (run_one ~packet:true ~seed ~cycles () : H.t)
+  done;
+  printf "host accesses served %d; fetch-ahead beats read %d, cycles it found the port taken %d\n"
+    !pkt_reads !pf_reads !pf_starved;
+  printf "entries from the shadow %d, cycles waiting for it %d, refetched %d\n" (!short_entries - e0)
+    (!waits - w0) (!misses - m0);
+  printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles;
+  [%expect {|
+    host accesses served 99902; fetch-ahead beats read 2969, cycles it found the port taken 1823
+    entries from the shadow 454, cycles waiting for it 1040, refetched 2994
+    200 specs x 3000 cycles in lockstep, no mismatch
     |}]
 ;;
 

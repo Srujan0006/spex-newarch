@@ -12,7 +12,7 @@ CUTS='^f_(sw_cnt|lane[01]_out|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
 V=${1:-../out/spex_core.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_core.v || exit 2
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 L4 CHECK_ROLE}; do
   # Outside P10/P11 the image-check sweep counter is cut to a free input: the sweep may
   # end on any cycle. This only adds behaviours, so a proof still holds for the design,
   # and counterexamples need not first run the 4097-cycle sweep.
@@ -25,7 +25,8 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # P14: ABC PDR does not converge (900 s); k-induction (yosys-smtbmc, yices) closes it at
   # small depth with the lemmas in spex_props.sv: a BMC base case of K steps plus the step
   # P18 (R1b) likewise, with its EVAL lemma, at K = 8 (PDR: undecided at 3000 s)
-  if [ $g = P14 ] || [ $g = P18 ]; then
+  # P24 (F1) likewise, with lemmas on the shadow and the beat counters
+  if [ $g = P14 ] || [ $g = P18 ] || [ $g = P24 ]; then
     yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2> yosys_$g.err || true
     und=$(grep -o 'spex_props\.\\f_[A-Za-z0-9_]*' yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CUTS" | tr '\n' ' ')
     if grep -q "^ERROR" yosys_$g.err; then printf "%-11s YOSYS ERROR: %s\n" "$g" "$(grep -m1 '^ERROR' yosys_$g.err)"; FAILED="$FAILED $g"; continue; fi

@@ -102,7 +102,7 @@ let%expect_test "compiler warns about narrow change windows in entered locations
   show (Protocols.spi_controller ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:4);
   show (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:8);
   [%expect {|
-    entry: location w edge 0 waits on a pin change with a 4-cycle window [0, 3] on clock 0; a change during the 5-cycle entry fires up to 5 cycles late
+    entry: location w edge 0 waits on a pin change with a 4-cycle window [0, 3] on clock 0; a change during the 5-cycle entry fires up to 5 cycles late (fetch-ahead can only make an entry shorter, never longer)
     uart_tx: no warnings
     uart_rx: no warnings
     spi_ctrl_mode0: no warnings

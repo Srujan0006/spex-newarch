@@ -305,7 +305,7 @@ let warnings (t : t) =
             (Printf.sprintf
                "%s: location %s edge %d waits on a pin change with a %d-cycle window \
                 [%d, %d] on clock %d; a change during the 5-cycle entry fires up to 5 \
-                cycles late"
+                cycles late (fetch-ahead can only make an entry shorter, never longer)"
                t.name
                l.name
                j
