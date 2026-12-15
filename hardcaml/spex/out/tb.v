@@ -188,7 +188,22 @@ module tb;
       if (r == 1) begin
         if (flag == 1) begin
           for (k = 0; k < 256; k = k + 1) dut._2820[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._5368[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5477[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5469[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5461[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5453[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5445[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5437[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5429[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5421[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5413[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5405[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5397[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5389[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5381[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5373[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5365[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._5345[k] = 0;
           clear = 1; tick; clear = 0;
         end
         r = $fscanf(fd, "%h", pins_in);

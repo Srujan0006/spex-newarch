@@ -136,6 +136,7 @@ module Ram_out = struct
     ; rec_re : 'a
     ; rec_we : 'a
     ; rec_wdata : 'a [@bits 128]
+    ; rec_bm : 'a [@bits 16] (** byte mask of a write: bit j writes byte j *)
     ; cov_addr : 'a [@bits 8]
     ; cov_re : 'a
     ; cov_we : 'a
@@ -1269,8 +1270,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rd_idx = rv 4 in
   let pkt_rdata = rv 8 in
   pkt_busy <== (host_v.value |: hinfl.value);
-  (* byte writes are read-modify-writes (ENGINE.md): a granted write reads its word; in the
-     next cycle (rmw_v) it writes the word back with its byte replaced, unless the engine
+  (* byte writes take two cycles (ENGINE.md): a granted write reads its word (the data is not
+     used: the byte mask rec_bm keeps the other bytes, 2026-12-15; the cycle is kept so the
+     timing does not change); in the next cycle (rmw_v) it writes its byte, unless the engine
      takes the port (then the request stays and competes again). Nobody is granted while
      rmw_v, so the pair is atomic. rmw_own: 0 lane 0, 1 lane 1, 2 the host *)
   let rmw_v = rv 1 in
@@ -1315,11 +1317,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rmw_a = mux (rmw_own.value) [ u0.wa.value; u1.wa.value; host_a.value; host_a.value ] in
   let rmw_d = mux (rmw_own.value) [ u0.wd.value; u1.wd.value; host_d.value; host_d.value ] in
   let pkt_a = mux2 rmw_go rmw_a (mux2 g0 (uaddr u0) (mux2 g1 (uaddr u1) host_a.value)) in
-  let merged =
-    concat_lsb
-      (List.init 16 ~f:(fun j ->
-         mux2 (select rmw_a 3 0 ==:. j) rmw_d (select i.ram.rec_rdata ((8 * j) + 7) (8 * j))))
-  in
+  (* the byte on every byte position; the mask picks the one written. Nothing goes from the
+     macros' outputs back to their data inputs *)
+  let rmw_bm = concat_lsb (List.init 16 ~f:(fun j -> select rmw_a 3 0 ==:. j)) in
   let wgrant = (g0 &: u0.rx_req) |: (g1 &: u1.rx_req) |: (gh &: host_we.value) in
   let pkt_re = (g0 |: g1 |: gh) in  (* every grant reads: TX and host reads, a write's word *)
   let pkt_we = rmw_go in
@@ -1398,7 +1398,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                 (mux2 pf_rd (concat_msb [ pf_loc.value; select pf_n.value 1 0 ]) (select pkt_a 11 4))))
     ; rec_re = fetch_rd |: sweeping.value |: pkt_re |: pf_rd
     ; rec_we = store_we |: pkt_we
-    ; rec_wdata = mux2 store_we h.rec_wdata merged
+    ; rec_wdata = mux2 store_we h.rec_wdata (repeat rmw_d 16)
+    ; rec_bm = mux2 store_we (ones 16) rmw_bm
     ; cov_addr =
         mux2 s2_v.value s2_addr.value (mux2 s1_v.value s1_addr.value h.cov_addr)
     ; cov_re = ~:(s2_v.value) &: ~:host_cov_we
@@ -1519,9 +1520,17 @@ module Top = struct
        ()).(0)
   ;;
 
-  (** The location store: whole words (byte writes are read-modify-writes). *)
+  (** The location store: 128-bit words with a write mask per byte (one RAM per byte). *)
   let store ~clock (r : _ Ram_out.t) =
-    sp_ram ~clock ~size:256 ~addr:r.rec_addr ~re:r.rec_re ~we:r.rec_we ~wdata:r.rec_wdata
+    concat_lsb
+      (List.init 16 ~f:(fun j ->
+         sp_ram
+           ~clock
+           ~size:256
+           ~addr:r.rec_addr
+           ~re:r.rec_re
+           ~we:(r.rec_we &: r.rec_bm.:(j))
+           ~wdata:(select r.rec_wdata ((8 * j) + 7) (8 * j))))
   ;;
 
   let create scope (i : _ I.t) : _ O.t =

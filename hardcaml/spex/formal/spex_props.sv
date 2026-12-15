@@ -38,7 +38,7 @@ module spex_props (
     wire [5:0] st_cur_loc; wire [1:0] st_taken_edge, st_viol_kind; wire [31:0] st_timestamp;
     wire [7:0] st_rx_data; wire [47:0] st_vlog_data; wire [31:0] st_cov_rdata;
     wire [7:0] ram_rec_addr, ram_cov_addr; wire ram_rec_re, ram_rec_we, ram_cov_re, ram_cov_we;
-    wire [127:0] ram_rec_wdata; wire [31:0] ram_cov_wdata;
+    wire [127:0] ram_rec_wdata; wire [31:0] ram_cov_wdata; wire [15:0] ram_rec_bm;
     wire [15:0] st_lane_status;
     wire st_tx_collision; wire [39:0] st_drops;
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
@@ -406,6 +406,9 @@ module spex_props (
         assert (ram_rec_re && !ram_rec_we);
         assert (ram_rec_addr == {st_cur_loc, f_beat[1:0]});
     end
+    // an image write writes all 16 bytes of the host's word (byte mask, 2026-12-15)
+    always @* if (!init && f_store_we)
+        assert (ram_rec_we && &ram_rec_bm && ram_rec_wdata == host_rec_wdata && ram_rec_addr == host_rec_waddr);
 `endif
     // P24 (F1, 2026-12-11): the record the engine evaluates is the store's. One store bit, at
     // any location, beat and position, is modelled (a ghost that follows writes); the read
@@ -418,7 +421,9 @@ module spex_props (
         // arbitrary constants, taken from free inputs in the first cycle (a register that only
         // holds itself is turned into x by yosys and made this proof vacuous)
         if (init) {gl, gb, gi, gd} <= p24_free;
-        else if (ram_rec_we && ram_rec_addr == {gl, gb}) gd <= ram_rec_wdata[gi];
+        else if (ram_rec_we && ram_rec_addr == {gl, gb}) begin
+            if (ram_rec_bm[gi[6:3]]) gd <= ram_rec_wdata[gi];
+        end
         g_rd <= ram_rec_re && !ram_rec_we && ram_rec_addr == {gl, gb};
         g_was_fetch <= !clear && f_in_fetch;
     end
@@ -482,13 +487,10 @@ module spex_props (
             s_addr <= addr; s_d <= pd; s_end <= {st_spec_locs, 6'd0}; s_start <= start; s_len <= len;
         end
  `ifdef P14
-        wire [127:0] exp_w;  // the word read, with the accepted byte in its place
-        genvar j;
-        for (j = 0; j < 16; j = j + 1) begin : mg
-            assign exp_w[8*j +: 8] = (s_addr[3:0] == j) ? s_d : ram_rec_rdata[8*j +: 8];
-        end
         always @* if (!init && wr) begin
-            assert (ram_rec_we && ram_rec_addr == s_addr[11:4] && ram_rec_wdata == exp_w);
+            assert (ram_rec_we && ram_rec_addr == s_addr[11:4] 
+                    && ram_rec_bm == (16'd1 << s_addr[3:0])  // the accepted byte's place only
+                    && ram_rec_wdata[{s_addr[3:0], 3'd0} +: 8] == s_d);
             assert (!s_addr[12] && s_addr >= s_end && s_addr >= s_start && s_addr - s_start < s_len);
         end
         always @(posedge clock) if (!init && !$past(init) && wr)

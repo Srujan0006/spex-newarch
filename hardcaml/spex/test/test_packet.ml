@@ -277,3 +277,42 @@ let%expect_test "a spec_locs write discards a waiting host request" =
   printf "0x200 %02x, 0x201 %02x, image_valid %b, %s\n" a b d.model.image_valid (err d);
   [%expect {| 0x200 11, 0x201 00, image_valid false, host_err false cause 0 |}]
 ;;
+
+(* The store's byte mask: adjacent bytes written one right after the other, in both orders and
+   across a word boundary, keep their neighbours. Oracle: a byte array kept by this test.
+   Planted bugs: the mask shifted by one byte; the mask all ones (mutate.py). *)
+let%expect_test "adjacent packet bytes written back to back" =
+  let d = create () in
+  load d ~spec_locs:2 idle_spec;
+  let base = 0x80 in
+  let want = Array.create ~len:48 0 in
+  let write a v =
+    want.(a - base) <- v;
+    host d ~we:true ~addr:a ~data:v
+  in
+  let check what =
+    let bad =
+      List.filter (List.init 48 ~f:Fn.id) ~f:(fun k ->
+        ignore (host d ~we:false ~addr:(base + k) ~data:0 : int);
+        M.pkt_rdata d.model <> want.(k) || H.get d.o.status.pkt_rdata <> want.(k))
+    in
+    printf "%s: %d of 48 bytes wrong\n" what (List.length bad)
+  in
+  let cycles = List.init 48 ~f:(fun k -> write (base + k) ((k * 37) land 0xFF lxor 0xA5)) in
+  printf "cycles per write: %s\n"
+    (String.concat ~sep:" " (List.map (List.dedup_and_sort cycles ~compare:Int.compare) ~f:Int.to_string));
+  check "ascending fill";
+  List.iter [ 0x84, 0x00; 0x85, 0xFF; 0x86, 0x00 ] ~f:(fun (a, v) -> ignore (write a v : int));
+  check "three neighbours, ascending";
+  List.iter [ 0x9B, 0xFF; 0x9A, 0x00; 0x99, 0xFF ] ~f:(fun (a, v) -> ignore (write a v : int));
+  check "three neighbours, descending";
+  List.iter [ 0x8F, 0x11; 0x90, 0x22; 0x8E, 0x33; 0x91, 0x44 ] ~f:(fun (a, v) -> ignore (write a v : int));
+  check "across a word boundary";
+  [%expect {|
+    cycles per write: 3
+    ascending fill: 0 of 48 bytes wrong
+    three neighbours, ascending: 0 of 48 bytes wrong
+    three neighbours, descending: 0 of 48 bytes wrong
+    across a word boundary: 0 of 48 bytes wrong
+    |}]
+;;

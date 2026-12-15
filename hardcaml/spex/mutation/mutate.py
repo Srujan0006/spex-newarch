@@ -171,8 +171,11 @@ MUTANTS += [
      "let rmw_go = rmw_v.value in"),
     ("store port granted during a write-back", "let free = ~:engine_port &: ~:(rmw_v.value) in",
      "let free = ~:engine_port in"),
-    ("write-back replaces the next byte", "mux2 (select rmw_a 3 0 ==:. j) rmw_d",
-     "mux2 (select rmw_a 3 0 ==:. ((j + 15) % 16)) rmw_d"),
+    ("write-back replaces the next byte", "(List.init 16 ~f:(fun j -> select rmw_a 3 0 ==:. j))",
+     "(List.init 16 ~f:(fun j -> select rmw_a 3 0 ==:. ((j + 15) % 16)))"),
+    # the store's byte mask (2026-12-15; test_packet.ml "adjacent bytes", P13, P14)
+    ("byte mask: a packet write writes the whole word", "mux2 store_we (ones 16) rmw_bm", "mux2 store_we (ones 16) (ones 16 |: rmw_bm)"),
+    ("byte mask: an image write leaves byte 15", "mux2 store_we (ones 16) rmw_bm", "mux2 store_we (gnd @: ones 15) rmw_bm"),
     ("TX lane starts before its head is full", "List.nth_exn pkt_ready l <== (hv.value |: ~:room);",
      "List.nth_exn pkt_ready l <== vdd;"),
     ("spec_locs write keeps a waiting host request", "; when_ spec_we [ host_v <--. 0; rmw_v <--. 0 ]",

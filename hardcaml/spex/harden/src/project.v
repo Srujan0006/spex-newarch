@@ -21,6 +21,7 @@ module tt_um_srujan0006_newarch (
     wire [7:0]   ram_rec_addr, ram_cov_addr;
     wire         ram_rec_re, ram_rec_we, ram_cov_re, ram_cov_we;
     wire [127:0] ram_rec_wdata, ram_rec_rdata;
+    wire [15:0]  ram_rec_bm;
     wire [31:0]  ram_cov_wdata, ram_cov_rdata;
 
     // the protocol pins sampled on the falling clock edge (WO-3.3: the Manchester receive phase tracker's
@@ -44,19 +45,21 @@ module tt_um_srujan0006_newarch (
         .pins_hn(pins_hn),
         .ram_rec_rdata(ram_rec_rdata), .ram_cov_rdata(ram_cov_rdata),
         .miso(miso), .irq(irq), .viol(viol), .entry(entry), .dbg(dbg), .pins_out(uio_out), .pins_oe(uio_oe),
-        .ram_rec_addr(ram_rec_addr), .ram_rec_re(ram_rec_re), .ram_rec_we(ram_rec_we), .ram_rec_wdata(ram_rec_wdata),
+        .ram_rec_addr(ram_rec_addr), .ram_rec_re(ram_rec_re), .ram_rec_we(ram_rec_we), .ram_rec_wdata(ram_rec_wdata), .ram_rec_bm(ram_rec_bm),
         .ram_cov_addr(ram_cov_addr), .ram_cov_re(ram_cov_re), .ram_cov_we(ram_cov_we), .ram_cov_wdata(ram_cov_wdata));
 
     // the location store: 256 x 128 bits in two 1P_256x64 (one beat per address, ENGINE.md FETCH);
-    // whole-word writes only (packet byte writes are read-modify-writes in the core)
+    // image writes are whole words, packet writes one byte (ram_rec_bm, one mask bit per byte; A_BM = 1 writes)
     RM_IHPSG13_1P_256x64_c2_bm_bist u_rec0 (
         .A_CLK(clk), .A_MEN(ram_rec_re | ram_rec_we), .A_WEN(ram_rec_we), .A_REN(ram_rec_re), .A_ADDR(ram_rec_addr),
-        .A_DIN(ram_rec_wdata[63:0]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[63:0]), .A_BM({64{1'b1}}),
+        .A_DIN(ram_rec_wdata[63:0]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[63:0]),
+        .A_BM({{8{ram_rec_bm[7]}}, {8{ram_rec_bm[6]}}, {8{ram_rec_bm[5]}}, {8{ram_rec_bm[4]}}, {8{ram_rec_bm[3]}}, {8{ram_rec_bm[2]}}, {8{ram_rec_bm[1]}}, {8{ram_rec_bm[0]}}}),
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
         .A_BIST_ADDR(8'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
     RM_IHPSG13_1P_256x64_c2_bm_bist u_rec1 (
         .A_CLK(clk), .A_MEN(ram_rec_re | ram_rec_we), .A_WEN(ram_rec_we), .A_REN(ram_rec_re), .A_ADDR(ram_rec_addr),
-        .A_DIN(ram_rec_wdata[127:64]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[127:64]), .A_BM({64{1'b1}}),
+        .A_DIN(ram_rec_wdata[127:64]), .A_DLY(1'b1), .A_DOUT(ram_rec_rdata[127:64]),
+        .A_BM({{8{ram_rec_bm[15]}}, {8{ram_rec_bm[14]}}, {8{ram_rec_bm[13]}}, {8{ram_rec_bm[12]}}, {8{ram_rec_bm[11]}}, {8{ram_rec_bm[10]}}, {8{ram_rec_bm[9]}}, {8{ram_rec_bm[8]}}}),
         .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
         .A_BIST_ADDR(8'd0), .A_BIST_DIN(64'd0), .A_BIST_BM(64'd0));
     // coverage: 256 x 32 (ENGINE.md Coverage)
