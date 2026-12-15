@@ -311,8 +311,8 @@ SPI_MUTANTS = [
     ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 0 0 ]", "[ config2 <-- config2.value ]"),
     ("M1: CONFIG2 reads 0", "            ; uresize config2.value 8\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
-    ("counter load8 loads 7", "Reg_spec.override spec ~clear_to:(of_int ~width:8 8)) ~width:8 in",
-     "Reg_spec.override spec ~clear_to:(of_int ~width:8 7)) ~width:8 in"),
+    ("counter load8 loads 7", "Reg_spec.override spec ~reset_to:(of_int ~width:8 8)) ~width:8 in",
+     "Reg_spec.override spec ~reset_to:(of_int ~width:8 7)) ~width:8 in"),
     ("R3: the TX mark from address bit 0 (odd addresses)", "tx_mark <-- a.:(15)", "tx_mark <-- a.:(0)"),
     ("SPI samples MOSI on the falling edge", "let rise = active &: sck &: ~:sck_q in",
      "let rise = active &: ~:sck &: sck_q in"),
