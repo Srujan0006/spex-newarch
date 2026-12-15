@@ -235,3 +235,20 @@ let%expect_test "clearing fetch_ahead during a waiting hit: the hit still finish
     as with fetch_ahead kept: true
     |}]
 ;;
+
+(* a lane flag that changes the prediction and fires the edge in the same cycle, after the
+   shadow was full for the other location: the hit waits for all four beats. Oracle: the
+   CAN node of test_can.ml, and the lockstep. Planted bug: the model reading the lane flags
+   after the lanes' step (as it did until 2026-12-15) enters a cycle early and fails here. *)
+let%expect_test "CAN with fetch-ahead: the lane's done flag turns the prediction" =
+  Test_can.chip_tx ~ahead:true { id = 0x123; data = [ 0xDE; 0xAD; 0xBE ] };
+  Test_can.chip_rx ~ahead:true [ { id = 0x123; data = [ 0xDE; 0xAD; 0xBE ] }; { id = 0x7FF; data = [ 0xFF; 0xFF; 0xFF ] } ];
+  [%expect {|
+    chip sends ((id 291)(data(222 173 190))):
+      chip path: idle > arm > frame > ack > eof > idle; lane 0: done 1 crc_ok 0 error 0 kind -
+      node : received (((id 291)(data(222 173 190)))), sent (), acked (), lost at bit (), stuff errors 0
+    node sends ((id 291)(data(222 173 190))): chip RX FIFO decodes to ((id 291)(data(222 173 190))); node acked (true)
+    node sends ((id 2047)(data(255 255 255))): chip RX FIFO decodes to ((id 2047)(data(255 255 255))); node acked (true)
+    chip path: idle > arm > frame > check > wait_ack > acking > eof > idle > arm > frame > check > wait_ack > acking > eof > idle > arm > frame; lane 1: done 0 crc_ok 0 error 0 kind -
+    |}]
+;;

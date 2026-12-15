@@ -533,6 +533,8 @@ let step t (i : inputs) =
   let entry_now = (match t.phase with Fetch 4 -> true | _ -> false) || pf_entry in
   let tx_empty = Queue.is_empty t.tx_fifo in
   let rx_full = Queue.length t.rx_fifo = fifo_depth in
+  (* this cycle's lane flags: the lanes step below, before the fetch-ahead prediction reads them *)
+  let lane_flags_now = Array.map t.lanes ~f:Lane_model.flags in
   let flag f =
     match f with
     | 0 -> true
@@ -548,7 +550,7 @@ let step t (i : inputs) =
     | f ->
       (* lane (f - 8) / 4: done, crc_ok, sync_hit, error *)
       let l = (f - 8) / 4 in
-      l < num_lanes && List.nth_exn (Lane_model.flags t.lanes.(l)) ((f - 8) % 4)
+      l < num_lanes && List.nth_exn lane_flags_now.(l) ((f - 8) % 4)
   in
   let stress = t.role = Role.stress in
   (* ENGINE.md: a pin change is judged against the clocks as they were when it was
