@@ -810,6 +810,8 @@ let step t (i : inputs) =
        | Some b -> t.rec_mem.((t.cur_loc lsl 2) lor b)
        | None -> t.rec_rdata)
   in
+  (* this cycle's sweep state: t.sweeping changes below, in the sweep's first and last cycle *)
+  let sweeping_now = t.sweeping in
   let store_we = i.rec_we && in_idle t && not t.sweeping in
   if Option.is_none fetch_rd && store_we then t.rec_mem.(i.rec_waddr) <- i.rec_wdata;
   (* the store port: the engine (FETCH, the sweep, a record write), then lane 0, lane 1,
@@ -1208,7 +1210,7 @@ let step t (i : inputs) =
   t.host_inflight <- !n_host_inflight;
   if !host_written then t.host_req <- None;
   t.rmw <- !n_rmw;
-  if i.pkt_req && (not pkt_refused) && not t.sweeping
+  if i.pkt_req && (not pkt_refused) && not sweeping_now
   then t.host_req <- Some (i.pkt_we, i.pkt_addr land 0xFFF, i.pkt_wdata land 0xFF);
   (* a spec_locs write discards a byte waiting in a lane's write register or the host's
      request register: its address was checked against the old spec region *)
