@@ -99,7 +99,9 @@ def main():
     # buffers after CTS (4438 at the template's 0.1 ns) and detailed placement failed (DPL-0036); template values kept
     # RTL batch harden 12 (2026-12-07): post-route hold margin 0.05 -> 0.1 ns; harden 13: clock nets on Metal3+ (both were
     # hand edits of config.json, recorded here)
-    d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.1
+    # pd/f1-hold05 (2026-12-15): 0.1 -> 0.05 in both repair steps, fewer hold cells (F1 trim 1)
+    d["PL_RESIZER_HOLD_SLACK_MARGIN"] = 0.05
+    d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.05
     d["RT_CLOCK_MIN_LAYER"] = "Metal3"
     # RTL batch 2 harden 16 (2026-12-09): global routing ended with 12 overflows after the default 50 congestion
     # iterations (harden 15, before the R8 restructure: 6100); 150 iterations, capacity unchanged
