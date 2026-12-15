@@ -195,6 +195,22 @@
         241.92,
         128.52
       ]
+    },
+    {
+      "target": "u_rec0/A_DIN[58]",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        1203.36,
+        136.08
+      ]
+    },
+    {
+      "target": "u_rec0/A_DIN[59]",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        1227.84,
+        136.08
+      ]
     }
   ]
 }

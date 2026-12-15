@@ -111,7 +111,14 @@ def main():
     # space is beside the loads (nothing wider than 1.44 um near the pin; buf_4 is 3.84). If the RTL or an earlier
     # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
     d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
-    d["INSERT_ECO_BUFFERS"] = [{"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]}]
+    # pd/c1c (2026-12-15): c1b (run 49441414921) missed only the slow-corner slew limit (0.595 ns) at u_rec0/A_DIN[58]
+    # (0.676) and [59] (0.608): an a21oi_1 drives about 135 um of wire to each pin with no buffer. One buf_4 each, in
+    # the free gaps next to the pins (pin x 1211.54 and 1222.78) read from that run's step 46 DEF.
+    d["INSERT_ECO_BUFFERS"] = [
+        {"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]},
+        {"target": "u_rec0/A_DIN[58]", "buffer": "sg13cmos5l_buf_4", "placement": [1203.36, 136.08]},
+        {"target": "u_rec0/A_DIN[59]", "buffer": "sg13cmos5l_buf_4", "placement": [1227.84, 136.08]},
+    ]
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
