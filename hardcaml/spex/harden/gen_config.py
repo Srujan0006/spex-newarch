@@ -113,7 +113,15 @@ def main():
     # space is beside the loads (nothing wider than 1.44 um near the pin; buf_4 is 3.84). If the RTL or an earlier
     # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
     d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
-    d["INSERT_ECO_BUFFERS"] = [{"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]}]
+    # pd/f1-hold05-eco (2026-12-15): f1-hold05 (run 49551540466) missed the slow-corner slew limit (0.595 ns) at
+    # u_rec1/A_DIN[56] (0.670) and u_rec0/A_DIN[56] (0.606) and the cap limit at u_rec0/A_DOUT[49] (0.0661 vs 0.0640 pF).
+    # One buf_4 each, in free gaps near the pins (pin x 1189.06, 1189.06, 1103.05) read from that run's step 46 DEF.
+    d["INSERT_ECO_BUFFERS"] = [
+        {"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]},
+        {"target": "u_rec0/A_DIN[56]", "buffer": "sg13cmos5l_buf_4", "placement": [1194.24, 139.86]},
+        {"target": "u_rec1/A_DIN[56]", "buffer": "sg13cmos5l_buf_4", "placement": [1206.72, 517.86]},
+        {"target": "u_rec0/A_DOUT[49]", "buffer": "sg13cmos5l_buf_4", "placement": [1176.00, 143.64]},
+    ]
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
