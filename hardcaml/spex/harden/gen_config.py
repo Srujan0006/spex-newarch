@@ -33,7 +33,9 @@ TILES = [("u_rec0", M64, 486.68, 3.78, "FS"), ("u_rec1", M64, 486.68, 544.32, "N
 # x 1279.7): the obstruction also drops the tile stripes, and pdngen's repair stripes for the rows between the last
 # stripe (x 1273.53) and the fence (x 1278.72 and 1280.64, 2.1 um wide) sit 0.08 um apart. Run 3b: the fence at
 # the record macros' right edge, so no row lies beyond the last stripe.
-FENCE_X = 486.68 + SIZE[M64][0]   # 1271.16
+# pd/f0a (2026-12-15): the fence 1271.16 -> 1450.00, room for fetch-ahead. Stripes (pitch 44.96) beside the macros up to
+# there: VPWR at 1312.87, 1357.83, 1402.79, 1447.75 and VGND at 1318.49, 1363.45, 1408.41, so those rows need no repair stripes
+FENCE_X = 1450.00
 CORE = (2.88, 3.78, 1721.28, 706.86)                                # 8x4 die 1724.16 x 710.64 (6x4: x1 1286.40)
 PIN_GAP = 2.6
 
