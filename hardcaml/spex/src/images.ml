@@ -57,5 +57,6 @@ let host_settings (i : t) =
     ; Option.some_if (h.crc_mode <> 0) (Printf.sprintf "crc_mode %d" h.crc_mode)
     ; Option.map h.rx_group ~f:(fun (w, b) -> Printf.sprintf "rx_group %d pins from %d" w b)
     ; Option.some_if h.keep_chg "keep_chg"
+    ; Option.some_if h.fetch_ahead "fetch_ahead"
     ]
 ;;

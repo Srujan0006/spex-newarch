@@ -17,6 +17,8 @@ SPEC = pathlib.Path("src/spec.ml")
 PROTO = pathlib.Path("src/protocols.ml")
 TOOLS = pathlib.Path("src/images.ml")
 TCK = pathlib.Path("src/tchecker.ml")
+LOADER = pathlib.Path("src/loader.ml")
+AHEAD = pathlib.Path("src/fetch_ahead.ml")
 
 MUTANTS = [
     ("edge priority: edge 1 beats edge 0",
@@ -405,6 +407,9 @@ PROTO_MUTANTS = [
 ]
 
 SPEC_MUTANTS = [
+    # test_fetch_ahead_ok.ml
+    ("fetch-ahead list: the compiler does not check it", "     if h.fetch_ahead && not (fetch_ahead_tested t)", "     if false && not (fetch_ahead_tested t)"),
+    ("fetch-ahead list: the key skips the last record byte", "List.init (record_bits / 8) ~f:(fun k -> Bits.to_int (Bits.select r", "List.init ((record_bits / 8) - 1) ~f:(fun k -> Bits.to_int (Bits.select r"),
     # compiler rules (test_spec_rules.ml)
     ("rules: TX group bound off by one", "p + width (a.rx_pin land 3) > 8 ->", "p + width (a.rx_pin land 3) > 9 ->"),
     ("rules: rx after tx_width accepted", "  if a.rx_op = Rx_op.none && a.rx_pin <> 0\n  then raise_s", "  if false\n  then raise_s"),
@@ -425,6 +430,15 @@ SPEC_MUTANTS = [
 TOOLS_MUTANTS = [
     ("images: smbus image without its host settings", "      ~host:Protocols.smbus_v2_host (Protocols.smbus_monitor_v2", "      ~host:Spec.Host.default (Protocols.smbus_monitor_v2"),
     ("images: qspi_read image renamed", 'mk "qspi_read"', 'mk "qspi_rd"'),
+]
+# test_fetch_ahead_ok.ml
+LOADER_MUTANTS = [
+    ("fetch-ahead list: a load leaves it on", "    if c land fetch_ahead_bit <> 0 then write_config2", "    if false then write_config2"),
+    ("fetch-ahead list: the loader does not check the flag", "  else if not (fetch_ahead_tested i || untested)", "  else if false && not (fetch_ahead_tested i || untested)"),
+    ("fetch-ahead list: every image carries the flag", "Bool.to_int (Spec.fetch_ahead_tested t)", "1"),
+]
+AHEAD_MUTANTS = [
+    ("fetch-ahead list: JTAG at half period 2 listed", '  ; 0x398782d6, "jtag', '  ; 0xf2de7480, "x"\n  ; 0x398782d6, "jtag'),
 ]
 TCK_MUTANTS = [
     ("tchecker: invariant not widened to the whole tick", 'Printf.sprintf "invariant:c%d<=%d" c ((hi + 1) * n)', 'Printf.sprintf "invariant:c%d<=%d" c (hi * n)'),
@@ -453,7 +467,7 @@ TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD)}
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
     mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
@@ -468,6 +482,7 @@ def main():
             [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS]
             + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
             + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
+            + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
         ):
             # ONLY: substrings separated by "|", any one selects the mutant
             if os.environ.get("ONLY") and not any(o in name for o in os.environ["ONLY"].split("|")):

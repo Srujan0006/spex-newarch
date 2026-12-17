@@ -75,8 +75,11 @@ simulation:
 
 CAN at 2 Mbit/s and USB low speed at 1.5 Mbit/s pass with it on; faster rates were not tried.
 
-Turn it on only for a spec tested with it on. Specs tuned to the 5-cycle entry change: with it on, the LPC host reads wrong data, the
-10BASE-T transmitter sends no valid frame and PPM channels are 1 to 5 us short.
+Specs tuned to the 5-cycle entry break without an error: with it on, the LPC host reads wrong data, the 10BASE-T transmitter sends no
+valid frame and PPM channels are 1 to 5 us short. So the compiler and both host libraries refuse it unless that exact spec, pins and
+timing included, is in `hardcaml/spex/src/fetch_ahead.ml`. That list holds 18 UART, I2C, SPI, JTAG, SWD and CAN specs, and
+`test/test_fetch_ahead_ok.ml` runs each one with fetch-ahead on. The libraries also turn it off at every load. The chip itself does not
+check: a host that writes CONFIG2 directly must follow the same rule.
 
 ### Timing
 

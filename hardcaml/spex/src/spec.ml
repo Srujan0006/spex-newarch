@@ -328,13 +328,40 @@ module Host = struct
     ; crc_mode : int (** CSR 0x1F bits 1:0 (R7): 0 off *)
     ; rx_group : (int * int) option (** CSR 0x2C (R8): width (1, 2, 4, 8), base pin *)
     ; keep_chg : bool (** CSR 0x2D bit 0 (M1) *)
+    ; fetch_ahead : bool (** CSR 0x2D bit 1 (F1); only for specs in [Fetch_ahead.tested] *)
     }
 
   (** The reset values: every spec written before batch 2 runs with these. *)
   let default =
-    { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false }
+    { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false; fetch_ahead = false }
   ;;
 end
+
+(** One 512-bit record per location. *)
+let records (t : t) =
+  List.map t.locs ~f:(fun l ->
+    if List.length l.edges > num_edges
+    then raise_s [%message "too many edges" (l.name : string)];
+    let hdr = Pack_header.pack (header_of l) in
+    let edges =
+      List.init num_edges ~f:(fun k ->
+        match List.nth l.edges k with
+        | Some e -> Pack_edge.pack (edge_of t e)
+        | None -> Bits.zero edge_bits)
+    in
+    Bits.concat_lsb (hdr :: edges))
+  |> Array.of_list
+;;
+
+(** CRC-32 of the spec's records, byte 0 = bits 7:0: its image's header CRC, and its key in
+    [Fetch_ahead.tested]. *)
+let records_crc32 (t : t) =
+  Array.to_list (records t)
+  |> List.concat_map ~f:(fun r -> List.init (record_bits / 8) ~f:(fun k -> Bits.to_int (Bits.select r ((8 * k) + 7) (8 * k))))
+  |> Fetch_ahead.crc32
+;;
+
+let fetch_ahead_tested t = Fetch_ahead.is_tested (records_crc32 t)
 
 let all_actions (t : t) =
   List.concat_map t.locs ~f:(fun l ->
@@ -345,7 +372,7 @@ let all_actions (t : t) =
     running past pin 7 (R8); with [~host], an RX group that is not 1, 2, 4 or 8 pins or
     runs past pin 7, a commit push with [rx_commit] off (it would be a plain push), flag 14
     read as crc_good with the CRC unit off and lane 1 unused (it would read lane 1's
-    sync_hit). Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
+    sync_hit), fetch_ahead on for a spec not in [Fetch_ahead.tested]. Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
     with no commit, crc_init with the CRC unit off, a counter load of 0, and with keep_chg an edge waiting on a pin change and the TX
     FIFO flag (a change from before the byte would fire it: ENGINE.md, Kept changes). *)
 let check_rules ?host (t : t) =
@@ -362,6 +389,12 @@ let check_rules ?host (t : t) =
   (match host with
    | None -> ()
    | Some (h : Host.t) ->
+     if h.fetch_ahead && not (fetch_ahead_tested t)
+     then
+       err
+         "fetch_ahead on, but this spec (records CRC %08x) was not tested with it: its timing may rely on the \
+          5-cycle entry. Leave it off, or add a case to test/test_fetch_ahead_ok.ml"
+         (records_crc32 t);
      let uses f = List.exists acts ~f:(fun (_, _, a) -> f a) in
      let edges = List.concat_map t.locs ~f:(fun l -> List.mapi l.edges ~f:(fun j e -> l, j, e)) in
      (match h.rx_group with
@@ -528,18 +561,7 @@ let compile
     match lane_conflicts ?rx_lanes t with
     | [] -> ()
     | errs -> raise_s [%message "TX FIFO collision" (errs : string list)]);
-  List.map t.locs ~f:(fun l ->
-    if List.length l.edges > num_edges
-    then raise_s [%message "too many edges" (l.name : string)];
-    let hdr = Pack_header.pack (header_of l) in
-    let edges =
-      List.init num_edges ~f:(fun k ->
-        match List.nth l.edges k with
-        | Some e -> Pack_edge.pack (edge_of t e)
-        | None -> Bits.zero edge_bits)
-    in
-    Bits.concat_lsb (hdr :: edges))
-  |> Array.of_list
+  records t
 ;;
 
 (** The spec region as the loader writes it: the spec's records, then zero records (no

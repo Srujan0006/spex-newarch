@@ -95,6 +95,7 @@ class Image:
             raise SpexError("image shorter than its header")
         self.header = data[:HEADER_LEN]
         self.store = data[HEADER_LEN:]
+        self.fetch_ahead_tested = bool(self.header[13] & 1)  # 0 in images written before 2026-12-17
         self.spec_locs = self.header[12]  # each location is 64 bytes (4 beats of 16)
         if len(self.store) != self.spec_locs * 64:
             raise SpexError("image is %d bytes, expected %d" % (len(data), HEADER_LEN + self.spec_locs * 64))
@@ -172,9 +173,10 @@ class Spex:
 
     def load(self, img, polls=1000):
         """Check, stop, SPEC_LOCS, write the spec region, crc_expect, verify; raises
-        unless the chip reports image_valid after its sweep."""
+        unless the chip reports image_valid after its sweep. Turns fetch-ahead off."""
         self.check_image(img)
         self.ctrl(CTRL_STOP)
+        self.set_fetch_ahead(False)  # an earlier spec's setting must not reach this one
         self.write_csr(SPEC_LOCS, img.spec_locs)
         for loc in range(img.spec_locs):
             self.write(RECORDS, loc << 6, img.store[64 * loc:64 * loc + 64])
@@ -279,7 +281,25 @@ class Spex:
 
     def set_keep_chg(self, on):
         """M1: keep an unused unwatched pin change until an edge uses it (CONFIG2 bit 0)."""
-        self.write_csr(CONFIG2, 1 if on else 0)
+        c = self.read_csr(CONFIG2)
+        self.write_csr(CONFIG2, (c & ~1) | (1 if on else 0))
+
+    def set_fetch_ahead(self, on, img=None, untested=False):
+        """F1: 1-cycle entries (CONFIG2 bit 1). To turn it on, pass the loaded image: refused, with
+        nothing written, if the chip holds another image or this one was not tested with fetch-ahead
+        (a spec whose timing relies on the 5-cycle entry breaks without any error). untested=True
+        skips that last check, to test a new spec."""
+        c = self.read_csr(CONFIG2)
+        if not on:
+            self.write_csr(CONFIG2, c & ~2)
+            return
+        if img is None or self.read_csr(CRC_EXPECT, 4) != img.header[8:12]:
+            raise SpexError("fetch-ahead: pass the image that is loaded")
+        if not (img.fetch_ahead_tested or untested):
+            raise SpexError("fetch-ahead: this image was not tested with it")
+        self.write_csr(CONFIG2, c | 2)
+        if not self.read_csr(CONFIG2) & 2:
+            raise SpexError("this chip has no fetch-ahead")
 
     # ---- FIFOs, log, coverage ----
     def push_tx(self, data):

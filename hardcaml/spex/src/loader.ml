@@ -9,7 +9,8 @@
     Image file, format version 2 (all little-endian):
     - bytes 0..3 "SPEX"; 4 format version; 5 the chip's locations; 6 caps required
       {lanes 7:4, edges per location 3:0}; 7 record bits / 16; 8..11 CRC-32 of the spec
-      region; 12 spec_locs (1..locations); 13..15 zero;
+      region; 12 spec_locs (1..locations); 13 bit 0: tested with
+      fetch-ahead ([Fetch_ahead.tested]; 0 in images written before 2026-12-17); 14..15 zero;
     - bytes 16.. the spec region: [spec_locs * beats] words of 16 bytes, in address order,
       byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC), zero records after
       the spec's own locations.
@@ -29,17 +30,7 @@ type image =
   ; store : int list (** [spec_locs * loc_bytes] bytes *)
   }
 
-(* CRC-32 as zlib's crc32: reflected, poly 0xEDB88320, init and final XOR all ones *)
-let crc32 bytes =
-  List.fold bytes ~init:0xFFFF_FFFF ~f:(fun c b ->
-    let c = ref (c lxor b) in
-    for _ = 1 to 8 do
-      c := if !c land 1 = 1 then (!c lsr 1) lxor 0xEDB8_8320 else !c lsr 1
-    done;
-    !c)
-  lxor 0xFFFF_FFFF
-;;
-
+let crc32 = Fetch_ahead.crc32
 let le32 v = List.init 4 ~f:(fun k -> (v lsr (8 * k)) land 0xFF)
 let of_le l = List.foldi l ~init:0 ~f:(fun k a b -> a lor (b lsl (8 * k)))
 
@@ -73,7 +64,7 @@ let of_spec ?rx_lanes ?spec_locs (t : Spec.t) =
       ; Layout.record_bits / 16
       ]
     @ le32 (crc32 store)
-    @ [ spec_locs; 0; 0; 0 ]
+    @ [ spec_locs; Bool.to_int (Spec.fetch_ahead_tested t); 0; 0 ]
   in
   { header; store }
 ;;
@@ -81,6 +72,7 @@ let of_spec ?rx_lanes ?spec_locs (t : Spec.t) =
 let to_bytes i = i.header @ i.store
 
 let spec_locs (i : image) = List.nth_exn i.header 12
+let fetch_ahead_tested (i : image) = List.nth_exn i.header 13 land 1 = 1
 
 let of_bytes b =
   if List.length b < header_len
@@ -151,12 +143,39 @@ let frames (i : image) =
     ]
 ;;
 
-(** Check, write, verify. [Ok ()] only when the chip reports [image_valid] after the
+let config2 = 0x2D
+let fetch_ahead_bit = 2
+
+let write_config2 transport v = ignore (transport [ Host_spi.Space.csr; 0; config2; v ] : int list)
+let read_config2 transport = List.hd_exn (read_csr transport config2 1)
+
+(** Turn fetch-ahead on or off for the loaded image [i]. Turning it on is refused, with
+    nothing written, if the chip's store was verified against another image or [i] was not
+    tested with it ([untested:true] skips that last check, for testing a new spec), and fails
+    on a chip without fetch-ahead (the bit reads back 0). *)
+let set_fetch_ahead ?(untested = false) transport (i : image) on =
+  let c = read_config2 transport in
+  if not on
+  then (
+    write_config2 transport (c land lnot fetch_ahead_bit);
+    Ok ())
+  else if not (List.equal Int.equal (read_csr transport 0x18 4) (List.sub i.header ~pos:8 ~len:4))
+  then Error "fetch-ahead: this image is not the one loaded"
+  else if not (fetch_ahead_tested i || untested)
+  then Error "fetch-ahead: this image was not tested with it"
+  else (
+    write_config2 transport (c lor fetch_ahead_bit);
+    if read_config2 transport land fetch_ahead_bit = 0 then Error "this chip has no fetch-ahead" else Ok ())
+;;
+
+(** Check, write, verify. Fetch-ahead left on by an earlier spec is turned off first. [Ok ()] only when the chip reports [image_valid] after the
     sweep; [polls] bounds the wait for [verify_busy] to clear. *)
 let load ?(polls = 1000) transport (i : image) =
   match check i (read_chip transport) with
   | Error _ as e -> e
   | Ok () ->
+    let c = read_config2 transport in
+    if c land fetch_ahead_bit <> 0 then write_config2 transport (c land lnot fetch_ahead_bit);
     List.iter (frames i) ~f:(fun f -> ignore (transport f : int list));
     let rec wait k =
       let s = List.hd_exn (read_csr transport 0x13 1) in

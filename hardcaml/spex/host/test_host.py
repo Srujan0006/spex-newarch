@@ -167,6 +167,50 @@ def test_keep_chg_reaches_the_engine():
         b.close()
 
 
+def refused(f):
+    try:
+        f()
+    except sh.SpexError as e:
+        return str(e)
+    return None
+
+
+def test_fetch_ahead_only_for_the_loaded_tested_image():
+    b, s = new()
+    uart, timeout = b.image("uart_tx"), b.image("timeout")  # 16 cycles per bit: in Fetch_ahead.tested; timeout is not
+    assert uart.fetch_ahead_tested and not timeout.fetch_ahead_tested
+    s.set_keep_chg(True)
+    s.load(uart, polls=10000)
+    assert "loaded" in refused(lambda: s.set_fetch_ahead(True))
+    assert "loaded" in refused(lambda: s.set_fetch_ahead(True, timeout))
+    assert s.read_csr(sh.CONFIG2) == 1
+    s.set_fetch_ahead(True, uart)
+    assert s.read_csr(sh.CONFIG2) == 3
+    s.set_keep_chg(False)  # leaves fetch-ahead alone
+    assert s.read_csr(sh.CONFIG2) == 2
+    # the next spec does not inherit it
+    s.load(timeout, polls=10000)
+    assert s.read_csr(sh.CONFIG2) == 0
+    assert "not tested" in refused(lambda: s.set_fetch_ahead(True, timeout))
+    assert s.read_csr(sh.CONFIG2) == 0
+    s.set_fetch_ahead(True, timeout, untested=True)
+    assert s.read_csr(sh.CONFIG2) == 2
+    s.set_fetch_ahead(False)
+    assert s.read_csr(sh.CONFIG2) == 0
+    b.close()
+
+
+def test_fetch_ahead_on_a_chip_without_it():
+    b, s = new()
+    uart = b.image("uart_tx")
+    s.load(uart, polls=10000)
+    xfer = b.xfer
+    # such a chip ignores CONFIG2 bit 1
+    b.xfer = lambda d: xfer(bytes(d[:3]) + bytes([d[3] & ~2]) if bytes(d[:3]) == bytes([sh.CSR, 0, sh.CONFIG2]) else d)
+    assert "no fetch-ahead" in refused(lambda: s.set_fetch_ahead(True, uart))
+    b.close()
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),
@@ -178,6 +222,11 @@ MUTANTS = [
     ("load skips verify", "        self.ctrl(CTRL_VERIFY)\n", ""),
     ("log kind field shifted", '"kind": KINDS[(w >> 8) & 3]', '"kind": KINDS[(w >> 9) & 3]'),
     ("coverage count field shifted", '{"count": w >> 24', '{"count": w >> 23'),
+    ("fetch-ahead kept across a load", "        self.set_fetch_ahead(False)  # an earlier spec's setting must not reach this one\n", ""),
+    ("fetch-ahead allowed for an untested image", "        if not (img.fetch_ahead_tested or untested):", "        if False:"),
+    ("fetch-ahead image not compared with the chip's", "        if img is None or self.read_csr(CRC_EXPECT, 4) != img.header[8:12]:", "        if img is None:"),
+    ("keep_chg clears fetch-ahead", "self.write_csr(CONFIG2, (c & ~1) | (1 if on else 0))", "self.write_csr(CONFIG2, 1 if on else 0)"),
+    ("fetch-ahead not read back", "        if not self.read_csr(CONFIG2) & 2:", "        if False:"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),
 ]
 

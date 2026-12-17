@@ -47,7 +47,7 @@ let%expect_test "image: header, size, zero-filled store" =
   let c = Loader.of_spec ~rx_lanes:[ 1 ] (Protocols.can_uart_bridge ~can_pin:0 ~uart_pin:1 ~n:Test_can.n ~baud:16) in
   printf "CAN bridge needs lanes: %d\n" (List.nth_exn c.header 6 lsr 4);
   [%expect {|
-    208 bytes; header 53 50 45 58 02 40 04 20 71 b2 68 a2 03 00 00 00
+    208 bytes; header 53 50 45 58 02 40 04 20 71 b2 68 a2 03 01 00 00
     nonzero store bytes after location 2: 0
     CRC-32 matches the model's: true
     CAN bridge needs lanes: 2

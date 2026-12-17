@@ -28,6 +28,9 @@ type t =
 (** Called on every new harness; used to record test vectors for the Verilog run. *)
 let on_create : (t -> unit) ref = ref ignore
 
+(** Called with every spec [load] is given. *)
+let on_load : (Spec.t -> unit) ref = ref ignore
+
 let set r v = r := Bits.of_int ~width:(Bits.width !r) v
 let get r = Bits.to_int !r
 let getb r = Bits.to_bool !r
@@ -209,6 +212,7 @@ let pulse t r v =
 ;;
 
 let load ?lane_check ?rx_lanes t (spec : Spec.t) =
+  !on_load spec;
   let records = Spec.compile ~warn:ignore ?lane_check ?rx_lanes spec in
   let h = t.i.host in
   Array.iteri records ~f:(fun loc record ->
@@ -338,6 +342,7 @@ let apply_host t (h : Spec.Host.t) =
   set t.i.host.cnt_b h.cnt_b;
   set t.i.host.crc_cfg h.crc_mode;
   set t.i.host.keep_chg (Bool.to_int h.keep_chg);
+  if h.fetch_ahead then set t.i.host.fetch_ahead 1; (* else as [on_create] left it *)
   match h.rx_group with
   | None -> set t.i.host.rx_group 0
   | Some (w, base) -> set t.i.host.rx_group ((Int.ceil_log2 w lsl 3) lor base)
