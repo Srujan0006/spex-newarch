@@ -20,6 +20,8 @@ the location, so an edge can wait on a change and a flag that turns true later (
   ambiguous input) with a 32-bit cycle timestamp, the location and the pins.
 - **Stress**: drive at the earliest point, the latest point or a random point of every timing window.
 - **Cover** (with any role): per location and edge, a count and the minimum and maximum time taken.
+  An update takes two cycles. If a different edge fires in between, its update is dropped, the coverage overrun flag is set and a
+  drop counter (CSR 0x24) goes up; counts are then lower bounds. `start` clears the flag, only drop-clear clears the counter.
 
 Blocks:
 
@@ -83,7 +85,10 @@ Timing closes at the 20.8 ns flow clock with worst setup slack 3.42 ns (slow), 6
 At the slow corner the worst path is register to register, so the chip runs at up to 57.5 MHz there. At the other two
 corners the worst path reported is a protocol pin into its falling-edge register, a half-cycle path, so
 1/(20.8 ns - slack) is only a lower bound: at least 69.3 MHz (typical) and 68.8 MHz (fast). The specs assume a 40 MHz
-clock. Worst hold slack is 16.7 ps at the fast corner, after 100 ps of clock uncertainty and a 5 % derate.
+clock. Worst hold slack is 16.7 ps at the fast corner, after 100 ps of clock uncertainty and a 5 % derate. Hold is signed
+off at 100 ps, not at the flow's default 250 ps; at 250 ps the same layout would read -133 ps. Launch and capture use the same
+clock edge, so cycle-to-cycle jitter does not apply to hold, and the propagated clock tree already carries the skew. Wire
+delays use the PDK's single extraction rule deck; it has no separate minimum and maximum decks.
 
 The host SPI port samples SCK through a two-flop synchroniser and changes MISO a few clocks after the falling edge, so
 SCK must stay at or below clk / 8 (6 MHz at 48 MHz): at clk / 6 a mode-0 host's sampling edge leaves no margin for the

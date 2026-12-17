@@ -50,7 +50,7 @@ python3 formal/vacuity.py                    # each property must fail on a plan
 python3 mutation/mutate.py                   # mutation run
 ```
 
-The root is a standard Tiny Tapeout project: `cd test && make` replays 101,252 cycles recorded from the Hardcaml
+The root is a standard Tiny Tapeout project: `cd test && make` replays 211,538 cycles recorded from the Hardcaml
 simulation through the chip's pins (cocotb, Icarus; `GATES=yes` for the gate-level netlist), and the `gds` workflow
 hardens it. After an RTL change, copy `out/spex_chip.v` to `hardcaml/spex/harden/src/`, regenerate the vectors and
 run `python3 hardcaml/spex/harden/sync_root.py` (`--check` reports a stale root).
