@@ -22,7 +22,8 @@ the location, so an edge can wait on a change and a flag that turns true later (
 
 Blocks:
 
-- A location store (64 x 512 bits in two IHP 256x64 SRAM macros). Entering a location takes 5 cycles (FETCH),
+- A location store (64 x 512 bits in two IHP 256x64 SRAM macros). Entering a location takes 5 cycles (FETCH; see
+  Fetch-ahead below),
   then all 4 guards are checked in parallel every cycle and the lowest true edge fires. An edge back to the same
   location costs no cycles.
 - Two bit lanes for serial framing: fractional divider or clock pin, NRZ / NRZI / Manchester, CAN or USB bit
@@ -53,11 +54,35 @@ loaded over SPI.
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
 10BASE-T MAU test suite, test 14.2.4). The pulse shape at the connector depends on the board's transmit network.
 
-Timing closes at the 20.8 ns flow clock with worst setup slack 3.48 ns (slow), 6.50 ns (typical) and 6.36 ns (fast).
-At the slow corner the worst path is register to register, so the chip runs at up to 57.7 MHz there. At the other two
+### Fetch-ahead
+
+CONFIG2 (CSR 0x2D) bit 1 turns on fetch-ahead; it is off at reset. While the spec waits in a location, the chip reads the
+predicted next location in advance, and entering it then takes 1 cycle instead of 5. The fastest clean rates at 40 MHz, from RTL
+simulation:
+
+| Protocol | Off | On | Entries in 1 cycle, at the fastest rate |
+|---|---|---|---|
+| JTAG host | 3.33 MHz | 6.67 MHz | 95 % |
+| SWD host | 3.33 MHz | 6.67 MHz | 54 % |
+| UART RX | 3.33 Mbit/s | 5.00 Mbit/s | 40 % (low) |
+| I2C controller | 1.67 MHz | 2.00 MHz | 34 % (low) |
+| UART TX | 6.67 Mbit/s | 6.67 Mbit/s | 91 % |
+| SPI controller | 3.33 MHz | 3.33 MHz | 0 % |
+| HD44780 writer | address setup 6 cycles | 2 cycles, same E cycle | 77 % |
+| HD44780 monitor | setup 2 cycles | 2 cycles | 31 % (low) |
+
+CAN at 2 Mbit/s and USB low speed at 1.5 Mbit/s pass with it on; faster rates were not tried.
+
+Turn it on only for a spec tested with it on. Specs tuned to the 5-cycle entry change: with it on, the LPC host reads wrong data, the
+10BASE-T transmitter sends no valid frame and PPM channels are 1 to 5 us short.
+
+### Timing
+
+Timing closes at the 20.8 ns flow clock with worst setup slack 3.42 ns (slow), 6.38 ns (typical) and 6.27 ns (fast).
+At the slow corner the worst path is register to register, so the chip runs at up to 57.5 MHz there. At the other two
 corners the worst path reported is a protocol pin into its falling-edge register, a half-cycle path, so
-1/(20.8 ns - slack) is only a lower bound: at least 69.9 MHz (typical) and 69.2 MHz (fast). The specs assume a 40 MHz
-clock. Worst hold slack is 12.5 ps at the fast corner, after 250 ps of clock uncertainty and a 5 % derate.
+1/(20.8 ns - slack) is only a lower bound: at least 69.3 MHz (typical) and 68.8 MHz (fast). The specs assume a 40 MHz
+clock. Worst hold slack is 16.7 ps at the fast corner, after 100 ps of clock uncertainty and a 5 % derate.
 
 The host SPI port samples SCK through a two-flop synchroniser and changes MISO a few clocks after the falling edge, so
 SCK must stay at or below clk / 8 (6 MHz at 48 MHz): at clk / 6 a mode-0 host's sampling edge leaves no margin for the
@@ -77,7 +102,7 @@ The sign-off has no setup, hold, slew or capacitance violations at any corner, a
    empty, a FIFO crosses its watermark, the engine halted on a violation, or a flagged location is entered.
 
 The frame format and register map are in `hardcaml/spex/src/host_spi.ml`, the location record in
-`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 122,345 cycles recorded from the Hardcaml
+`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 211,538 cycles recorded from the Hardcaml
 simulation through the chip's pins (spec loads, protocol runs, host traffic) and checks every output on every
 cycle.
 
