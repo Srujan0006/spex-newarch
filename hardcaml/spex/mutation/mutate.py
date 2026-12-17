@@ -447,6 +447,11 @@ def run(cmd):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True)
 
 
+# seconds for one run of the whole suite. It was 900 and a timeout counted as KILLED: on 2026-12-15 57 of
+# the 237 mutants took over 890 s in CI, so their kill was not proved (found 2026-12-17)
+TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
+
+
 def main():
     originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK)}
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
@@ -482,8 +487,10 @@ def main():
                 rows.append((name, "SKIPPED (does not compile)"))
                 print(f"SKIPPED   {name} (does not compile)", flush=True)
                 continue
-            r = run("timeout 900 dune test 2>&1")
-            if r.returncode != 0:
+            r = run(f"timeout {TEST_TIMEOUT} dune test 2>&1")
+            if r.returncode == 124:  # the suite did not finish: no test is known to fail
+                rows.append((name, "TIMEOUT"))
+            elif r.returncode != 0:
                 killed += 1
                 rows.append((name, "KILLED"))
             else:
@@ -494,7 +501,7 @@ def main():
             f.write_text(text)
             os.utime(f, ns=(mtimes[f], mtimes[f]))
         run("dune build 2>&1")
-    tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED"))
+    tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED", "TIMEOUT"))
     print(f"\n{killed}/{tried} mutants killed")
     # Phase 1.1 (2026-12-09): a skipped mutant is a silent hole, so it fails the run unless
     # mutation/allow_skip.txt names it (one mutant name per line, # comments) with a reason
@@ -505,7 +512,10 @@ def main():
     bad = [n for n, r in rows if r.startswith("SKIPPED") and n not in allow]
     for n in bad:
         print(f"ERROR: skipped and not in mutation/allow_skip.txt: {n}")
-    status = 1 if bad else 0
+    late = [n for n, r in rows if r == "TIMEOUT"]
+    for n in late:
+        print(f"ERROR: the tests did not finish in {TEST_TIMEOUT} s: {n}")
+    status = 1 if bad or late else 0
     if os.environ.get("ONLY") or os.environ.get("SHARD"):
         return status  # a partial run does not replace results.md
     with open("mutation/results.md", "w") as f:
