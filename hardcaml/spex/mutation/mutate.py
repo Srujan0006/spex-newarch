@@ -64,6 +64,11 @@ MUTANTS = [
      "  vlog_push <== (reg spec viol_now &: ~:(h.stop));"),
     ("staged log data taken a cycle late", "  vlog_d <== reg spec (concat_msb",
      "  vlog_d <== reg spec @@ reg spec (concat_msb"),
+    # coverage collisions (2026-12-17; test_drops.ml "coverage collisions")
+    ("coverage: a collision never drops", "let drop_now = cov_fire &: s1_v.value &:", "let drop_now = gnd &: cov_fire &: s1_v.value &:"),
+    ("coverage: a drop is not counted", "[ vlog_drop; drop_now ]", "[ vlog_drop; drop_now &: gnd ]"),
+    ("coverage: a drop does not set cov_overrun", "; when_ drop_now [ cov_ovr <--. 1 ]", "; when_ (drop_now &: gnd) [ cov_ovr <--. 1 ]"),
+    ("coverage: the same edge again is not merged", "let merge_now = cov_fire &: s1_v.value &:", "let merge_now = gnd &: cov_fire &: s1_v.value &:"),
     # WO-1.2 engine RX push stage (test_drops.ml "engine RX push stage")
     ('staged engine RX push dropped by stop', '    reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) -- "f_eng_push"',
      '    (reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) &: ~:(h.stop)) -- "f_eng_push"'),

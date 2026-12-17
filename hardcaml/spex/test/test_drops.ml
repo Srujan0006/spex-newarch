@@ -5,7 +5,9 @@
    RX byte lost at stop is not counted; the RX watermark is compared with > instead of
    >=; the staged log entry is dropped by stop; the staged log data is a cycle late; END's
    staged partial byte is dropped by a lane reset (stop); END pushes the shift input; the
-   staged engine RX push is dropped by stop; the staged RX byte is from the cycle before. *)
+   staged engine RX push is dropped by stop; the staged RX byte is from the cycle before;
+   a coverage collision never drops; its drop is not counted; it does not set cov_overrun;
+   the same edge on consecutive cycles is not merged. *)
 
 open! Base
 open! Stdio
@@ -353,5 +355,61 @@ let%expect_test "watermarks: IRQ while RX holds >= rx_wm bytes, or TX holds <= t
     tx_wm 2: 3 bytes, irq 0
     tx_wm 2: 4 bytes, irq 0
     tx_wm_en 0, tx_wm 7, 5 bytes: irq 0
+    |}]
+;;
+
+(* Coverage collisions (ENGINE.md, Coverage). Both edges are self-loops, so one fires every
+   cycle: e0 while pin 0 is high, e1 while it is low. Coverage stage S1 is busy in every
+   second cycle of a run of fires. The same edge again merges into it; the other edge is
+   dropped, sets cov_overrun and counts once in the fifth drop counter. *)
+let two_loops =
+  let open Spec in
+  { name = "two_loops"
+  ; locs =
+      [ loc "p"
+          [ edge ~goto:"p" (always |> pin_hi 0) nop; edge ~goto:"p" (always |> pin_lo 0) nop ]
+      ]
+  }
+;;
+
+let cov_run t ~pins n =
+  H.clear_coverage t;
+  t.H.device <- (fun ~out:_ ~oe:_ -> 0xFE lor pins t.H.cycle);
+  H.cycles t 4;
+  H.set t.i.host.cover_en 1;
+  H.start t ();
+  H.cycles t n;
+  H.pulse t t.i.host.stop 1;
+  H.cycles t 4;
+  let count e =
+    let c, _, _ = H.coverage t ~loc:0 ~e in
+    c
+  in
+  let c0 = count 0 in
+  let c1 = count 1 in
+  printf "e0 %d, e1 %d; %s (cov_overrun %d)\n" c0 c1 (drops t) (H.get t.o.status.cov_overrun)
+;;
+
+let%expect_test "coverage collisions: the same edge merges, another edge is dropped and counted" =
+  let t = H.create () in
+  H.load t two_loops;
+  printf "same edge every cycle:   ";
+  cov_run t ~pins:(fun _ -> 1) 40;
+  printf "edges alternate, 40:     ";
+  cov_run t ~pins:(fun c -> c land 1) 40;
+  (* a start clears cov_overrun, not the counter; the counter saturates at 255 *)
+  H.start t ();
+  H.pulse t t.i.host.stop 1;
+  printf "after a restart:         %s (cov_overrun %d)\n" (drops t) (H.get t.o.status.cov_overrun);
+  printf "edges alternate, 600:    ";
+  cov_run t ~pins:(fun c -> c land 1) 600;
+  H.pulse t t.i.host.drop_clear 1;
+  printf "after drop_clear:        %s (cov_overrun %d)\n" (drops t) (H.get t.o.status.cov_overrun);
+  [%expect {|
+    same edge every cycle:   e0 36, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 0 (cov_overrun 0)
+    edges alternate, 40:     e0 18, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 18 (cov_overrun 1)
+    after a restart:         rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 18 (cov_overrun 0)
+    edges alternate, 600:    e0 255, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 255 (cov_overrun 1)
+    after drop_clear:        rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 0 (cov_overrun 1)
     |}]
 ;;
