@@ -33,7 +33,9 @@ TILES = [("u_rec0", M64, 486.68, 3.78, "FS"), ("u_rec1", M64, 486.68, 544.32, "N
 # x 1279.7): the obstruction also drops the tile stripes, and pdngen's repair stripes for the rows between the last
 # stripe (x 1273.53) and the fence (x 1278.72 and 1280.64, 2.1 um wide) sit 0.08 um apart. Run 3b: the fence at
 # the record macros' right edge, so no row lies beyond the last stripe.
-FENCE_X = 486.68 + SIZE[M64][0]   # 1271.16
+# pd/f0a (2026-12-15): the fence 1271.16 -> 1450.00, room for fetch-ahead. Stripes (pitch 44.96) beside the macros up to
+# there: VPWR at 1312.87, 1357.83, 1402.79, 1447.75 and VGND at 1318.49, 1363.45, 1408.41, so those rows need no repair stripes
+FENCE_X = 1450.00
 CORE = (2.88, 3.78, 1721.28, 706.86)                                # 8x4 die 1724.16 x 710.64 (6x4: x1 1286.40)
 PIN_GAP = 2.6
 
@@ -92,16 +94,16 @@ def main():
     # harden 7 (2026-12-03): place-and-route SDC = default SDC + a 0.010 pF limit on u_rec1/A_DOUT[6] only (harden 6:
     # 30.6 % over after a ~350 um detour to its one buffer); sign-off STA keeps the default SDC
     d["PNR_SDC_FILE"] = "dir::pnr.sdc"
-    # pd/a1 (2026-12-14): hold uncertainty 0.10 ns (setup keeps 0.25 ns) in place-and-route and sign-off alike;
-    # the default 0.25 ns put a hold delay cell on nearly every register (3727 hold endpoints after CTS, 4764 cells)
+    # pd/f1-hold25 (2026-12-17): hold uncertainty back to the flow's 0.25 ns in place-and-route and sign-off (pd/a1 had
+    # 0.10). f1-fence-1450 (run 49551606949) ended at +0.102 ns under 0.10, which is -0.048 under 0.25
     d["SIGNOFF_SDC_FILE"] = "dir::signoff.sdc"
     # WO-3.3 harden 8b (2026-12-04, reverted): hold margins 0.2 ns post-CTS / 0.02 ns post-GRT inserted 7184 hold
     # buffers after CTS (4438 at the template's 0.1 ns) and detailed placement failed (DPL-0036); template values kept
     # RTL batch harden 12 (2026-12-07): post-route hold margin 0.05 -> 0.1 ns; harden 13: clock nets on Metal3+ (both were
     # hand edits of config.json, recorded here)
-    # pd/f1-hold05 (2026-12-15): 0.1 -> 0.05 in both repair steps, fewer hold cells (F1 trim 1)
-    d["PL_RESIZER_HOLD_SLACK_MARGIN"] = 0.05
-    d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.05
+    # pd/f1-hold05 tried 0.05 to fit the narrow fence; 0.1 again here, as in f1-fence-1450
+    d["PL_RESIZER_HOLD_SLACK_MARGIN"] = 0.1
+    d["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.1
     d["RT_CLOCK_MIN_LAYER"] = "Metal3"
     # RTL batch 2 harden 16 (2026-12-09): global routing ended with 12 overflows after the default 50 congestion
     # iterations (harden 15, before the R8 restructure: 6100); 150 iterations, capacity unchanged
@@ -113,15 +115,20 @@ def main():
     # space is beside the loads (nothing wider than 1.44 um near the pin; buf_4 is 3.84). If the RTL or an earlier
     # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
     d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
-    # pd/f1-hold05-eco (2026-12-15): f1-hold05 (run 49551540466) missed the slow-corner slew limit (0.595 ns) at
-    # u_rec1/A_DIN[56] (0.670) and u_rec0/A_DIN[56] (0.606) and the cap limit at u_rec0/A_DOUT[49] (0.0661 vs 0.0640 pF).
-    # One buf_4 each, in free gaps near the pins (pin x 1189.06, 1189.06, 1103.05) read from that run's step 46 DEF.
+    # (f1-hold05-eco's three SRAM-pin buffers were placed for that layout's gaps, so they are not used here)
+    # pd/f1-hold25-eco (2026-12-18): f1-hold25 (run 50112218511) missed the slow-corner slew limit (0.60 ns) at
+    # u_rec0/A_DIN[61] 0.68, [62] 0.67, [63] 0.64: each pin (x 1245.26, 1256.50, 1267.74, y 122.43, from the macro LEF) is
+    # driven by an a21oi_1 at x 1100-1120. One buf_4 each, in free gaps (0.48 um clear each side) read from that run's
+    # step 46 DEF; the steps before this one are unchanged, so the gaps are the same
     d["INSERT_ECO_BUFFERS"] = [
         {"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]},
-        {"target": "u_rec0/A_DIN[56]", "buffer": "sg13cmos5l_buf_4", "placement": [1194.24, 139.86]},
-        {"target": "u_rec1/A_DIN[56]", "buffer": "sg13cmos5l_buf_4", "placement": [1206.72, 517.86]},
-        {"target": "u_rec0/A_DOUT[49]", "buffer": "sg13cmos5l_buf_4", "placement": [1176.00, 143.64]},
+        {"target": "u_rec0/A_DIN[61]", "buffer": "sg13cmos5l_buf_4", "placement": [1243.68, 128.52]},
+        {"target": "u_rec0/A_DIN[62]", "buffer": "sg13cmos5l_buf_4", "placement": [1230.72, 132.30]},
+        {"target": "u_rec0/A_DIN[63]", "buffer": "sg13cmos5l_buf_4", "placement": [1290.72, 132.30]},
     ]
+    # f1-hold25 left one antenna violation after the single detailed-routing repair pass (hold10150/A, Metal2
+    # cumulative ratio 262.92 vs 200); c1c, c1b and a2 had the same kind. Three passes instead of one
+    d["DRT_ANTENNA_REPAIR_ITERS"] = 3
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
