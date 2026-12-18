@@ -106,6 +106,13 @@ MUTANTS = [
 
 # bit lanes in the engine (test_lockstep.ml lane push collisions, test_can.ml)
 MUTANTS += [
+    # F-05, test/test_reset_interrupt.ml: a register the reset misses
+    ("reset: image_valid not cleared by reset",
+     "  let image_valid = rv 1 in", "  let image_valid = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:1 in"),
+    ("reset: a coverage update in flight is written after the reset",
+     "  let s2_v = rv 1 in", "  let s2_v = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:1 in"),
+]
+MUTANTS += [
     # data flag 6 = parity of rx_sr (2026-12-05; test_uart_parity.ml, formal P16)
     ("flag 6: parity of rx_sr[6:0] only", "let rx_parity = reduce ~f:( ^: ) (bits_lsb rx_sr.value) in",
      "let rx_parity = reduce ~f:( ^: ) (bits_lsb (select rx_sr.value 6 0)) in"),
@@ -336,6 +343,8 @@ LANE_MUTANTS = [
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
+    ("reset: SPI CONFIG register not cleared by reset",
+     "  let config = rv 8 in", "  let config = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:8 in"),
     ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 1 0 ]", "[ config2 <-- config2.value ]"),
     ("M1: CONFIG2 reads 0", "            ; uresize config2.value 8\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
