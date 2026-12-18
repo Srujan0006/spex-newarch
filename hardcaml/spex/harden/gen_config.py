@@ -48,6 +48,23 @@ def macro(name):
             "nl": [f"dir::{name}.v"], "spice": [f"{P}/cdl/{name}.cdl"]}
 
 
+# second synchroniser flop of protocol pins 0..7 (Yosys names in this netlist; harden/pin_cells.py finds them)
+PIN_SYNC = ["_40802_", "_40803_", "_40804_", "_40805_", "_40806_", "_40807_", "_40808_", "_40809_"]
+
+# buffered pin, buf_4 position (free space with 0.48 um clear each side in the step 45 layout)
+ECO_BUFFERS = [
+    ("u_cov/A_DOUT[7]", 241.92, 128.52),
+    # nets that global routing sent on an 850-3700 um detour between pins 150-250 um apart
+    ("_35202_/Y", 946.08, 230.58), ("wire3018/X", 942.72, 514.08), ("wire12107/X", 895.68, 510.30),
+    ("_19323_/Y", 1021.92, 257.04), ("max_length11933/X", 927.84, 192.78), ("_35198_/Y", 940.80, 230.58),
+    ("u_rec0/A_DOUT[30]", 838.56, 128.52), ("wire3656/X", 1079.52, 355.32),
+    # SRAM outputs at their capacitance limit: run 50277567098 ended with u_rec1/A_DOUT[44] 0.0705 pF against 0.064
+    ("u_rec0/A_DOUT[41]", 1013.28, 143.64), ("u_rec0/A_DOUT[55]", 1176.00, 128.52), ("u_rec1/A_DOUT[44]", 1044.00, 532.98),
+    # the three SRAM inputs of pd/f1-hold25-eco, at places free in this layout
+    ("u_rec0/A_DIN[61]", 1237.92, 143.64), ("u_rec0/A_DIN[62]", 1289.28, 132.30), ("u_rec0/A_DIN[63]", 1296.00, 117.18),
+]
+
+
 def main():
     d = json.load(open(BASE), object_pairs_hook=collections.OrderedDict)
     d.pop("//layout", None)
@@ -120,15 +137,25 @@ def main():
     # u_rec0/A_DIN[61] 0.68, [62] 0.67, [63] 0.64: each pin (x 1245.26, 1256.50, 1267.74, y 122.43, from the macro LEF) is
     # driven by an a21oi_1 at x 1100-1120. One buf_4 each, in free gaps (0.48 um clear each side) read from that run's
     # step 46 DEF; the steps before this one are unchanged, so the gaps are the same
-    d["INSERT_ECO_BUFFERS"] = [
-        {"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]},
-        {"target": "u_rec0/A_DIN[61]", "buffer": "sg13cmos5l_buf_4", "placement": [1243.68, 128.52]},
-        {"target": "u_rec0/A_DIN[62]", "buffer": "sg13cmos5l_buf_4", "placement": [1230.72, 132.30]},
-        {"target": "u_rec0/A_DIN[63]", "buffer": "sg13cmos5l_buf_4", "placement": [1290.72, 132.30]},
-    ]
+    # pd/rtl-batch4-pins (2026-12-18): new list for this layout (ECO_BUFFERS above). Global routing relieves congestion by
+    # sending a few nets across the chip, and no later step shortens them: the local rehearsal's first version ended with
+    # three nets 2-3 mm long and slews of 11 ns. A buffer at the driver makes the router redo just that net
+    d["INSERT_ECO_BUFFERS"] = [{"target": t, "buffer": "sg13cmos5l_buf_4", "placement": [x, y]} for t, x, y in ECO_BUFFERS]
     # f1-hold25 left one antenna violation after the single detailed-routing repair pass (hold10150/A, Metal2
     # cumulative ratio 262.92 vs 200); c1c, c1b and a2 had the same kind. Three passes instead of one
-    d["DRT_ANTENNA_REPAIR_ITERS"] = 3
+    # batch 4 (run 50277567098) still had one after three passes (hold10260/A, 226.65 vs 200): six
+    d["DRT_ANTENNA_REPAIR_ITERS"] = 6
+    # pd/rtl-batch4-pins (2026-12-18): batch 4's 40 failing slow-corner paths (worst -1.079 ns, run 50277567098) all start
+    # at pin 3's second synchroniser flop. Global placement put the 8 flops at x 257-283, y 611-629; their loads are near
+    # x 1130-1220, y 170-250, so 17 repeaters carried each signal across the chip. Place them at x 850-900, right after global
+    # placement so the repeaters suit the new places (the flow's own Odb.ManualGlobalPlacement repeats it later). x 1100 and
+    # 1000 left less slack, and moving the previous-value flops and xors too overflowed the router. Any RTL change renames
+    # the cells and the step then stops with an error
+    # Rehearsed locally on run 50277567098's saved state, steps 29 to 59 with detailed routing: slow setup +1.373 ns (51.5 MHz),
+    # fast hold +0.104 ns, no DRC, antenna, slew or capacitance violations
+    d["meta"]["substituting_steps"]["+OpenROAD.GlobalPlacement"] = "Odb.ManualGlobalPlacement"
+    d["MANUAL_GLOBAL_PLACEMENTS"] = {c: {"location": [850.0 + 16 * (i % 4), 190.0 + 8 * (i // 4)], "orientation": "N"}
+                                     for i, c in enumerate(PIN_SYNC)}
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1

@@ -4,14 +4,15 @@
     "flow": "Classic",
     "substituting_steps": {
       "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
-      "+OpenROAD.ResizerTimingPostGRT": "Odb.InsertECOBuffers"
+      "+OpenROAD.ResizerTimingPostGRT": "Odb.InsertECOBuffers",
+      "+OpenROAD.GlobalPlacement": "Odb.ManualGlobalPlacement"
     }
   },
   "PL_TARGET_DENSITY_PCT": 55,
   "CLOCK_PERIOD": 20.8,
   "OPENROAD_THREADS": 4,
   "DRT_OPT_ITERS": 30,
-  "DRT_ANTENNA_REPAIR_ITERS": 3,
+  "DRT_ANTENNA_REPAIR_ITERS": 6,
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1,
   "RUN_LINTER": 1,
@@ -197,18 +198,106 @@
       ]
     },
     {
+      "target": "_35202_/Y",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        946.08,
+        230.58
+      ]
+    },
+    {
+      "target": "wire3018/X",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        942.72,
+        514.08
+      ]
+    },
+    {
+      "target": "wire12107/X",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        895.68,
+        510.3
+      ]
+    },
+    {
+      "target": "_19323_/Y",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        1021.92,
+        257.04
+      ]
+    },
+    {
+      "target": "max_length11933/X",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        927.84,
+        192.78
+      ]
+    },
+    {
+      "target": "_35198_/Y",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        940.8,
+        230.58
+      ]
+    },
+    {
+      "target": "u_rec0/A_DOUT[30]",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        838.56,
+        128.52
+      ]
+    },
+    {
+      "target": "wire3656/X",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        1079.52,
+        355.32
+      ]
+    },
+    {
+      "target": "u_rec0/A_DOUT[41]",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        1013.28,
+        143.64
+      ]
+    },
+    {
+      "target": "u_rec0/A_DOUT[55]",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        1176.0,
+        128.52
+      ]
+    },
+    {
+      "target": "u_rec1/A_DOUT[44]",
+      "buffer": "sg13cmos5l_buf_4",
+      "placement": [
+        1044.0,
+        532.98
+      ]
+    },
+    {
       "target": "u_rec0/A_DIN[61]",
       "buffer": "sg13cmos5l_buf_4",
       "placement": [
-        1243.68,
-        128.52
+        1237.92,
+        143.64
       ]
     },
     {
       "target": "u_rec0/A_DIN[62]",
       "buffer": "sg13cmos5l_buf_4",
       "placement": [
-        1230.72,
+        1289.28,
         132.3
       ]
     },
@@ -216,9 +305,67 @@
       "target": "u_rec0/A_DIN[63]",
       "buffer": "sg13cmos5l_buf_4",
       "placement": [
-        1290.72,
-        132.3
+        1296.0,
+        117.18
       ]
     }
-  ]
+  ],
+  "MANUAL_GLOBAL_PLACEMENTS": {
+    "_40802_": {
+      "location": [
+        850.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_40803_": {
+      "location": [
+        866.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_40804_": {
+      "location": [
+        882.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_40805_": {
+      "location": [
+        898.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_40806_": {
+      "location": [
+        850.0,
+        198.0
+      ],
+      "orientation": "N"
+    },
+    "_40807_": {
+      "location": [
+        866.0,
+        198.0
+      ],
+      "orientation": "N"
+    },
+    "_40808_": {
+      "location": [
+        882.0,
+        198.0
+      ],
+      "orientation": "N"
+    },
+    "_40809_": {
+      "location": [
+        898.0,
+        198.0
+      ],
+      "orientation": "N"
+    }
+  }
 }
