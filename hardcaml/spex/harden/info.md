@@ -81,6 +81,16 @@ timing included, is in `hardcaml/spex/src/fetch_ahead.ml`. That list holds 18 UA
 `test/test_fetch_ahead_ok.ml` runs each one with fetch-ahead on. The libraries also turn it off at every load. The chip itself does not
 check: a host that writes CONFIG2 directly must follow the same rule.
 
+### What some protocol specs leave out
+
+Three specs written in the second held-out round check less than their whole standard. The host does the rest.
+
+| Spec | Checked on chip | Not checked | Why |
+|---|---|---|---|
+| MIDI monitor | 8N1 framing at 31,250 baud, running status, real-time bytes inside messages, data with no running status, a status byte that cuts a message | data bytes after a system common message (F1 to F7), for example a data byte after F6 (tune request) | the state tree keeps the message class, not the low 3 bits that give a system common message's length |
+| KNX TP1 transmitter and monitor | pulse width and position, even parity, 13-bit character spacing, 50-bit idle before a telegram | bus collisions (CSMA/CA: a sender's 1 overwritten by another's 0) and the acknowledge character after a telegram | the transmitter reads the bus only for parity; telegram meaning, the check octet and the acknowledge are left to the host |
+| SSI master and monitor | clock half periods, data stable while the clock is low, the monoflop time, retransmission | Gray code: the word is returned as sent | converting Gray to binary is one line on the host, and encoders differ in which code they send |
+
 ### Timing
 
 Timing closes at the 20.8 ns flow clock with worst setup slack 3.42 ns (slow), 6.38 ns (typical) and 6.27 ns (fast).
