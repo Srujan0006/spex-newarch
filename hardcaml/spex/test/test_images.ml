@@ -38,6 +38,9 @@ let%expect_test "named images: compile with their host settings, read back, cove
     lpc_monitor   29 locations,  1872 bytes, read back ok, errors 0, warnings 0; host: rx_commit, cnt_a 2, rx_group 4 pins from 4
     a429_monitor  33 locations,  2128 bytes, read back ok, errors 0, warnings 0; host: rx_commit
     cec_monitor   17 locations,  1104 bytes, read back ok, errors 0, warnings 0; host: rx_commit
+    eth10_tx       5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
+    eth10_rx       3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
+    capture        1 locations,    80 bytes, read back ok, errors 0, warnings 0; host: -
     counter.py loads quadrature.img: in the table
     crc.py loads modbus_rx.img: in the table
     keep_chg.py loads keep.img: in the table

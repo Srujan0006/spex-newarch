@@ -10,12 +10,17 @@ Build first: dune build host/bridge/bridge.exe   (from hardcaml/spex)
 Run:         python3 -B -m pytest -q host/test_host.py
 """
 import os
+import random
 import subprocess
 import sys
+import tempfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEX_DIR = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import capture  # noqa: E402
+import spex_eth as eth  # noqa: E402
 import spex_host as sh  # noqa: E402
 
 BRIDGE = os.path.join(SPEX_DIR, "_build", "default", "host", "bridge", "bridge.exe")
@@ -167,6 +172,44 @@ def test_keep_chg_reaches_the_engine():
         b.close()
 
 
+def digest_of(events):
+    """ENGINE.md, Execution digest: (taken, viol, kind, edge, loc, pins) per event, one bit at a time."""
+    d = 0
+    for taken, viol, kind, edge, loc, pins in events:
+        w = taken << 19 | viol << 18 | kind << 16 | edge << 14 | loc << 8 | pins
+        for k in range(19, -1, -1):  # serial form: the word's MSB first
+            top = (d >> 31) ^ (w >> k & 1)
+            d = (d << 1) & 0xFFFFFFFF
+            if top:
+                d ^= 0x00400007
+    return d
+
+
+def test_batch4_digest_underrun_options_and_map():
+    b, s = new()
+    assert s.read_csr(sh.RX_MAP, 8) == bytes(range(8)) and s.digest() == 0 and s.tripwires() == []
+    s.set_rx_map(3, 4, 4)
+    assert s.read_csr(sh.RX_MAP, 8) == bytes([0, 1, 2, 2 << 3 | 4, 4, 5, 6, 7])
+    assert refused(lambda: s.set_rx_map(0, 4, 5)) and refused(lambda: s.set_rx_map(0, 3, 0))
+    s.set_keep_chg(True)
+    s.set_options(rx_inv=True, pre_entry=True)
+    assert s.read_csr(sh.CONFIG2) == 0b10101
+    s.set_options(rx_inv=False, par_run=True)
+    assert s.read_csr(sh.CONFIG2) == 0b11001
+    s.set_options(par_run=False, pre_entry=False)
+    s.set_keep_chg(False)
+    # the timeout spec takes no edge: one TIMEOUT at location 0, then it halts
+    s.load(b.image("timeout"), polls=10000)
+    for _ in range(2):  # a start clears the digest; the same run gives the same one
+        s.start(loc=0, role=sh.CHECK)
+        b.ticks(200)
+        (e,) = s.read_log()
+        assert s.digest() == digest_of([(0, 1, 2, 0, e["loc"], e["pins"])])
+        s.irq_ack()
+    assert s.tripwires() == [] and not s.tx_underrun()
+    b.close()
+
+
 def refused(f):
     try:
         f()
@@ -211,6 +254,117 @@ def test_fetch_ahead_on_a_chip_without_it():
     b.close()
 
 
+# ---- 10BASE-T through the packet store (host/spex_eth.py) ----
+def decode_10baset(pins):
+    """An 802.3 receiver for the two transmit pads, from the standard: 4 cycles per bit at 40 MHz, a bit's
+    second half is its value (IEEE 802.3 7.3.1.1). Returns (octets from the SFD on, cycles of TP_IDL)."""
+    diff = [(p & 1) - (p >> 1 & 1) for p in pins]
+    i = next(k for k, d in enumerate(diff) if d)  # the first half bit of the preamble
+    bits = []
+    while diff[i] and diff[i + 2] and diff[i] != diff[i + 2]:
+        bits.append(1 if diff[i + 3] > 0 else 0)
+        i += 4
+    idl = 0
+    while diff[i + idl] > 0:
+        idl += 1
+    sfd = next(k for k in range(1, len(bits)) if bits[k - 1] and bits[k]) + 1
+    data = bits[sfd:]
+    assert len(data) % 8 == 0 and sfd == 64, (len(data), sfd)
+    return bytes(sum(b << k for k, b in enumerate(data[j:j + 8])) for j in range(0, len(data), 8)), idl
+
+
+def eth_frames():
+    me, you = bytes([2, 0, 0, 0, 0, 10]), bytes([2, 0, 0, 0, 0, 11])
+    arp = b"\xff" * 6 + me + bytes.fromhex("0806" "0001" "0800" "0604" "0001") + me + bytes([192, 168, 1, 10]) + bytes(6) + bytes([192, 168, 1, 11])
+    longest = you + me + b"\x88\xb5" + bytes((37 * k) & 0xFF for k in range(1500))  # a full data field
+    return [arp, longest]
+
+
+def test_10baset_arp_and_a_1518_byte_frame_out_and_in():
+    b, s = new()
+    tx = eth.Transmitter(s, b.image("eth10_tx"))
+    b2, s2 = new()
+    b2.cmd("EV 0xff")
+    rx = eth.Receiver(s2, b2.image("eth10_rx"))
+    for frame in eth_frames():
+        sent = eth.pad(frame)
+        tx.send(frame)
+        b.ticks(32 * (len(sent) + 12) + 600)
+        b.cmd("REC")
+        tx.s.push_tx(b"\x00")  # the frame again, recorded: no other host traffic, the store feeds the line
+        b.ticks(32 * (len(sent) + 12) + 600)
+        pins = bytes.fromhex(b.cmd("GET"))
+        got, idl = decode_10baset(pins)
+        assert got[:-4] == sent and zlib.crc32(sent).to_bytes(4, "little") == got[-4:]
+        assert idl * 25 >= 250  # ns; the last bit 1 adds its own half
+        # the same waveform into a second chip's receive pin (the positive level, idle 1)
+        line = [0 if p == 2 else 1 for p in pins]
+        ev = [(k, v) for k, v in enumerate(line) if k and v != line[k - 1]]
+        b2.cmd("EV 0xff " + " ".join("%d %d" % (k + 100, 0xFF if v else 0xFB) for k, v in ev))
+        b2.ticks(len(pins) + 200)
+        assert rx.ready()
+        assert rx.read() == sent
+        # one damaged bit: the frame is refused
+    k = len(ev) // 2
+    ev = ev[:k] + ev[k + 2:]
+    b2.cmd("EV 0xff " + " ".join("%d %d" % (k + 100, 0xFF if v else 0xFB) for k, v in ev))
+    b2.ticks(len(pins) + 200)
+    assert rx.ready() and rx.read() is None
+    assert "maximum" in refused(lambda: tx.send(bytes(1515)))
+    assert "not tested" in refused(lambda: s.set_fetch_ahead(True, b.image("eth10_tx")))
+    b.close()
+    b2.close()
+
+
+# ---- capture an unknown bus and write its spec (host/capture.py, bin/learn.exe) ----
+def strobe_bus(frames, seed, bad=None):
+    """A made-up bus: clock on pin 4, strobe on pin 5 high for every third clock. (cycle, pins) list."""
+    r, t, out = random.Random(seed), 2000, []
+    for f in range(frames):
+        for k in range(3):
+            for level in ((1, 0) if k < 2 else (3, 2, 0)):
+                out.append((t, 0xCF | level << 4))
+                w = 900 if not (bad == (f, k) and level & 1) else 300
+                t += w * r.randint(96, 104) // 100
+            t += 900
+    return out
+
+
+def test_capture_to_spec():
+    d = tempfile.mkdtemp()
+    b, s = new()
+    ev = strobe_bus(6, 1)
+    b.cmd("EV 0xcf")
+    img = b.image("capture")
+    n = [0]
+
+    def done():
+        if n[0] == 0:
+            b.cmd("EV 0xcf " + " ".join("%d %d" % e for e in ev))
+        n[0] += 1
+        return n[0] > 1200
+
+    got = capture.record(s, img, done)
+    b.close()
+    assert [p for _, p in got] == [p for _, p in ev]
+    assert len({a - e for (a, _), (e, _) in zip(got, ev)}) == 1  # one constant offset: cycle exact
+    capture.write(d + "/cap.txt", 0xCF, got)
+    learn = os.path.join(SPEX_DIR, "_build", "default", "bin", "learn.exe")
+    subprocess.run([learn, "check", d + "/cap.txt", "15000", d + "/check.img"], check=True, capture_output=True)
+    for bad in (None, (2, 1)):
+        b, s = new()
+        b.cmd("EV 0xcf")
+        s.load(sh.Image.from_file(d + "/check.img"), polls=10000)
+        s.set_options(pre_entry=True)
+        s.start(loc=0, role=sh.CHECK)
+        ev = strobe_bus(4, 9, bad)
+        b.cmd("EV 0xcf " + " ".join("%d %d" % e for e in ev))
+        b.ticks(ev[-1][0] + 100)
+        log = s.read_log()
+        assert (log == []) if bad is None else (log[0]["kind"] == "UNEXPECTED"), (bad, log)
+        b.close()
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),
@@ -227,6 +381,9 @@ MUTANTS = [
     ("fetch-ahead image not compared with the chip's", "        if img is None or self.read_csr(CRC_EXPECT, 4) != img.header[8:12]:", "        if img is None:"),
     ("keep_chg clears fetch-ahead", "self.write_csr(CONFIG2, (c & ~1) | (1 if on else 0))", "self.write_csr(CONFIG2, 1 if on else 0)"),
     ("fetch-ahead not read back", "        if not self.read_csr(CONFIG2) & 2:", "        if False:"),
+    ("rx map entry's base and width swapped", "self.write_csr(RX_MAP + rx_pin, codes[width] << 3 | base)", "self.write_csr(RX_MAP + rx_pin, base << 3 | codes[width])"),
+    ("options clear keep_chg", "                c = (c & ~bit) | (bit if v else 0)", "                c = (c & ~(bit | 1)) | (bit if v else 0)"),
+    ("digest read big-endian", "return _of_le(self.read_csr(DIGEST, 4))", "return _of_le(self.read_csr(DIGEST, 4)[::-1])"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),
 ]
 

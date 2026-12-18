@@ -53,6 +53,20 @@ MIL-STD-1553B, MicroWire, Joybus, UNI/O, ISO 7816-3 (T=0), a 1-Wire device, PS/2
 EM4100 RFID, DHT22, quadrature and STEP/DIR, SMBus with PEC, HDMI-CEC and Modbus RTU. A new protocol is a new spec
 loaded over SPI.
 
+### 10BASE-T Ethernet
+
+SPEX sends and receives 10BASE-T frames with no extra hardware. It has been simulated only, not measured on a chip or
+connected to a network. It needs a 40 MHz clock, and fetch-ahead must be off (below).
+
+- **Transmit** (`eth10_tx`): preamble, start delimiter, frame, FCS and end-of-frame pulse on a bit lane, then link
+  pulses every 16 ms. Frames come from the packet store, so a full 1518-byte frame goes out without the host
+  having to keep up.
+- **Receive** (`eth10_rx`): the lane tracks the phase of each bit, checks the FCS and hands the host whole frames only.
+- `host/spex_eth.py` does both from Python, and `host/examples/ethernet.py` sends an ARP request. Tested against an independent
+  802.3 encoder and decoder with ARP, ping and 1518-byte frames.
+
+The pins are logic level: a line driver and a transformer are needed for a cable.
+
 10BASE-T link pulses are 100 ns at 40 MHz, the nominal width, set in single clock cycles by a timed edge. A
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
 10BASE-T MAU test suite, test 14.2.4). The pulse shape at the connector depends on the board's transmit network.
@@ -81,6 +95,40 @@ valid frame and PPM channels are 1 to 5 us short. So the compiler and both host 
 timing included, is in `hardcaml/spex/src/fetch_ahead.ml`. That list holds 18 UART, I2C, SPI, JTAG, SWD and CAN specs, and
 `test/test_fetch_ahead_ok.ml` runs each one with fetch-ahead on. The libraries also turn it off at every load. The chip itself does not
 check: a host that writes CONFIG2 directly must follow the same rule.
+
+### Options
+
+CONFIG2 (CSR 0x2D) holds five options, all off at reset. The host libraries set them with `set_options`.
+
+| Bit | Name | What it does |
+|---|---|---|
+| 0 | `keep_chg` | an unused pin change stays visible until an edge uses it |
+| 1 | `fetch_ahead` | see above |
+| 2 | `rx_inv` | inverts the bits the engine shifts in |
+| 3 | `par_run` | the parity flag covers every bit since the last `crc_init` or frame commit, not only the 8 in the shift register |
+| 4 | `pre_entry` | clocks reset on entry start at the new location's clock rate. Without it they can be up to 2 counts ahead |
+
+Edges can also receive on different pin groups in one spec: each edge picks one of eight entries of the RX map (CSRs 0x30 to
+0x37).
+
+### Checks that run on the chip
+
+- **Digest** (CSRs 0x38 to 0x3B): a 32-bit value updated on every edge and every violation, from the edge taken, the
+  location, the violation kind and the pins. `start` clears it. Two runs with the same bus timing give the same value, so a host
+  can compare a chip with the simulation in one read. Read it after the engine has stopped.
+- **Tripwires** (CSR 0x3C): four flags that must stay 0: the Check role drove a pin, an open-drain pin was driven high,
+  the engine reached an illegal state, a FIFO count left its range. Formal proofs show that the design never sets them, so a 1 on a real
+  chip means a fault.
+- **TX underrun** (CSR 0x13 bit 4): the engine or a lane asked for a byte and the TX FIFO was empty.
+
+CTRL bit 3 clears the tripwires and the underrun flag.
+
+### Capture a bus and write its spec
+
+The `capture` image watches all eight pins and logs each change with its cycle. On a PC, `bin/learn.exe` turns the capture into a
+**checker**, which flags any later change or timing the capture did not show, and a **player**, which drives the same signals
+back. The checker remembers only the last few pin patterns, so it does not learn how long a frame is or what the bits mean. The
+host must read the log at least as fast as the pins change; if it falls behind, the capture is refused.
 
 ### What some protocol specs leave out
 
@@ -121,7 +169,7 @@ The sign-off has no setup, hold, slew or capacitance violations at any corner, a
    empty, a FIFO crosses its watermark, the engine halted on a violation, or a flagged location is entered.
 
 The frame format and register map are in `hardcaml/spex/src/host_spi.ml`, the location record in
-`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 211,538 cycles recorded from the Hardcaml
+`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 244,978 cycles recorded from the Hardcaml
 simulation through the chip's pins (spec loads, protocol runs, host traffic) and checks every output on every
 cycle.
 

@@ -19,6 +19,17 @@ passed, no setup, hold, slew or capacitance violations, up to 57.5 MHz at the sl
 The routed netlist matches the Hardcaml simulation through the chip's pins, both without delays and with extracted
 cell and wire delays at all three corners (48 MHz). The host SPI clock must stay at or below clk / 8. This repository holds the code; the design documents are kept separately.
 
+## What it can do
+
+- **47 protocol families** (104 named specs: drivers, targets, transmitters, receivers and checkers): UART, SPI, I2C, CAN, USB low speed, JTAG, SWD, 1-Wire, I3C, HDLC
+  and others. The full list is in [docs/info.md](docs/info.md).
+- **10BASE-T Ethernet, transmit and receive**, with FCS, link pulses and frames up to 1518 bytes from the packet store.
+  `hardcaml/spex/host/spex_eth.py` drives it. It needs a 40 MHz clock and fetch-ahead off, and has only been simulated so far.
+- **Learn a bus**: record an unknown bus with the chip, then generate a checker and a player for it
+  (`hardcaml/spex/host/capture.py`, `hardcaml/spex/bin/learn.ml`).
+- **Self-checks on the chip**: an execution digest to compare a run with the simulation, and tripwires that the proofs say can
+  never set.
+
 ## Layout
 
 ```
@@ -50,7 +61,7 @@ python3 formal/vacuity.py                    # each property must fail on a plan
 python3 mutation/mutate.py                   # mutation run
 ```
 
-The root is a standard Tiny Tapeout project: `cd test && make` replays 211,538 cycles recorded from the Hardcaml
+The root is a standard Tiny Tapeout project: `cd test && make` replays 244,978 cycles recorded from the Hardcaml
 simulation through the chip's pins (cocotb, Icarus; `GATES=yes` for the gate-level netlist), and the `gds` workflow
 hardens it. After an RTL change, copy `out/spex_chip.v` to `hardcaml/spex/harden/src/`, regenerate the vectors and
 run `python3 hardcaml/spex/harden/sync_root.py` (`--check` reports a stale root).

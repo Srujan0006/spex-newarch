@@ -40,6 +40,10 @@ let all () =
   ; mk "a429_monitor" "ARINC 429 monitor v2, 100 kb/s on pins 0 (A) / 1 (B): good words only" ~host:Protocols.commit_host
       (Protocols.a429_monitor_v2 ~a:0 ~b:1 ~h:200 ~tol:8)
   ; mk "cec_monitor" "HDMI-CEC monitor v2 on pin 0: whole frames only" ~host:Protocols.commit_host (Protocols.cec_monitor_v2 ~d:0 ~u)
+  ; mk "eth10_tx" "10BASE-T transmitter, TD+ 0, TD- 1: lane 0 in packet mode, frames up to 1518 bytes (host/spex_eth.py); fetch-ahead off"
+      (Protocols.eth10_tx ~tdp:0 ~tdn:1 ())
+  ; mk "eth10_rx" "10BASE-T receiver, RD 2: lane 0 in packet mode (host/spex_eth.py); fetch-ahead off" (Protocols.eth10_rx ~rd:2 ())
+  ; mk "capture" "watches all 8 pins and logs every change (host/capture.py, bin/learn.exe)" (Learn.capture_spec ())
   ]
 ;;
 

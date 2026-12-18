@@ -1,5 +1,5 @@
 (executables
- (names gen image tck)
+ (names gen image tck learn)
  (libraries base stdio hardcaml spex unix)
  (preprocess
   (pps ppx_jane)))

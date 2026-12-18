@@ -12,7 +12,11 @@
                       0 takes pin 3 back to location 0, edge 1 "falls 1" goes to location 1:
                       only with keep_chg)
      DEV fall <cycle> <mask>   from that many cycles on, the pins in mask read 0 (else 1)
-     SAMPLE <pin> <n> n cycles; reply: the pin's level at each, as 0 / 1 characters *)
+     SAMPLE <pin> <n> n cycles; reply: the pin's level at each, as 0 / 1 characters
+     EV <first> <cycle> <pins> ...   from now on the pins read [first], then [pins] from each
+                      cycle (counted from this command) on; replaces DEV
+     REC              start recording the pads the chip drives (output AND enable), one value per cycle
+     GET              reply: the recording so far, hex; stops it *)
 open! Base
 open! Stdio
 open Spex
@@ -33,11 +37,20 @@ let of_hex s =
 let () =
   let t = S.create () in
   let fall = ref None in
+  let record = Buffer.create 4096 in
+  let level = ref 0xFF in
+  let events = ref [] in
   t.device
   <- (fun ~out:_ ~oe:_ ->
        match !fall with
        | Some (c, m) when t.cycle >= c -> 0xFF land lnot m
-       | _ -> 0xFF);
+       | _ ->
+         (match !events with
+          | (c, v) :: rest when t.cycle >= c ->
+            level := v;
+            events := rest
+          | _ -> ());
+         !level);
   let rec loop () =
     match In_channel.input_line In_channel.stdin with
     | None -> ()
@@ -59,6 +72,18 @@ let () =
            Buffer.add_char b (if (S.get t.o.pins_out lsr p) land 1 = 1 then '1' else '0')
          done;
          print_endline (Buffer.contents b)
+       | "EV" :: first :: l ->
+         fall := None;
+         level := Int.of_string first;
+         events := List.chunks_of l ~length:2 |> List.map ~f:(fun p -> t.cycle + Int.of_string (List.hd_exn p), Int.of_string (List.last_exn p));
+         print_endline "ok"
+       | [ "REC" ] ->
+         Buffer.clear record;
+         t.trace <- Some (fun _ -> Buffer.add_string record (Printf.sprintf "%02x" (S.get t.o.pins_out land S.get t.o.pins_oe)));
+         print_endline "ok"
+       | [ "GET" ] ->
+         t.trace <- None;
+         print_endline (Buffer.contents record)
        | _ -> print_endline ("error: " ^ line));
       Out_channel.flush stdout;
       loop ()
