@@ -6137,12 +6137,13 @@ end
     checks the CRC-8 (polynomial 0x1D). In-frame responses are not covered. *)
 module J1850_vpw = struct
   let bus = 0
-  let us ?(per_us = 40) x = x * per_us
 
   (** Transmitter with bus arbitration. Drives [bus] high for active and releases it for
       passive (the bus has a pull-down). A frame is the bytes up to a marked one (R3). After a lost
-      arbitration it raises the IRQ, drops the rest of the frame and goes back to idle. *)
-  let tx () =
+      arbitration it raises the IRQ, drops the rest of the frame and goes back to idle.
+      [per_us]: cycles per microsecond. *)
+  let tx ?(per_us = 40) () =
+    let us x = x * per_us in
     let short = us 64 and long = us 128 in
     let passive name ~rx_min ~len =
       (* an active bus from [rx_min] on is another node sending the same bit a little
@@ -6194,11 +6195,13 @@ module J1850_vpw = struct
       level, and at every sample below the level is the complement of the bit). IRQ at the end of
       data. Receive limits: short 32-96 us, long 96-164, SOF 164-240, EOD 164, EOF 240.
       UNEXPECTED: a symbol too short or an edge between EOD and EOF; TIMEOUT: a symbol too
-      long or a frame that ends inside a byte. Start and recover at location 0. *)
-  let monitor () =
-    let th = us 96 - 1 in
+      long or a frame that ends inside a byte or has none. Start and recover at location 0. *)
+  let monitor ?(per_us = 40) () =
+    let us x = x * per_us in
+    (* the last clock value of a short symbol: an edge 96 us after the last reads us 96 - 1 *)
+    let th = us 96 - 2 in
     let short_ = window (us 32 - 1) th
-    and long_ = window (us 96) (us 164 - 1) in
+    and long_ = window (us 96 - 1) (us 164 - 1) in
     let l ?irq name edges = loc name ?irq ~watch:(bit bus) ~policy:Policy.recover edges in
     let shift = nop |> rx ~pin:bus Rx_op.shift_msb in
     let sampled goto level = edge ~goto (at th always |> level bus) shift in
@@ -6218,10 +6221,11 @@ module J1850_vpw = struct
             ]
         ; l "idle" [ edge ~goto:"sof" (always |> rises bus) (nop |> reset 0) ]
         ; l "sof"
-            [ edge ~goto:"passive_first"
+            [ edge ~goto:"passive_sof"
                 (always |> falls bus |> window (us 164 - 1) (us 240 - 1))
                 (nop |> cnt Cnt_op.load_b |> reset 0)
             ]
+        ; passive "passive_sof" "passive_long"
         ; (* at a byte boundary a long passive level is the end of data *)
           passive "passive_first" "passive_first_long"
         ; l "passive_first_long"
@@ -6307,14 +6311,15 @@ module Usb_pd_bmc = struct
       RST-1) and pushes each 5-bit symbol as a byte, right-aligned. Two exceptions: the
       first symbol of an SOP comes without its first bit (Sync-1 reads 0x0C, not 0x18),
       and the idle line after the last symbol leaves a 0x00 byte, which marks the frame's end, with
-      the IRQ. Widths: half bit 53-85 cycles, bit 111-159. UNEXPECTED: an interval of
+      the IRQ. Widths: 5 % outside the limits of the bit (3.03 to 3.70 us)
+      and of half of it: 57-78 and 115-155 cycles. After a violation too a 0x00 byte ends the frame. UNEXPECTED: an interval of
       neither width, or a frame sooner than 25 us after the last; TIMEOUT: a frame that
       stops inside a symbol or inside the preamble. Start and recover at location 0.
 
       A shift takes the pin's level, so every bit is shifted at a moment when the level
       equals it: a 1 at the rise in its middle or at its end, a 0 at the fall that ends it
       or while the line is low in its second half. *)
-  let monitor ?(half = 53, 85) ?(full = 111, 159) ?(gap = 1000) () =
+  let monitor ?(half = 56, 77) ?(full = 114, 154) ?(gap = 1000) () =
     let th = snd half + 12 in
     let quiet = snd full + 1 in
     let l ?irq name edges = loc name ?irq ~watch:(bit cc) ~policy:Policy.recover edges in
@@ -6330,8 +6335,11 @@ module Usb_pd_bmc = struct
     ; locs =
         [ loc "resync"
             [ edge ~goto:"resync" (always |> changes cc) (nop |> reset 0)
-            ; edge ~goto:"idle" (always |> pin_lo cc |> after gap) (nop |> rx_push_partial)
+            ; edge ~goto:"flush0" (always |> pin_lo cc |> after gap) (nop |> rx_push_partial)
             ]
+        ; (* the bits of a broken symbol are out; now one 0 alone, the frame-end mark *)
+          loc "flush0" [ edge ~goto:"flush1" always shift ]
+        ; loc "flush1" [ edge ~goto:"idle" always (nop |> rx_push_partial) ]
         ; l "idle" [ edge ~goto:"first" (always |> rises cc) (nop |> reset 0) ]
         ; l "first" [ on falls full ~goto:"z0" nop ]
         ; (* preamble. z: a bit starts after a 0; o: after a 1; m: second half of a 1. The
@@ -6431,8 +6439,8 @@ module Gpib = struct
   (** Monitor of the handshake, EOI, ATN and DIO1-3. Pushes one byte per transfer, the four
       pins at DAV's fall: bit 3 EOI, bits 2:0 DIO3-1 (low true). UNEXPECTED: DAV asserted
       sooner than [t1] after the last change of the data, or before every listener is
-      ready; handshake lines out of order; data changing while valid. TIMEOUT: data changed in the
-      cycle DAV fell. A stalled handshake is legal and not reported. *)
+      ready; handshake lines out of order. TIMEOUT in "skew": the data changed while DAV was
+      low or in the cycle it fell. A stalled handshake is legal and not reported. *)
   module Monitor_pins = struct
     let dio1 = 0
     let eoi = 3
@@ -6449,6 +6457,9 @@ module Gpib = struct
     let data = 0xF in
     let data_changes g = { g with changed = g.changed lor data lor bit atn } in
     let l name ~watch edges = loc name ~watch ~policy:Policy.recover edges in
+    let unstable =
+      edge ~goto:"skew" { always with changed = data } nop
+    in
     { name = "gpib_monitor"
     ; locs =
         [ loc "sync"
@@ -6460,12 +6471,14 @@ module Gpib = struct
                 (always |> falls dav |> pin_hi nrfd |> pin_lo ndac |> after (t1 - 1))
                 (nop |> rx ~pin:dio1 Rx_op.shift_lsb)
             ]
-        ; l "valid" ~watch:(data lor bit dav lor bit ndac)
-            [ edge ~goto:"accepting" (always |> pin_lo nrfd) (nop |> rx_push_partial) ]
-        ; l "accepting" ~watch:(data lor bit dav lor bit nrfd)
-            [ edge ~goto:"accepted" (always |> pin_hi ndac) nop ]
-        ; l "accepted" ~watch:(data lor bit nrfd lor bit ndac)
-            [ edge ~goto:"release" (always |> pin_hi dav) (nop |> reset 0) ]
+        ; (* while DAV is low: a data change is an edge of its own and not only watched,
+             because a watched change in the cycle of a taken edge is lost *)
+          l "valid" ~watch:(bit dav lor bit ndac)
+            [ unstable; edge ~goto:"accepting" (always |> pin_lo nrfd) (nop |> rx_push_partial) ]
+        ; l "accepting" ~watch:(bit dav lor bit nrfd)
+            [ unstable; edge ~goto:"accepted" (always |> pin_hi ndac |> pin_lo nrfd) nop ]
+        ; l "accepted" ~watch:(bit nrfd lor bit ndac)
+            [ edge ~goto:"release" (always |> pin_hi dav) (nop |> reset 0); unstable ]
         ; l "release" ~watch:(bit dav lor bit nrfd)
             [ edge ~goto:"release" (data_changes always) (nop |> reset 0)
             ; edge ~goto:"ready" (always |> pin_lo ndac) nop
