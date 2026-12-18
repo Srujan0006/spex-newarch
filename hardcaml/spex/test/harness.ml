@@ -23,7 +23,47 @@ type t =
   ; waves : Hardcaml_waveterm.Waveform.t option
   ; mutable on_cycle : (inputs:Bits.t list -> outputs:Bits.t list -> unit) option
       (** called after each cycle with the inputs applied and the outputs seen *)
+  ; mutable cov : (string * int array) option
+      (** the loaded spec's name and edges per location, for the suite coverage report *)
+  ; mutable cov_loc : int (** cur_loc as last observed *)
+  ; mutable cov_last : int (** the cycle and edge of the last taken edge, for merges *)
   }
+
+(* Suite coverage (F-13): with SPEX_COVER=<dir> set, every taken edge of every loaded spec is
+   counted per {spec, location, edge}, with every bin of the spec listed (unhit ones at 0), and
+   two taken edges on consecutive cycles are counted as a merge (same location and edge) or a
+   collision (a different edge: the chip drops one coverage update and sets cov_overrun when
+   cover_en is on). Written at exit to a new <dir>/cov*.tsv; scripts/cov_report.py merges them. *)
+module Suite_cov = struct
+  let dir = Sys.getenv "SPEX_COVER"
+  let bins : (string * int * int, int) Hashtbl.t = Hashtbl.Poly.create ()
+  let shapes : (string, int array) Hashtbl.t = Hashtbl.create (module String)
+  let extra : (string * string, int) Hashtbl.t = Hashtbl.Poly.create ()
+  let add tbl k n = Hashtbl.update tbl k ~f:(fun v -> Option.value v ~default:0 + n)
+  let loaded name shape =
+    Hashtbl.update shapes name ~f:(function
+      | None -> shape
+      | Some s ->
+        (* variants of a spec share its name: keep the most edges seen per location *)
+        let at a l = if l < Array.length a then a.(l) else 0 in
+        Array.init (max (Array.length s) (Array.length shape)) ~f:(fun l -> max (at s l) (at shape l)));
+    add extra (name, "loads") 1;
+    Array.iteri shape ~f:(fun l n -> for e = 0 to n - 1 do add bins (name, l, e) 0 done)
+  let () =
+    Option.iter dir ~f:(fun d ->
+      Stdlib.at_exit (fun () ->
+        if Hashtbl.length shapes > 0 then (
+          ignore (Stdlib.Sys.command ("mkdir -p " ^ Stdlib.Filename.quote d) : int);
+          Stdio.Out_channel.with_file
+            (Stdlib.Filename.temp_file ~temp_dir:d "cov" ".tsv")
+            ~f:(fun oc ->
+              Hashtbl.iteri bins ~f:(fun ~key:(s, l, e) ~data ->
+                let n = (Hashtbl.find_exn shapes s) in
+                Stdio.Out_channel.fprintf oc "bin\t%s\t%d\t%d\t%d\t%d\n" s l e data
+                  (if l < Array.length n then n.(l) else -1));
+              Hashtbl.iteri extra ~f:(fun ~key:(s, k) ~data ->
+                Stdio.Out_channel.fprintf oc "%s\t%s\t%d\n" k s data)))))
+end
 
 (** Called on every new harness; used to record test vectors for the Verilog run. *)
 let on_create : (t -> unit) ref = ref ignore
@@ -66,7 +106,8 @@ and create_raw ~waves ~internal =
   (* R6: the host SPI's reset values of cnt_a and cnt_b *)
   i.host.cnt_a := Bits.of_int ~width:8 7;
   i.host.cnt_b := Bits.of_int ~width:8 8;
-  { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None }
+  { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None
+  ; cov = None; cov_loc = 0; cov_last = -1 }
 ;;
 
 let model_inputs (t : t) : Model.inputs =
@@ -182,6 +223,20 @@ let cycle t =
   Option.iter t.on_cycle ~f:(fun f ->
     f ~inputs:applied ~outputs:(Engine.Top.O.to_list t.o |> List.map ~f:( ! )));
   t.cycle <- t.cycle + 1;
+  (match t.cov with
+   | Some (name, _) when Option.is_some Suite_cov.dir ->
+     let s = t.o.status in
+     (* taken pulses one cycle after the edge fired: the edge's location is the one last seen *)
+     if getb s.taken then (
+       let e = get s.taken_edge in
+       Suite_cov.add Suite_cov.bins (name, t.cov_loc, e) 1;
+       if t.cov_last >= 0 && t.cov_last lsr 2 = t.cycle - 1
+       then Suite_cov.add Suite_cov.extra (name, if t.cov_last land 3 = e then "merges" else "collisions") 1;
+       t.cov_last <- (t.cycle lsl 2) lor e);
+     if getb s.cov_overrun then Suite_cov.add Suite_cov.extra (name, "cycles_cov_overrun") 1;
+     if getb s.tx_collision then Suite_cov.add Suite_cov.extra (name, "cycles_tx_collision") 1;
+     t.cov_loc <- get s.cur_loc
+   | _ -> ());
   (* FIFO heads are only defined when the FIFO is not empty *)
   let norm (o : Model.outputs) =
     { o with
@@ -213,6 +268,10 @@ let pulse t r v =
 
 let load ?lane_check ?rx_lanes t (spec : Spec.t) =
   !on_load spec;
+  let shape = Array.of_list (List.map spec.locs ~f:(fun l -> List.length l.edges)) in
+  t.cov <- Some (spec.name, shape);
+  t.cov_last <- -1;
+  if Option.is_some Suite_cov.dir then Suite_cov.loaded spec.name shape;
   let records = Spec.compile ~warn:ignore ?lane_check ?rx_lanes spec in
   let h = t.i.host in
   Array.iteri records ~f:(fun loc record ->
