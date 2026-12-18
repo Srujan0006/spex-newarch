@@ -42,6 +42,7 @@ module O = struct
     ; error : 'a
     ; err_kind : 'a [@bits 3] (** {lost arbitration, bit error, stuff error} *)
     ; active : 'a (** Armed or Run: the host may not write this lane's CSRs *)
+    ; under : 'a (** a TX byte was due and none was there: ones went out (sticky in the core) *)
     ; lost : 'a (** reset (or stop) dropped a partial RX byte this cycle *)
     }
   [@@deriving hardcaml]
@@ -225,6 +226,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       [ slot; mux2 slot out.value ~:(out.value); ~:slot; slot ]
   in
   let pop = tx_step &: need_load &: ~:(i.tx_empty) in
+  let under = tx_step &: need_load &: i.tx_empty in
   (* ---- TX readback ---- *)
   let rb_check =
     in_run &: ~:is_rx &: c.readback &: ~:(c.clk_pin_en) &: (c.code <>:. Code.manchester)
@@ -432,6 +434,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ];
   { out = out.value
   ; pop
+  ; under
   ; lost
   ; push = push_r |: end_push_r
   ; push_data = byte.value

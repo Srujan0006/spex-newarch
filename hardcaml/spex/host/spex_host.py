@@ -38,6 +38,9 @@ CNT = 0x29
 CRC_VALUE = 0x2A
 RX_GROUP = 0x2C
 CONFIG2 = 0x2D
+RX_MAP = 0x30
+DIGEST = 0x38
+TRIPWIRES = 0x3C
 
 # CTRL pulses
 CTRL_START, CTRL_STOP, CTRL_IRQ_ACK, CTRL_ERR_CLEAR, CTRL_VERIFY, CTRL_DROP_CLEAR = (
@@ -217,7 +220,7 @@ class Spex:
         self.ctrl(CTRL_IRQ_ACK)
 
     def err_clear(self):
-        """Clears host_err and tx_collision."""
+        """Clears host_err, tx_collision, tx_underrun and the tripwires."""
         self.ctrl(CTRL_ERR_CLEAR)
 
     def drop_clear(self):
@@ -278,6 +281,35 @@ class Spex:
         if base + width > 8:
             raise SpexError("rx group runs past pin 7")
         self.write_csr(RX_GROUP, codes[width] << 3 | base)
+
+    def set_rx_map(self, rx_pin, width, base):
+        """G2: an RX shift whose edge names [rx_pin] takes [width] pins from [base] (reset: itself, 1 pin)."""
+        codes = {1: 0, 2: 1, 4: 2, 8: 3}
+        if width not in codes or not 0 <= rx_pin <= 7 or base < 0 or base + width > 8:
+            raise SpexError("rx map: rx_pin 0..7, width 1, 2, 4 or 8, not past pin 7")
+        self.write_csr(RX_MAP + rx_pin, codes[width] << 3 | base)
+
+    def set_options(self, rx_inv=None, par_run=None, pre_entry=None):
+        """CONFIG2 bits 2-4: RX shifts take inverted levels; flag 6 is the running parity; clocks
+        reset on the way into a prescaled location count at its rate only. None keeps a bit."""
+        c = self.read_csr(CONFIG2)
+        for v, bit in ((rx_inv, 4), (par_run, 8), (pre_entry, 16)):
+            if v is not None:
+                c = (c & ~bit) | (bit if v else 0)
+        self.write_csr(CONFIG2, c)
+
+    def digest(self):
+        """Signature of every taken edge and violation since the start (read it while Idle)."""
+        return _of_le(self.read_csr(DIGEST, 4))
+
+    def tripwires(self):
+        """Names of the tripped proof monitors; anything but [] means a hardware fault."""
+        t = self.read_csr(TRIPWIRES)
+        return [n for k, n in enumerate(("check_role_drives", "open_drain_high", "illegal_phase", "fifo_range")) if t >> k & 1]
+
+    def tx_underrun(self):
+        """A byte was due and the TX FIFO (or packet) had none; cleared by err_clear."""
+        return bool(self.read_csr(IMAGE) & 0x10)
 
     def set_keep_chg(self, on):
         """M1: keep an unused unwatched pin change until an edge uses it (CONFIG2 bit 0)."""

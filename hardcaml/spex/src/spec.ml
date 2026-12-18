@@ -328,12 +328,17 @@ module Host = struct
     ; crc_mode : int (** CSR 0x1F bits 1:0 (R7): 0 off *)
     ; rx_group : (int * int) option (** CSR 0x2C (R8): width (1, 2, 4, 8), base pin *)
     ; keep_chg : bool (** CSR 0x2D bit 0 (M1) *)
+    ; rx_inv : bool (** CSR 0x2D bit 2: RX shifts take the inverted levels *)
+    ; par_run : bool (** CSR 0x2D bit 3: flag 6 is the running parity (since start, crc_init or a commit) *)
+    ; pre_entry : bool (** CSR 0x2D bit 4: a clock reset on the way into a /N location counts at /N only *)
+    ; rx_map : (int * int * int) list (** CSRs 0x30-0x37 (G2): rx_pin, width (1, 2, 4, 8), base pin *)
     ; fetch_ahead : bool (** CSR 0x2D bit 1 (F1); only for specs in [Fetch_ahead.tested] *)
     }
 
   (** The reset values: every spec written before batch 2 runs with these. *)
   let default =
-    { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false; fetch_ahead = false }
+    { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false
+    ; rx_inv = false; par_run = false; pre_entry = false; rx_map = []; fetch_ahead = false }
   ;;
 end
 
@@ -418,7 +423,12 @@ let check_rules ?host (t : t) =
         && (not lane1)
         && List.exists edges ~f:(fun (_, _, e) -> e.guard.flag = Flag.crc_good)
      then err "flag 14 (crc_good) read with the CRC unit off: it reads lane 1's sync_hit";
-     if h.crc_mode = 0 && uses (fun a -> a.rx_op = Rx_op.none && a.rx_pin land 4 <> 0)
+     List.iter h.rx_map ~f:(fun (r, w, b) ->
+       if not (List.mem [ 1; 2; 4; 8 ] w ~equal:Int.equal) || r < 0 || r > 7
+       then err "rx_map entry: pin 0..7, width 1, 2, 4 or 8 (got width %d)" w
+       else if b < 0 || b + w > 8
+       then err "rx_map group of %d pins from pin %d runs past pin 7" w b);
+     if h.crc_mode = 0 && (not h.par_run) && uses (fun a -> a.rx_op = Rx_op.none && a.rx_pin land 4 <> 0)
      then warn "crc_init with the CRC unit off";
      if (not h.cnt_updown) && h.cnt_a = 0 && uses (fun a -> a.cnt_op = Cnt_op.load_a)
      then warn "cnt op 2 loads cnt_a = 0: cnt_zero is true at once";

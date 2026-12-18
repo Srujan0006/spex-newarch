@@ -36,7 +36,7 @@
       returns a dummy 0 first, then the bytes from the address on: each byte is read from
       the store one byte ahead, so the port has a whole byte time to serve it.
 
-    CSRs 0x13 (read) {image_valid, verify_busy, tx_collision, 5'b0}; 0x14 (read) format version; 0x15
+    CSRs 0x13 (read) {image_valid, verify_busy, tx_collision, tx_underrun, 4'b0}; 0x14 (read) format version; 0x15
     (read) caps {lanes 4, edges per location 4}; 0x16 (read) record bits / 16; 0x17 (read)
     locations; 0x18..0x1B crc_expect (little-endian; any write clears image_valid); CTRL
     bit 4 = verify (ENGINE.md, Image validation).
@@ -47,11 +47,14 @@
     host_err cause 1); 0x1F (read/write) CRC_CFG {src 2, mode 1:0} (R7: the byte CRC unit; mode 0
     off, 1 CRC-8 0x07, 2 CRC-16/Modbus, 3 8-bit sum; src 0 engine RX pushes, 1 engine TX loads). CSRs 0x20..0x24 (read) drop counters: RX lane 0, RX
     lane 1, RX engine, violation log, coverage (saturating at 255). CTRL bit 5 clears them;
-    CTRL bit 3 also clears tx_collision. CSRs 0x25-0x26 / 0x27-0x28 (read) pkt_cnt of lane
+    CTRL bit 3 also clears tx_collision, tx_underrun and the tripwires. CSRs 0x25-0x26 / 0x27-0x28 (read) pkt_cnt of lane
     0 / 1, little-endian 12 bits. 0x29 (read) the bit counter (R6); 0x2A-0x2B (read) the byte
-    CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {keep_chg 0} (M1: keep unused
+    CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {pre_entry 4, par_run 3, rx_inv 2, fetch_ahead 1, keep_chg 0} (M1: keep unused
     unwatched pin changes in EVAL); 0x2C (read/write) RX_GROUP {width 4:3 (1, 2, 4, 8
-    pins), base 2:0} (R8: an RX shift of pin base takes the group).
+    pins), base 2:0} (R8: an RX shift of pin base takes the group); 0x30..0x37 (read/write)
+    RX_MAP[r] {width 4:3, base 2:0}, reset {0, r} (G2: an RX shift of an edge with rx_pin r
+    takes the group of entry r). 0x38..0x3B (read) the execution digest, little-endian (read
+    it while Idle: its bytes are not latched together); 0x3C (read) {0, tripwires 3:0}.
 
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
@@ -209,7 +212,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let cnt_b = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:8 8)) ~width:8 in
   let crc_cfg = rv 3 in
   let rx_group = rv 5 in
-  let config2 = rv 2 in
+  (* G2 (2026-12-11): the RX map, reset entry r = {0, r} *)
+  let rx_map =
+    List.init 8 ~f:(fun r -> Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:5 r)) ~width:5)
+  in
+  let config2 = rv 5 in
   let lane_regs = List.init 2 ~f:(fun _ -> List.init lane_bytes ~f:(fun _ -> rv 8)) in
   (* host-side strobes and data, one cycle after the byte that causes them *)
   let start_p = rv 1 in
@@ -280,7 +287,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       (mux
          (select a 3 0)
          (List.map pin_src ~f:(fun r -> r.value)
-          @ [ concat_msb [ st.image_valid; st.verify_busy; st.tx_collision; zero 5 ]
+          @ [ concat_msb [ st.image_valid; st.verify_busy; st.tx_collision; st.tx_underrun; zero 4 ]
             ; of_int ~width:8 format_version
             ; of_int ~width:8 ((Engine.num_lanes lsl 4) lor Layout.num_edges)
             ; of_int ~width:8 (Layout.record_bits / 16)
@@ -311,6 +318,18 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ; uresize config2.value 8
             ; zero 8
             ]))
+      csr_rd
+  in
+  (* G2: 0x30..0x37 the RX map; 0x38..0x3B the digest, 0x3C the tripwires, then 0 *)
+  let csr_rd =
+    mux2
+      (a.:(5) &: a.:(4))
+      (mux2
+         a.:(3)
+         (mux
+            (select a 2 0)
+            (List.init 4 ~f:(fun k -> select st.digest ((8 * k) + 7) (8 * k)) @ [ uresize st.trip 8; zero 8 ]))
+         (mux (select a 2 0) (List.map rx_map ~f:(fun r -> uresize r.value 8))))
       csr_rd
   in
   let data_rd =
@@ -371,8 +390,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 12))
         [ rx_group <-- select byte 4 0 ]
     ; when_
+        (wr_data &: sp Space.csr &: a.:(5) &: a.:(4) &: ~:(a.:(3)))
+        [ proc (List.mapi rx_map ~f:(fun k r -> when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ])) ]
+    ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
-        [ config2 <-- select byte 1 0 ]
+        [ config2 <-- select byte 4 0 ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -497,8 +519,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cnt_b = cnt_b.value
     ; crc_cfg = crc_cfg.value
     ; rx_group = rx_group.value
+    ; rx_map = concat_lsb (List.map rx_map ~f:(fun r -> r.value))
     ; keep_chg = config2.value.:(0)
     ; fetch_ahead = config2.value.:(1)
+    ; rx_inv = config2.value.:(2)
+    ; par_run = config2.value.:(3)
+    ; pre_entry = config2.value.:(4)
     ; spec_locs_we = spec_we_p.value
     ; spec_locs = spec_locs_r.value
     ; pkt0 = pkt_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))

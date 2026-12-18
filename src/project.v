@@ -28,8 +28,9 @@ module tt_um_srujan0006_newarch (
     // half-cycle sample); the core passes them through one rising-edge flop like its pin synchroniser's first
     // M2 (batch 3, 2026-12-09): reset synchronizer. rst_n asserts the chip's reset at once
     // (asynchronously) and releases it two rising edges after rst_n rises, so the release
-    // is a register-to-register path. The engine's clear is synchronous: after rst_n goes
-    // high, clear stays high for two more cycles.
+    // is a register-to-register path. Every flop of spex_chip resets on this clear
+    // asynchronously: it takes effect as soon as rst_n falls, without a clock edge, and the chip
+    // leaves reset two clock cycles after rst_n rises.
     reg [1:0] rst_sync;
     always @(posedge clk or negedge rst_n)
         if (!rst_n) rst_sync <= 2'b00;

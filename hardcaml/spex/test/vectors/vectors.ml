@@ -130,6 +130,7 @@ let () =
   Test_spi_host.bridge_over_spi ();
   Test_spi_host.packet_over_spi ();
   Test_spi_host.fetch_ahead_over_spi ();
+  Test_batch4.options_over_spi ();
   (* musts plan 1.4: lane RX push timing; also written alone (vectors_lanepush.txt) for the
      older netlists, which lack the later CSRs the runs above use *)
   let lp0 = Buffer.length cbuf in

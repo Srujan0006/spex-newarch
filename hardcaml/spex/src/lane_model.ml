@@ -87,6 +87,7 @@ let no_cmd = { go = false; end_ = false; crc = false; reset = false }
 (** What the lane shows this cycle, and what it does to the FIFOs. *)
 type step =
   { pop : bool
+  ; under : bool (** a byte was due and none was there *)
   ; push : int option
   ; lost : bool (** reset (or stop) dropped a partial RX byte *)
   }
@@ -201,6 +202,7 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
   let crc_bit () = bit t.crc 31 lxor c.crc_inv in
   let limit = if t.len_known then t.lim else c.frame_bits in
   let pop = ref false in
+  let under = ref false in
   (* END's partial byte of the previous step goes out now (the lane is Idle, so no byte
      of its own can meet it), whatever this step's commands are *)
   (* WO-1.2 round 3: a byte completed in the previous step goes out now too; the two
@@ -228,7 +230,9 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
         | Some b ->
           t.byte <- b;
           pop := true
-        | None -> t.byte <- 0xFF);
+        | None ->
+          t.byte <- 0xFF;
+          under := true);
       let slot = if c.lsb_first = 1 then bit t.byte t.bitpos else bit t.byte (7 - t.bitpos) in
       crc_update slot;
       t.cnt <- t.cnt + 1;
@@ -381,5 +385,5 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
     t.sync_hit <- false;
     t.error <- false;
     t.kind <- 0);
-  { pop = !pop; push = !push; lost }
+  { pop = !pop; under = !under; push = !push; lost }
 ;;

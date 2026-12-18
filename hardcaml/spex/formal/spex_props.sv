@@ -15,7 +15,8 @@ module spex_props (
     input [4:0] host_rx_wm, input [4:0] host_tx_wm, input host_tx_wm_en, input host_drop_clear,
     input host_rx_to_tx,
     input host_rx_commit, input host_cnt_updown, input [7:0] host_cnt_a, input [7:0] host_cnt_b,
-    input [2:0] host_crc_cfg, input [4:0] host_rx_group, input host_keep_chg, input host_fetch_ahead,
+    input [2:0] host_crc_cfg, input [4:0] host_rx_group, input [39:0] host_rx_map, input host_keep_chg, input host_fetch_ahead,
+    input host_rx_inv, input host_par_run, input host_pre_entry,
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free
@@ -40,7 +41,8 @@ module spex_props (
     wire [7:0] ram_rec_addr, ram_cov_addr; wire ram_rec_re, ram_rec_we, ram_cov_re, ram_cov_we;
     wire [127:0] ram_rec_wdata; wire [31:0] ram_cov_wdata;
     wire [15:0] st_lane_status;
-    wire st_tx_collision; wire [39:0] st_drops;
+    wire st_tx_collision; wire [39:0] st_drops; wire st_tx_underrun; wire [31:0] st_digest; wire [3:0] st_trip;
+    wire f_pre_fix; wire [2:0] f_ent_rst; wire [3:0] f_trip_now;
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
     wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [6:0] st_spec_locs;
     wire f_fetch_rd, f_spec_we; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
@@ -253,6 +255,8 @@ module spex_props (
     // snapshot), while the change is latched, clock 0 was not reset and is not saturated.
     // P18 (R1b): a clock-0 reset by the winning edge (not an entry action) leaves clock 0
     // at the largest tick age among the latched changes on that edge's change pins.
+    // With pre_entry (CSR 0x2D bit 4) the count restarts where the new rate starts
+    // (f_pre_fix), so P17 speaks of the cycles after it; P28 states the restart itself.
     wire [2:0] tage [0:7];
     assign tage[0] = f_tage0; assign tage[1] = f_tage1; assign tage[2] = f_tage2; assign tage[3] = f_tage3;
     assign tage[4] = f_tage4; assign tage[5] = f_tage5; assign tage[6] = f_tage6; assign tage[7] = f_tage7;
@@ -261,7 +265,7 @@ module spex_props (
     generate for (gp = 0; gp < 8; gp = gp + 1) begin : p17
         reg [15:0] snap; reg ok;
         always @(posedge clock)
-            if (clear || (f_act_en && f_a_rst[0]) || f_clk0 == 16'hFFFF || f_in_eval) ok <= 1'b0;
+            if (clear || (f_act_en && f_a_rst[0]) || f_clk0 == 16'hFFFF || f_in_eval || f_pre_fix) ok <= 1'b0;
             else if (f_in_fetch && f_chg_now[gp] && !f_changed[gp]) begin snap <= f_clk0; ok <= 1'b1; end
         always @* if (!init && ok && f_changed[gp] && f_clk0 != 16'hFFFF && (f_in_fetch || f_in_eval))
             assert (f_clk0 - {13'd0, tage[gp]} == snap);
@@ -300,9 +304,11 @@ module spex_props (
     wire [3:0] f_rx_n; wire f_rx_msb, f_partial; wire [7:0] f_eng_d; wire [1:0] f_a_rx_op;
 `ifdef P19
     reg [3:0] g_n; reg g_msb;
-    // R8: a shift takes the RX group (host_rx_group: width code 4:3, base 2:0) when the
-    // edge's rx_pin is the group base, else one pin.
-    wire [4:0] g_w = (f_w_rx_pin == host_rx_group[2:0]) ? (5'd1 << host_rx_group[4:3]) : 5'd1;
+    // R8 / G2: a shift's width comes from the RX map entry of the edge's rx_pin; a width
+    // code 0 on rx_group's base takes rx_group's width.
+    wire [4:0] g_me = host_rx_map >> (5 * f_w_rx_pin);
+    wire [1:0] g_code = (g_me[4:3] != 2'd0) ? g_me[4:3] : (g_me[2:0] == host_rx_group[2:0]) ? host_rx_group[4:3] : 2'd0;
+    wire [4:0] g_w = 5'd1 << g_code;
     wire [4:0] g_sum = {1'b0, g_n} + g_w;
     always @(posedge clock)
         if (clear) begin g_n <= 4'd0; g_msb <= 1'b0; end
@@ -370,6 +376,25 @@ module spex_props (
         if (k_on) assert (f_kept == (k_all & ~k_watch & ~k_used));
     end
 `endif
+    // P26 (G2, 2026-12-11; ENGINE.md, Actions, RX group per edge): after an action's RX
+    // shift, rx_sr holds the group of the edge's map entry (base, width; a width code 0 on
+    // rx_group's base takes rx_group's width): op 1 (g << (8 - w)) | (rx_sr >> w), op 2
+    // (rx_sr << w) | g, with g = pins base .. base + w - 1 (0 past pin 7),
+    // the pins inverted with rx_inv (CSR 0x2D bit 2). The group wires also serve P16.
+    wire [7:0] f_pins_s;
+    wire [4:0] p26_m = host_rx_map >> (5 * f_w_rx_pin);
+    wire [1:0] p26_c = (p26_m[4:3] != 2'd0) ? p26_m[4:3] : (p26_m[2:0] == host_rx_group[2:0]) ? host_rx_group[4:3] : 2'd0;
+    wire [3:0] p26_w = 4'd1 << p26_c;
+    wire [7:0] p26_g = ((f_pins_s ^ {8{host_rx_inv}}) >> p26_m[2:0]) & ((9'd1 << p26_w) - 9'd1);
+`ifdef P26
+    wire [7:0] p26_want = (f_a_rx_op == 2'd1) ? ((p26_g << (4'd8 - p26_w)) | (f_rx_sr >> p26_w)) : ((f_rx_sr << p26_w) | p26_g);
+    reg p26_chk = 1'b0; reg [7:0] p26_q;
+    always @(posedge clock) begin
+        p26_chk <= !init && f_act_en && !f_entry_now && (f_a_rx_op == 2'd1 || f_a_rx_op == 2'd2) && !host_stop && !host_start;
+        p26_q <= p26_want;
+    end
+    always @* if (!init && p26_chk) assert (f_rx_sr == p26_q);
+`endif
 `ifdef P22
     wire [1:0] p22_code = (f_w_rx_op == 2'd0) ? f_w_rx_pin[1:0] : 2'd0;
     wire [7:0] p22_w = p22_code == 2'd0 ? 8'h01 : p22_code == 2'd1 ? 8'h03 : p22_code == 2'd2 ? 8'h0F : 8'hFF;
@@ -395,9 +420,18 @@ module spex_props (
     end
     always @* if (!init && p20_ok) assert (f_tx_last == (was_load ? (!was_empty && was_mark) : was_last));
 `endif
-    // P16: data flag 6 is the parity of rx_sr (2026-12-05; it was lfsr[0]).
+    // P16: data flag 6 is the parity of rx_sr (2026-12-05; it was lfsr[0]); with par_run
+    // (CSR 0x2D bit 3, 2026-12-18) the parity of every bit shifted in since the last accepted
+    // start, crc_init edge or committing push, whatever par_run was meanwhile (a ghost bit).
 `ifdef P16
-    always @* if (!init) assert (f_flag6 == ^f_rx_sr);
+    reg g_par = 1'b0;
+    wire g_shift = f_act_en && !f_entry_now && (f_a_rx_op == 2'd1 || f_a_rx_op == 2'd2);
+    wire g_parclr = f_act_en && !f_entry_now && ((f_w_rx_op == 2'd0 && f_w_rx_pin[2]) || (f_w_rx_op == 2'd3 && f_w_rx_pin[1]));
+    wire g_start = host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs;
+    always @(posedge clock)
+        if (init || g_start || g_parclr) g_par <= 1'b0;
+        else if (g_shift) g_par <= g_par ^ (^p26_g);
+    always @* if (!init) assert (f_flag6 == (host_par_run ? g_par : ^f_rx_sr));
 `endif
     // P13 (packet mode (a)): in a FETCH read cycle the store port does the engine's read:
     // a read, no write, at the current location's beat, whatever the lanes and host ask.
@@ -556,6 +590,40 @@ module spex_props (
         if (st_was) assert (!st_cov_overrun);                                           // A25d
         if (clr_was) assert (st_drops[39:32] == 8'd0);                                  // A25d
         if (!st_was && !d_was) assert (st_cov_overrun == $past(st_cov_overrun));         // A25d
+    end
+`endif
+    // P27 (2026-12-18; ENGINE.md, Tripwires): the tripwires never set: the Check role drives no
+    // pin, an open-drain pin is never driven high, the phase and beat stay legal, and the FIFO
+    // counts stay in range, for every spec, bus and host. On silicon a set flag is a fault.
+`ifdef P27
+    always @* if (!init) assert (f_trip_now == 4'd0 && st_trip == 4'd0);
+`endif
+    // P28 (2026-12-18; ENGINE.md, Prescaler, pre_entry): when FETCH starts to count at a /N
+    // record's rate, a clock the entering edge (or the start) reset holds 0, or 1 if that cycle
+    // ticked, and so does the tick age of every change latched by then.
+`ifdef P28
+    reg pf_q = 1'b0; reg [2:0] er_q; reg [7:0] ch_q;
+    always @(posedge clock) begin
+        pf_q <= !init && f_pre_fix && !(f_act_en && f_a_rst != 3'd0) && !host_start && !host_stop;
+        er_q <= f_ent_rst; ch_q <= f_chg_now | f_changed;
+    end
+    integer t8;
+    always @* if (!init && pf_q) begin
+        if (er_q[0]) assert (f_clk0 <= 16'd1);
+        for (t8 = 0; t8 < 8; t8 = t8 + 1) if (ch_q[t8] && f_changed[t8]) assert (tage[t8] <= 3'd1);
+    end
+`endif
+    // P29 (2026-12-18; ENGINE.md, TX underrun): the flag rises only on an engine load from an
+    // empty TX FIFO or a lane's load without a byte, and only err_clear clears it.
+`ifdef P29
+    reg u_was = 1'b0, e_was = 1'b0, ec_was = 1'b0;
+    always @(posedge clock) begin
+        u_was <= !init && f_act_en && (f_a_tx_op == 2'd1 || f_a_tx_op == 2'd2) && f_tx_empty;
+        e_was <= st_tx_underrun; ec_was <= host_err_clear;
+    end
+    always @* if (!init) begin
+        if (ec_was) assert (!st_tx_underrun);
+        else if (u_was || e_was) assert (st_tx_underrun);
     end
 `endif
 endmodule

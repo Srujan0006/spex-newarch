@@ -60,8 +60,12 @@ type inputs =
   ; cnt_b : int (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
   ; crc_cfg : int (** R7: CSR 0x1F {src 2, mode 1:0} *)
   ; rx_group : int (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
+  ; rx_map : int list (** G2: CSRs 0x30..0x37 {width code 4:3, base 2:0}, reset {0, r} *)
   ; keep_chg : bool (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
   ; fetch_ahead : bool (** F1: CSR 0x2D bit 1, read the predicted next record in EVAL *)
+  ; rx_inv : bool (** CSR 0x2D bit 2: RX shifts take the inverted pin levels *)
+  ; par_run : bool (** CSR 0x2D bit 3: flag 6 reads the running parity *)
+  ; pre_entry : bool (** CSR 0x2D bit 4: clocks reset on the way into a /N location *)
   ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
   ; spec_locs : int
   ; pkt0 : pkt_cfg
@@ -117,8 +121,12 @@ let idle_inputs =
   ; cnt_b = 8
   ; crc_cfg = 0
   ; rx_group = 0
+  ; rx_map = List.init 8 ~f:Fn.id
   ; keep_chg = false
   ; fetch_ahead = false
+  ; rx_inv = false
+  ; par_run = false
+  ; pre_entry = false
   ; spec_locs_we = false
   ; spec_locs = 0
   ; pkt0 = pkt_off
@@ -160,6 +168,9 @@ type outputs =
   ; host_err : bool
   ; host_err_cause : int
   ; tx_collision : bool
+  ; tx_underrun : bool
+  ; digest : int
+  ; trip : int (** always 0: the tripwires watch proved properties *)
   ; drops : int
   ; lane_active : int
   ; lane_status : int
@@ -246,6 +257,11 @@ type t =
   ; mutable sw_cnt : int
   ; mutable host_err_cause : int
   ; mutable tx_collision : bool
+  ; mutable tx_underrun : bool
+  ; mutable par : bool (** odd number of ones shifted in since start, crc_init or commit *)
+  ; mutable digest : int
+  ; mutable dig_ev : int option (** last cycle's event word, folded in this cycle *)
+  ; mutable ent_rst : int (** clocks reset by the edge (or start) that began this FETCH *)
   ; drops : int array (* RX lane 0, RX lane 1, RX engine, violation log, coverage *)
   ; (* coverage pipeline *)
     mutable s1 : (int * int) option (* addr, offset *)
@@ -353,6 +369,11 @@ let create () =
     ; sw_cnt = 0
     ; host_err_cause = 0
     ; tx_collision = false
+    ; tx_underrun = false
+    ; par = false
+    ; digest = 0
+    ; dig_ev = None
+    ; ent_rst = 0
     ; drops = Array.create ~len:5 0
     ; s1 = None
     ; s2 = None
@@ -460,6 +481,9 @@ let outputs t (i : inputs) =
   ; host_err = t.host_err
   ; host_err_cause = t.host_err_cause
   ; tx_collision = t.tx_collision
+  ; tx_underrun = t.tx_underrun
+  ; digest = t.digest
+  ; trip = 0
   ; drops = Array.foldi t.drops ~init:0 ~f:(fun k acc c -> acc lor (c lsl (8 * k)))
   ; lane_active =
       List.init num_lanes ~f:(fun l -> if Lane_model.active t.lanes.(l) then 1 lsl l else 0)
@@ -543,7 +567,7 @@ let step t (i : inputs) =
     | 3 -> bit t.rx_sr 0
     | 4 -> tx_empty
     | 5 -> rx_full
-    | 6 -> Int.popcount (t.rx_sr land 0xFF) % 2 = 1
+    | 6 -> if i.par_run then t.par else Int.popcount (t.rx_sr land 0xFF) % 2 = 1
     | 7 -> (t.rx_sr lsr 1) land 0x7F = i.match_addr land 0x7F
     (* R7: flag 14 reads the byte CRC unit's check while it is on *)
     | 14 when i.crc_cfg land 3 <> 0 -> t.crc_good
@@ -637,7 +661,15 @@ let step t (i : inputs) =
      bits 1:0 (1, 2, 4 or 8 pins); the RX group from CSR rx_group *)
   let width_of code = match code land 3 with 0 -> 1 | 1 -> 2 | 2 -> 4 | _ -> 8 in
   let tx_w = if entry_now || we.rx_op <> Rx_op.none then 1 else width_of we.rx_pin in
-  let rx_w = if we.rx_pin = i.rx_group land 7 then width_of (i.rx_group lsr 3) else 1 in
+  (* G2 (2026-12-11): the edge's rx_pin picks a map entry {width code, base}; a width
+     code 0 on rx_group's base takes rx_group's width (the R8 rule) *)
+  let m = List.nth_exn i.rx_map we.rx_pin in
+  let rx_base = m land 7 in
+  let rx_w =
+    if m lsr 3 land 3 <> 0 then width_of (m lsr 3)
+    else if rx_base = i.rx_group land 7 then width_of (i.rx_group lsr 3)
+    else 1
+  in
   let n_pout, n_poe =
     if act_en && drive
     then (
@@ -667,7 +699,8 @@ let step t (i : inputs) =
       | 2 -> reverse8 loaded
       | _ -> ((0xFF lsl (8 - tx_w)) lor (t.tx_sr lsr tx_w)) land 0xFF)
   in
-  let rx_g = (t.pins_s lsr we.rx_pin) land ((1 lsl rx_w) - 1) in
+  let rx_pins = if i.rx_inv then lnot t.pins_s land 0xFF else t.pins_s in
+  let rx_g = (rx_pins lsr rx_base) land ((1 lsl rx_w) - 1) in
   let n_rx_sr =
     if not act_en
     then t.rx_sr
@@ -724,9 +757,20 @@ let step t (i : inputs) =
      counts from the change the edge waited on (0 for an edge without a change, and for
      an entry action) *)
   let rst_val = if any_fire then tick_age we else 0 in
+  (* ENGINE.md, Prescaler, pre_entry: the new header reaches the record registers at the
+     end of FETCH beat 1 (or with a fetch-ahead entry). If it has a prescaler, the clocks
+     reset on the way in forget what they counted at the old rate *)
+  let pre_entry_now =
+    i.pre_entry
+    &&
+    if pf_entry then eh.prescale <> 0
+    else match t.phase with Fetch 2 -> h.prescale <> 0 | _ -> false
+  in
   let n_clocks =
     Array.mapi t.clocks ~f:(fun k c ->
-      if act_en && bit a_rst k then rst_val else if c = 0xFFFF || not tick then c else c + 1)
+      if act_en && bit a_rst k then rst_val
+      else if bit t.ent_rst k && pre_entry_now then (if pf_entry then 0 else b2i tick)
+      else if c = 0xFFFF || not tick then c else c + 1)
   in
   (* ENGINE.md, Host access rules: a refused access sets host_err, first cause kept *)
   let running = not (in_idle t) in
@@ -977,6 +1021,10 @@ let step t (i : inputs) =
   let tx_pop_now = (tx_pop || lane_pop) && not tx_empty in
   (* the engine and a lane take the same head byte; one pop, and it is flagged *)
   if tx_pop && lane_pop && not i.err_clear then t.tx_collision <- true;
+  if i.err_clear
+  then t.tx_underrun <- false
+  else if (tx_pop && tx_empty) || Array.exists lane_steps ~f:(fun s -> s.Lane_model.under)
+  then t.tx_underrun <- true;
   let rx_pop_now = i.rx_pop && t.rx_rc > 0 in
   let vlog_pop_now = i.vlog_pop && not (Queue.is_empty t.vlog_fifo) in
   let tx_full_now = Queue.length t.tx_fifo = fifo_depth in
@@ -1143,6 +1191,34 @@ let step t (i : inputs) =
   t.pout <- n_pout;
   t.poe <- n_poe;
   t.tx_sr <- n_tx_sr;
+  (* running parity: every bit an edge shifts in; a crc_init edge or a committing push
+     (and a start, below) restarts it *)
+  if any_fire
+  then (
+    match we.rx_op with
+    | 1 | 2 -> if Int.popcount rx_g % 2 = 1 then t.par <- not t.par
+    | 3 -> if we.rx_pin land 2 <> 0 then t.par <- false
+    | _ -> if we.rx_pin land 4 <> 0 then t.par <- false);
+  if in_eval then t.ent_rst <- (if any_fire then we.clk_reset else 0);
+  (* ENGINE.md, Execution digest: last cycle's event goes in now *)
+  Option.iter t.dig_ev ~f:(fun w ->
+    t.digest <- t.digest lxor (w lsl 12);
+    for _ = 1 to 20 do
+      let top = bit t.digest 31 in
+      t.digest <- (t.digest lsl 1) land 0xFFFF_FFFF;
+      if top then t.digest <- t.digest lxor 0x0040_0007
+    done);
+  t.dig_ev
+  <- (if any_fire || viol_now
+      then
+        Some
+          ((b2i any_fire lsl 19)
+           lor (b2i viol_now lsl 18)
+           lor (viol_kind_now lsl 16)
+           lor ((if any_fire then w else 0) lsl 14)
+           lor (t.cur_loc lsl 8)
+           lor t.pins_s)
+      else None);
   t.rx_sr <- n_rx_sr;
   t.tx_last <- n_tx_last;
   t.rx_n <- n_rx_n;
@@ -1172,7 +1248,10 @@ let step t (i : inputs) =
        if bit chg_now p && not (bit t.changed p)
        then t.tages.(p) <- (if tick then 1 else 0)
        else if bit t.changed p && t.tages.(p) < 7 && tick
-       then t.tages.(p) <- t.tages.(p) + 1
+       then t.tages.(p) <- t.tages.(p) + 1;
+       (* pre_entry: at the switch to the new rate, every latched change starts over *)
+       if pre_entry_now && (bit chg_now p || bit t.changed p)
+       then t.tages.(p) <- (if tick && not pf_entry then 1 else 0)
      done;
      for p = 0 to 7 do
        if bit chg_now p && bit t.changed p && not (bit t.multi p)
@@ -1238,6 +1317,10 @@ let step t (i : inputs) =
     t.crc <- (if i.crc_cfg land 3 = 2 then 0xFFFF else 0);
     t.crc_good <- false;
     t.crc_fresh <- false;
+    t.par <- false;
+    t.digest <- 0;
+    t.dig_ev <- None;
+    t.ent_rst <- 7;
     t.pre <- 0);
   t.taken <- any_fire;
   t.taken_edge <- (match winner with Some k -> k | None -> 3);

@@ -111,6 +111,9 @@ let run_one ?(packet = false) ~seed ~cycles () =
   (* packet traffic has its own random stream: the runs without it keep their draws *)
   let prs = Random.State.make [| seed; 7 |] in
   let pint n = Random.State.int prs n in
+  (* batch 4 (2026-12-18): the RX map and CONFIG2 bits 2-4, on their own stream too *)
+  let brs = Random.State.make [| seed; 11 |] in
+  let bint n = Random.State.int brs n in
   if packet
   then (
     (* only the spec's records are protected, so host writes above them land *)
@@ -171,6 +174,12 @@ let run_one ?(packet = false) ~seed ~cycles () =
     (* M1: kept changes on or off *)
     if int 200 = 0 then H.set h.keep_chg (int 2);
     if int 300 = 0 then H.set h.recover_loc (int nlocs);
+    if bint 300 = 0
+    then (
+      H.set h.rx_inv (bint 2);
+      H.set h.par_run (bint 2);
+      H.set h.pre_entry (bint 2);
+      h.rx_map := H.map_bits (List.init 8 ~f:(fun r -> if bint 2 = 0 then r else bint 32)));
     (* image check: re-verify now and then (mostly with the right CRC) so restarts after
        a store write are possible again; a crc_expect write now and then *)
     (* verify mostly when the image is invalid (a sweep clears image_valid while it runs) *)
@@ -248,12 +257,12 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 21, cycles with a push waiting 0, runs ending with a lane error 3
+    runs where a lane left Idle 20, cycles with a push waiting 0, runs ending with a lane error 3
     image checks passed during the runs 0, runs whose first host error is a refused start 6
-    runs ending with a non-zero drop counter 10, with tx_collision set 0
-    fetch-ahead: entries from the shadow 287, cycles waiting for it 640, refetched 1652
+    runs ending with a non-zero drop counter 11, with tx_collision set 0
+    fetch-ahead: entries from the shadow 289, cycles waiting for it 650, refetched 1652
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 10
+    runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 11
     |}]
 ;;
 
@@ -272,8 +281,8 @@ let%expect_test "fetch-ahead while packet mode keeps the store port busy: RTL an
     (!waits - w0) (!misses - m0);
   printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles;
   [%expect {|
-    host accesses served 99902; fetch-ahead beats read 2969, cycles it found the port taken 1823
-    entries from the shadow 454, cycles waiting for it 1040, refetched 2994
+    host accesses served 100129; fetch-ahead beats read 2987, cycles it found the port taken 1825
+    entries from the shadow 458, cycles waiting for it 1043, refetched 2995
     200 specs x 3000 cycles in lockstep, no mismatch
     |}]
 ;;

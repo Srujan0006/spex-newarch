@@ -73,6 +73,9 @@ let on_load : (Spec.t -> unit) ref = ref ignore
 
 let set r v = r := Bits.of_int ~width:(Bits.width !r) v
 let get r = Bits.to_int !r
+
+(** G2: the reset RX map, entry r = {width code 0, base r} *)
+let identity_map = Bits.concat_lsb (List.init 8 ~f:(Bits.of_int ~width:5))
 let getb r = Bits.to_bool !r
 
 (** Pins pulled up, nothing else driving. *)
@@ -106,9 +109,13 @@ and create_raw ~waves ~internal =
   (* R6: the host SPI's reset values of cnt_a and cnt_b *)
   i.host.cnt_a := Bits.of_int ~width:8 7;
   i.host.cnt_b := Bits.of_int ~width:8 8;
+  i.host.rx_map := identity_map;
   { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None
   ; cov = None; cov_loc = 0; cov_last = -1 }
 ;;
+
+(** G2: the RX map as the engine port holds it (entry r in bits 5r+4:5r) *)
+let map_bits entries = Bits.concat_lsb (List.map entries ~f:(Bits.of_int ~width:5))
 
 let model_inputs (t : t) : Model.inputs =
   let h = t.i.host in
@@ -154,8 +161,12 @@ let model_inputs (t : t) : Model.inputs =
   ; cnt_b = get h.cnt_b
   ; crc_cfg = get h.crc_cfg
   ; rx_group = get h.rx_group
+  ; rx_map = List.init 8 ~f:(fun r -> (get h.rx_map lsr (5 * r)) land 31)
   ; keep_chg = getb h.keep_chg
   ; fetch_ahead = getb h.fetch_ahead
+  ; rx_inv = getb h.rx_inv
+  ; par_run = getb h.par_run
+  ; pre_entry = getb h.pre_entry
   ; spec_locs_we = getb h.spec_locs_we
   ; spec_locs = get h.spec_locs
   ; pkt0 = { en = getb h.pkt0.en; start = get h.pkt0.start; len = get h.pkt0.len }
@@ -197,6 +208,9 @@ let rtl_outputs (t : t) : Model.outputs =
   ; host_err = getb s.host_err
   ; host_err_cause = get s.host_err_cause
   ; tx_collision = getb s.tx_collision
+  ; tx_underrun = getb s.tx_underrun
+  ; digest = get s.digest
+  ; trip = get s.trip
   ; drops = get s.drops
   ; lane_active = get s.lane_active
   ; lane_status = get s.lane_status
@@ -401,6 +415,15 @@ let apply_host t (h : Spec.Host.t) =
   set t.i.host.cnt_b h.cnt_b;
   set t.i.host.crc_cfg h.crc_mode;
   set t.i.host.keep_chg (Bool.to_int h.keep_chg);
+  set t.i.host.rx_inv (Bool.to_int h.rx_inv);
+  set t.i.host.par_run (Bool.to_int h.par_run);
+  set t.i.host.pre_entry (Bool.to_int h.pre_entry);
+  t.i.host.rx_map
+  := map_bits
+       (List.init 8 ~f:(fun r ->
+          match List.find h.rx_map ~f:(fun (p, _, _) -> p = r) with
+          | Some (_, w, b) -> (Int.ceil_log2 w lsl 3) lor b
+          | None -> r));
   if h.fetch_ahead then set t.i.host.fetch_ahead 1; (* else as [on_create] left it *)
   match h.rx_group with
   | None -> set t.i.host.rx_group 0

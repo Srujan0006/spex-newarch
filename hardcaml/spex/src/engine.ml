@@ -66,10 +66,14 @@ module Host_in = struct
     ; cnt_b : 'a [@bits 8] (** R6: CSR 0x0F, what cnt_op 3 loads (reset 8) *)
     ; crc_cfg : 'a [@bits 3] (** R7: CSR 0x1F {src 2, mode 1:0} *)
     ; rx_group : 'a [@bits 5] (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
+    ; rx_map : 'a [@bits 40] (** G2: CSRs 0x30..0x37, entry r in bits 5r+4:5r *)
     ; keep_chg : 'a (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
     ; fetch_ahead : 'a (** F1: CSR 0x2D bit 1, read the predicted next record in EVAL *)
         (** bridge: lane RX bytes go into the TX FIFO instead of the RX FIFO; host TX
             pushes are refused (host_err cause 6) *)
+    ; rx_inv : 'a (** CSR 0x2D bit 2: RX shifts take the inverted pin levels *)
+    ; par_run : 'a (** CSR 0x2D bit 3: flag 6 is the running parity of the shifted-in bits *)
+    ; pre_entry : 'a (** CSR 0x2D bit 4: a clock reset on the way into a /N location counts at /N only *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
     ; spec_locs : 'a [@bits 7]
     ; pkt0 : 'a Pkt_cfg.t [@rtlprefix "pkt0_"]
@@ -114,6 +118,11 @@ module Status = struct
     ; image_valid : 'a (** the store passed the last image check; start needs it *)
     ; verify_busy : 'a (** the image check sweep is running *)
     ; tx_collision : 'a (** sticky: the engine and a lane popped TX in one cycle *)
+    ; tx_underrun : 'a (** sticky: the engine or a lane loaded from an empty TX FIFO (or packet head) *)
+    ; digest : 'a [@bits 32] (** signature of every taken edge and violation since start (CSRs 0x38-0x3B) *)
+    ; trip : 'a [@bits 4]
+        (** sticky proof tripwires (CSR 0x3C): 0 the Check role drives a pin, 1 an open-drain
+            pin is driven high, 2 an illegal phase or beat, 3 a FIFO count out of range *)
     ; drops : 'a [@bits 40]
         (** saturating drop counters, 8 bits each from bit 0: RX lane 0, RX lane 1, RX
             engine, violation log, coverage *)
@@ -224,7 +233,8 @@ let rx_commit_fifo spec ~depth ~push ~pop ~d ~commit ~rewind ~mode =
   (* names for formal P21 *)
   ignore (rc -- "f_rx_rc" : Signal.t);
   ignore (used -- "f_rx_used" : Signal.t);
-  mux rp mem, hempty, full, push &: full, rc
+  let bad = (used >:. depth) |: (rc >: used) in
+  mux rp mem, hempty, full, push &: full, rc, bad
 ;;
 
 let phase_idle = 0
@@ -373,7 +383,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rx_push_d = wire 8 in
   let rx_commit_now = wire 1 in
   let rx_rewind = wire 1 in
-  let rx_q, rx_empty, rx_full, rx_drop, rx_used =
+  let rx_q, rx_empty, rx_full, rx_drop, rx_used, rx_bad =
     rx_commit_fifo
       spec
       ~depth:data_fifo_depth
@@ -434,7 +444,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   (* ---- guard evaluation ---- *)
   (* flag 6: the parity of rx_sr (ENGINE.md, 2026-12-05; was lfsr[0]) *)
-  let rx_parity = reduce ~f:( ^: ) (bits_lsb rx_sr.value) in
+  (* par_run (CSR 0x2D bit 3): the running parity of every bit shifted in since the last
+     start, crc_init edge or committing push. The last shift's bits wait one cycle in
+     par_g, so the group's XOR tree starts at flops, as rx_sr's does *)
+  let par_r = rv 1 in
+  let par_g = rv 8 in
+  let xor_all v = reduce ~f:( ^: ) (bits_lsb v) in
+  let par_now = par_r.value ^: xor_all par_g.value in
+  let rx_parity = mux2 h.par_run par_now (xor_all rx_sr.value) in
   (* named at the flag mux input for formal P16 (an unused named wire is dropped) *)
   let flag6 = rx_parity -- "f_flag6" in
   ignore (rx_sr.value -- "f_rx_sr" : Signal.t);
@@ -473,9 +490,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let ages = List.init 8 ~f:(fun _ -> rv 3) in
   (* and its tick age: the clock increments since then (R1, 2026-12-06; = age at /1) *)
   let tages = List.init 8 ~f:(fun _ -> rv 3) in
+  (* pre_entry (CSR 0x2D bit 4): the cycle in which FETCH starts to count at the new
+     record's rate (beat 2, or a fetch-ahead entry), if that has a prescaler. The ages of
+     changes already latched restart there, as the clocks the entering edge reset do *)
+  let pre_fix = h.pre_entry &: in_fetch &: (beat.value ==:. 2) &: (hdr.prescale <>:. 0) in
+  let pre_fix_pf = h.pre_entry &: pf_entry &: (shadow_hdr.prescale <>:. 0) in
+  let pre_any = (pre_fix |: pre_fix_pf) -- "f_pre_fix" in
   let tage_fetch =
     List.mapi tages ~f:(fun p a ->
-      mux2
+      mux2 (pre_any &: (chg_now.:(p) |: changed.value.:(p))) (uresize (pre_fix &: tick) 3)
+      @@ mux2
         (chg_now.:(p) &: ~:(changed.value.:(p)))
         (uresize tick 3)
         (mux2 (changed.value.:(p) &: (a.value <>:. 7) &: tick) (a.value +:. 1) a.value))
@@ -711,9 +735,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; ones 8
       ]
   in
+  (* G2: the edge's rx_pin picks rx_map entry {width code, base}; a width code 0 on
+     rx_group's base takes rx_group's width (R8) *)
   let g_base = select h.rx_group 2 0 in
-  let a_rw = mux2 (we.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in
-  let a_rg = log_shift srl pins_s we.rx_pin &: wmask a_rw in
+  let m = mux we.rx_pin (List.init 8 ~f:(fun r -> select h.rx_map ((5 * r) + 4) (5 * r))) in
+  let m_base = select m 2 0 in
+  let m_w = select m 4 3 in
+  let a_rw = mux2 (m_w <>:. 0) m_w (mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2)) in
+  let a_rg = log_shift srl (pins_s ^: repeat h.rx_inv 8) m_base &: wmask a_rw in
   let a_rx_lsb =
     mux
       a_rw
@@ -972,6 +1001,19 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let csum = select c0 7 0 +: crc_b in
   let crc_new = mux crc_mode [ c0; uresize crc8 16; crc16; uresize csum 16 ] in
+  (* the running parity restarts where the byte CRC does: crc_init edge, committing push *)
+  let rx_shift_now = any_fire &: ((we.rx_op ==:. Rx_op.shift_lsb) |: (we.rx_op ==:. Rx_op.shift_msb)) in
+  let par_clr =
+    any_fire
+    &: ((we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) |: ((we.rx_op ==:. Rx_op.push) &: we.rx_pin.:(1)))
+  in
+  Always.(
+    compile
+      [ if_
+          (start_ok |: par_clr)
+          [ par_r <--. 0; par_g <--. 0 ]
+          [ par_r <-- par_now; par_g <-- mux2 rx_shift_now a_rg (zero 8) ]
+      ]);
   let good_new = mux2 (crc_mode ==:. 3) (select c0 7 0 ==: crc_b) (crc_new ==:. 0) in
   let crc_init_edge = any_fire &: (we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) in
   let crc_fresh_set = eng_commit |: rx_rewind |: crc_init_edge in
@@ -1000,6 +1042,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let host_err = rv 1 in
   let host_err_cause = rv 3 in
   let tx_collision = rv 1 in
+  let tx_underrun = rv 1 in
+  let under_now =
+    act_en &: is_load &: tx_empty |: reduce ~f:( |: ) (List.map lanes ~f:(fun o -> o.Lane.O.under))
+  in
   let drop_cnt = List.init 5 ~f:(fun _ -> rv 8) in
   let drop_events = rx_drops @ [ vlog_drop; drop_now ] in
   let lane_active l = match List.nth lanes l with Some o -> o.Lane.O.active | None -> gnd in
@@ -1044,17 +1090,32 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (we.tx_pin -- "f_w_tx_pin" : Signal.t);
   ignore (we.rx_op -- "f_w_rx_op" : Signal.t);
   ignore (we.rx_pin -- "f_w_rx_pin" : Signal.t);
+  ignore (pins_s -- "f_pins_s" : Signal.t);
   ignore (drive -- "f_drive" : Signal.t);
   ignore (tx_sr.value -- "f_tx_sr" : Signal.t);
   ignore (a_rst -- "f_a_rst" : Signal.t);
   ignore (entry_now -- "f_entry_now" : Signal.t);
   ignore (tx_last.value -- "f_tx_last" : Signal.t);
   ignore (a_tx_op -- "f_a_tx_op" : Signal.t);
+  (* pre_entry (CSR 0x2D bit 4; ENGINE.md, Prescaler): FETCH counts at the old record's rate
+     until the new header is in. A clock the entering edge (or start) reset is set back to 0
+     then, so into a /N location it counts /N ticks only. ent_rst: the clocks reset by the
+     edge that began this FETCH *)
+  let ent_rst = rv 3 in
+  ignore (ent_rst.value -- "f_ent_rst" : Signal.t);
+  compile
+    [ if_
+        start_ok
+        [ ent_rst <--. 7 ]
+        [ when_ in_eval [ ent_rst <-- mux2 any_fire we.clk_reset (zero 3) ] ]
+    ];
   let incr_clocks =
     List.mapi clocks ~f:(fun k c ->
       if_
         (act_en &: a_rst.:(k))
         [ c <-- uresize rst_val clock_bits ]
+      @@ elif (pre_any &: ent_rst.value.:(k))
+        [ c <-- uresize (pre_fix &: tick) clock_bits ]
         [ when_ (tick &: (c.value <>:. 0xFFFF)) [ c <-- c.value +:. 1 ] ])
   in
   compile
@@ -1192,6 +1253,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ host_err <--. 0; host_err_cause <--. 0 ]
         [ when_ (err_now &: ~:(host_err.value)) [ host_err <--. 1; host_err_cause <-- err_cause ] ]
     ; if_ h.err_clear [ tx_collision <--. 0 ] [ when_ tx_collision_now [ tx_collision <--. 1 ] ]
+    ; if_ h.err_clear [ tx_underrun <--. 0 ] [ when_ under_now [ tx_underrun <--. 1 ] ]
     ; proc
         (List.map2_exn drop_cnt drop_events ~f:(fun c ev ->
            if_
@@ -1406,15 +1468,56 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cov_wdata = mux2 s2_v.value cov_word h.cov_wdata
     }
   in
+  (* ---- execution digest (ENGINE.md): one 20-bit word per cycle with a taken edge or a
+     violation, folded one cycle later from registers: d <- 20 steps of the LFSR
+     x^32 + x^22 + x^2 + x + 1 over d xor (word << 12). Cleared by an accepted start ---- *)
+  let taken_q = reg spec any_fire in
+  let taken_edge_q = reg spec winner in
+  let viol_q = reg spec viol_now in
+  let viol_kind_q = reg spec viol_kind_now in
+  let digest = rv 32 in
+  let dig_clr = reg spec start_ok in
+  let dig_word =
+    concat_msb
+      [ taken_q; viol_q; viol_kind_q; taken_edge_q &: repeat taken_q 2; select vlog_d 15 10; select vlog_d 7 0 ]
+  in
+  let dig_next =
+    List.fold (List.init 20 ~f:Fn.id) ~init:(digest.value ^: concat_msb [ dig_word; zero 12 ]) ~f:(fun d _ ->
+      sll d 1 ^: mux2 d.:(31) (of_int ~width:32 0x0040_0007) (zero 32))
+  in
+  (* ---- proof tripwires (ENGINE.md): properties proved in formal/ (P27), so a flag set on
+     silicon means a fault or a broken assumption. Sticky until err_clear ---- *)
+  let pins_val = wire 8 in
+  let po_q = reg spec (pins_val &: ~:(h.open_drain)) in
+  let oe_q = reg spec (poe.value &: ~:(h.open_drain &: pins_val)) in
+  let od_q = reg spec h.open_drain in
+  let trip_now =
+    concat_lsb
+      [ role.value ==:. Role.check &: (poe.value <>:. 0)
+      ; po_q &: oe_q &: od_q <>:. 0
+      ; phase.value ==:. 3 |: (in_fetch &: (beat.value >:. beats))
+      ; tx_used >:. data_fifo_depth |: rx_bad
+      ]
+    -- "f_trip_now"
+  in
+  let trip = rv 4 in
+  Always.(
+    compile
+      [ if_
+          (start_ok |: dig_clr)  (* dig_clr drops an event of the start's own cycle *)
+          [ digest <--. 0 ]
+          [ when_ (taken_q |: viol_q) [ digest <-- dig_next ] ]
+      ; if_ h.err_clear [ trip <--. 0 ] [ trip <-- (trip.value |: trip_now) ]
+      ]);
   let status : _ Status.t =
     { running = ~:in_idle
     ; in_entry = in_fetch
     ; cur_loc = cur_loc.value
     ; accepting = in_eval &: hdr.accepting
-    ; taken = reg spec any_fire
-    ; taken_edge = reg spec winner
-    ; viol = reg spec viol_now
-    ; viol_kind = reg spec viol_kind_now
+    ; taken = taken_q
+    ; taken_edge = taken_edge_q
+    ; viol = viol_q
+    ; viol_kind = viol_kind_q
     ; timestamp
     ; tx_full
     ; tx_empty
@@ -1436,6 +1539,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; image_valid = image_valid.value
     ; verify_busy = sweeping.value
     ; tx_collision = tx_collision.value
+    ; tx_underrun = tx_underrun.value
+    ; digest = digest.value
+    ; trip = trip.value
     ; drops = concat_lsb (List.map drop_cnt ~f:(fun c -> c.value))
     ; host_err = host_err.value
     ; host_err_cause = host_err_cause.value
@@ -1471,6 +1577,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ e; l0; ~:l0; l0 &: e; ~:l0 &: e; l1; ~:l1; l1 &: e ])
     |> concat_lsb
   in
+  pins_val <== pin_val;
   { pins_out = pin_val &: ~:(h.open_drain)
   ; pins_oe = poe.value &: ~:(h.open_drain &: pin_val)
   ; status

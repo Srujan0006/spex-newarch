@@ -13,6 +13,7 @@ import subprocess, sys, pathlib, os
 SRC = pathlib.Path("src/engine.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 LANE = pathlib.Path("src/lane.ml")
+LEARN = pathlib.Path("src/learn.ml")
 SPEC = pathlib.Path("src/spec.ml")
 PROTO = pathlib.Path("src/protocols.ml")
 TOOLS = pathlib.Path("src/images.ml")
@@ -115,8 +116,8 @@ MUTANTS += [
 ]
 MUTANTS += [
     # data flag 6 = parity of rx_sr (2026-12-05; test_uart_parity.ml, formal P16)
-    ("flag 6: parity of rx_sr[6:0] only", "let rx_parity = reduce ~f:( ^: ) (bits_lsb rx_sr.value) in",
-     "let rx_parity = reduce ~f:( ^: ) (bits_lsb (select rx_sr.value 6 0)) in"),
+    ("flag 6: parity of rx_sr[6:0] only", "mux2 h.par_run par_now (xor_all rx_sr.value) in",
+     "mux2 h.par_run par_now (xor_all (select rx_sr.value 6 0)) in"),
     ("flag 6: back to lfsr[0]", "    ; flag6\n", "    ; lfsr.value.:(0) |: (flag6 &: gnd)\n"),
     # tick ages and resets from a change (R1, R1b, 2026-12-06; test_change_age.ml, formal P17 / P18)
     ("R1: tick ages count every cycle (the old cycle age)",
@@ -204,7 +205,7 @@ MUTANTS += [
     ("R5: violation rewind ignored", "rx_rewind <== (vlog_push &: h.rx_commit);", "rx_rewind <== (vlog_push &: gnd);"),
     ("R5: rewind also with rx_commit off", "rx_rewind <== (vlog_push &: h.rx_commit);", "rx_rewind <== vlog_push;"),
     ("R5: host empty from the fill level", "let hempty = rc ==:. 0 in", "let hempty = used ==:. 0 in"),
-    ("R5: watermark counts uncommitted bytes", "mux rp mem, hempty, full, push &: full, rc\n", "mux rp mem, hempty, full, push &: full, used\n"),
+    ("R5: watermark counts uncommitted bytes", "mux rp mem, hempty, full, push &: full, rc, bad\n", "mux rp mem, hempty, full, push &: full, used, bad\n"),
     ("R5: waiting engine byte loses its commit", "[ bc <-- (~:acc2 &: sc) ]", "[ bc <--. 0 ]"),
     ("R5: commit without a byte ignored", "(~:bv2 &: sc &: (~:sv |: acc2))", "(~:bv2 &: sc &: sv &: acc2)"),
     ("R5: rewind keeps the engine's waiting byte", "(if k = 1 then if_ rx_rewind [ bv <--. 0 ] [ upd ] else upd)", "(if k = 1 then upd else upd)"),
@@ -263,8 +264,8 @@ MUTANTS += [
      "mux2 (entry_now |: vdd) (concat_msb [ vdd; select tx_sr.value 7 1 ]) a_tsh"),
     ("R8: TX width read with an RX op too", "let a_tw = mux2 (we.rx_op ==:. Rx_op.none) (select we.rx_pin 1 0) (zero 2) in",
      "let a_tw = mux2 (we.rx_op ==:. Rx_op.none |: vdd) (select we.rx_pin 1 0) (zero 2) in"),
-    ("R8: RX group base ignored (every pin grouped)", "let a_rw = mux2 (we.rx_pin ==: g_base) (select h.rx_group 4 3) (zero 2) in",
-     "let a_rw = mux2 (we.rx_pin ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2) in"),
+    ("R8: RX group base ignored (every pin grouped)", "(mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2)) in",
+     "(mux2 (m_base ==: g_base |: vdd) (select h.rx_group 4 3) (zero 2)) in"),
     ("R8: LSB-first group bits reversed", "      ; concat_msb [ select a_rg 3 0; select rx_sr.value 7 4 ]\n",
      "      ; concat_msb [ a_rg.:(0); a_rg.:(1); a_rg.:(2); a_rg.:(3); select rx_sr.value 7 4 ]\n"),
     ("R8: rx_n counts one per group shift", "    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)",
@@ -272,6 +273,18 @@ MUTANTS += [
 ]
 
 # bit lane (test_lane.ml lockstep and loopback, test_can.ml)
+# G2 RX group per edge (test_rx_map.ml)
+MUTANTS += [
+    ("G2: the map's base ignored", "let a_rg = log_shift srl (pins_s ^: repeat h.rx_inv 8) m_base &: wmask a_rw in", "let a_rg = log_shift srl (pins_s ^: repeat h.rx_inv 8) we.rx_pin &: wmask a_rw in"),
+    ("G2: the map's width ignored", "let a_rw = mux2 (m_w <>:. 0) m_w (mux2", "let a_rw = mux2 (m_w <>:. 0) (zero 2) (mux2"),
+    ("G2: the R8 group no longer applies", "(mux2 (m_base ==: g_base) (select h.rx_group 4 3) (zero 2))", "(mux2 (m_base ==: g_base) (zero 2) (zero 2))"),
+]
+SPI_MUTANTS_G2 = [
+    ("G2: RX map resets to 0", "Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:5 r)) ~width:5", "Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:5 (r * 0))) ~width:5"),
+    ("G2: RX map write to the wrong entry", "when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ]", "when_ (select a 2 0 ==:. (7 - k)) [ r <-- select byte 4 0 ]"),
+    ("G2: 0x38-0x3F read the map", "      (mux2\n         a.:(3)\n", "      (mux2\n         gnd\n"),
+]
+
 LANE_MUTANTS = [
     # WO-1.2 round 2 END push stage (test_drops.ml "lane END push stage")
     ("END's staged push dropped by a lane reset (stop)", "  let end_push_r = reg spec end_push in",
@@ -342,11 +355,41 @@ LANE_MUTANTS = [
      "(mux2 dec (ph.value ==: samp_pt) ("),
 ]
 
+# RTL batch 4, 2026-12-18 (test_batch4.ml, test_lockstep.ml)
+MUTANTS += [
+    ("B4: digest without the violation kind", "[ taken_q; viol_q; viol_kind_q;", "[ taken_q; viol_q; zero 2;"),
+    ("B4: digest polynomial wrong", "of_int ~width:32 0x0040_0007", "of_int ~width:32 0x0040_0003"),
+    ("B4: a start does not clear the digest", "(start_ok |: dig_clr)  (* dig_clr drops an event of the start's own cycle *)\n          [ digest <--. 0 ]",
+     "(start_ok |: dig_clr)  (* dig_clr drops an event of the start's own cycle *)\n          []"),
+    ("B4: digest misses violations without an edge", "[ when_ (taken_q |: viol_q) [ digest", "[ when_ taken_q [ digest"),
+    ("B4: rx_inv inverts after the group shift (missing pins read 1)", "log_shift srl (pins_s ^: repeat h.rx_inv 8) m_base &: wmask a_rw in",
+     "(log_shift srl pins_s m_base ^: repeat h.rx_inv 8) &: wmask a_rw in"),
+    ("B4: running parity not restarted by crc_init", "&: ((we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) |: (", "&: ((we.rx_op ==:. Rx_op.none) &: gnd |: ("),
+    ("B4: running parity not restarted by a start", "          (start_ok |: par_clr)\n", "          par_clr\n"),
+    ("B4: running parity of the shifted-in group's first pin only", "par_g <-- mux2 rx_shift_now a_rg (zero 8)", "par_g <-- mux2 rx_shift_now (uresize (lsb a_rg) 8) (zero 8)"),
+    ("B4: pre_entry ignored", "      @@ elif (pre_any &: ent_rst.value.:(k))", "      @@ elif (gnd &: ent_rst.value.:(k))"),
+    ("B4: pre_entry restarts clocks the entry did not reset", "      @@ elif (pre_any &: ent_rst.value.:(k))", "      @@ elif pre_any"),
+    ("B4: pre_entry leaves the tick ages", "mux2 (pre_any &: (chg_now.:(p)", "mux2 (gnd &: (chg_now.:(p)"),
+    ("B4: pre_entry drops the first tick", "[ c <-- uresize (pre_fix &: tick) clock_bits ]", "[ c <--. 0 ]"),
+    ("B4: engine TX underrun not flagged", "act_en &: is_load &: tx_empty |: reduce", "gnd |: reduce"),
+    ("B4: lane TX underrun not flagged", "(List.map lanes ~f:(fun o -> o.Lane.O.under))", "(List.map lanes ~f:(fun _ -> gnd))"),
+    ("B4: err_clear does not clear tx_underrun", "if_ h.err_clear [ tx_underrun <--. 0 ]", "if_ h.err_clear []"),
+    ("B4: trip 3, the RX FIFO takes a byte when full", "  let do_push = push &: ~:full in\n  let do_pop = pop &: ~:hempty in", "  let do_push = push in\n  let do_pop = pop &: ~:hempty in"),
+    # what each tripwire watches, broken (formal P27; the lockstep tests see the flag too)
+    ("B4: trip 0, the Check role drives", "let drive = role.value ==:. Role.drive |: is_stress in", "let drive = vdd in"),
+]
+SPI_MUTANTS_B4 = [
+    ("B4: digest bytes big-endian", "List.init 4 ~f:(fun k -> select st.digest ((8 * k) + 7) (8 * k))", "List.init 4 ~f:(fun k -> select st.digest (31 - (8 * k)) (24 - (8 * k)))"),
+    ("B4: tripwires read 0", "uresize st.trip 8; zero 8 ]", "zero 8; zero 8 ]"),
+    ("B4: tx_underrun not in 0x13", "st.tx_collision; st.tx_underrun; zero 4 ]", "st.tx_collision; gnd; zero 4 ]"),
+    ("B4: par_run and pre_entry bits swapped", "par_run = config2.value.:(3)\n    ; pre_entry = config2.value.:(4)", "par_run = config2.value.:(4)\n    ; pre_entry = config2.value.:(3)"),
+]
+
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
     ("reset: SPI CONFIG register not cleared by reset",
      "  let config = rv 8 in", "  let config = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:8 in"),
-    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 1 0 ]", "[ config2 <-- config2.value ]"),
+    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 4 0 ]", "[ config2 <-- config2.value ]"),
     ("M1: CONFIG2 reads 0", "            ; uresize config2.value 8\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
     ("counter load8 loads 7", "Reg_spec.override spec ~reset_to:(of_int ~width:8 8)) ~width:8 in",
@@ -451,6 +494,14 @@ LOADER_MUTANTS = [
     ("fetch-ahead list: the loader does not check the flag", "  else if not (fetch_ahead_tested i || untested)", "  else if false && not (fetch_ahead_tested i || untested)"),
     ("fetch-ahead list: every image carries the flag", "Bool.to_int (Spec.fetch_ahead_tested t)", "1"),
 ]
+# test_learn.ml
+LEARN_MUTANTS = [
+    ("learn: windows not widened", "((e.dmin * (100 - tol) / 100) - 2)", "((e.dmin * (100 + tol) / 100) - 2)"),
+    ("learn: no upper bound", "if open_ e then Spec.max_clock else (hi_of e / n) + 1", "if true then Spec.max_clock else (hi_of e / n) + 1"),
+    ("learn: changes nobody saw are not watched", "Spec.loc lname ~watch:used", "Spec.loc lname ~watch:0"),
+    ("learn: player one cycle late per change", "after ((d / m) - 1)", "after (d / m)"),
+    ("learn: the capture stops at the first change", "~policy:Layout.Policy.continue []", "~policy:Layout.Policy.halt []"),
+]
 AHEAD_MUTANTS = [
     ("fetch-ahead list: JTAG at half period 2 listed", '  ; 0x398782d6, "jtag', '  ; 0xf2de7480, "x"\n  ; 0x398782d6, "jtag'),
 ]
@@ -481,7 +532,7 @@ TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD, LEARN)}
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
     mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
@@ -493,10 +544,10 @@ def main():
     k = 0
     try:
         for src, (name, old, new) in (
-            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS]
+            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
             + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
             + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
-            + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
+            + [(LEARN, m) for m in LEARN_MUTANTS] + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
         ):
             # ONLY: substrings separated by "|", any one selects the mutant
             if os.environ.get("ONLY") and not any(o in name for o in os.environ["ONLY"].split("|")):

@@ -8,13 +8,24 @@ usage: python3 formal/vacuity.py      (from the repo root, with opam env loaded)
 """
 import subprocess, pathlib, sys, re, os
 sys.path.insert(0, "mutation")
-from mutate import MUTANTS, LANE_MUTANTS, SPI_MUTANTS
+from mutate import MUTANTS, LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4
+SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4
 
 SRC = pathlib.Path("src/engine.ml")
 LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    "B4: rx_inv inverts after the group shift (missing pins read 1)": "P26 (an RX shift takes the group of the edge's map entry)",
+    "B4: running parity not restarted by crc_init": "P16 (flag 6: rx_sr's parity, or the running parity with par_run)",
+    "B4: running parity not restarted by a start": "P16 (flag 6: rx_sr's parity, or the running parity with par_run)",
+    "B4: running parity of the shifted-in group's first pin only": "P16 (flag 6: rx_sr's parity, or the running parity with par_run)",
+    "B4: pre_entry ignored": "P28 (pre_entry restarts the entry's clocks and tick ages at the new rate)",
+    "B4: pre_entry leaves the tick ages": "P28 (pre_entry restarts the entry's clocks and tick ages at the new rate)",
+    "B4: engine TX underrun not flagged": "P29 (tx_underrun: set by a load without a byte, cleared by err_clear only)",
+    "B4: err_clear does not clear tx_underrun": "P29 (tx_underrun: set by a load without a byte, cleared by err_clear only)",
+    "B4: trip 0, the Check role drives": "P27 (no tripwire ever sets)",
+    "B4: trip 3, the RX FIFO takes a byte when full": "P27 (no tripwire ever sets)",
     "edge priority: edge 1 beats edge 0": "P1 (lowest true edge wins)",
     "pin changes during entry are lost": "P3 (first change and its time are kept)",
     "Check role drives the pins": "P2 (Check role never drives)",
@@ -49,6 +60,9 @@ TARGETS = {
     "R8: TX width read with an RX op too": "P22 (an action changes only drive_mask and send-group pins, group pins take tx_sr)",
     "R8: RX group base ignored (every pin grouped)": "P19 (rx_n counts the bits shifted in since the last push, by RX group width)",
     "R8: rx_n counts one per group shift": "P19 (rx_n counts the bits shifted in since the last push, by RX group width)",
+    "G2: the map's base ignored": "P26 (an RX shift takes the group of the edge's map entry)",
+    "G2: the map's width ignored": "P26 (an RX shift takes the group of the edge's map entry)",
+    "G2: the R8 group no longer applies": "P26 (an RX shift takes the group of the edge's map entry)",
     "F1: hit without comparing the location": "P24 (the evaluated record is the store's, from a fetch or the shadow)",
     "F1: entry one beat early": "P24 (the evaluated record is the store's, from a fetch or the shadow)",
     "F1: the beat arriving in the entry cycle is lost": "P24 (the evaluated record is the store's, from a fetch or the shadow)",
@@ -82,6 +96,9 @@ TARGETS = {
 # bank aliases the CSRs at 0x00". "TX FIFO byte pushed without its data" leaves tx_data with no
 # driver, which bin/gen.exe refuses (the mutation run's tests catch it).
 SPI_TARGETS = {
+    "G2: RX map resets to 0": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "G2: RX map write to the wrong entry": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "B4: par_run and pre_entry bits swapped": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "M1: CONFIG2 write ignored": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "counter load8 loads 7": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "R3: the TX mark from address bit 0 (odd addresses)": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
@@ -163,7 +180,8 @@ def main():
             # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit
             # since X1 (2026-12-12) PDR no longer finds it in 2400 s (10800 s locally); a BMC search does, frame 33 in 2 s
-            lim = "BMC=100 " if group == "P5" else ""
+            # P27's FIFO-range mutant needs 33 pushes too: frame 43 (2026-12-18)
+            lim = "BMC=100 " if group in ("P5", "P27") else ""
             p = subprocess.run(f"{lim}PROPS={group} formal/prove.sh {out.resolve()}/spex_core.v", shell=True, capture_output=True, text=True)
             res = p.stdout.strip().replace("\n", "; ")
             rows.append((name, TARGETS[name], res))
