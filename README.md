@@ -56,6 +56,23 @@ hardens it. After an RTL change, copy `out/spex_chip.v` to `hardcaml/spex/harden
 run `python3 hardcaml/spex/harden/sync_root.py` (`--check` reports a stale root).
 
 
+## Use of AI
+
+Most of the code, tests, proofs and documents here were written by Claude Code sessions (Anthropic's Claude models),
+working from a written semantics (`hardcaml/spex/ENGINE.md`) and the owner's decisions. The owner chose the architecture,
+decided every rule change, approved every harden and push, and reviewed the results. An independent Claude Fable review of the
+design was measured item by item before anything changed.
+
+The checks do not trust the AI that wrote the code:
+- the reference model and the RTL are written separately from the semantics, and they are compared on every cycle of every test;
+- protocol devices and oracles come from the standards, not from our specs;
+- every test and proof has a planted bug that must make it fail (`mutation/mutate.py`, `formal/vacuity.py`);
+- timing numbers come from the hardening runs' own reports.
+
+The AI's mistakes were real. Examples: a mutation run counted unfinished test runs as caught bugs; a layout was recorded as clean
+while it had an antenna violation; a USB CRC initial value was wrong. A dated log of what AI did, what checked it and what it got
+wrong is kept with the design documents.
+
 ## Licence
 
 Apache-2.0.
