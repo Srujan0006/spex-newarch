@@ -116,8 +116,19 @@ def main():
     # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
     d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
     # (f1-hold05-eco's three SRAM-pin buffers were placed for that layout's gaps, so they are not used here)
+    # pd/f1-hold25-eco (2026-12-18): f1-hold25 (run 50112218511) missed the slow-corner slew limit (0.60 ns) at
+    # u_rec0/A_DIN[61] 0.68, [62] 0.67, [63] 0.64: each pin (x 1245.26, 1256.50, 1267.74, y 122.43, from the macro LEF) is
+    # driven by an a21oi_1 at x 1100-1120. One buf_4 each, in free gaps (0.48 um clear each side) read from that run's
+    # step 46 DEF; the steps before this one are unchanged, so the gaps are the same
     d["INSERT_ECO_BUFFERS"] = [
-        {"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]}]
+        {"target": "u_cov/A_DOUT[7]", "buffer": "sg13cmos5l_buf_4", "placement": [241.92, 128.52]},
+        {"target": "u_rec0/A_DIN[61]", "buffer": "sg13cmos5l_buf_4", "placement": [1243.68, 128.52]},
+        {"target": "u_rec0/A_DIN[62]", "buffer": "sg13cmos5l_buf_4", "placement": [1230.72, 132.30]},
+        {"target": "u_rec0/A_DIN[63]", "buffer": "sg13cmos5l_buf_4", "placement": [1290.72, 132.30]},
+    ]
+    # f1-hold25 left one antenna violation after the single detailed-routing repair pass (hold10150/A, Metal2
+    # cumulative ratio 262.92 vs 200); c1c, c1b and a2 had the same kind. Three passes instead of one
+    d["DRT_ANTENNA_REPAIR_ITERS"] = 3
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1
