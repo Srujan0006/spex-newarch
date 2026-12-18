@@ -45,7 +45,7 @@ From `hardcaml/spex`, with OCaml 5.2, Hardcaml v0.17, Icarus Verilog 12 and Yosy
 dune build && dune test                      # expect tests, all in lockstep with the reference model
 dune exec bin/gen.exe -- out                 # generated Verilog
 ./_build/default/test/vectors/vectors.exe $PWD/out && (cd out && iverilog -g2012 -o simv tb.v spex_sim_top.v && vvp -n simv)
-formal/prove.sh && formal/prove_lanes.sh     # formal proofs
+formal/prove.sh && formal/prove_lanes.sh && formal/prove_spi.sh   # formal proofs
 python3 formal/vacuity.py                    # each property must fail on a planted mutant
 python3 mutation/mutate.py                   # mutation run
 ```

@@ -42,9 +42,11 @@ step reset_sync  synth/reset_sync/run.sh
 step root_sync   root_check
 step prove       formal/prove.sh
 step prove_lanes formal/prove_lanes.sh
+step prove_spi   formal/prove_spi.sh
 step vacuity     python3 formal/vacuity.py
 step mutation    env ${MUT_ONLY:+ONLY=$MUT_ONLY} python3 mutation/mutate.py
 # headline numbers
 grep -h -oE '[0-9]+/[0-9]+ mutants killed' "$O/mutation.log" 2>/dev/null | sed 's/^/        mutation: /' >> "$S"
 grep -c 'Property proved' "$O/prove.log" 2>/dev/null | sed 's/^/        core groups proved: /' >> "$S"
+grep -c 'Property proved' "$O/prove_spi.log" 2>/dev/null | sed 's/^/        host SPI groups proved: /' >> "$S"
 cat "$S"; exit $FAIL
