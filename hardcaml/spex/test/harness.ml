@@ -42,8 +42,11 @@ module Suite_cov = struct
   let add tbl k n = Hashtbl.update tbl k ~f:(fun v -> Option.value v ~default:0 + n)
   let loaded name shape =
     Hashtbl.update shapes name ~f:(function
-      | Some s when Array.length s >= Array.length shape -> s
-      | _ -> shape);
+      | None -> shape
+      | Some s ->
+        (* variants of a spec share its name: keep the most edges seen per location *)
+        let at a l = if l < Array.length a then a.(l) else 0 in
+        Array.init (max (Array.length s) (Array.length shape)) ~f:(fun l -> max (at s l) (at shape l)));
     add extra (name, "loads") 1;
     Array.iteri shape ~f:(fun l n -> for e = 0 to n - 1 do add bins (name, l, e) 0 done)
   let () =
