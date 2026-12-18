@@ -521,9 +521,11 @@ module spex_props (
     // of the two stages written here from ENGINE.md:
     //   A25a: every update writes its edge's word two cycles after the fire, its count the old
     //         count + 1 (+ 2 when merged), saturating at 255; the engine writes no other word
-    //   A25b: a drop sets cov_overrun (unless a host start in the same cycle clears it, as every
+    //   A25b: a drop sets cov_overrun (unless an accepted start in the same cycle clears it, as every
     //         start clears the overflow flags) and counts once in drop counter 4
     //   A25c: drop counter 4 changes only by a drop or a host clear; cov_overrun rises only on a drop
+    //   A25d: an accepted host start (valid image, locations inside spec_locs) clears cov_overrun; drop_clear clears drop counter 4 (also against a drop
+    //         in the same cycle); neither clears the other
     // Two fires in consecutive cycles are in the same location (a fire that leaves goes to FETCH),
     // so the edge number decides merge or drop; PDR checks this through A25a's address.
 `ifdef P25
@@ -534,7 +536,7 @@ module spex_props (
     always @(posedge clock) begin
         q1v <= cfire & !q1v; q1w <= f_winner;
         q2v <= q1v; q2w <= q1w; q2two <= cfire & q1v & (f_winner == q1w);
-        d_was <= !init && drop; clr_was <= host_drop_clear; st_was <= host_start;
+        d_was <= !init && drop; clr_was <= host_drop_clear; st_was <= host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs;
     end
     wire [8:0] want = {1'b0, ram_cov_rdata[31:24]} + (q2two ? 9'd2 : 9'd1);
     always @* if (!init) begin
@@ -551,6 +553,9 @@ module spex_props (
             else assert (st_drops[39:32] == $past(st_drops[39:32]));                    // A25c
         end
         if (st_cov_overrun && !$past(st_cov_overrun)) assert (d_was);                   // A25c
+        if (st_was) assert (!st_cov_overrun);                                           // A25d
+        if (clr_was) assert (st_drops[39:32] == 8'd0);                                  // A25d
+        if (!st_was && !d_was) assert (st_cov_overrun == $past(st_cov_overrun));         // A25d
     end
 `endif
 endmodule

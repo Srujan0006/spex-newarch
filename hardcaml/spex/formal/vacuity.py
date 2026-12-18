@@ -73,6 +73,7 @@ TARGETS = {
     "coverage: a drop is not counted": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
     "coverage: a drop does not set cov_overrun": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
     "coverage: the same edge again is not merged": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
+    "coverage: a start does not clear cov_overrun": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
     "coverage count wraps instead of saturating": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
 }
 # bit-lane mutants (src/lane.ml) -> property
