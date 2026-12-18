@@ -69,6 +69,12 @@ TARGETS = {
     "R2: rx_n does not saturate at 8 (LSB-first shifts)": "P19 (partial push: rx_n, alignment, nothing when empty)",
     "R2: the partial push stages rx_sr, not the aligned byte": "P19 (partial push: rx_n, alignment, nothing when empty)",
     "R1b: the reset takes edge 0's age, not the winner's": "P18 (a reset by the winning edge gives its tick age)",
+    "coverage: a collision never drops": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
+    "coverage: a drop is not counted": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
+    "coverage: a drop does not set cov_overrun": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
+    "coverage: the same edge again is not merged": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
+    "coverage: a start does not clear cov_overrun": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
+    "coverage count wraps instead of saturating": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
 }
 # bit-lane mutants (src/lane.ml) -> property
 LANE_TARGETS = {
