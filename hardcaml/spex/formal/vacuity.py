@@ -8,10 +8,11 @@ usage: python3 formal/vacuity.py      (from the repo root, with opam env loaded)
 """
 import subprocess, pathlib, sys, re, os
 sys.path.insert(0, "mutation")
-from mutate import MUTANTS, LANE_MUTANTS
+from mutate import MUTANTS, LANE_MUTANTS, SPI_MUTANTS
 
 SRC = pathlib.Path("src/engine.ml")
 LANE = pathlib.Path("src/lane.ml")
+SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
     "edge priority: edge 1 beats edge 0": "P1 (lowest true edge wins)",
@@ -70,6 +71,28 @@ TARGETS = {
     "R2: the partial push stages rx_sr, not the aligned byte": "P19 (partial push: rx_n, alignment, nothing when empty)",
     "R1b: the reset takes edge 0's age, not the winner's": "P18 (a reset by the winning edge gives its tick age)",
 }
+# host SPI mutants (src/host_spi.ml) -> property group of formal/spi_props.sv (prove_spi.sh, F-06).
+# Not listed (read data, which spi_props.sv does not cover): "M1: CONFIG2 reads 0", "drop counter
+# bank aliases the CSRs at 0x00". "TX FIFO byte pushed without its data" leaves tx_data with no
+# driver, which bin/gen.exe refuses (the mutation run's tests catch it).
+SPI_TARGETS = {
+    "M1: CONFIG2 write ignored": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "counter load8 loads 7": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "R3: the TX mark from address bit 0 (odd addresses)": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "SPI samples MOSI on the falling edge": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "CS_n high does not reset the bit counter": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "CTRL start and stop bits swapped": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "drop counters cleared by CTRL bit 4": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "SPI address does not auto-increment": "S2 (store beats and coverage words)",
+    "location store bytes assembled big-endian": "S2 (store beats and coverage words)",
+    "location store beat written on byte 14": "S2 (store beats and coverage words)",
+    "coverage write goes to the incremented address": "S2 (store beats and coverage words)",
+    "lane CSR write lands while the lane is active": "S3 (lane writes reported, refused while the lane is active)",
+    "RX FIFO popped when its byte is loaded, not when sent": "S4 (FIFO pops)",
+    "violation log popped after byte 4": "S4 (FIFO pops)",
+    "vlog byte 5 does not wrap the address": "S4 (FIFO pops)",
+    "STATUS not sent during the command byte": "S5 (MISO during the header)",
+}
 # bit-lane mutants (src/lane.ml) -> property
 LANE_TARGETS = {
     "stuff bit not complemented": "L1 (no stuff_len + 1 equal bits on the line)",
@@ -110,9 +133,10 @@ def main():
     # out/spex_core.v is read below (the Verilog-level mutant): it must be current
     if subprocess.run([sys.executable, "scripts/fresh.py", "out/spex_core.v"]).returncode != 0:
         return 2
-    mtimes = {f: f.stat().st_mtime_ns for f in (SRC, LANE)}
+    mtimes = {f: f.stat().st_mtime_ns for f in (SRC, LANE, SPI)}
     original = SRC.read_text()
     lane_original = LANE.read_text()
+    spi_original = SPI.read_text()
     out = pathlib.Path("formal/mut"); out.mkdir(exist_ok=True)
     rows = []
     try:
@@ -155,9 +179,24 @@ def main():
             bmc = "" if group == "L1" else "BMC=40 "
             p = subprocess.run(f"PROPS={group} {bmc}formal/prove_lanes.sh {out.resolve()}/spex_lane.v", shell=True, capture_output=True, text=True)
             rows.append((name, LANE_TARGETS[name], p.stdout.strip().replace("\n", "; ")))
+        for name, old, new in SPI_MUTANTS:
+            if name not in SPI_TARGETS or (only and only not in name): continue
+            k += 1
+            if not in_shard(k - 1): continue
+            if spi_original.count(old) != 1:
+                rows.append((name, SPI_TARGETS[name], "PATTERN NOT FOUND ONCE")); continue
+            SPI.write_text(spi_original.replace(old, new))
+            g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
+            SPI.write_text(spi_original)
+            if g.returncode != 0:
+                rows.append((name, SPI_TARGETS[name], "BUILD FAILED")); continue
+            group = re.match(r"(S\d+)", SPI_TARGETS[name]).group(1)
+            p = subprocess.run(f"PROPS={group} formal/prove_spi.sh {out.resolve()}/spex_host_spi.v", shell=True, capture_output=True, text=True)
+            rows.append((name, SPI_TARGETS[name], p.stdout.strip().replace("\n", "; ")))
     finally:
         SRC.write_text(original)
         LANE.write_text(lane_original)
+        SPI.write_text(spi_original)
         for f, t in mtimes.items():
             os.utime(f, ns=(t, t))
     # Verilog-level mutant for P6: the timestamp skips a count when it is odd

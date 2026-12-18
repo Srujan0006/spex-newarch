@@ -365,6 +365,10 @@ SPI_MUTANTS = [
      '[ tx_push_p <--. 1; tx_mark <-- a.:(15) ]'),
     ("drop counters cleared by CTRL bit 4", "drop_clear_p <-- byte.:(5)", "drop_clear_p <-- byte.:(4)"),
     ("drop counter bank aliases the CSRs at 0x00", "      a.:(5)\n      (mux\n         (select a 3 0)", "      gnd\n      (mux\n         (select a 3 0)"),
+    # F-06 (formal/spi_props.sv S3): the Host access rule for lane CSRs
+    ("lane CSR write lands while the lane is active",
+     "((a.:(5) ==:. l) &: (select a 4 0 ==:. k) &: ~:(st.lane_active.:(l)))",
+     "((a.:(5) ==:. l) &: (select a 4 0 ==:. k))"),
 ]
 
 # compiler: TX FIFO collision check (test_tx_collision.ml)

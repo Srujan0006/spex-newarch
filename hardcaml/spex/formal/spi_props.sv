@@ -1,0 +1,299 @@
+// Formal properties of the host SPI port (src/host_spi.ml), on out/spex_host_spi.v alone
+// (F-06, 2026-12-18). Run by formal/prove_spi.sh, one group per run (`ifdef S<n>).
+//
+// The reference below decodes each frame from the raw pins as the host_spi.ml header comment
+// and ENGINE.md describe it: mode 0 (MOSI sampled on SCK rising), CS_n low starts a frame,
+// a command byte {read 7, space 2:0}, a 16-bit address MSB first, then data bytes with
+// auto-increment (violation log: byte 5 wraps to byte 0 of the next entry). The port passes
+// CS_n, SCK and MOSI through 2-flop synchronisers and registers its strobes; the reference
+// reads the pins through its own 2-cycle delay (dcs, dsck, dmosi), so a byte it completes in
+// cycle t is the port's strobe in t + 1 (e1 below). The CSR space decodes address bits 5:0.
+// Everything else is free: the engine status inputs and the pins. S1-S4 need no timing rule
+// on SCK; S5 (what the host samples on MISO) assumes the host rule of host_spi.ml and the
+// datasheet: at least 4 engine cycles between any two SCK or CS_n changes (SCK <= clk / 8), mode 0.
+// Not covered: the data a read returns (MISO is checked during the header only).
+module spi_props (
+    input clock, input cs_n, input sck, input mosi,
+  input [7:0] st_pkt_rdata,
+  input [7:0] st_rx_data,
+  input [47:0] st_vlog_data,
+  input [31:0] st_cov_rdata,
+  input [15:0] st_crc,
+  input [7:0] st_cnt,
+  input [23:0] st_pkt_cnt,
+  input [39:0] st_drops,
+  input [6:0] st_spec_locs,
+  input st_tx_collision,
+  input st_verify_busy,
+  input st_image_valid,
+  input [15:0] st_lane_status,
+  input [31:0] st_timestamp,
+  input [5:0] st_cur_loc,
+  input [2:0] st_host_err_cause,
+  input st_host_err,
+  input st_tx_empty,
+  input st_cov_overrun,
+  input st_vlog_overflow,
+  input st_rx_overflow,
+  input st_in_entry,
+  input st_tx_full,
+  input st_vlog_empty,
+  input st_rx_empty,
+  input st_accepting,
+  input st_irq,
+  input st_halted_viol,
+  input st_running,
+  input [1:0] st_lane_active,
+  input st_pkt_busy,
+  input st_taken,
+  input [1:0] st_taken_edge,
+  input st_viol,
+  input [1:0] st_viol_kind
+);
+    reg init = 1'b1;
+    always @(posedge clock) init <= 1'b0;
+  wire host_start;
+  wire host_stop;
+  wire [1:0] host_role;
+  wire [5:0] host_start_loc;
+  wire [5:0] host_recover_loc;
+  wire host_cover_en;
+  wire [7:0] host_open_drain;
+  wire [6:0] host_match_addr;
+  wire host_irq_ack;
+  wire host_rec_we;
+  wire [7:0] host_rec_waddr;
+  wire [127:0] host_rec_wdata;
+  wire host_tx_push;
+  wire [7:0] host_tx_data;
+  wire host_tx_mark;
+  wire host_rx_pop;
+  wire host_vlog_pop;
+  wire [7:0] host_cov_addr;
+  wire host_cov_we;
+  wire [31:0] host_cov_wdata;
+  wire host_lane0_dir;
+  wire [15:0] host_lane0_div_int;
+  wire [7:0] host_lane0_div_frac;
+  wire host_lane0_clk_pin_en;
+  wire [2:0] host_lane0_clk_pin;
+  wire host_lane0_clk_edge;
+  wire [1:0] host_lane0_code;
+  wire [1:0] host_lane0_stuff;
+  wire [2:0] host_lane0_stuff_len;
+  wire [31:0] host_lane0_poly;
+  wire [31:0] host_lane0_init;
+  wire [5:0] host_lane0_crc_width;
+  wire host_lane0_crc_inv;
+  wire [15:0] host_lane0_sync;
+  wire [15:0] host_lane0_sync_mask;
+  wire [2:0] host_lane0_data_pin;
+  wire host_lane0_lsb_first;
+  wire host_lane0_readback;
+  wire [15:0] host_lane0_frame_bits;
+  wire [5:0] host_lane0_skip;
+  wire host_lane0_len_en;
+  wire [5:0] host_lane0_len_pos;
+  wire [3:0] host_lane0_len_max;
+  wire host_lane0_crc_resid;
+  wire host_lane1_dir;
+  wire [15:0] host_lane1_div_int;
+  wire [7:0] host_lane1_div_frac;
+  wire host_lane1_clk_pin_en;
+  wire [2:0] host_lane1_clk_pin;
+  wire host_lane1_clk_edge;
+  wire [1:0] host_lane1_code;
+  wire [1:0] host_lane1_stuff;
+  wire [2:0] host_lane1_stuff_len;
+  wire [31:0] host_lane1_poly;
+  wire [31:0] host_lane1_init;
+  wire [5:0] host_lane1_crc_width;
+  wire host_lane1_crc_inv;
+  wire [15:0] host_lane1_sync;
+  wire [15:0] host_lane1_sync_mask;
+  wire [2:0] host_lane1_data_pin;
+  wire host_lane1_lsb_first;
+  wire host_lane1_readback;
+  wire [15:0] host_lane1_frame_bits;
+  wire [5:0] host_lane1_skip;
+  wire host_lane1_len_en;
+  wire [5:0] host_lane1_len_pos;
+  wire [3:0] host_lane1_len_max;
+  wire host_lane1_crc_resid;
+  wire [23:0] host_pin_src;
+  wire host_cov_re;
+  wire [1:0] host_lane_we;
+  wire host_err_clear;
+  wire host_verify;
+  wire [31:0] host_crc_expect;
+  wire host_crc_expect_we;
+  wire [4:0] host_rx_wm;
+  wire [4:0] host_tx_wm;
+  wire host_tx_wm_en;
+  wire host_drop_clear;
+  wire host_rx_to_tx;
+  wire host_rx_commit;
+  wire host_cnt_updown;
+  wire [7:0] host_cnt_a;
+  wire [7:0] host_cnt_b;
+  wire [2:0] host_crc_cfg;
+  wire [4:0] host_rx_group;
+  wire host_keep_chg;
+  wire host_fetch_ahead;
+  wire host_spec_locs_we;
+  wire [6:0] host_spec_locs;
+  wire host_pkt0_en;
+  wire [11:0] host_pkt0_start;
+  wire [11:0] host_pkt0_len;
+  wire host_pkt1_en;
+  wire [11:0] host_pkt1_start;
+  wire [11:0] host_pkt1_len;
+  wire host_pkt_req;
+  wire host_pkt_we;
+  wire [11:0] host_pkt_addr;
+  wire [7:0] host_pkt_wdata;
+  wire miso;
+  wire [1:0] dbg_sel;
+    spex_host_spi dut (.clock(clock), .clear(init), .cs_n(cs_n), .sck(sck), .mosi(mosi), .st_pkt_rdata(st_pkt_rdata), .st_rx_data(st_rx_data), .st_vlog_data(st_vlog_data), .st_cov_rdata(st_cov_rdata), .st_crc(st_crc), .st_cnt(st_cnt), .st_pkt_cnt(st_pkt_cnt), .st_drops(st_drops), .st_spec_locs(st_spec_locs), .st_tx_collision(st_tx_collision), .st_verify_busy(st_verify_busy), .st_image_valid(st_image_valid), .st_lane_status(st_lane_status), .st_timestamp(st_timestamp), .st_cur_loc(st_cur_loc), .st_host_err_cause(st_host_err_cause), .st_host_err(st_host_err), .st_tx_empty(st_tx_empty), .st_cov_overrun(st_cov_overrun), .st_vlog_overflow(st_vlog_overflow), .st_rx_overflow(st_rx_overflow), .st_in_entry(st_in_entry), .st_tx_full(st_tx_full), .st_vlog_empty(st_vlog_empty), .st_rx_empty(st_rx_empty), .st_accepting(st_accepting), .st_irq(st_irq), .st_halted_viol(st_halted_viol), .st_running(st_running), .st_lane_active(st_lane_active), .st_pkt_busy(st_pkt_busy), .st_taken(st_taken), .st_taken_edge(st_taken_edge), .st_viol(st_viol), .st_viol_kind(st_viol_kind), .host_start(host_start), .host_stop(host_stop), .host_role(host_role), .host_start_loc(host_start_loc), .host_recover_loc(host_recover_loc), .host_cover_en(host_cover_en), .host_open_drain(host_open_drain), .host_match_addr(host_match_addr), .host_irq_ack(host_irq_ack), .host_rec_we(host_rec_we), .host_rec_waddr(host_rec_waddr), .host_rec_wdata(host_rec_wdata), .host_tx_push(host_tx_push), .host_tx_data(host_tx_data), .host_tx_mark(host_tx_mark), .host_rx_pop(host_rx_pop), .host_vlog_pop(host_vlog_pop), .host_cov_addr(host_cov_addr), .host_cov_we(host_cov_we), .host_cov_wdata(host_cov_wdata), .host_lane0_dir(host_lane0_dir), .host_lane0_div_int(host_lane0_div_int), .host_lane0_div_frac(host_lane0_div_frac), .host_lane0_clk_pin_en(host_lane0_clk_pin_en), .host_lane0_clk_pin(host_lane0_clk_pin), .host_lane0_clk_edge(host_lane0_clk_edge), .host_lane0_code(host_lane0_code), .host_lane0_stuff(host_lane0_stuff), .host_lane0_stuff_len(host_lane0_stuff_len), .host_lane0_poly(host_lane0_poly), .host_lane0_init(host_lane0_init), .host_lane0_crc_width(host_lane0_crc_width), .host_lane0_crc_inv(host_lane0_crc_inv), .host_lane0_sync(host_lane0_sync), .host_lane0_sync_mask(host_lane0_sync_mask), .host_lane0_data_pin(host_lane0_data_pin), .host_lane0_lsb_first(host_lane0_lsb_first), .host_lane0_readback(host_lane0_readback), .host_lane0_frame_bits(host_lane0_frame_bits), .host_lane0_skip(host_lane0_skip), .host_lane0_len_en(host_lane0_len_en), .host_lane0_len_pos(host_lane0_len_pos), .host_lane0_len_max(host_lane0_len_max), .host_lane0_crc_resid(host_lane0_crc_resid), .host_lane1_dir(host_lane1_dir), .host_lane1_div_int(host_lane1_div_int), .host_lane1_div_frac(host_lane1_div_frac), .host_lane1_clk_pin_en(host_lane1_clk_pin_en), .host_lane1_clk_pin(host_lane1_clk_pin), .host_lane1_clk_edge(host_lane1_clk_edge), .host_lane1_code(host_lane1_code), .host_lane1_stuff(host_lane1_stuff), .host_lane1_stuff_len(host_lane1_stuff_len), .host_lane1_poly(host_lane1_poly), .host_lane1_init(host_lane1_init), .host_lane1_crc_width(host_lane1_crc_width), .host_lane1_crc_inv(host_lane1_crc_inv), .host_lane1_sync(host_lane1_sync), .host_lane1_sync_mask(host_lane1_sync_mask), .host_lane1_data_pin(host_lane1_data_pin), .host_lane1_lsb_first(host_lane1_lsb_first), .host_lane1_readback(host_lane1_readback), .host_lane1_frame_bits(host_lane1_frame_bits), .host_lane1_skip(host_lane1_skip), .host_lane1_len_en(host_lane1_len_en), .host_lane1_len_pos(host_lane1_len_pos), .host_lane1_len_max(host_lane1_len_max), .host_lane1_crc_resid(host_lane1_crc_resid), .host_pin_src(host_pin_src), .host_cov_re(host_cov_re), .host_lane_we(host_lane_we), .host_err_clear(host_err_clear), .host_verify(host_verify), .host_crc_expect(host_crc_expect), .host_crc_expect_we(host_crc_expect_we), .host_rx_wm(host_rx_wm), .host_tx_wm(host_tx_wm), .host_tx_wm_en(host_tx_wm_en), .host_drop_clear(host_drop_clear), .host_rx_to_tx(host_rx_to_tx), .host_rx_commit(host_rx_commit), .host_cnt_updown(host_cnt_updown), .host_cnt_a(host_cnt_a), .host_cnt_b(host_cnt_b), .host_crc_cfg(host_crc_cfg), .host_rx_group(host_rx_group), .host_keep_chg(host_keep_chg), .host_fetch_ahead(host_fetch_ahead), .host_spec_locs_we(host_spec_locs_we), .host_spec_locs(host_spec_locs), .host_pkt0_en(host_pkt0_en), .host_pkt0_start(host_pkt0_start), .host_pkt0_len(host_pkt0_len), .host_pkt1_en(host_pkt1_en), .host_pkt1_start(host_pkt1_start), .host_pkt1_len(host_pkt1_len), .host_pkt_req(host_pkt_req), .host_pkt_we(host_pkt_we), .host_pkt_addr(host_pkt_addr), .host_pkt_wdata(host_pkt_wdata), .miso(miso), .dbg_sel(dbg_sel));
+
+    // ---- reference decoder, on the pins delayed by 2 cycles (reset: CS_n high, SCK low) ----
+    reg dcs1 = 1'b1, dcs = 1'b1, dsck1 = 1'b0, dsck = 1'b0, dmosi1 = 1'b0, dmosi = 1'b0;
+    always @(posedge clock) begin
+        if (init) begin dcs1 <= 1'b1; dcs <= 1'b1; dsck1 <= 1'b0; dsck <= 1'b0; dmosi1 <= 1'b0; dmosi <= 1'b0; end
+        else begin dcs1 <= cs_n; dcs <= dcs1; dsck1 <= sck; dsck <= dsck1; dmosi1 <= mosi; dmosi <= dmosi1; end
+    end
+    reg rcs = 1'b1, rsck = 1'b0;
+    reg [2:0] rbit = 3'd0; reg [1:0] ridx = 2'd0; reg [7:0] rcmd = 8'd0; reg [15:0] raddr = 16'd0; reg [6:0] rsh = 7'd0;
+    wire rrise = !dcs && dsck && !rsck;
+    wire rcs_fall = rcs && !dcs;
+    wire [7:0] rbyte = {rsh, dmosi};
+    wire ev = rrise && rbit == 3'd7 && ridx == 2'd3;      // a data byte completes
+    wire ev_wr = !rcmd[7]; wire [2:0] ev_sp = rcmd[2:0];
+    always @(posedge clock) begin
+        rcs <= init ? 1'b1 : dcs; rsck <= init ? 1'b0 : dsck;
+        if (rrise) begin
+            rbit <= rbit + 3'd1; rsh <= rbyte[6:0];
+            if (rbit == 3'd7) begin
+                if (ridx != 2'd3) ridx <= ridx + 2'd1;
+                if (ridx == 2'd0) rcmd <= rbyte;
+                if (ridx == 2'd1) raddr[15:8] <= rbyte;
+                if (ridx == 2'd2) raddr[7:0] <= rbyte;
+                if (ridx == 2'd3) raddr <= (ev_sp == 3'd3 && raddr[2:0] == 3'd5) ? {raddr[15:3], 3'd0} : raddr + 16'd1;
+            end
+        end
+        if (rcs_fall) begin rbit <= 3'd0; ridx <= 2'd0; rcmd <= 8'd0; end
+    end
+    // the event, one cycle on (when the port's strobes show it)
+    reg e3 = 0, w3 = 0; reg [2:0] s3 = 0; reg [15:0] a3 = 0; reg [7:0] d3 = 0;
+    always @(posedge clock) begin e3 <= ev && !init; w3 <= ev_wr; s3 <= ev_sp; a3 <= raddr; d3 <= rbyte; end
+    wire wr3 = e3 && w3, rd3 = e3 && !w3;
+    wire csr3 = wr3 && s3 == 3'd0;
+    function wr_csr(input [5:0] x); wr_csr = csr3 && a3[5:0] == x; endfunction
+    reg settled = 1'b0;
+    always @(posedge clock) settled <= !init;
+
+`ifdef S1
+    // S1: CTRL pulses, TX FIFO pushes and the CSR registers follow the decoded writes
+    always @* if (settled) begin
+        assert (host_start == (wr_csr(0) && d3[0]));
+        assert (host_stop == (wr_csr(0) && d3[1]));
+        assert (host_irq_ack == (wr_csr(0) && d3[2]));
+        assert (host_err_clear == (wr_csr(0) && d3[3]));
+        assert (host_verify == (wr_csr(0) && d3[4]));
+        assert (host_drop_clear == (wr_csr(0) && d3[5]));
+        assert (host_tx_push == (wr3 && s3 == 3'd4));
+        if (host_tx_push) assert (host_tx_data == d3 && host_tx_mark == a3[15]);
+        assert (host_crc_expect_we == (wr_csr(6'h18) || wr_csr(6'h19) || wr_csr(6'h1A) || wr_csr(6'h1B)));
+        assert (host_spec_locs_we == wr_csr(6'h1E));
+        if (host_spec_locs_we) assert (host_spec_locs == d3[6:0]);
+    end
+    always @(posedge clock) if (settled && !init) begin
+        if (wr_csr(1)) assert ({host_cnt_updown, host_rx_commit, dbg_sel, host_rx_to_tx, host_cover_en, host_role} == d3);
+        else assert ({host_cnt_updown, host_rx_commit, dbg_sel, host_rx_to_tx, host_cover_en, host_role} == $past({host_cnt_updown, host_rx_commit, dbg_sel, host_rx_to_tx, host_cover_en, host_role}));
+        if (wr_csr(2)) assert (host_start_loc == d3[5:0]); else assert (host_start_loc == $past(host_start_loc));
+        if (wr_csr(3)) assert (host_recover_loc == d3[5:0]); else assert (host_recover_loc == $past(host_recover_loc));
+        if (wr_csr(4)) assert (host_open_drain == d3); else assert (host_open_drain == $past(host_open_drain));
+        if (wr_csr(5)) assert (host_match_addr == d3[6:0]); else assert (host_match_addr == $past(host_match_addr));
+        if (wr_csr(6'h0E)) assert (host_cnt_a == d3); else assert (host_cnt_a == $past(host_cnt_a));
+        if (wr_csr(6'h0F)) assert (host_cnt_b == d3); else assert (host_cnt_b == $past(host_cnt_b));
+        if (wr_csr(6'h2D)) assert ({host_fetch_ahead, host_keep_chg} == d3[1:0]);
+        else assert ({host_fetch_ahead, host_keep_chg} == $past({host_fetch_ahead, host_keep_chg}));
+        if (wr_csr(6'h2C)) assert (host_rx_group == d3[4:0]); else assert (host_rx_group == $past(host_rx_group));
+        if (wr_csr(6'h1F)) assert (host_crc_cfg == d3[2:0]); else assert (host_crc_cfg == $past(host_crc_cfg));
+        if (wr_csr(6'h10)) assert (host_pin_src[7:0] == d3); else assert (host_pin_src[7:0] == $past(host_pin_src[7:0]));
+        if (wr_csr(6'h1A)) assert (host_crc_expect[23:16] == d3); else assert (host_crc_expect[23:16] == $past(host_crc_expect[23:16]));
+    end
+    // the reset values (host_spi.ml): CNT_A 7, CNT_B 8, everything else 0
+    always @(posedge clock) if (init == 1'b0 && settled == 1'b0)
+        assert (host_cnt_a == 8'd7 && host_cnt_b == 8'd8 && host_start_loc == 6'd0 && host_fetch_ahead == 1'b0);
+`endif
+
+`ifdef S2
+    // S2: location store beats and coverage words: the bytes of the space, little-endian,
+    // written at byte 15 (store) or byte 3 (coverage) to the address that byte carried
+    reg [127:0] rbeat = 0; reg [31:0] rcov = 0;
+    always @(posedge clock) begin
+        if (ev && ev_wr && ev_sp == 3'd1) rbeat <= {rbyte, rbeat[127:8]};
+        if (ev && ev_wr && ev_sp == 3'd2) rcov <= {rbyte, rcov[31:8]};
+    end
+    always @* if (settled) begin
+        assert (host_rec_we == (wr3 && s3 == 3'd1 && a3[3:0] == 4'd15));
+        if (host_rec_we) assert (host_rec_waddr == a3[11:4] && host_rec_wdata == rbeat);
+        assert (host_cov_we == (wr3 && s3 == 3'd2 && a3[1:0] == 2'd3));
+        if (host_cov_we) assert (host_cov_addr == a3[9:2] && host_cov_wdata == rcov);
+    end
+`endif
+
+`ifdef S3
+    // S3: lane configuration: each data byte in space 6 is reported for its lane (lane_we, so
+    // the core can flag a refused write); the byte lands unless that lane was active
+    always @* if (settled) assert (host_lane_we == ((wr3 && s3 == 3'd6) ? (a3[5] ? 2'b10 : 2'b01) : 2'b00));
+    always @(posedge clock) if (settled && !init) begin
+        if (wr3 && s3 == 3'd6 && !a3[5] && a3[4:0] == 5'd0 && !$past(st_lane_active[0])) assert (host_lane0_div_int[7:0] == d3);
+        else assert (host_lane0_div_int[7:0] == $past(host_lane0_div_int[7:0]));
+        if (wr3 && s3 == 3'd6 && a3[5] && a3[4:0] == 5'd8 && !$past(st_lane_active[1])) assert (host_lane1_poly[7:0] == d3);
+        else assert (host_lane1_poly[7:0] == $past(host_lane1_poly[7:0]));
+    end
+`endif
+
+`ifdef S4
+    // S4: FIFO pops: RX on each data byte read from space 5, the violation log on byte 5 of
+    // space 3, once the byte that carried the entry has been sent
+    always @* if (settled) begin
+        assert (host_rx_pop == (rd3 && s3 == 3'd5));
+        assert (host_vlog_pop == (rd3 && s3 == 3'd3 && a3[2:0] == 3'd5));
+    end
+`endif
+
+`ifdef S5
+    // S5: MISO as the host samples it (at its own SCK rise) during the header: STATUS, as it was
+    // when the port saw CS_n fall, MSB first in the command byte; 0 in the two address bytes.
+    // Host rule (assumed): at least 4 cycles between any two SCK or CS_n changes; SCK low when CS_n changes.
+    reg [2:0] quiet = 3'd7; reg pcs = 1'b1, psck = 1'b0;
+    wire pin_chg = cs_n != pcs || sck != psck;
+    always @(posedge clock) begin
+        pcs <= cs_n; psck <= sck;
+        quiet <= pin_chg ? 3'd1 : (quiet == 3'd7 ? 3'd7 : quiet + 3'd1);
+    end
+    always @* if (quiet < 3'd4) assume (!pin_chg);
+    // mode 0: SCK idles low while CS_n changes, and the two never change in the same cycle
+    always @* if (cs_n != pcs) assume (!sck && !psck);
+    always @* if (init) assume (cs_n && !sck);
+    // the raw-pin frame position (the decoder above runs 2 cycles behind)
+    reg hcs = 1'b1, hsck = 1'b0; reg [2:0] hbit = 0; reg [1:0] hidx = 0;
+    wire hrise = !cs_n && sck && !hsck;
+    always @(posedge clock) begin
+        hcs <= init ? 1'b1 : cs_n; hsck <= init ? 1'b0 : sck;
+        if (hrise) begin hbit <= hbit + 3'd1; if (hbit == 3'd7 && hidx != 2'd3) hidx <= hidx + 2'd1; end
+        if (hcs && !cs_n) begin hbit <= 3'd0; hidx <= 2'd0; end
+    end
+    // STATUS as the port loads it: in the cycle it sees CS_n fall (the delayed fall)
+    wire [7:0] stat_now = {st_running, st_halted_viol, st_irq, st_accepting, !st_rx_empty, !st_vlog_empty, st_tx_full, st_in_entry};
+    reg [7:0] rstat = 8'd0;
+    always @(posedge clock) if (rcs_fall) rstat <= stat_now;
+    always @* if (!init && hrise) begin
+        if (hidx == 2'd0) assert (miso == rstat[3'd7 - hbit]);
+        if (hidx == 2'd1 || hidx == 2'd2) assert (miso == 1'b0);
+    end
+`endif
+endmodule
