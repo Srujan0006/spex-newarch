@@ -514,4 +514,43 @@ module spex_props (
  `endif
     end
 `endif
+    // P25 (F-12, 2026-12-18; ENGINE.md, Coverage): coverage accounting. A fire with cover_en
+    // starts an update; one in the next cycle (S1 busy) with the same edge is merged into it, with a
+    // different edge it is dropped: cov_overrun is set and drop counter 4 (drops[39:32]) counts it,
+    // saturating at 255. Stated at the SRAM port, cov_overrun and the drop counter, with a shadow
+    // of the two stages written here from ENGINE.md:
+    //   A25a: every update writes its edge's word two cycles after the fire, its count the old
+    //         count + 1 (+ 2 when merged), saturating at 255; the engine writes no other word
+    //   A25b: a drop sets cov_overrun (unless a host start in the same cycle clears it, as every
+    //         start clears the overflow flags) and counts once in drop counter 4
+    //   A25c: drop counter 4 changes only by a drop or a host clear; cov_overrun rises only on a drop
+    // Two fires in consecutive cycles are in the same location (a fire that leaves goes to FETCH),
+    // so the edge number decides merge or drop; PDR checks this through A25a's address.
+`ifdef P25
+    wire cfire = (f_fire0 | f_fire1 | f_fire2 | f_fire3) & host_cover_en;
+    reg q1v = 1'b0, q2v = 1'b0, q2two = 1'b0; reg [1:0] q1w = 2'd0, q2w = 2'd0; reg [7:0] q1a = 8'd0;
+    reg d_was = 1'b0, clr_was = 1'b0, st_was = 1'b0;
+    wire drop = cfire & q1v & (f_winner != q1w);
+    always @(posedge clock) begin
+        q1v <= cfire & !q1v; q1w <= f_winner;
+        q2v <= q1v; q2w <= q1w; q2two <= cfire & q1v & (f_winner == q1w);
+        d_was <= !init && drop; clr_was <= host_drop_clear; st_was <= host_start;
+    end
+    wire [8:0] want = {1'b0, ram_cov_rdata[31:24]} + (q2two ? 9'd2 : 9'd1);
+    always @* if (!init) begin
+        if (q2v) begin
+            assert (ram_cov_we && ram_cov_addr[1:0] == q2w);                          // A25a
+            assert (ram_cov_wdata[31:24] == (want[8] ? 8'hFF : want[7:0]));           // A25a
+        end
+        if (ram_cov_we && !q2v) assert (f_host_cov_we);                                 // A25a
+    end
+    always @(posedge clock) if (!init && !$past(init)) begin
+        if (d_was && !st_was) assert (st_cov_overrun);                                             // A25b
+        if (!clr_was) begin
+            if (d_was) assert (st_drops[39:32] == ($past(st_drops[39:32]) == 8'hFF ? 8'hFF : $past(st_drops[39:32]) + 8'd1));
+            else assert (st_drops[39:32] == $past(st_drops[39:32]));                    // A25c
+        end
+        if (st_cov_overrun && !$past(st_cov_overrun)) assert (d_was);                   // A25c
+    end
+`endif
 endmodule
