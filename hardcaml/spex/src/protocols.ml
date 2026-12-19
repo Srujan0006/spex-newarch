@@ -5979,3 +5979,512 @@ let midi_monitor ~pin ~n () =
 ;;
 
 let midi_monitor_host = { Spec.Host.default with cnt_updown = true; cnt_b = 0 }
+
+(* ------------------------------------------------------------------------------------
+   Held-out round 3 (2026-12-18): four protocols chosen and sealed before the engine's
+   documents were read (commit "held-out round 3: seal 5b9a9a1b..."). Written from
+   SPEC_GUIDE.md and ENGINE.md only. *)
+
+(** SpaceWire (ECSS-E-ST-50-12C Rev.1), character level: data-strobe encoding, odd parity
+    that covers the previous character's bits, Nulls whenever there is nothing to send.
+
+    D follows the data bit and S changes when D does not, so D xor S alternates with every
+    bit. Every character has an even number of bits, so each bit slot of a character has a
+    fixed D xor S ([phase]) and a location can set both pins from the bit alone. *)
+module Spacewire = struct
+  let d = 0
+  let s = 1
+  let put v ~phase a = a |> set d v |> set s (Bool.( <> ) v phase)
+
+  (** Transmitter. TX FIFO: an unmarked byte is a data character; a marked byte (R3) is a
+      control character, its bits 1:0 the type with bit 0 sent first (FCT 0, EOP 2, EEP 1,
+      ESC 3; ESC then a data byte is a broadcast code). An empty FIFO sends Null. [t]:
+      cycles per bit, 19 or more (20 = 2 Mbit/s at 40 MHz). *)
+  let tx ?(t = 20) () =
+    if t < 19 then raise_s [%message "Spacewire.tx: t < 19" (t : int)];
+    let last = at (t - 1) always in
+    let bit_edges ~phase ~goto1 ~goto0 action =
+      [ edge ~goto:goto1 (last |> flag Flag.tx_bit) (action |> put true ~phase |> reset 0)
+      ; edge ~goto:goto0 last (action |> put false ~phase |> reset 0)
+      ]
+    in
+    let fixed name v ~phase goto = loc name [ edge ~goto last (nop |> put v ~phase |> reset 0) ] in
+    (* [p_even] / [p_odd]: the previous character's data or type bits had even / odd parity.
+       Load the next byte, or send a Null if none has come by the end of the bit. *)
+    let next name kind p_ctl =
+      loc name
+        [ edge ~goto:kind
+            (always |> window 0 (t - 7) |> not_flag Flag.tx_empty)
+            (nop |> tx Tx_op.load)
+        ; edge ~goto:"n_esc_flag" last (nop |> put p_ctl ~phase:true |> reset 0)
+        ]
+    in
+    (* parity is odd over {previous bits, P, flag}: flag 1 for a control character *)
+    let kind name p_ctl =
+      loc name
+        [ edge ~goto:"c_flag" (last |> last_byte) (nop |> put p_ctl ~phase:true |> reset 0)
+        ; edge ~goto:"d_flag" last (nop |> put (not p_ctl) ~phase:true |> reset 0)
+        ]
+    in
+    let data k =
+      let goto = if k = 7 then "d_end" else Printf.sprintf "d%d" (k + 1) in
+      (* D still shows the bit before: shift it in for the parity flag *)
+      loc (Printf.sprintf "d%d" k)
+        (bit_edges ~phase:(k % 2 = 0) ~goto1:goto ~goto0:goto
+           (nop |> tx Tx_op.shift |> rx ~pin:d Rx_op.shift_lsb))
+    in
+    { name = "spacewire_tx"
+    ; locs =
+        [ (* both low after reset; the first bit (P = 0) then moves S *)
+          loc "reset"
+            ~entry:(nop |> set d false |> set s false |> reset 0)
+            [ edge ~goto:"n_esc_flag" (at 63 always) (nop |> put false ~phase:true |> reset 0) ]
+        ; next "p_even" "k_even" false
+        ; next "p_odd" "k_odd" true
+        ; kind "k_even" false
+        ; kind "k_odd" true
+        ; fixed "c_flag" true ~phase:false "c0"
+        ; loc "c0" (bit_edges ~phase:true ~goto1:"c1_1" ~goto0:"c1_0" (nop |> tx Tx_op.shift))
+        ; loc "c1_0" (bit_edges ~phase:false ~goto1:"p_odd" ~goto0:"p_even" nop)
+        ; loc "c1_1" (bit_edges ~phase:false ~goto1:"p_even" ~goto0:"p_odd" nop)
+        ; fixed "d_flag" false ~phase:false "d0"
+        ]
+        @ List.init 8 ~f:data
+        @ [ loc "d_end"
+              [ edge ~goto:"d_end" (at 5 always) (nop |> rx ~pin:d Rx_op.shift_lsb)
+              ; edge ~goto:"p_odd" (always |> window 6 t |> flag Flag.rx_parity) nop
+              ; edge ~goto:"p_even" (always |> window 6 t) nop
+              ]
+          ; (* Null: ESC (P sent already, 1 1 1), FCT (0 1 0 0) *)
+            fixed "n_esc_flag" true ~phase:false "n_esc0"
+          ; fixed "n_esc0" true ~phase:true "n_esc1"
+          ; fixed "n_esc1" true ~phase:false "n_p"
+          ; fixed "n_p" false ~phase:true "n_fct_flag"
+          ; fixed "n_fct_flag" true ~phase:false "n_fct0"
+          ; fixed "n_fct0" false ~phase:true "n_fct1"
+          ; fixed "n_fct1" false ~phase:false "p_even"
+          ]
+    }
+  ;;
+
+  (** Monitor. Pushes every data character's byte. IRQ on EOP, EEP and at the start of a
+      broadcast code's byte. UNEXPECTED: a parity error, an ESC error, D and S changing
+      together; TIMEOUT: no transition for [disconnect] cycles (34 = 850 ns). Start and
+      recover at location 0, which waits for both lines low and quiet (link reset). *)
+  let monitor ?(disconnect = 34) () =
+    let both = bit d lor bit s in
+    let bit_in v ~phase =
+      let g = always |> changes d |> changes s in
+      let g = if v then pin_hi d g else pin_lo d g in
+      if Bool.( <> ) v phase then pin_hi s g else pin_lo s g
+    in
+    let e ?(action = nop) v ~phase goto = edge ~goto (bit_in v ~phase) (action |> reset 0) in
+    let l ?(quiet_ok = false) ?irq name edges =
+      loc name ?irq ~watch:both ~policy:Policy.recover
+        ?inv:(if quiet_ok then None else Some (0, disconnect)) edges
+    in
+    let data ?irq name k =
+      let goto = if k = 7 then "d_end" else Printf.sprintf "d%d" (k + 1) in
+      let action = nop |> rx ~pin:d Rx_op.shift_lsb in
+      let phase = k % 2 = 0 in
+      l ?irq name [ e true ~phase ~action goto; e false ~phase ~action goto ]
+    in
+    (* p_x: waiting for P, the previous bits' parity known; f_x: waiting for the flag, with
+       the parity including P: even needs a 1 (control), odd a 0 (data) *)
+    let p_even ?quiet_ok name =
+      l ?quiet_ok name [ e true ~phase:true "f_odd"; e false ~phase:true "f_even" ]
+    in
+    let p_odd ?irq name =
+      l ?irq name [ e true ~phase:true "f_even"; e false ~phase:true "f_odd" ]
+    in
+    { name = "spacewire_monitor"
+    ; locs =
+        [ loc "resync"
+            [ edge ~goto:"resync" (always |> changes d |> changes s) (nop |> reset 0)
+            ; edge ~goto:"p_first" (always |> pin_lo d |> pin_lo s |> after disconnect) nop
+            ]
+        ; p_even ~quiet_ok:true "p_first"
+        ; p_even "p_even"
+        ; p_odd "p_odd"
+        ; p_odd ~irq:true "p_eop"
+        ; p_odd ~irq:true "p_eep"
+        ; l "f_even" [ e true ~phase:false "c0" ]
+        ; l "f_odd" [ e false ~phase:false "d0" ]
+        ; l "c0" [ e true ~phase:true "c1_1"; e false ~phase:true "c1_0" ]
+        ; l "c1_0" [ e false ~phase:false "p_even"; e true ~phase:false "p_eop" ]
+        ; l "c1_1" [ e false ~phase:false "p_eep"; e true ~phase:false "x_p" ]
+        ; (* after ESC: FCT (Null) or a data character (broadcast code) *)
+          l "x_p" [ e true ~phase:true "x_f_odd"; e false ~phase:true "x_f_even" ]
+        ; l "x_f_even" [ e true ~phase:false "x_c0" ]
+        ; l "x_f_odd" [ e false ~phase:false "d0_bc" ]
+        ; l "x_c0" [ e false ~phase:true "x_c1" ]
+        ; l "x_c1" [ e false ~phase:false "p_even" ]
+        ; data ~irq:true "d0_bc" 0
+        ]
+        @ List.init 8 ~f:(fun k -> data (Printf.sprintf "d%d" k) k)
+        @ [ l "d_end"
+              [ edge ~goto:"p_odd" (always |> flag Flag.rx_parity) (nop |> rx Rx_op.push)
+              ; edge ~goto:"p_even" always (nop |> rx Rx_op.push)
+              ]
+          ]
+    }
+  ;;
+end
+
+(** SAE J1850 VPW, 10.4 kbit/s: one wire, active high. Active and passive symbols
+    alternate and the length carries the bit: passive 64 us = 0, 128 us = 1; active 64 us
+    = 1, 128 us = 0; a 200 us active SOF starts a frame, MSB first. The host appends and
+    checks the CRC-8 (polynomial 0x1D). In-frame responses are not covered. *)
+module J1850_vpw = struct
+  let bus = 0
+
+  (** Transmitter with bus arbitration. Drives [bus] high for active and releases it for
+      passive (the bus has a pull-down). A frame is the bytes up to a marked one (R3). After a lost
+      arbitration it raises the IRQ, drops the rest of the frame and goes back to idle.
+      [per_us]: cycles per microsecond. *)
+  let tx ?(per_us = 40) () =
+    let us x = x * per_us in
+    let short = us 64 and long = us 128 in
+    let passive name ~rx_min ~len =
+      (* an active bus from [rx_min] on is another node sending the same bit a little
+         early: follow it. Active before that: the other node's symbol wins *)
+      let go = nop |> set bus true |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0 in
+      loc name
+        [ edge ~goto:"active" (always |> pin_hi bus |> window (us rx_min) (len - 1)) go
+        ; edge ~goto:"active" (at (len - 1) always) go
+        ; edge ~goto:"lost" (always |> pin_hi bus |> window (us 20) (us rx_min - 1)) nop
+        ]
+    in
+    let release_bit = nop |> release bus |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0 in
+    let load = nop |> tx Tx_op.load_rev |> cnt Cnt_op.load_b in
+    { name = "j1850_vpw_tx"
+    ; locs =
+        [ loc "idle" ~entry:(nop |> release bus)
+            [ edge ~goto:"idle" (always |> changes bus) (nop |> reset 0)
+            ; edge ~goto:"sof"
+                (always |> pin_lo bus |> after (us 300 - 1) |> not_flag Flag.tx_empty)
+                (load |> set bus true |> reset 0)
+            ]
+        ; loc "sof" [ edge ~goto:"bit" (at (us 200 - 1) always) (nop |> release bus |> reset 0) ]
+        ; loc "bit"
+            [ edge ~goto:"next" (always |> flag Flag.cnt_zero) nop
+            ; edge ~goto:"passive1" (always |> flag Flag.tx_bit) nop
+            ; edge ~goto:"passive0" always nop
+            ]
+        ; loc "next"
+            [ edge ~goto:"idle" (always |> last_byte) nop
+            ; edge ~goto:"idle" (always |> flag Flag.tx_empty) nop
+            ; edge ~goto:"bit" always load
+            ]
+        ; passive "passive0" ~rx_min:32 ~len:short
+        ; passive "passive1" ~rx_min:96 ~len:long
+        ; loc "active"
+            [ edge ~goto:"bit" (at (short - 1) always |> flag Flag.tx_bit) release_bit
+            ; edge ~goto:"bit" (at (long - 1) always |> not_flag Flag.tx_bit) release_bit
+            ]
+        ; loc "lost" ~entry:(nop |> release bus) ~irq:true
+            [ edge ~goto:"idle" (always |> last_byte) nop
+            ; edge ~goto:"idle" (always |> flag Flag.tx_empty) nop
+            ; edge ~goto:"lost" always (nop |> tx Tx_op.load)
+            ]
+        ]
+    }
+  ;;
+
+  (** Monitor. Pushes every byte, CRC included, INVERTED (an RX shift takes the pin's
+      level, and at every sample below the level is the complement of the bit). IRQ at the end of
+      data. Receive limits: short 32-96 us, long 96-164, SOF 164-240, EOD 164, EOF 240.
+      UNEXPECTED: a symbol too short or an edge between EOD and EOF; TIMEOUT: a symbol too
+      long or a frame that ends inside a byte or has none. Start and recover at location 0. *)
+  let monitor ?(per_us = 40) () =
+    let us x = x * per_us in
+    (* the last clock value of a short symbol: an edge 96 us after the last reads us 96 - 1 *)
+    let th = us 96 - 2 in
+    let short_ = window (us 32 - 1) th
+    and long_ = window (us 96 - 1) (us 164 - 1) in
+    let l ?irq name edges = loc name ?irq ~watch:(bit bus) ~policy:Policy.recover edges in
+    let shift = nop |> rx ~pin:bus Rx_op.shift_msb in
+    let sampled goto level = edge ~goto (at th always |> level bus) shift in
+    let passive ?(first = []) name long =
+      l name
+        (first
+         @ [ edge ~goto:"active" (always |> rises bus |> short_) (shift |> cnt Cnt_op.dec |> reset 0)
+           ; sampled long pin_lo
+           ])
+    in
+    let long_end = edge ~goto:"active" (always |> rises bus |> long_) (nop |> cnt Cnt_op.dec |> reset 0) in
+    { name = "j1850_vpw_monitor"
+    ; locs =
+        [ loc "resync"
+            [ edge ~goto:"resync" (always |> changes bus) (nop |> reset 0)
+            ; edge ~goto:"idle" (always |> pin_lo bus |> after (us 240 - 1)) nop
+            ]
+        ; l "idle" [ edge ~goto:"sof" (always |> rises bus) (nop |> reset 0) ]
+        ; l "sof"
+            [ edge ~goto:"passive_sof"
+                (always |> falls bus |> window (us 164 - 1) (us 240 - 1))
+                (nop |> cnt Cnt_op.load_b |> reset 0)
+            ]
+        ; passive "passive_sof" "passive_long"
+        ; (* at a byte boundary a long passive level is the end of data *)
+          passive "passive_first" "passive_first_long"
+        ; l "passive_first_long"
+            [ long_end; edge ~goto:"eod" (at (us 164 - 1) always |> pin_lo bus) nop ]
+        ; passive "passive" "passive_long"
+            ~first:
+              [ edge ~goto:"passive_first" (always |> flag Flag.cnt_zero)
+                  (nop |> rx Rx_op.push |> cnt Cnt_op.load_b)
+              ]
+        ; l "passive_long" [ long_end ]
+        ; l "active"
+            [ edge ~goto:"passive" (always |> falls bus |> short_) (shift |> cnt Cnt_op.dec |> reset 0)
+            ; sampled "active_long" pin_hi
+            ]
+        ; l "active_long"
+            [ edge ~goto:"passive" (always |> falls bus |> long_) (nop |> cnt Cnt_op.dec |> reset 0) ]
+        ; l "eod" ~irq:true [ edge ~goto:"idle" (at (us 240 - 1) always |> pin_lo bus) nop ]
+        ]
+    }
+  ;;
+end
+
+(** USB Power Delivery on CC (USB PD R3.3, chapter 5): 300 kbit/s biphase mark code. The
+    line toggles at the start of every bit, and in the middle of a 1. The TX and RX
+    FIFOs carry one 5-bit symbol per byte (b0 first on the wire): 4b5b coding and the CRC-32 are
+    the host's. *)
+module Usb_pd_bmc = struct
+  let cc = 0
+
+  (** Transmitter. The engine makes the 64-bit preamble, sends symbols up to a marked byte
+      (EOP), then the trailing edge and the low hold. [ui]: cycles per bit (133 = 300.8
+      kbit/s at 40 MHz). *)
+  let tx_host = { Spec.Host.default with cnt_a = 32; cnt_b = 5 }
+
+  let tx ?(ui = 133) ?(gap = 1000) ?(hold = 80) () =
+    let half = (ui + 1) / 2 in
+    let toggle ~goto g a =
+      [ edge ~goto (g |> pin_lo cc) (a |> set cc true)
+      ; edge ~goto (g |> pin_hi cc) (a |> set cc false)
+      ]
+    in
+    let mid = at (half - 1) always
+    and cell_end = at (ui - 1) always in
+    { name = "usb_pd_tx"
+    ; locs =
+        [ loc "idle" ~entry:(nop |> release cc)
+            [ edge ~goto:"idle" (always |> changes cc) (nop |> reset 0)
+            ; edge ~goto:"lead"
+                (always |> pin_lo cc |> after gap |> not_flag Flag.tx_empty)
+                (nop |> set cc false |> reset 0)
+            ]
+        ; loc "lead"
+            [ edge ~goto:"pre0" (at 39 always) (nop |> set cc true |> cnt Cnt_op.load_a |> reset 0) ]
+        ; loc "pre0" (toggle ~goto:"pre1" cell_end (nop |> reset 0))
+        ; loc "pre1"
+            (toggle ~goto:"pre1" mid nop
+             @ toggle ~goto:"pre_next" cell_end (nop |> cnt Cnt_op.dec |> reset 0))
+        ; loc "pre_next"
+            [ edge ~goto:"pre0" (always |> not_flag Flag.cnt_zero) nop
+            ; edge ~goto:"bit" always (nop |> tx Tx_op.load |> cnt Cnt_op.load_b)
+            ]
+        ; loc "bit"
+            (toggle ~goto:"bit" (mid |> flag Flag.tx_bit) nop
+             @ toggle ~goto:"next" cell_end (nop |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0))
+        ; loc "next"
+            [ edge ~goto:"bit" (always |> not_flag Flag.cnt_zero) nop
+            ; edge ~goto:"tail" (always |> last_byte) nop
+            ; edge ~goto:"tail" (always |> flag Flag.tx_empty) nop
+            ; edge ~goto:"bit" always (nop |> tx Tx_op.load |> cnt Cnt_op.load_b)
+            ]
+        ; (* the last toggle was the trailing edge: if it went high, hold 1 UI, then low *)
+          loc "tail"
+            [ edge ~goto:"idle" (at (hold - 1) always |> pin_lo cc) (nop |> release cc |> reset 0)
+            ; edge ~goto:"tail" (cell_end |> pin_hi cc) (nop |> set cc false |> reset 0)
+            ]
+        ]
+    }
+  ;;
+
+  let monitor_host = { Spec.Host.default with cnt_a = 3; cnt_b = 5 }
+
+  (** Monitor. Finds the end of the preamble (00: an SOP's first Sync-1; 11: a reset's
+      RST-1) and pushes each 5-bit symbol as a byte, right-aligned. Two exceptions: the
+      first symbol of an SOP comes without its first bit (Sync-1 reads 0x0C, not 0x18),
+      and the idle line after the last symbol leaves a 0x00 byte, which marks the frame's end, with
+      the IRQ. Widths: 5 % outside the limits of the bit (3.03 to 3.70 us)
+      and of half of it: 57-78 and 115-155 cycles. After a violation too a 0x00 byte ends the frame. UNEXPECTED: an interval of
+      neither width, or a frame sooner than 25 us after the last; TIMEOUT: a frame that
+      stops inside a symbol or inside the preamble. Start and recover at location 0.
+
+      A shift takes the pin's level, so every bit is shifted at a moment when the level
+      equals it: a 1 at the rise in its middle or at its end, a 0 at the fall that ends it
+      or while the line is low in its second half. *)
+  let monitor ?(half = 56, 77) ?(full = 114, 154) ?(gap = 1000) () =
+    let th = snd half + 12 in
+    let quiet = snd full + 1 in
+    let l ?irq name edges = loc name ?irq ~watch:(bit cc) ~policy:Policy.recover edges in
+    let on dir (lo, hi) ~goto a = edge ~goto (always |> dir cc |> window lo hi) (a |> reset 0) in
+    let shift = nop |> rx ~pin:cc Rx_op.shift_lsb in
+    let dec a = a |> cnt Cnt_op.dec in
+    let low_zero ~goto = edge ~goto (at th always |> pin_lo cc) shift in
+    let boundary goto =
+      edge ~goto (always |> flag Flag.cnt_zero) (nop |> cnt Cnt_op.load_b |> rx_push_partial)
+    in
+    let silent goto = edge ~goto (at quiet always |> pin_lo cc) nop in
+    { name = "usb_pd_monitor"
+    ; locs =
+        [ loc "resync"
+            [ edge ~goto:"resync" (always |> changes cc) (nop |> reset 0)
+            ; edge ~goto:"flush0" (always |> pin_lo cc |> after gap) (nop |> rx_push_partial)
+            ]
+        ; (* the bits of a broken symbol are out; now one 0 alone, the frame-end mark *)
+          loc "flush0" [ edge ~goto:"flush1" always shift ]
+        ; loc "flush1" [ edge ~goto:"idle" always (nop |> rx_push_partial) ]
+        ; l "idle" [ edge ~goto:"first" (always |> rises cc) (nop |> reset 0) ]
+        ; l "first" [ on falls full ~goto:"z0" nop ]
+        ; (* preamble. z: a bit starts after a 0; o: after a 1; m: second half of a 1. The
+             digit is the line's level *)
+          l "z0" [ on rises half ~goto:"m1" nop; low_zero ~goto:"z0_low" ]
+        ; l "z0_low" [ on rises full ~goto:"bit1" (nop |> cnt Cnt_op.load_a) ]
+        ; l "z1" [ on falls half ~goto:"m0" nop; on falls full ~goto:"bit0" (shift |> cnt Cnt_op.load_a) ]
+        ; l "m0" [ on rises half ~goto:"o1" nop ]
+        ; l "m1" [ on falls half ~goto:"o0" nop ]
+        ; l "o0" [ on rises full ~goto:"z1" nop; on rises half ~goto:"half1" (shift |> cnt Cnt_op.load_b) ]
+        ; l "o1" [ on falls full ~goto:"z0" nop; on falls half ~goto:"half0" (nop |> cnt Cnt_op.load_b) ]
+        ; (* symbols *)
+          l "bit1"
+            [ boundary "sym1"
+            ; on falls half ~goto:"half0" nop
+            ; on falls full ~goto:"bit0" (dec shift)
+            ]
+        ; l "bit0"
+            [ boundary "sym0"; on rises half ~goto:"half1" shift; low_zero ~goto:"bit0_low" ]
+        ; l "bit0_low" [ on rises full ~goto:"bit1" (dec nop) ]
+        ; l "half0" [ on rises half ~goto:"bit1" (dec shift) ]
+        ; l "half1" [ on falls half ~goto:"bit0" (dec nop) ]
+        ; (* at a symbol boundary the frame may end: low at once, or high for one bit and
+             then low, which reads as one more 0 *)
+          l "sym1" [ on falls half ~goto:"half0" nop; on falls full ~goto:"tail0" (dec shift) ]
+        ; l "sym0" [ on rises half ~goto:"half1" shift; low_zero ~goto:"sym0_low" ]
+        ; l "sym0_low" [ on rises full ~goto:"bit1" (dec nop); silent "end" ]
+        ; l "tail0" [ on rises half ~goto:"half1" shift; low_zero ~goto:"tail0_low" ]
+        ; l "tail0_low" [ on rises full ~goto:"bit1" (dec nop); silent "end" ]
+        ; l "end" ~irq:true [ edge ~goto:"gap" always (nop |> rx_push_partial) ]
+        ; l "gap" [ edge ~goto:"idle" (at gap always |> pin_lo cc) nop ]
+        ]
+    }
+  ;;
+end
+
+(** IEEE 488.1 (GPIB) byte transfer: the three-wire handshake, with no bit timing except the
+    settling time T1. All lines are low true. The bus has 8 data and 8 control lines and
+    the chip 8 protocol pins, so neither spec is on the data lines directly: the talker
+    loads an external 74HC595 serially, and the monitor sees DIO1-3 only. *)
+module Gpib = struct
+  (** Talker (source handshake). Sends TX FIFO bytes with EOI on a marked one. Waits
+      without a time limit for the slowest listener, does not start a byte while ATN is
+      asserted, and raises the IRQ while NRFD and NDAC are both high (no listener). An ATN
+      asserted during DAV is obeyed after the byte is accepted. *)
+  module Talker_pins = struct
+    let ser = 0
+    let sck = 1
+    let rck = 2
+    let dav = 3
+    let nrfd = 4
+    let ndac = 5
+    let eoi = 6
+    let atn = 7
+  end
+
+  let talker ?(t1 = 80) () =
+    let open Talker_pins in
+    let latch = nop |> set rck true |> reset 0 in
+    { name = "gpib_talker"
+    ; locs =
+        [ loc "idle"
+            ~entry:(nop |> set dav true |> set eoi true |> set sck false |> set rck false |> set ser false)
+            [ edge ~goto:"low"
+                (always |> pin_hi atn |> not_flag Flag.tx_empty)
+                (nop |> tx Tx_op.load_rev |> cnt Cnt_op.load_b)
+            ]
+        ; (* DIO8 first into the shift register; a 1 is a low level *)
+          loc "low"
+            [ edge ~goto:"high" (always |> flag Flag.tx_bit) (nop |> set sck false |> set ser false)
+            ; edge ~goto:"high" always (nop |> set sck false |> set ser true)
+            ]
+        ; loc "high"
+            [ edge ~goto:"bit_done" always
+                (nop |> set sck true |> tx Tx_op.shift |> cnt Cnt_op.dec)
+            ]
+        ; loc "bit_done"
+            [ edge ~goto:"low" (always |> not_flag Flag.cnt_zero) nop
+            ; edge ~goto:"settle" (always |> last_byte) (latch |> set eoi false)
+            ; edge ~goto:"settle" always (latch |> set eoi true)
+            ]
+        ; loc "settle" ~entry:(nop |> set rck false)
+            [ edge ~goto:"atn" (always |> pin_lo atn) (nop |> set eoi true)
+            ; edge ~goto:"no_listener" (always |> pin_hi nrfd |> pin_hi ndac |> after t1) nop
+            ; edge ~goto:"valid" (always |> pin_hi nrfd |> pin_lo ndac |> after t1) (nop |> set dav false)
+            ]
+        ; loc "valid" [ edge ~goto:"idle" (always |> pin_hi ndac) (nop |> set dav true) ]
+        ; loc "no_listener" ~irq:true [ edge ~goto:"settle" (always |> pin_lo ndac) nop ]
+        ; loc "atn"
+            [ edge ~goto:"settle" (always |> pin_hi atn |> last_byte) (nop |> set eoi false |> reset 0)
+            ; edge ~goto:"settle" (always |> pin_hi atn) (nop |> reset 0)
+            ]
+        ]
+    }
+  ;;
+
+  (** Monitor of the handshake, EOI, ATN and DIO1-3. Pushes one byte per transfer, the four
+      pins at DAV's fall: bit 3 EOI, bits 2:0 DIO3-1 (low true). UNEXPECTED: DAV asserted
+      sooner than [t1] after the last change of the data, or before every listener is
+      ready; handshake lines out of order. TIMEOUT in "skew": the data changed while DAV was
+      low or in the cycle it fell. A stalled handshake is legal and not reported. *)
+  module Monitor_pins = struct
+    let dio1 = 0
+    let eoi = 3
+    let dav = 4
+    let nrfd = 5
+    let ndac = 6
+    let atn = 7
+  end
+
+  let monitor_host = { Spec.Host.default with rx_group = Some (4, 0) }
+
+  let monitor ?(t1 = 80) () =
+    let open Monitor_pins in
+    let data = 0xF in
+    let data_changes g = { g with changed = g.changed lor data lor bit atn } in
+    let l name ~watch edges = loc name ~watch ~policy:Policy.recover edges in
+    let unstable =
+      edge ~goto:"skew" { always with changed = data } nop
+    in
+    { name = "gpib_monitor"
+    ; locs =
+        [ loc "sync"
+            [ edge ~goto:"ready" (always |> pin_hi dav |> pin_lo ndac) (nop |> reset 0) ]
+        ; l "ready" ~watch:(data lor bit atn lor bit dav lor bit ndac)
+            [ edge ~goto:"skew" (data_changes always |> pin_lo dav) nop
+            ; edge ~goto:"ready" (data_changes always) (nop |> reset 0)
+            ; edge ~goto:"valid"
+                (always |> falls dav |> pin_hi nrfd |> pin_lo ndac |> after (t1 - 1))
+                (nop |> rx ~pin:dio1 Rx_op.shift_lsb)
+            ]
+        ; (* while DAV is low: a data change is an edge of its own and not only watched,
+             because a watched change in the cycle of a taken edge is lost *)
+          l "valid" ~watch:(bit dav lor bit ndac)
+            [ unstable; edge ~goto:"accepting" (always |> pin_lo nrfd) (nop |> rx_push_partial) ]
+        ; l "accepting" ~watch:(bit dav lor bit nrfd)
+            [ unstable; edge ~goto:"accepted" (always |> pin_hi ndac |> pin_lo nrfd) nop ]
+        ; l "accepted" ~watch:(bit nrfd lor bit ndac)
+            [ edge ~goto:"release" (always |> pin_hi dav) (nop |> reset 0); unstable ]
+        ; l "release" ~watch:(bit dav lor bit nrfd)
+            [ edge ~goto:"release" (data_changes always) (nop |> reset 0)
+            ; edge ~goto:"ready" (always |> pin_lo ndac) nop
+            ]
+        ; loc "skew" ~inv:(0, 0) ~policy:Policy.recover []
+        ]
+    }
+  ;;
+end
