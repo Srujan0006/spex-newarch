@@ -44,7 +44,10 @@ let%expect_test "named images: compile with their host settings, read back, cove
     capture        1 locations,    80 bytes, read back ok, errors 0, warnings 0; host: -
     counter.py loads quadrature.img: in the table
     crc.py loads modbus_rx.img: in the table
+    ethernet.py loads eth10_rx.img: in the table
+    ethernet.py loads eth10_tx.img: in the table
     keep_chg.py loads keep.img: in the table
+    learn_bus.py loads capture.img: in the table
     rx_commit.py loads modbus_rx.img: in the table
     rx_group.py loads qspi_read.img: in the table
     |}]

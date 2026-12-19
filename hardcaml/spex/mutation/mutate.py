@@ -551,6 +551,14 @@ def main():
     if pre.returncode != 0:  # e.g. another dune holds the lock: every mutant would read as 'does not compile'
         print("unmutated tree does not build; nothing run:\n" + pre.stdout[-2000:])
         return 1
+    # the unmutated suite must pass, or every mutant reads as KILLED: in CI run 50277566960 (bf7c891)
+    # test_images.ml already failed, so that run proved no kill (found 2026-12-19)
+    pre = run(f"timeout {TEST_TIMEOUT} dune test 2>&1")
+    if pre.returncode != 0:
+        why = f"did not finish in {TEST_TIMEOUT} s" if pre.returncode == 124 else "fail"
+        print(f"ERROR: the tests {why} on the unmutated tree; no mutant run:\n" + pre.stdout[-3000:])
+        return 1
+    print("the unmutated tests pass", flush=True)
     killed = 0
     rows = []
     k = 0
