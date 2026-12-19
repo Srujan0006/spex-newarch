@@ -41,13 +41,12 @@ test/gate_level_netlist.v
 test/results.xml
 test/sim_build/
 
-# ---- documents are local only (owner, 2026-11-29): only code is pushed, plus the repo front page and the
-# Tiny Tapeout datasheet the docs workflow needs ----
-*.md
 *.log
-!/README.md
-!/docs/info.md
-!/hardcaml/spex/harden/info.md
+
+# ---- working notes, not part of the submission ----
+/CLAUDE.md
+/hardcaml/spex/CLAUDE.md
+/hardcaml/spex/PROGRESS.md
 hardcaml/spex/formal/yosys_*.err
 
 # FPGA bring-up images (fpga/make_images.sh)

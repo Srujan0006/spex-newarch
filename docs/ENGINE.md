@@ -1,0 +1,1253 @@
+# SPEX engine semantics (v0.1)
+
+This is the behaviour both the RTL (`src/engine.ml`) and the reference model
+(`src/model.ml`) implement. If the two disagree on any output on any cycle, the
+test harness stops with the cycle number and both output sets.
+
+## State
+
+| State | Width | Notes |
+|---|---|---|
+| `sync1`, `pins_s`, `pins_q` | 8 each | 2-flop synchroniser, then the previous value for change detection |
+| phase | IDLE, FETCH(beat 0..4), EVAL | |
+| `cur_loc` | 6 | current location |
+| role | 2 | latched at start: 0 Drive, 1 Check, 2 Stress |
+| active record | 512 | 4 beat registers of 128 bits |
+| `changed` | 8 | pin changes latched during FETCH |
+| change ages | 8 x 3 | cycles since each latched change was seen (log timestamps) |
+| tick ages | 8 x 3 | clock increments since then (windows and resets; R1, R1b) |
+| `pre` | 9 | the prescaler's counter, 0 at start |
+| clocks c0, c1, c2 | 3 x 16 | saturate at 0xFFFF |
+| timestamp | 32 | free running from reset |
+| `pout`, `poe` | 8 each | pin output value and enable registers |
+| `tx_sr`, `rx_sr`, `cnt` | 8 each | data path |
+| LFSR | 16 | reset value 0xACE1, taps 16, 14, 13, 11 |
+| TX FIFO, RX FIFO | 32 x 8 | 8 deep before review F2 (2026-11-14) |
+| violation log | 8 x 48 | `{timestamp 32, loc 6, kind 2, pins 8}`; kind 0 AMBIGUOUS, 1 UNEXPECTED, 2 TIMEOUT, 3 both |
+| coverage | 256 x 32 SRAM | `{count 8, min 12, max 12}` per `{loc, edge}` |
+
+## Reset
+
+Registers use the asynchronous reset pin, driven by the synchronised reset; release is synchronous. Cycle behaviour
+after reset is unchanged. (pd/b1, 2026-12-14: `Reg_spec ~reset` in place of `~clear`; `project.v`'s `rst_sync`
+releases the core's `clear` two rising edges after `rst_n` rises. Each flop's `RESET_B` pin now does the clearing,
+so the tie cells and the clear gate in front of each D input go away.)
+
+## Each cycle
+
+Let `chg_now = pins_s xor pins_q` and `changed_all = changed | chg_now`. Each latched
+change keeps its age: 1 in the cycle after it was seen, +1 per cycle (saturating at 7);
+in the first EVAL cycle the age is the number of cycles since it was seen.
+
+**FETCH beat b** (b = 0..4). For b < 4 the location store is read at
+`{cur_loc, b}`. The word read in beat b arrives in beat b + 1 and is stored as record
+beat b. `changed` accumulates `changed_all`. On beat 4 the **entry action** runs (from
+the header, which arrived in beat 1) and the phase becomes EVAL. Entry therefore
+takes 5 cycles in which no edge can fire.
+
+**EVAL.** For each edge k = 0..3:
+
+```
+fire_k = valid
+       & ((pins_s xor pin_val) & pin_mask) == 0          pin levels
+       & (chg_mask == 0 | (changed_all & chg_mask) != 0)  pin change
+       & lo <= v_k <= hi                                   timing window
+       & flag[flag_sel] xor flag_inv                       data flag
+       & stress_ok                                         Stress role only
+```
+
+**A pin change is judged against the clocks as they were when it was seen.** A change
+seen during FETCH waits up to 5 cycles for the first EVAL cycle; its edge must not be
+judged against the clock of that later cycle. So `v_k`, the clock value edge k is judged
+with, is:
+
+- `clock[clk]` if the edge has `chg_mask == 0`, or if the clock is saturated (0xFFFF);
+- otherwise `max(clock[clk] − a, 0)`, where `a` is the largest **tick age** among the
+  latched changes on the edge's `chg_mask` pins (the earliest change, the one that would
+  have fired the edge first), and 0 if only `chg_now` pins match. The floor at 0 covers a
+  clock the entry action reset after the change was seen: the change counts as seen at
+  the reset.
+
+A pin's tick age counts the clock increments since its change was seen (R1, 2026-12-06;
+until then the age in cycles was used, which at ÷N judged a change up to 5 ticks early):
+in FETCH a new change starts at 1 if the cycle is a prescaler tick and at 0 otherwise, a
+latched one adds 1 in each tick cycle (saturating at 7), and EVAL clears it. At ÷1 it
+equals the cycle age, which the log timestamps keep using.
+
+**A reset by a change-waiting edge (R1b, 2026-12-06).** When the winning edge's action
+resets clocks, they read that edge's tick age `a` (as above; 0 for an edge without a
+change) instead of 0, so they count from the change the edge waited on: exact at ÷1, to
+one tick at ÷N. An entry action's reset still gives 0. [Measured: test_change_age.ml;
+before, a rise 30 cycles after a fall seen in FETCH read 26 to 28 instead of 29.]
+
+The same `v_k` is used by the Stress tests (`v_k == lo`, `v_k == hi`) and is the value
+coverage records for a taken edge. The age is at most 5 in practice (3 bits, saturating
+at 7), so this is a 3-bit subtract per edge.
+
+The lowest k with `fire_k` wins. If an edge wins, its action runs. If its target is
+the current location it is an internal transition: no fetch, no entry action, and
+evaluation continues next cycle. Otherwise the phase becomes FETCH(0) at the target.
+
+If a relevant pin is ambiguous (see Pins: it changed more than once before EVAL):
+
+- **AMBIGUOUS** (kind 0), whether or not an edge fires; edges whose `chg_mask` includes
+  such a pin cannot fire, and unless the policy is continue no edge fires this cycle.
+
+If no edge fires:
+
+- **UNEXPECTED** (kind 1) if `changed_all & watch != 0`;
+- **TIMEOUT** (kind 2) if the invariant is enabled, `clock[inv_clk] > inv_hi`, and no
+  TIMEOUT has been logged in this visit. Any taken edge re-arms it. Both: kind 3.
+
+One entry is logged per cycle. AMBIGUOUS wins over UNEXPECTED and TIMEOUT in that cycle;
+a TIMEOUT that loses is **deferred, not dropped** (`to_logged` stays clear, so under
+continue it is logged on the next EVAL cycle if no edge fires; under halt or recover the
+visit ends anyway). Kind 0 is free because an empty cycle never logs; hosts read entries
+only while `vlog_empty = 0`. A violation pulses `viol` the next cycle and is written
+into the log one cycle after that, through a one-entry stage register (WO-1.1,
+2026-11-29, to take the log write off the slowest path). So for a violation in cycle t:
+`viol` is high in t+1, the entry is written at the end of t+1, and `vlog_empty` falls
+(and `irq` rises for "log not empty") in t+2. The full check, the log drop counter and
+`vlog_overflow` are taken in the write cycle t+1, against the log as it is then (a host
+pop in t+1 does not make room for it, as before). A staged entry is always written:
+`stop` or `start` in t+1 does not drop it; a `start` in t+1 clears `vlog_overflow` as
+every `start` does, while a drop in that cycle is still counted. Then the
+policy: 0 halt (IDLE, `halted_viol` set), 1 continue, 2 jump to the host's
+`recover_loc` (with a fetch), 3 halt. `changed` and the ages are cleared in every
+EVAL cycle.
+
+**Kept changes (M1, batch 3, 2026-12-09; CSR 0x2D CONFIG2 bit 0 `keep_chg`, default 0).**
+With `keep_chg` = 0 nothing changes: `changed` and the ages clear in every EVAL cycle, so
+in EVAL a change is visible only in the cycle it arrives. With `keep_chg` = 1 an 8-bit
+register `kept` holds, per pin, a change that no taken edge used, **until an edge uses it
+or the location is left** (as a processor's event latch: "a change, then act later" works):
+
+- At the end of every EVAL cycle, `kept` = `changed_all & ~watch & ~used`, where `used` is
+  the winning edge's `chg_mask` when an edge fires and 0 otherwise. A change on a
+  **watched** pin is never kept: a watched change that no edge takes is UNEXPECTED in the
+  cycle it is first visible, as before.
+- `kept` counts only in EVAL; any other cycle clears it. Leaving the location (FETCH), a
+  halt, `stop` or `start` drops it; a self loop stays in EVAL and keeps it. Changes
+  latched during FETCH are visible in the first EVAL cycle as before, so a new location
+  sees only changes from its own visit.
+- In EVAL, `changed_all = changed | chg_now | kept`, so a guard's pin-change term sees a
+  kept change. A kept change is judged at the current clock (age 0); for R1b, a reset by an
+  edge that used only a kept change reads 0. A kept change is not AMBIGUOUS. UNEXPECTED,
+  TIMEOUT, AMBIGUOUS and log timestamps are unchanged.
+- A kept bit says only that the pin changed since the location was entered (or since an
+  edge last used it): `falls clk` still tests the pin's level now.
+
+**Writing specs with `keep_chg`.** An edge that waits for "a change after X", with X a flag
+(a TX byte arriving, a lane going done), would fire on a change kept from before X. Put
+such an edge in a location entered when X is seen, so the kept changes from before X are
+dropped by the FETCH: the HDLC transmitter's idle location waits for the TX byte alone and
+goes to `arm`, whose edge waits for the clock fall [Measured: test_hdlc.ml; with "idle:
+falls clk & TX byte" and `keep_chg` the frame started on a fall from before the byte and a
+frame was lost, 2026-12-09].
+
+Worked examples (÷1, location L in EVAL, pin 1 = clk unwatched, pin 2 watched):
+1. *A change, then a flag later* (HDLC). Edge 0: `falls clk & flag lane_done`; clk falls
+   in t, `lane_done` turns true in t+1 (or any later cycle of the visit). Without
+   `keep_chg` nothing fires (the spec waits for the next fall); with it, edge 0 fires in the
+   cycle the flag turns true.
+2. *A change latched in FETCH.* The fall is latched in L's FETCH; in the first EVAL cycle t
+   the flag is false; with `keep_chg` edge 0 fires when the flag turns true.
+3. *A self loop.* clk and pin 3 fall in t; edge 1 `changes pin3` goes back to L: the clk
+   fall is kept and edge 0 fires once its flag is true. Edge 1 going to another location
+   (FETCH) drops it.
+4. *A watched change.* Pin 2 changes in t and no edge fires: UNEXPECTED (timestamp t); pin 2
+   is not kept, with or without `keep_chg`.
+
+[Measured: test_keep_chg.ml (each firing window with and without keep_chg); test_hdlc.ml
+(the transmitter's closing flag waits on the fall and the done flag, and fails without
+keep_chg); formal P23.]
+
+The timestamp logged for UNEXPECTED is the cycle the synchronised change was first
+seen (`pins_s` changed), even when it was seen during FETCH. For TIMEOUT it is the
+cycle it is logged: the first EVAL cycle with the clock past `inv_hi` (later than the
+clock's first cycle past `inv_hi` if that was during FETCH; one more cycle if it was
+deferred by AMBIGUOUS). For AMBIGUOUS it is the cycle of the second change.
+
+### 128 locations (X1, 2026-12-11; branch `limits`, not in harden 20)
+
+The store holds 128 records (two 512 x 64 macros: 512 words of 128 bits, 8,192 bytes)
+and coverage 512 entries (one 512 x 32 macro, address {loc 7, edge 2}). Location numbers
+are 7 bits everywhere: `cur_loc`, `start_loc`, `recover_loc`, CSR 0x07 CUR_LOC, the
+fetch-ahead prediction; `spec_locs` is 1..128 (reset 128; a write of 0 or above 128 reads
+as 128). The record keeps its 512 bits and the edge its 112: the edge's `valid` bit and
+its 6-bit `target` become one 7-bit `target`, and **target 127 means no edge** (`valid` =
+`target` != 127). So location 127 can be entered only by `start` or `recover` (the
+compiler refuses an edge to it; a spec of 128 locations is possible only with location
+127 unreached by edges, so the compiler limit is 127). The record holds the target's
+complement (target t is stored as t xor 127), so an all-zero edge word is still no edge and a
+zeroed store holds no edges, as before; images are format version 3 (targets moved).
+
+Byte addresses are 13 bits (byte `a[3:0]` of word `a[12:4]`); the records space is
+{loc 7, beat 2, byte 4}; packet `pkt_start`, `pkt_len`, `pkt_cnt` and the host's packet
+address are 13 bits (`pkt_start` bytes 24-25 bits 12:0; `pkt_len` bytes 26-27 bits 12:0,
+`pkt_en` byte 27 bit 7). The coverage space is {loc 7, edge 2, byte 2} (11 bits).
+
+A violation log entry is 56 bits: {7 zeros, loc[6], timestamp 32, loc[5:0], kind 2, pins
+8} (loc[6] is byte 6 bit 0); the host reads 7 bytes, and reading byte 6 pops (it was byte 5). Bytes 0-5 are as
+before.
+
+### Fetch-ahead (F1, 2026-12-11; CSR 0x2D CONFIG2 bit 1 `fetch_ahead`, default 0; branches fetch-ahead and limits, not in harden 20)
+
+With `fetch_ahead` = 0 nothing changes. With it, the engine reads the next location's record
+into a 512-bit **shadow** while it waits in EVAL; a transition to that location then enters in
+1 cycle instead of 5. State: `pf_loc` (7 since X1), `pf_on`, `pf_cont`, `pf_n` (beats requested, 0..4), `pf_got`
+(beats in the shadow, 0..4), one beat in flight.
+
+- **Prediction.** In each EVAL cycle the predicted location is the target of the
+  lowest-index valid edge whose target is not the current location and whose data flag term
+  holds now (pins, changes, windows and the Stress rule are not looked at); if there is none,
+  the target of the lowest-index valid edge that leaves the location; if there is none either,
+  no prediction. If the prediction differs from `pf_loc`, or `pf_on` is 0: `pf_loc` takes it,
+  `pf_on` = 1, `pf_n` = `pf_got` = 0, and a beat in flight is dropped. This holds in the cycle
+  an edge fires too.
+- **Reading.** In EVAL, with `pf_on` and `pf_n` < 4, beat `pf_n` of `pf_loc` is read if nobody
+  else (lane 0, lane 1, the host, a write-back) uses the store port this cycle. The word arrives
+  in the next cycle and is in the shadow from the cycle after.
+- **Entry.** In FETCH beat 0 with `pf_on` and `pf_loc` = `cur_loc` (a **hit**) the normal read
+  is not made. *Ready* means all 4 beats are in the shadow, or 3 are and the last arrives this
+  cycle. Ready: this cycle runs the entry action (header from the shadow), the record registers
+  take the shadow, and EVAL follows. Not ready: the remaining beats are read with the engine's
+  priority, one a cycle, and FETCH beat 0 repeats until ready; this never takes longer than the
+  5 cycles of a normal entry. No hit: the normal 5-cycle entry. Either way `pf_on` = 0 after it.
+  `fetch_ahead` is read in a hit's first cycle only: a hit that has started finishes if the host
+  clears it (register `pf_cont`, set by a hit cycle that is not ready). [Found 2026-12-12 by P17:
+  clearing it mid-hit dropped the hit and restarted a normal entry, an 8-cycle FETCH in which
+  tick ages saturated at 7.]
+- Changes, ages, AMBIGUOUS and the prescaler behave in the short FETCH as in the long one; the
+  new record's prescaler applies from the first EVAL cycle.
+- `start` clears `pf_on`, so a record changed while Idle is never taken from the shadow.
+- The chip accepts `fetch_ahead` with any spec. The software does not (2026-12-17): `Spec.compile ~host`, `Loader.set_fetch_ahead` and
+  `spex_host.py` refuse it unless the CRC-32 of the spec's records is in `Fetch_ahead.tested` (image header byte 13 bit 0), and a load
+  turns it off. [Measured: test_fetch_ahead_ok.ml, host/test_host.py]
+
+Edge fired in t, hit and ready: entry action in t+1 (its pin change visible in t+2), first EVAL
+in t+2 with a clock the edge reset reading 1. A location entered in t+1 has its successor ready
+for an edge in t+6 or later: the shortest sustained dwell is 6 cycles from edge to edge.
+
+## Actions
+
+An action (entry action or edge action) does, in this order of reading:
+
+- **Clocks**: each clock in `clk_reset` reads 0 on the next cycle; others count up.
+- **Pins** (Drive and Stress roles only): for pins in `drive_mask`, `pout = out_val`,
+  `poe = out_oe`. If `tx_pin_en`, pin `tx_pin` is set to the old `tx_sr[0]` and
+  enabled. In Check role the pin registers never change.
+- **tx_op**: 1 load from TX FIFO, 2 load bit-reversed, 3 shift right filling with 1.
+  A load from an empty FIFO gives 0xFF.
+- **rx_op** (edges only): 1 shift in `pins_s[rx_pin]` at the MSB (LSB-first data),
+  2 shift in at the LSB (MSB-first data), 3 push `rx_sr` into the RX FIFO. With op 3,
+  `rx_pin` bit 0 set makes it a **partial push** (R2, 2026-12-06): `rx_n` counts the
+  shifts since the last push (saturating at 8) and `rx_msb` records the last shift's
+  direction; a partial push pushes `rx_sr << (8 − rx_n)` after MSB-first shifts or
+  `rx_sr >> (8 − rx_n)` after LSB-first ones (the bits as if zeros had been shifted in
+  until the byte was complete) and pushes nothing when `rx_n` is 0. Any push clears
+  `rx_n`; `rx_sr` is unchanged. The byte goes through the same one-cycle push stage
+  [Measured: test_partial_push.ml; formal P19].
+- **Pin groups** (R8, 2026-12-08). TX: an edge with `rx_op` = none (and not the
+  location entry) takes a send width w from `rx_pin` bits 1:0 (0: 1 pin, 1: 2, 2: 4,
+  3: 8). With `tx_pin_en`, pins `tx_pin` + i (i < w, none past pin 7) take the old
+  `tx_sr[i]` and are enabled, and `tx_op` 3 in that edge shifts right by w, filling with
+  1s. The location entry and edges with an RX op send one pin, as before. RX: CSR 0x2C
+  `rx_group` {width 4:3, base 2:0}. A shift (op 1 or 2) whose `rx_pin` equals `base`
+  takes w pins, `base` .. `base` + w - 1 (none past pin 7; the missing pins read 0),
+  with pin `base` + i as bit i of the group g: op 1 gives `(g << (8 − w)) | (rx_sr >> w)`
+  and op 2 `(rx_sr << w) | g`. A shift of any other pin takes one pin. `rx_n` counts
+  bits, adding w (saturating at 8), so a partial push aligns groups the same way.
+  Nibble-wide MSB-first TX needs the host to swap nibbles. Nothing comes from the edge
+  word for RX, because a shift has no free bits [Measured: test_groups.ml; formal P19,
+  P22].
+- **RX group per edge** (G2, 2026-12-11; branch `limits`, not in harden 20). CSRs
+  0x30..0x37 `rx_map[r]` {width code 4:3, base 2:0}, reset `{0, r}`. A shift (op 1 or 2)
+  of an edge with `rx_pin` = r reads the group (base, w) = `rx_map[r]`; if that entry's
+  width code is 0 and its base equals `rx_group`'s base, the width is `rx_group`'s (so with
+  the reset table every spec reads as before). The edge chooses its group by its
+  `rx_pin`: for QSPI with IO0..IO3 on pins 4..7, `rx_map[0]` = {4 pins, base 4} lets one
+  edge shift IO0 alone (`rx_pin` 4) and another the nibble (`rx_pin` 0). The partial push
+  counts w as before. A location's watch and pin guards are unaffected (they name pins,
+  not map entries). Change the table while Idle, like the other CONFIG CSRs.
+- **cnt_op**: 1 decrement, 2 load `cnt_a`, 3 load `cnt_b` (R6, 2026-12-08: host CSRs
+  0x0E and 0x0F, reset 7 and 8, so a spec that never writes them loads 7 and 8 as
+  before). With CONFIG bit 7 `cnt_updown`, op 2 increments instead (op 1 still
+  decrements, op 3 loads `cnt_b`): a position counter (quadrature) or an up-count to 0
+  from `256 - n`. `cnt` is 8 bits and wraps; the host reads it at CSR 0x29. The CSRs and
+  the CONFIG bit are read every cycle, like the other CONFIG bits: change them while Idle.
+
+- **lane command** (edges only, when `tx_pin_en = 0`): the 3-bit `tx_pin` field is the
+  command for the bit lanes (see Bit lanes): 0 none, 1 / 5 GO lane 0 / 1, 2 / 6 END,
+  3 / 7 CRC, 4 reset both lanes. An edge cannot `send_bit` and command a lane together.
+
+Entry actions cannot send a bit, touch `rx_sr` or command a lane (no room in the header).
+
+Data flags: 0 true (inverted: `tx_last`, the byte in `tx_sr` was marked by the host as
+its frame's last; R3, 2026-12-06), 1 `cnt == 0`, 2 `tx_sr[0]`, 3 `rx_sr[0]`, 4 TX FIFO empty,
+5 RX FIFO full, 6 `^rx_sr` (the parity of the RX shift register: 1 when it holds an odd
+number of ones), 7 `rx_sr[7:1] == match_addr[6:0]`; 8..11 lane 0 `done`,
+`crc_ok`, `sync_hit`, `error`; 12..15 the same for lane 1 (read 0 if the chip has one lane).
+
+**Frame-end mark (R3, 2026-12-06).** TX FIFO entries are 9 bits: the host marks a byte
+as its frame's last (over SPI, a TX-space write with address bit 15 set; the address
+auto-increments, so a burst from 0 never sets it). An engine load (`tx_op` 1 or 2) sets
+`tx_last` to the head's mark, or 0 from an empty FIFO; lane pops and the bridge ignore
+the mark, and bridged bytes are unmarked. The guard `last_byte` is flag 0 inverted
+(before, "never"); it has no negated form, so a spec puts it before the edge for the
+other case. In the RTL each edge's flag-mux input 0 is `~(flag == 0 & inv & tx_last)`,
+so the mux and its inversion are unchanged [formal P20].
+
+**Flag 6 (2026-12-05).** Until 2026-12-05 flag 6 read `lfsr[0]`; no spec, test, proof or
+mutant used it. It now reads the parity of `rx_sr`, so a spec can check a parity bit
+against the 8 bits it shifted in (odd parity: the parity bit must differ from the flag;
+even: equal), and can make one by shifting its own transmit pin into `rx_sr` as it sends.
+The LFSR is unchanged and still drives Stress mode 3. Reason: no parity flag was the one
+limit three WO-4.1 protocols hit (PS/2, LIN, SWD; see Protocol limits). It fully serves
+byte parity (PS/2, UART with parity); a 32-bit parity (SWD) still needs the host or
+byte-level location pairs, and LIN's PID parity (over bit subsets) still needs the host.
+
+**Prescaler.** The header's 2 spare bits are the prescaler of the record in the record
+registers: ÷1, ÷8, ÷64, ÷512. A free-running 9-bit counter `pre` (0 at start) counts
+every cycle; with ÷N the clocks count only in cycles where the low log2(N) bits of
+`pre` are all 1 (÷1: every cycle). Resets are unaffected. During FETCH the header
+is still the old record's in beats 0 and 1 and the new record's from beat 2 on (it
+arrives in beat 1 and is registered at its end), like every other header field.
+
+**Entry at the new rate (batch 4, 2026-12-18; CONFIG2 bit 4 `pre_entry`, default 0; in the frozen chip, 6bd1895).**
+With the bit set, in the first cycle the new record's prescaler applies (FETCH beat 2, or the one entry cycle of a
+fetch-ahead hit) and only if that prescaler is not ÷1: every clock that the entering edge (or `start`) reset restarts at 0,
+or 1 if that cycle ticks, and so does the tick age of every change latched by then. Clocks the edge did not reset keep
+counting. A window after a ÷1 into ÷N entry is then right to within one tick and the third consequence below
+does not apply [Measured: test_batch4.ml at 12 phases of `pre`, into ÷8, ÷64 and ÷512; formal P28].
+
+Three consequences for specs, found writing the NEC IR and Wiegand specs (2026-12-06)
+[Measured: test_nec.ml, test_wiegand.ml]:
+
+- **Window values.** At ÷1 the clock reads v in the (v + 1)th cycle after its reset, so
+  an interval of k cycles is `at (k - 1)`. At ÷N it reads v after v ticks: v·N cycles
+  when the reset came on a tick-aligned cycle (an edge that fired on a window did), and
+  up to N − 1 cycles fewer after a reset at a pin change. An interval of k ticks is
+  therefore `at k` at ÷N (`Protocols.ticks ~prescale k` gives the right value).
+- **A window value lasts N cycles.** A self-loop on an `at` window fires on each of the N
+  cycles unless its action resets that clock or makes its guard false (the NEC sample
+  shifted one bit 8 times). Self-loops that set a pin are harmless; ones that shift,
+  count or push need a reset (the NEC receiver times its sample on clock 1 and resets it).
+- **The first 2 cycles after an edge count at the old rate.** The edge at cycle t loads
+  the new header at the end of FETCH beat 1 (cycle t + 2), so cycles t + 1 and t + 2 still
+  use the old record's prescaler and the new one applies from t + 3. A clock reset by an
+  edge from a ÷1 location into a ÷N one therefore starts the new rate at 2, not 0: from
+  ÷1, `after 4` fired 12 cycles after the edge into ÷8, and 32 from a ÷8 location (the exact
+  count depends on `pre`'s phase) [Measured:
+  test_microwire.ml]. Give such a window a margin of 2, or reset the clock in the new
+  location's entry action (beat 4: the new rate applies).
+
+A pin change seen during FETCH is judged by its age **in ticks** (EVAL above; R1 and R1b,
+2026-12-06), so at ÷N it is judged at the clock value it was seen at, and a clock reset by
+such an edge counts from the change to within one tick [Measured: test_change_age.ml;
+formal P17, P18]. Until then the age was in cycles and the change was judged up to 5 ticks
+early; the specs written before that avoid entering a location just before a change it
+times (the NEC receiver's sample is a self-loop); they were left as they are.
+
+Stress role, per edge: 0 fire as soon as the guard holds, 1 only when the clock
+equals `lo`, 2 only when it equals `hi`, 3 random (below). Clock select 3 reads clock 2.
+
+Stress mode 3: once the guard holds inside the window, the edge fires on each eligible
+cycle with probability 1/16 (`lfsr[3:0] == 0`), and is forced at `hi`. The firing point
+is therefore a **truncated geometric distribution**: earlier eligible cycles are more
+likely, and all remaining probability is concentrated at `hi`.
+
+## Pins
+
+Inputs pass a 2-flop synchroniser. A pad level is guaranteed to be seen only if it is
+held for at least **2 core-clock cycles**; a change is seen 2 or 3 cycles after the pad
+(sampling phase), so logged timestamps are exact to the synchronised change and within
++0/+1 cycle of the pad. Shorter pulses may be seen or missed.
+
+**Half-cycle sample (WO-3.3, 2026-12-04).** Each pad is also sampled on the falling clock
+edge, in the chip wrapper (`pins_hn`, a core input), then passes one rising-edge flop like
+the synchroniser's first. `pins_h` is the result, aligned with `pins_s`: the pads half a
+cycle before the sample that `pins_s` holds. Only the bit lanes use it (Manchester
+receive). A device that changes its pins on rising clock edges gives `pins_h = pins_s`.
+
+During FETCH each pin keeps one `changed` bit, the age of its first change, and a
+`multi` bit set when the pin changes again before EVAL (including a change in the first
+EVAL cycle on a pin whose `changed` bit is already set). In EVAL every cycle is judged on
+its own, so `multi` can only arise from FETCH.
+
+A pin is **relevant** if it is in the location's `watch` mask or in the `chg_mask` of
+any valid edge. On the first EVAL cycle, if `multi & relevant != 0`:
+- every edge whose `chg_mask` includes such a pin is **suppressed** (cannot fire);
+- an **AMBIGUOUS** violation is logged, whether or not another edge fires, with the
+  timestamp of the **second** change on the lowest such pin (each pin keeps a 3-bit
+  second-change age, like the first-change age);
+- then the location's policy applies: halt or recover as usual; under continue, the
+  lowest non-suppressed true edge (if any) fires in the same cycle.
+
+`multi` is set only during FETCH, judged only on the first EVAL cycle after it, then
+cleared; self-loops do not refetch, so AMBIGUOUS is logged at most once per fetch, even
+under continue. `multi` on a pin that is not relevant is ignored. Level-only guards (`pin_mask`) are
+unaffected, since they read the current level. A spec that must react to a pulse
+shorter than the 5-cycle FETCH on a relevant pin will see AMBIGUOUS, never a silent
+wrong edge: specs should allow at most one change per relevant pin per FETCH.
+
+Pin source select (host CSR, 3 bits per pin): the value of pin p is `src(p)` of
+0 `pout[p]`, 1 lane 0 `out`, 2 NOT lane 0, 3 lane 0 AND `pout[p]`, 4 NOT lane 0 AND
+`pout[p]`, 5 lane 1, 6 NOT lane 1, 7 lane 1 AND `pout[p]`. The enable is always
+`poe[p]`. Then the output stage: for open-drain pins (host mask) the pad is driven low
+when the value is 0 and `poe = 1`, and released otherwise.
+
+Reaction time: a pin change at the pad is seen 2 cycles later (`pins_s`); an edge that
+fires on it changes `pout` the cycle after. Pad to pad: 3 cycles plus the output pad.
+
+**RX group per edge (G2, 2026-12-11, back in batch 4).** An RX shift takes its group from entry `rx_pin` of the RX map (8
+entries {width 1:0, base 2:0}, CSRs 0x30-0x37) when that entry has a width; the reset map is one pin each, so a spec that
+never writes it behaves as before [formal P26].
+
+**Inverted and running-parity receive (batch 4).** CONFIG2 bit 2 `rx_inv` inverts the pins before the RX group is taken, so
+pins a narrow group does not read still shift in as 0; pin guards, changes and logs are not inverted. CONFIG2 bit 3
+`par_run` makes flag 6 the parity of every bit shifted since the last `start`, `crc_init` edge or committing push (bits shifted in
+that same cycle do not count), instead of the parity of `rx_sr`'s 8 bits [formal P16].
+
+**Digest (batch 4; CSRs 0x38-0x3B, little-endian).** 32 bits, 0 after `start`. In each cycle with a taken edge or a
+violation, d := step^20(d xor (w << 12)), where w = {taken, violation, kind 1:0, edge 1:0, location 5:0, pins 7:0} (20
+bits) and step is one Galois shift of x^32 + x^22 + x^2 + x + 1. Equal runs give equal digests; different runs collide with
+probability about 2^-32 [Estimate: a linear code, so not for errors chosen by an adversary]. The four bytes are not latched
+together: read it stopped.
+
+**Tripwires (batch 4; CSR 0x3C bits 3:0, sticky; CTRL bit 3 or reset clears).** 0: a pin is
+driven while the role is Check; 1: an open-drain pin is driven high; 2: an illegal phase or FETCH beat; 3: a FIFO count out of
+range. Formal P27 proves none can set, so a 1 on silicon is a fault.
+
+**TX underrun (batch 4; CSR 0x13 bit 4, sticky, CTRL bit 3 clears).** Set by an engine load from an empty TX FIFO or a lane's load with
+no byte to take [formal P29]. What is sent does not change.
+
+## Coverage
+
+With `cover_en`, every taken edge updates `{cur_loc, edge}` in a 1-port SRAM:
+count + 1 (saturating at 255), and min/max of the edge's `v_k` (saturated to
+12 bits). The update is a read in stage S1 and a merged write in S2. If an edge fires
+while S1 is busy: the same address is merged, a different address is dropped and
+`cov_overrun` is set.
+
+Coverage collected while `cov_overrun` is set (or the coverage drop count is non-zero)
+is incomplete: counts and min/max are lower bounds.
+
+## Host access rules
+
+| Access | Idle | Running |
+|---|---|---|
+| `start` | starts; latches role, `start_loc`, `recover_loc` | restarts at `start_loc`; latched changes dropped |
+| `stop` | no effect | stops at the end of the cycle; both lanes reset (as the lane reset command); FIFOs kept |
+| `recover_loc` write | takes effect at the next `start` | takes effect at the next `start` |
+| Location-store write | done | **ignored, sets `host_err`** (cause 1) |
+| Coverage write | done (ignored with `host_err` cause 2 while the coverage pipeline drains after `stop`) | ignored, sets `host_err` (cause 2) |
+| Coverage read (`cov_re`) | done | ignored (read data 0), sets `host_err` (cause 2) |
+| Lane configuration CSR write (`lane_we`) | done while the lane is Idle or Done | refused while that lane is Armed or Run, sets `host_err` (cause 3) |
+| TX push / RX pop / log pop | done | done (the FIFOs are dual-access) |
+| TX push while `rx_to_tx` (bridge) | refused, sets `host_err` (cause 6) | refused, sets `host_err` (cause 6) |
+| Packet byte read / write (space 7, Packet mode) | done; a write inside the spec region is refused (cause 7) | done, through the store arbitration; same refusal |
+| `spec_locs` write | done, clears `image_valid` | ignored, sets `host_err` (cause 1) |
+| Any access during `clear` | ignored | ignored |
+
+`host_err` is sticky until the host writes `err_clear` (CTRL bit 3); `host_err_cause`
+keeps the first cause (1 store write while running, 2 coverage access while running or
+draining, 3 lane CSR write while the lane is active, 4 start while the image is not
+valid, 5 store or coverage access during the image check sweep, 6 TX push while
+`rx_to_tx`, 7 packet write inside the spec region). The rule covers the lanes' configuration CSRs only; status, write-1-to-clear
+and IRQ-enable bits stay writable.
+
+`stop`: the engine's pins are released (`poe = 0`) and so are lane-sourced pins (their
+enable is `poe`), so a stopped chip drives nothing. Both lanes go Idle: a partial RX byte
+is dropped (and counted in that lane's RX drop counter), a partial TX frame is cut off
+and its line released. The FIFOs keep their bytes.
+
+A lane CSR write in the same cycle as the engine's GO for that lane lands (the lane was
+not active yet), and the frame uses it: the lane reads `frame_bits` directly at its first
+bit start (the cycle after GO at the earliest), and the registered values derived from
+the bit timing CSRs are first used at the sample point, 2 or more cycles into the bit
+(`div_int >= 4`). A write is therefore either refused (Armed or Run) or fully in place
+before the frame starts.
+
+## Image validation
+
+The host validates format and compatibility; the chip permits execution only of bytes
+whose read-back CRC matches the approved digest.
+
+- Read-only CSRs: `format_version` (1) and `caps` (lanes, edges per location, record
+  bits / 16, locations). The host loader checks the image header (magic, format version,
+  location count, caps required, CRC-32) against them and the CRC over the file **before
+  writing anything**, and writes unused locations as zero records, so the image always
+  covers the whole store.
+- CRC: CRC-32 as zlib's `crc32` (IEEE 802.3, reflected, initial and final XOR all ones)
+  over the **spec region** (Packet mode: the first 4 × `spec_locs` words; the whole
+  store with the reset value 64), the words in address order, each as 16 bytes
+  little-endian (byte 0 = bits 7:0). Packet space above it is not covered, so packet
+  traffic never clears `image_valid`.
+- `image_valid` is owned by the hardware; the host cannot set it. Any accepted store
+  write clears it, and so does a `crc_expect` write.
+- `verify` (idle only) starts a sweep: the chip reads the store one word at a time and
+  feeds one byte per cycle into the CRC, 64 × `spec_locs` + 1 cycles (4097 for the whole
+  store, about 0.1 ms at 40 MHz),
+  with `image_valid` 0 meanwhile. At the end `image_valid` = (CRC == `crc_expect`).
+- During the sweep the store belongs to it: host store writes and coverage accesses are
+  refused (`host_err` cause 5, BUSY). A store write, a `start`, a `crc_expect` write or
+  `clear` aborts the sweep and leaves `image_valid` 0; a refused coverage access does
+  not abort it.
+- `start` while `image_valid = 0` is refused and sets `host_err` cause 4. A refused start
+  latches nothing (`role`, `start_loc`, `recover_loc` stay as they were).
+
+## Host side (core ports)
+
+`start` (role, `start_loc`, `recover_loc`), `stop` (see Host access rules; a `start` while running restarts the engine at `start_loc` and drops the pin changes latched so far; found by formal property P3); location-store and coverage writes are ignored
+while running; TX push, RX pop, log pop. `irq` = RX holds at least `rx_wm` bytes (`rx_wm`
+= 0 acts as 1, so any byte; 5 bits, CSR 0x1C), or TX holds at most `tx_wm` bytes while
+`tx_wm_en` (5 bits, CSR 0x1D), or log
+not empty, or halted on violation, or an entry with `irq_on_entry` since the last
+`irq_ack`. FIFO heads are only defined when the FIFO is not empty.
+
+## Limits and loss accounting
+
+The TX and RX FIFOs are 32 bytes deep, the violation log 8 entries (review F2,
+2026-11-14: TX / RX were 8; a log entry is 48 bits, so the log stays at 8 and its overflow
+is counted). The host SPI clock is at most
+clk/8 (5 MHz at 40 MHz; clk/6 has no MISO margin in the worst phase, audit 2026-12-13). The host must drain RX at the protocol's byte rate; bytes it
+does not take in time are dropped and counted.
+
+Five saturating 8-bit drop counters count lost data, one event per source per cycle:
+RX lane 0, RX lane 1, RX engine (a push into a full FIFO, a push into a full wait
+buffer, and for a lane a partial RX byte dropped by `stop` or the reset command, or in
+packet mode a byte that met a full write register or a full region), the
+violation log (an entry into a full log), and coverage (an update dropped while S1 is
+busy). They are not cleared by `start` (the overflow bits are); only `drop_clear` clears
+them. `tx_collision` (sticky, cleared by `err_clear`) is set when the engine and a lane
+pop the TX FIFO in the same cycle.
+
+**Shortest pulse set by an edge and cleared by an entry action = 5 cycles.** An output
+that an edge action sets and the next location's entry action clears lasts the 4-cycle
+FETCH plus one cycle. A pulse set by an entry action and cleared by a timed self-loop edge
+(an internal transition: no fetch) is set in single cycles instead. 10BASE-T link pulses
+(`eth10_tx`) use the second form since 2026-12-05: `lpw` 6 gives 100 ns at 40 MHz, the
+nominal width [Measured: test_eth10.ml; lpw 5 / 7 give 75 / 125 ns], so this limit no
+longer applies to 10BASE-T. Receivers must accept 0.6 BT to 2.0 BT [Source: UNH-IOL 10BASE-T
+Embedded MAU Test Suite v5.3, test 14.2.4, citing IEEE 802.3-2008 14.3.1.3.2 and Figure
+14-12]; the transmit template's time points (Figure 14-12, 14.3.1.2.1) were not checked,
+and the waveform at the connector depends on the board's TD network.
+
+### Protocol limits (WO-4.1 specs)
+
+What a spec could not say directly, and how it got around it. The plan adds RTL for a
+limit only when three or more protocols hit the same one; the count is in the last column.
+
+| Limit | Hit by | Workaround | Count |
+|---|---|---|---|
+| No parity flag | PS/2 (device and monitor); LIN (PID parity); SWD (request parity, 32-bit data parity); Wiegand (parity over bits 1-13 and 14-26, across bytes) | flag 6, the parity of `rx_sr` (2026-12-05), serves byte parity (UART 8E1/8O1); PS/2 still uses two locations per data loop; LIN, SWD and Wiegand: the host computes the parity it sends and checks the parity it receives (the SWD specs push the data parity bit as a byte) | 4: **byte parity done (flag 6)**; parity over bit subsets stays with the host |
+| No adder (checksums) | LIN (checksum: inverted sum with end-around carry) | the host computes and checks it | 1 |
+| One data flag per guard | JTAG host (last bit of the last byte: `cnt == 0` and TX empty); SWD host (header bit and TX empty; `cnt == 0` and TX empty at a byte load) | branch into separate locations first (JTAG: on TX empty at the byte load; SWD: header decoded before the wait for the request byte), or rely on edge order (SWD: a rise on `cnt != 0` first, then a rise that waits for TX not empty) | 2 |
+| RX pushes whole bytes only | JTAG monitor (a scan not a multiple of 8 bits leaves its last bits in `rx_sr`); SWD (the 3-bit ACK and the parity bit each take a byte); Wiegand receiver (26-bit frames) | **lifted by the partial push (R2, 2026-12-06)**: the JTAG monitor pushes a scan's last bits when it ends (not at a pause), SWD's ACK and parity bits arrive right-aligned, Wiegand ends a frame with its last bits left-aligned and no repeated byte [Measured: test_jtag.ml, test_swd.ml, test_wiegand.ml] | 3: done (R2) |
+| An engine-made clock edge after a location change needs 6 cycles | JTAG host, SWD host (half period >= 6: 3.3 MHz at 40 MHz; 5 fails) | one location per clock period, the other edge a self-loop. **Fetch-ahead tried after the freeze (2026-12-11, branch `fetch-ahead`, not in harden 20):** model, RTL, tests, 13 mutants and proof P24 pass and bring the half period to 3 (6.7 MHz) [Measured: test_fetch_ahead.ml], but the layout did not close in four local runs (hold buffers, then Metal3 congestion; docs/notes/FETCH_AHEAD_LAYOUT.md), so the limit stays on the chip. **Merged into branch `limits` (2026-12-12)** with a fix found by P17 (a hit dropped when the host clears `fetch_ahead`; Entry above) | 2 |
+| No TX FIFO level flag or end marker (a frame's end is known only from TX empty); **lifted by the frame-end mark (R3, 2026-12-06)**: JTAG, DMX512, SENT and I2S end a frame on a marked byte, so frames can be pushed back to back [Measured: test_tx_mark.ml, test_jtag.ml, test_dmx.ml, test_sent.ml, test_i2s.ml]; the old workarounds remain for unmarked hosts | JTAG host (the last-byte decision reads TX empty, so a host that falls behind ends the scan early); SWD host; DMX512 transmitter (a packet ends when the TX FIFO stays empty); SENT transmitter (two frames pushed together run as one, no sync between); I2S transmitter (SCK stops when the FIFO is empty at a frame end) | SWD: a rise that needs a byte waits for it (SWCLK stretches) [Measured: test_swd.ml]; JTAG: the host must push the whole scan before the engine reaches its last byte; DMX: marks between slots are legal, so the spec waits up to `mtbs` for the next byte and the host ends a packet by pausing longer [Measured: test_dmx.ml]; SENT: the host pushes the next frame after the previous one has started its pause [Measured: test_sent.ml]; I2S: the host keeps the FIFO fed | **5: above the plan's threshold (owner decision; R3)** |
+| 64 locations | SWD host (51), SWD monitor (42) | none needed yet. **Built on branch `limits` (X1, 2026-12-12, not hardened):** 127 locations (7-bit targets, 127 = no edge), two 1P_512x64 + one 1P_512x32 in a new floorplan (gen_config.py); test_x1.ml, 10 mutants, all proofs [Measured]. Harden 20 keeps 64 | 1 |
+| One automaton and two lanes | protocols needing two independent state machines at once (full-duplex with unrelated timing) | the lanes cover the receive side; a second engine needs new semantics, model and proofs. **Dropped (owner, 2026-12-12)** | 0 |
+| One RX pin group per chip (R8) | a spec that must receive on two different pin groups in one frame | one group per loaded spec (the host sets it). **Built on branch `limits` (G2, 2026-12-11, not hardened; in batch 4 and the frozen chip, 6bd1895, 2026-12-19):** a group per edge through the RX map (CSRs 0x30-0x37, indexed by the edge's rx_pin; no edge-word bits); test_rx_map.ml, 6 mutants, P26 [Measured] | 0 |
+| No byte comparison | NEC IR receiver (inverted address and command bytes) | the host compares them | 1 |
+| No period-to-value conversion (a pulse's length coding one of many values) | SENT receiver (16 values per nibble) | the monitor checks the timing only; the transmitter picks the period through a 15-location tree on the nibble's bits, one of 16 leaves timing it [Measured: test_sent.ml]; decoding is left to another receiver or the host | 1 |
+| 16-bit clocks (1.6 ms at ÷1 and 40 MHz) | NEC IR (a 9 ms leader, 40 ms between frames), Wiegand (pulse interval up to 20 ms, frame end after it) | the prescaler: ÷64 (1.6 us ticks) at 40 MHz; see the three consequences under Prescaler | 2 |
+
+### Protocol limits found by the held-out exercise (WO-4.2, 2026-12-07, RTL frozen at 93af691)
+
+Six protocols the owner chose (docs/notes/HELDOUT.md): DALI, SDI-12, DShot600, Philips RC-5, Sony
+SIRC, HD44780. All six were expressed in Drive and Check; nothing was impossible. Counts include the
+WO-4.1 hits above where the limit is the same.
+
+| Limit | Hit by | Workaround | Count |
+|---|---|---|---|
+| The bit counter loads only 7 or 8 | RC-5 (14-bit frames), SIRC (4- and 7-bit tail bytes of 12-, 15- and 20-bit frames) | transmitters pack 7 + 7 bits or decrement on both edges of a bit (4-bit tails) or once more on a byte's first bit (7-bit tails); RC-5's monitor pushes the last 5 bits with R2 and checks the frame length on clock 1 (both endings are seen 28 half bits after S1's middle); SIRC's monitor checks the exact bit count at the frame's end [Measured: test_rc5.ml, test_sirc.ml] | 2 |
+| One pin per edge (send_bit drives one pin, an rx shift samples one) | HD44780 (4-bit bus: D7..D4 set by 4 edges and captured by 4 shifts, one location each) | the writer takes about 25 cycles to set a nibble (harmless); the monitor needs the data held about 25 cycles after E falls (the datasheet needs 10 ns), so it cannot capture a bus at the minimum hold; a parallel bus wider than a nibble would be worse [Measured: test_hd44780.ml] | 1 |
+| RX shifts the pin level only (no inverted shift or inverted engine pin; pin_src inverts lanes only) | SDI-12 (negative logic: TX and RX bytes inverted), RC-5 and SIRC monitors (the bit is the inverse of the level at the sample) | the host inverts the bytes (one XOR); parity flag 6 is unchanged by inverting 8 bits | 3 (host workaround is trivial) |
+| One clock window per guard | HD44780 monitor (tAS on clock 2 and tcycE on clock 1, or the busy time on clock 0, at the same E rise) | edge order: a change edge first, then an early-rise edge on clock 2 to a violation location, then the edges that take the rise with their own window [Measured: test_hd44780.ml, exact thresholds] | 1 |
+| An engine-made edge after a location change needs 6 cycles | HD44780 writer (tAS of 2 cycles: an [at] that never fired; now [after], so tAS is at least 6 cycles, 150 ns, above the 40 ns minimum) | [after] instead of [at] | 3 with JTAG, SWD (harmless here) |
+| Entry actions cannot command a lane (compiler rule) | DShot monitor (GO for the RX lane) | GO on the edge into the waiting location | 1 |
+| One byte comparison (flag 7 against match_addr) | SDI-12 monitor (the command's '!' found; the response's CR LF cannot be, so its end is a 1.66 ms pause) | as described | 2 with NEC (no comparison at all there) |
+| 16-bit clocks | DALI (4 Te = 66667 cycles at ÷1), SDI-12 (15 ms), RC-5 (28 half bits on clock 1) | the prescaler (÷8, ÷64) | 5 with NEC, Wiegand (the prescaler is the RTL answer, already in) |
+
+Not limits: the 4-bit CRC of DShot is the remainder mod x^4 + 1, so the RX lane checks it in
+hardware in residual mode; RS of the HD44780 rides on the R3 frame-end mark; SDI-12's even parity is
+flag 6. Recovery after a violation needed care in four specs (DALI, SDI-12, DShot, HD44780: wait for
+an idle gap or a long high before re-arming; resync flushes partial bytes with R2).
+
+The compiler now refuses duplicate location names (an edge to a duplicated name went to
+the first one; three such bugs in the SWD specs, 2026-12-05). A restart releases the
+engine's pins for the entry fetch, so a clock the engine drives needs a pull-down (SWD:
+with a pull-up the restart made a rising edge) [Measured: test_swd.ml].
+
+Not done in this session (scope, not an engine limit): NEC repeat codes from the transmitter
+(the receiver accepts them). PS/2 host to device was done in batch 2 (test_ps2_h2d.ml).
+
+#### Batch 2 (19 protocols, the owner's list, 2026-12-07, RTL still 93af691)
+
+All 19 were expressed in Drive and Check (docs/notes/HELDOUT.md, batch 2 table and summary).
+Counts are batch 2 hits; "with" adds earlier ones.
+
+| Limit | Hit by | Workaround | Count |
+|---|---|---|---|
+| No CRC or sum over framed bytes (lane CRCs are bit-serial over every clocked bit; no adder) | SMBus PEC (ACK bits between bytes), Modbus CRC-16 (start / parity / stop bits), DHT22 checksum (a byte sum) | the host computes and checks; the engine frames and pushes [Measured: test_smbus.ml, test_modbus.ml, test_dht22.ml] | 3 |
+| One pin per edge | QSPI (nibbles), SD 4-bit data, LPC LAD[3:0] | four locations per nibble: slower clocks than the bus allows | 3 (with HD44780: 4) |
+| No RX FIFO flush on a violation | EM4100, SMBus, Modbus, ARINC 429, CEC monitor | the host takes the last N bytes per IRQ or rejects by CRC; TX can drop a frame's rest by loading up to the R3 mark (CEC initiator after a NAK) | 5 |
+| Flag 6 covers 8 bits | 1553 (17-bit parity), ARINC 429 (32-bit parity), EM4100 (5-bit row parity) | two location families per byte (1553, ARINC: 21 and 33 locations); EM4100's rows are the host's | 3 |
+| The bit counter loads only 7 or 8 and only counts down | EM4100 rows of 5, quadrature position, DHT22's 5 bytes | location families; every quarter step pushed for the host to count | 3 (with RC-5, SIRC: 5) |
+| One RX operation per edge | quadrature (shift A, shift B, push: 3 locations, ~15 cycles per state) | changes closer than that are consumed unseen: a maximum count rate | 1 |
+| External clock faster than the engine follows | LPC LCLK (33 MHz), RMII REF_CLK (50 MHz) | timing from the engine's own clock; the pins sampled at fixed offsets | 2 |
+| TX bytes cannot be replayed | ISO 7816 (character repetition after an error signal), EM4100 (the tag repeats its frame) | the host pushes again | 2 |
+| No comparison on TX bytes (flag 7 compares rx_sr only) | CEC (a broadcast's ACK sense follows the header's destination) | one spec per sense | 1 |
+| A watched change in the same cycle as a taken edge is consumed, not UNEXPECTED | QSPI (CS rise) | explicit edges for such pins first | 1 |
+| The clocks count 2 cycles at /1 when a /1 location's edge enters a prescaled one (Prescaler, above) | MicroWire busy poll | [after] with a margin [Measured: test_microwire.ml] | 1 |
+| Static open-drain mask, two lanes, one lane command per edge, compiler recover over-approximation, no TX underrun flag | I3C; SD; RMII; SD; ARINC 429 | as noted in each test header | 1 each |
+
+Not limits: 16-bit windows (PS/2's 2 ms wait, CEC's 2.4 ms bits) are covered by the prescaler; the
+engine drops a NAKed frame's rest by loading up to the R3 mark; the R2 partial push carries 1- and
+7-bit fields (CEC EOM / ACK, EM4100's last 7 bits; MSB-first partial bytes are left-aligned).
+Recovery after a violation needed a quiet rule in seven monitors (1553, ARINC 429, EM4100, DHT22,
+CEC, Modbus, PS/2 inhibit): wait for an idle gap longer than any gap inside a frame before taking a
+new start.
+
+Two more things learned in batch 4 (2026-12-06): a pin change is not kept for the next
+EVAL cycle, so an edge that needs a change and a flag that turns true one cycle later
+(a lane's registered `done`) waits for the next change: the HDLC transmitter starts its
+closing flag on the done flag alone [Measured: test_hdlc.ml] (lifted by M1, batch 3,
+2026-12-09: with `keep_chg` the change is kept until used, and the HDLC transmitter now
+waits on the fall and the done flag; see Kept changes); and a spec that enters a
+location just before a timed edge should not chain two FETCHes (R1b, MDIO).
+
+Frame boundaries on receive: the DMX512 receiver raises the IRQ on entering its
+mark-after-break location; the previous packet's slots are then all in the RX FIFO and
+the next packet's first slot is at least 11 bit times away, so the host drains one
+packet per IRQ [Measured: test_dmx.ml].
+
+### Pending RTL changes (one batch before the 2026-12-13 freeze)
+
+Owner decision (2026-12-06): collect every bug and limit that needs RTL here, finish the
+WO-4.1 protocols, then make one RTL change (model, RTL, proofs, mutants, one harden)
+before the freeze. Add each new item the day it is found, with its evidence.
+
+| # | Item | Kind | Found by | Proposed change | Status |
+|---|---|---|---|---|---|
+| R1 | Change age subtracted in cycles from a tick-valued clock: at /N a pin change seen during FETCH is judged up to 5 ticks early (should be at most 1) | bug (semantics) | NEC receiver, a surviving planted bug (test_nec.ml, 2026-12-06) | at /N subtract 1 tick when a tick fell in the last `age` cycles (`pre`'s low bits below `age`), at /1 subtract `age` as now; SEMANTICS/ENGINE EVAL rule, model, RTL, a proof that v_k at /N is the clock when the change was seen | done (aa55b59): model, RTL, test_change_age.ml, P17, 2 mutants |
+| R1b | A clock reset by an edge whose change was seen during FETCH happens when the edge fires, up to 5 cycles after the change, so the next window on that clock is late by the change's age | semantics gap (same mechanism as R1) | MDIO monitor: a fall in a FETCH reset clock 0 3 cycles late and the next minimum-low check failed (test_mdio.ml, 2026-12-06) | reset such a clock to the change's age (in ticks at /N, as R1) instead of 0; do with R1 | done (aa55b59): P18 (k-induction, EVAL lemma), 2 mutants |
+| R2 | RX pushes whole bytes only | limit at 3 (JTAG, SWD, Wiegand) | WO-4.1 specs | a partial push (rx_sr with a bit count), or a push op that left-aligns the bits shifted since the last push | done (8dfade5): partial push, test_partial_push.ml, P19, 5 mutants; Wiegand, SWD, JTAG use it |
+| R3 | A frame's end is known only from TX empty (no TX level flag, no end marker) | limit at 5 (JTAG, SWD, DMX512, SENT, I2S) | WO-4.1 specs | a 9th TX FIFO bit marking a frame's last byte, read as a flag (a host push with the mark: TX address bit 15) | done (80d0004): TX address bit 15 (not odd: bursts auto-increment), test_tx_mark.ml, SPI test, P20; JTAG, DMX, SENT, I2S use it |
+| R4 | f_flag6 wire rename (formal P16 name only, no logic) | proof plumbing | regression on 3e11707 | already in local commit a5afafc; goes out with the batch | done (a5afafc), goes out with the batch |
+| C1 | project.v says "The engine's clear is synchronous: after rst_n goes high, clear stays high for two more cycles"; since B1 the core flops reset asynchronously | comment only | spex-findings-vs-repo, F-10 (2026-12-17) | reword the comment in harden/src/project.v, then sync_root.py; a push starts a harden, so take it along with the next chip change | done on `pd/rtl-batch4` (2026-12-18, not hardened) |
+
+**Batch plan (owner: R1, R1b, R2 and R3 together, 2026-12-06).** The header (64 bits)
+and edge (112 bits) are full, so nothing gets a new field; each item uses an encoding no
+spec uses today (checked: no push has `rx_pin` ≠ 0, no guard uses flag 0 inverted).
+
+- **R1, tick ages.** Each pin gets a second 3-bit age that counts prescaler ticks (the
+  clocks' increment enable) instead of cycles; at /1 it equals the cycle age. The window
+  adjustment (`lo + age`, `hi + age`, precomputed in 17-bit registers, as today) uses the
+  tick age; log timestamps keep the cycle age. The existing boundary handling stays and
+  gets tests with tick ages: `lo = 0` passes when the clock is below the age (the old
+  floor at 0, the entry-reset case), `hi = 0xFFFF` is not overflowed (17 bits) and a
+  saturated clock is judged as saturated. Rule: a change is judged against the clock value it had
+  when it was seen. Cost: 24 flops and 8 small incrementers, off the EVAL path.
+- **R1b, reset to the change's age.** When the winning edge waited on a change, a clock
+  it resets reads that edge's tick age (0 for an edge without a change, as now), so the
+  next window counts from the change. Cost: a 4:1 mux of 3 bits selected by the winner,
+  beside the existing reset-mask mux on the clock's input. Timing risk: low to moderate.
+- **R2, partial push** (`rx_op = push`, `rx_pin = 1`). A 4-bit count of shifts since the
+  last push (saturating at 8) and the last shift's direction. The partial push pushes
+  the bits shifted in since the last push as if zeros were shifted in until the byte was
+  complete (MSB-first: `rx_sr << (8 - n)`; LSB-first: `rx_sr >> (8 - n)`), and nothing
+  when n = 0. Any push clears n. The aligned byte goes into the existing one-cycle engine
+  push stage, so the RX FIFO timing is unchanged. Cost: about 5 flops and an 8-bit
+  shifter, off the EVAL path. Specs: Wiegand (no repeated byte), SWD ACK and parity, JTAG
+  scan tails.
+- **R3, frame-end mark.** The TX FIFO becomes 9 bits wide (32 flops); a host write to the
+  TX space with address bit 15 set pushes a byte marked as its frame's last. Not an odd
+  address: the SPI address auto-increments in every space, so a burst at 0 already
+  writes odd addresses. The host writes a frame's body at 0 and its last byte as a
+  one-byte write at 0x8000 (host_spi doc, spi_host.ml, docs/info.md, the MicroPython
+  library). A register `tx_last` takes the mark on each engine load (0 for an
+  empty-FIFO load); lanes and the bridge ignore it. Guard encoding: flag 0 inverted reads
+  `tx_last` ("the byte in tx_sr is its frame's last"); the opposite polarity comes from
+  edge order, and the compiler refuses `not_flag Flag.tx_last`. To stay off the EVAL
+  path, each edge's flag input 0 becomes `~(code0_inv & tx_last)` from registers, so
+  `mux ^ inv` is unchanged. Specs: DMX and SENT (frames end on the mark, not on a pause),
+  JTAG host (last byte), I2S (stream end).
+- **R4** goes out with it.
+
+Order of work (each step: model first, then RTL, lockstep `dune test` green):
+1. ENGINE.md rules and a DECISIONS entry for the changed EVAL rule (R1, R1b).
+2. R1 + R1b in model and RTL; a test where a change lands in a FETCH at /8 and /64 (the
+   NEC 2T case: judged right without the self-loop workaround) and the MDIO back-to-back
+   FETCH case; formal P17 (at /N the judged value equals a ghost snapshot of the clock at
+   the change) and P18 (after such a reset the clock equals the ticks since the change).
+3. R2 in model and RTL; Wiegand, SWD and JTAG specs use it; P19 (the pushed byte is the
+   aligned value).
+4. R3 in host SPI, model and RTL; DMX, SENT, JTAG and I2S use it; P20 (`tx_last` is the
+   mark of the last loaded entry).
+5. Mutants for each (at least two per item), vacuity mapping, then the full regression:
+   prove (21 groups), lanes, vacuity, mutation, core and chip replays, cocotb.
+6. One push and harden 11. Pass marks as before. On a miss, read the worst path: if it
+   runs through new logic, drop that item and re-harden once; the freeze leaves time for
+   one retry, not two. If the worst path does not point at one item, keep the bug fixes
+   (R1, R1b) and drop R3, then R2: those lift limits that have workarounds.
+
+Schedule (owner, 2026-12-06): 12-06 to 12-08 R1 + R1b, then R2, then R3, each model
+first with `dune test` green; 12-09 the full regression (most of a day); 12-09 or 12-10
+push and harden 11; 12-11 to 12-12 the one retry, if needed. After each item, local
+timing: `synth/sta/run.sh out/spex_core.v <tag>` (yosys + OpenSTA, slow corner, no
+wires; baseline before the batch: worst path 14.21 ns, slack 6.38 ns at 20.8 ns); a path
+through new logic near the top of the list is the warning sign. Lockstep's random
+programs generate flag 0 inverted, so once the model has `tx_last` they exercise it; the
+compiler pads with all-zero edges (`valid = 0`), never flag 0 inverted.
+
+**Batch 2 plan (owner's list, 2026-12-08; proposed, not approved yet).** Four items from
+the WO-4.2 limits, built on c2705be (lane push stage, harden 14: 61.3 MHz slow, 3 SRAM
+output cap violations to fix in config at the next harden). The edge and header are still
+full, so each item uses an encoding no spec emits today (checked 2026-12-08: `rx_pin` is 0
+whenever `rx_op` = none; a push uses only `rx_pin` bit 0; no spec reads flag 14, lane 1
+`sync_hit`; CONFIG bits 7:6 and CSRs 0x0E, 0x0F, 0x1F, 0x29.. are free) or a host CSR.
+
+| # | Item | Encoding | Cost / risk |
+|---|---|---|---|
+| R5 | RX frame commit (limit at 5) | CONFIG bit 6 `rx_commit`. A push with `rx_pin` bit 1 commits: the host sees RX bytes only up to the last commit (`rx_empty`, the head, the watermark count committed bytes; `rx_full` counts all). A logged violation drops the uncommitted bytes (the write pointer goes back to the commit pointer in the log-write cycle). A partial push with nothing shifted and bit 1 commits only. Lane bytes in the RX FIFO are committed by the engine's commits. Off: the commit pointer follows the write pointer (today's behaviour). | a 6-bit pointer, a compare, a mux; low |
+| R6 | General counter (limit at 5) | CSRs 0x0E `cnt_a` (reset 7) and 0x0F `cnt_b` (reset 8): `cnt_op` 2 loads `cnt_a`, 3 loads `cnt_b` (the reset values keep every spec as it is). CONFIG bit 7 `cnt_updown`: `cnt_op` 1 decrements, 2 increments, 3 loads `cnt_b` (quadrature position). `cnt` readable at CSR 0x29. Not from the edge word: no free bits for a value. | two 8-bit CSRs, a +1 beside the -1; low |
+| R7 | Byte CRC / checksum unit (limit at 3) | CSR 0x1F `crc_cfg` {src 2 (0 engine RX pushes, 1 engine TX loads), mode 1:0 (0 off, 1 CRC-8 poly 0x07 init 0 MSB first: SMBus PEC; 2 CRC-16/Modbus, reflected 0xA001 init 0xFFFF; 3 8-bit sum)}. Re-initialised by `start`, by every commit (R5) and by an edge with `rx_op` = none and `rx_pin` bit 2. While mode != 0, flag 14 reads `crc_good`: the CRC modes, register = 0 after the check bytes (the residue); the sum, the byte before the last equals the last byte (DHT22). Value readable at CSRs 0x2A-0x2B. | a 16-bit register, a byte-wide update (8 unrolled steps, off the EVAL path: it takes the staged push byte); moderate |
+| R8 | Multi-pin shift and drive (limit at 4) | TX, per edge: an edge with `send_bit` and `rx_op` = none takes its group width from `rx_pin` bits 1:0 (0: 1 pin, 1: 2, 2: 4): pins `tx_pin` + i get `tx_sr[i]`, and `tx_op` 3 in that edge shifts by the width. RX, per CSR (no free edge bits with a shift): CSR 0x2C `rx_group` {width 4:3, base 2:0}: a shift of pin `base` takes pins `base` .. `base` + w - 1 (pin `base` + i is bit i of the group; LSB-first puts the group at the top of `rx_sr`, MSB-first at the bottom). Groups do not wrap past pin 7. MSB-first nibble TX: the host swaps nibbles. | 8-bit muxes on the TX pin and both shift paths, next to the old critical path; timing check needed |
+
+| M1 | A pin change is lost if no edge uses it in its arrival cycle (HDLC: change, then a flag a cycle later) | musts plan Phase 2 | spex-musts-plan.md | CSR 0x2D CONFIG2 bit 0 `keep_chg`: an unused unwatched change stays visible until an edge uses it or the location is left (see Kept changes; S52) | done (batch 3, 2026-12-09, local): model + RTL, test_keep_chg.ml (5 sweeps), HDLC workaround removed, SPI test, P23, 7 mutants |
+| M2 | `rst_n` drives the falling-edge pin register and `clear` directly (half-cycle worst path; unsynchronised release) | musts plan Phase 2 | harden 18 STA | 2-flop synchronizer in project.v: async assert, release 2 cycles after rst_n rises; pins_hn reset from it | done (batch 3, 2026-12-09, local): synth/reset_sync/run.sh (4 mutants), chip vectors wait 2 cycles after release |
+
+Order: R5, R6, R7, R8 (value per gate first; R8 last, so a timing miss drops only R8).
+
+Status (2026-12-08, on c2705be, not committed yet): R5-R8 built in model and RTL; lockstep
+900000 cycles clean; new tests test_rx_commit.ml (7 cases), test_crc_unit.ml,
+test_counter.ml, test_groups.ml (5 cases); formal P19 extended to group widths, P21 (R5,
+with the wait-buffer assert) and P22 (R8) proved, all 23 core groups and 6 lane groups
+prove; vacuity: 8 R5/R8 mutants each break their property; mutation R5 8/8 (the rewind /
+wait-buffer mutant by P21 only), R6 3/3, R7 8/8, R8 6/6. Local STA unchanged within its
+error [Estimate]. Harden config: post-GRT cap margin 30 -> 50 % for harden 14's three SRAM
+A_DOUT cap misses.
+Harden 15 (e56256a, 2026-12-09) failed global routing on congestion (6100 overflows, wire
+1.92 -> 2.77 m). R8 restructured (owner): the group logic is computed once from the
+winning edge's fields instead of per edge before the winner mux; local synth 25385 -> 24526
+cells (h14 23975) [Estimate]. Semantics unchanged.
+Each: ENGINE.md rule, model, RTL, lockstep `dune test`, a test with planted bugs from the
+protocol's standard (SMBus PEC, Modbus CRC-16, DHT22 sum, QSPI / RMII groups), a formal
+property, two or more mutants. Then the full regression, regenerate, one harden with the
+cap fix in config. Freeze 2026-12-13 leaves about one harden plus one retry.
+
+Below the threshold, noted but not planned: one data flag per guard (2: JTAG, SWD); an
+engine-made clock edge after a location change needs 6 cycles (2: JTAG, SWD); 16-bit
+clocks (2: NEC, Wiegand; the prescaler covers them); no byte comparison (1: NEC); no
+adder (1: LIN); 64 locations (1: SWD).
+
+## Bit lanes
+
+A lane serialises or deserialises one bit stream with its own bit timing, line code,
+bit stuffing and CRC. **Anything fixed for the whole protocol is a host CSR; the record
+carries only commands (the `tx_pin` field, see Actions) and flags (codes 8..15).** The
+lane treats a frame as one continuous bit stream: the host packs the fields into bytes,
+and the lane sends `frame_bits` data bits from the TX FIFO, or receives that many into
+the RX FIFO. It does not parse fields (an RX frame's length is `frame_bits`).
+
+**The host writes a lane's CSRs only while that lane is Idle, and not in the cycle
+before a GO to that lane** (the CSR value must be the same in the GO cycle as in the cycle
+before). The RTL keeps registered copies of values derived from the CSRs, such as the
+sample point, and registers its own data and clock pins from the synchroniser's first
+flop: `d` and `cs` equal `pins_s[data_pin]` / `pins_s[clk_pin]`, and their delayed copies
+equal the same bits of `pins_q`, only once `data_pin` and `clk_pin` have been unchanged
+for 2 cycles. An Idle lane and the GO cycle read no pin, so under this rule the
+difference is invisible from the cycle after GO. A write over SPI takes far longer than
+one cycle, so the rule matters only for a GO issued by a running spec in the cycle right
+after a host CSR write lands.
+
+**Configuration (CSRs, per lane):** `dir` (0 TX, 1 RX); bit timing `div` (16-bit integer
+≥ 4, 8-bit fraction) or `clk_pin_en` with `clk_pin` and `clk_edge` (0 rising, 1 falling);
+line `code` (0 NRZ, 1 NRZI, 2 Manchester); `stuff` (0 off, 1 after `stuff_len` equal bits
+insert the complement (CAN), 2 after `stuff_len` ones insert a 0 (USB)); CRC `poly` and
+`init` (32 bits, left-aligned: bit 31 is the CRC's MSB), `crc_width` (0..32), `crc_inv`;
+`sync` and `sync_mask` (16 bits); `data_pin`; `lsb_first`; `readback` (TX); `frame_bits`
+(16 bits, written by the host per frame); RX only: `skip` (6 bits, leading data bits not
+put into bytes), `len_en`, `len_pos` (6 bits) and `len_max` (4 bits) for a frame length
+taken from a 4-bit length field (CAN DLC); `crc_resid` (RX, CRC residual mode, below).
+
+**State:** `mode` (Idle, Armed, Run, Done); phase `ph`, fraction `acc`, `extra`; data
+bits so far `cnt`; `bitpos` (0..7) and `byte`; `crc` (32), `crc_left`, `crc_bad`; stuffing
+`run` and `last`; `sr` (16, last data bits); line level `out`; `prev` (NRZI RX); sticky
+flags `crc_ok`, `sync_hit`, `error` with the error kind {stuff, bit, lost arbitration}.
+Flag `done` is `mode == Done`. `out` is 1 except in Run and Done of a TX lane.
+
+**Bit timing** (divider; Run and Done). The current bit lasts `L = div_int + extra`
+cycles. Let `e = ph`, except where an RX lane sees its data pin change (`pins_s` vs
+`pins_q`) and resynchronises to that edge: NRZ and NRZI, `e = 0` (the edge is a bit
+start); Manchester, the phase tracker below. In Armed the first change is a bit start
+for every code (Manchester: idle high and a first bit 1, as the 802.3 preamble).
+
+**Manchester receive phase tracker (WO-3.3, 2026-12-04).** State: `hoff` (the bit grid's
+half-cycle offset, 1 bit) and `mbit` (valid and value). A data pin change is **early** if
+`pins_h[data_pin]` already shows the new level (the change came in the first half of the
+cycle before), else **late**. The grid phase now in half cycles is `P = 2 ph + hoff`.
+- In Armed, the first change: `e = 0`, `hoff = early`.
+- In Run or Done, a change: its grid phase in quarter cycles is
+  `q = 2 P − (early ? 3 : 1)`. With `m = 4 × (div_int >> 1)`, if `m − div_int < q <
+  m + div_int` it is the **mid-bit transition**: `mbit = (valid, pins_s[data_pin])`, and
+  with `err = q − m`, `P' = P − 1` if `err ≥ 2`, `P + 1` if `err ≤ −2`, else `P`; then
+  `e = P' >> 1`, `hoff = P' & 1`. Other changes are ignored (`e = ph`).
+- `P + 1` only happens with `q < m`, so `e ≤ div_int >> 1`, and `P − 1` only with
+  `q > m`, so `e ≥ (div_int >> 1) − 1 ≥ 1`. A correction never crosses a bit's last
+  cycle or its start.
+- GO clears `hoff` and `mbit`. The tracker leaves NRZ, NRZI, TX lanes and `clk_pin_en`
+  unchanged.
+
+Measured on the model before the RTL (PROGRESS, 2026-12-04): divider 4, 200 frames per
+point, every frame passes up to +-12.5 ns of edge jitter (today's rule: none at +-10 ns),
+and also with the TX clock 2000 ppm off.
+
+The cycle is a bit start if
+`e = 0`, the sample point if `e = div_int >> 1` (Manchester RX: `(div_int >> 1) +
+(div_int >> 2)`), and the bit's last cycle if `e = L − 1`; then `ph = 0` and
+`{extra, acc} = acc + frac` (9 bits), else `ph = e + 1`. With `clk_pin_en`, a cycle is
+both bit start and sample point when `clk_pin` shows the selected edge (`pins_s` vs
+`pins_q`); there is no last cycle.
+
+**TX (Run, at each bit start)** the lane picks the next slot, in this order:
+1. a stuff bit, if `stuff` is on and `run == stuff_len`: the complement of `last`
+   (mode 1) or 0 (mode 2); not counted, not in the CRC;
+2. a data bit, if `cnt < frame_bits`: bit `bitpos` of `byte` (`lsb_first`: bit 0 first,
+   else bit 7 first). If `bitpos == 0`, `byte` is first loaded from the TX FIFO (a pop;
+   0xFF if empty). The CRC takes the bit; `cnt += 1`; `bitpos += 1` (mod 8);
+3. a CRC bit, if `crc_left > 0`: `crc[31] xor crc_inv`; `crc <<= 1`; `crc_left −= 1`;
+4. nothing: `mode = Done`, `out = 1`.
+
+Stuffing count, for every slot sent or received (stuff bits included): mode 1
+`run = (run ≠ 0 and slot == last) ? run + 1 : 1`, `last = slot`; mode 2
+`run = slot ? run + 1 : 0`.
+Line level: NRZ `out = slot`; NRZI `out` toggles when the slot is 0; Manchester
+`out = NOT slot` for the first half and `out = slot` from the sample point on.
+
+**Readback** (TX with `readback`, NRZ/NRZI, divider timing): at the sample point, if
+`pins_s[data_pin] ≠ out`, the lane sets `error` (kind: lost arbitration if `out = 1`,
+bit error if `out = 0`) and goes Idle. `out` reaches `pins_s` about 3 cycles after it
+changes (output register, pad, synchroniser), so readback needs `div_int ≥ 8`.
+Manchester and readback need the divider (with `clk_pin_en` the bit start and the
+sample point are the same cycle).
+
+All lane state is registered: what a cycle decides (a slot, `out`, a push, a pop) is
+seen from the next cycle, except the push and pop strobes themselves, which act on the
+FIFOs in the same cycle. In Done only the bit timing runs (no slots, no sampling).
+
+**RX (Run, at each sample point):** `raw = pins_s[data_pin]`; the bit is `raw` (NRZ),
+`raw == prev` (NRZI, then `prev = raw`), or for Manchester `mbit`'s value if it is valid,
+else `raw`. Every sample point clears `mbit`. Then:
+1. if `stuff` is on and `run == stuff_len`, it is a stuff bit: if it is not the expected
+   value (as for TX), `error` (kind stuff) and Idle;
+2. else it is a data bit: `sr = {sr[14:0], bit}`, `sync_hit` if `(sr ^ sync) & sync_mask
+   == 0`; if `cnt < limit`: CRC update; if `cnt ≥ skip`, shift into `byte` (`lsb_first`:
+   `{bit, byte[7:1]}`, else `{byte[6:0], bit}`) and when `bitpos` wraps the byte is
+   pushed to the RX FIFO (the first `skip` data bits only enter the CRC and `sr`);
+   `cnt += 1`; else if `crc_left > 0`: `crc_bad |= bit ≠ crc[31] xor crc_inv`,
+   `crc <<= 1`, `crc_left −= 1`, and on the last one `crc_ok = NOT crc_bad`;
+3. after a data bit or a good stuff bit, if `cnt == limit`, `crc_left == 0` and no
+   stuff bit is due (`run ≠ stuff_len` after this bit, or stuffing off): `mode = Done`.
+   So a stuff bit that follows the last CRC bit (CAN) is read and checked first, as TX
+   sends it before going Done.
+Armed: the first change on the data pin starts Run with that cycle as the bit start
+(`ph = 1` next). With `clk_pin_en`, GO goes straight to Run.
+**Length field (RX, `len_en`).** `limit` is `frame_bits` until the field is known. The
+field is the 4 data bits ending at data-bit index `len_pos` (first received is the MSB,
+as CAN's DLC); in the cycle after that bit is taken, the lane computes
+`L = skip + 8 × min(field, len_max)` (8 bits) and, if `L < frame_bits`, uses `limit = L`
+from the next cycle on (a bit takes at least 2 cycles, so no sample falls in between);
+GO clears it. `frame_bits` stays the cap. The host keeps `skip > len_pos` (the bytes
+start after the field), so `cnt` never already exceeds `L`. CAN 2.0A: `skip` 19,
+`len_pos` 18, `len_max` 8, `frame_bits` 83 (DLC 9..15 mean 8 bytes); CAN 2.0B (29-bit
+identifier): `skip` 39, `len_pos` 38, `frame_bits` 103. One configuration takes one
+format. A remote frame (RTR 1) has a DLC but no data: the lane expects data and reports
+a CRC or stuff error (DLC 0: a good frame with nothing to push). TX lanes ignore these
+fields.
+**CRC residual (RX, `crc_resid`).** For frames that a command ends (`END`, for example on
+USB's end of packet) rather than a count, so neither the length nor a header folded into
+`init` need be known in advance. The host receives the CRC field as data (`crc_width` 0:
+the CRC bytes are pushed like the rest) and sets `frame_bits` to the longest frame. With
+`crc_resid`:
+- `len_en` is ignored and `len_pos` is the **CRC start**: data bits with index below
+  `len_pos` do not enter the CRC (`crc` stays at `init`), so a header the host does not
+  know (USB's PID) can still be pushed (`skip` ≤ `len_pos`) without entering the CRC;
+- `sync` / `sync_mask` hold the **residual**, compared with `crc[31:16]` (CRCs up to 16
+  bits; the residual left-aligned at bit 15, as `poly`), and `sync_hit` stays 0;
+- in the cycle after each byte is pushed at a byte boundary (a full byte, not the partial
+  byte of an END), `crc_ok = ((crc[31:16] xor sync) and sync_mask) == 0`. It is not sticky:
+  each byte boundary sets or clears it, so after an `END` it tells whether the frame up to
+  its last whole byte ended on a good CRC. GO and the reset command clear it.
+The flag codes are unchanged (8 + 4 l + 1 is `crc_ok`). TX lanes ignore `crc_resid`.
+USB low speed, DATA0 / DATA1 of any length: NRZI, stuffing 2 / 6, LSB first, `poly`
+0x8005 << 16, `init` 0xFFFF << 16, `crc_width` 0, `skip` 8 (SYNC), `len_pos` 16 (SYNC and
+PID outside the CRC), residual `sync` 0x800D with `sync_mask` 0xFFFF, `frame_bits` 96 (SYNC,
+PID, 8 data bytes and the CRC); the RX FIFO gets the PID, the data and the 2 CRC bytes.
+
+An RX frame with `frame_bits = 0` and no CRC still takes one sample (step 2 with nothing
+to receive) before Done; with stuffing and `stuff_len = 1` that sample can make a stuff
+bit due, so the lane waits for it. Do not use an empty RX frame with `stuff_len = 1`.
+
+CRC update with bit b: `fb = b xor crc[31]`, `crc = (crc << 1) xor (fb ? poly : 0)`.
+
+**Commands** (lane l):
+- GO: `mode` = Run (TX, or RX with `clk_pin_en`) or Armed (RX); `ph = 0`, `acc = extra
+  = 0`, `cnt = bitpos = 0`, `crc = init`, `crc_left = 0`, `crc_bad = 0`, `run = 0`,
+  `last = 1`, `prev = 1`, `sr = 0`, `out = 1`, flags and error cleared.
+- END: an RX lane with `bitpos ≠ 0` pushes the partial `byte`; `mode` = Idle. The push
+  is staged (WO-1.2, 2026-11-30, with the engine push stage of the RX FIFO arbitration):
+  for an END command in cycle t (the byte as it is after t's step), the lane's push is
+  in t+1, where it takes part in the RX FIFO arbitration (or the bridge) like any lane
+  push, so the byte is readable from t+2. The lane is Idle in t+1, so no other push of
+  that lane can meet it. A staged push is always delivered: a lane reset, `stop` or GO
+  in t+1 does not drop it.
+- CRC: `crc_left = crc_width`; if `mode == Done`, back to Run (the bit timing has kept
+  running). Armed during the frame, the CRC follows the data with no gap. A CRC command
+  in or after the cycle of the bit start that found no data left sends at least one idle
+  bit (1) before the CRC, which a receiver counting bits cannot know about: arm the CRC
+  before the data ends (formal L2 assumes this).
+- reset (code 4): both lanes Idle, flags and errors cleared, `crc = 0`.
+Commands act at the end of the cycle (after this cycle's lane step).
+
+**Lane byte push stage** (WO-1.2 round 3, 2026-12-08, from harden 13's worst slow path,
+lane phase → sample → byte push → TX FIFO slot through the bridge). An RX byte that
+completes at a sample in cycle t (`bitpos` 7 → 0) is pushed by the lane in t+1, like
+END's partial byte: it competes in the RX FIFO arbitration, enters the bridge, or is
+taken by the packet unit in t+1, and with no competition it is readable (`rx_empty`
+falls, `rx_full`, the watermark and the drop count see it) from t+2. The byte is the
+lane's `byte` register in t+1, which holds the byte of t (nothing else writes `byte` in
+an RX lane). A staged push is always delivered: a lane reset, END, `stop` or GO in t+1
+does not drop it. A staged byte push and a staged END push never meet (END pushes only
+when no byte completed in its cycle). The lane's own uses of the push (the CRC residual
+check in t+1, END's partial byte, `lost`) stay at t. Engine pushes are staged by one
+too, so the order of lane and engine bytes is unchanged; the delay is one cycle added
+to every lane byte's path to the host.
+
+**RX FIFO arbitration.** Lane 0, lane 1 and the engine (`rx_op` push) can push in the
+same cycle. Priority: lane 0, lane 1, engine. A push that loses waits in its own
+one-entry buffer and goes in the first cycle no higher-priority push happens; a push
+into a full buffer is dropped, sets `rx_overflow` and is counted.
+The engine's push reaches the arbitration one cycle after its action, through a
+one-flop stage (WO-1.2, 2026-11-30, together with the END stage in the lane commands:
+nothing the engine decides in a cycle is written into the RX FIFO in that cycle). The
+byte is `rx_sr` in t+1, which is the byte of the action cycle t, since a push action does
+not change `rx_sr`. So for an engine push in cycle t: the byte competes (or enters the
+engine's wait buffer) in t+1, and with no competition it is readable, `rx_empty` falls,
+`rx_full` (the guard flag and the status bit) and the RX watermark IRQ count it, from
+t+2. A full wait buffer is checked, and a drop counted, in t+1. A staged push is always
+delivered: `stop` or `start` in t+1 does not drop it. A spec that tests `rx_full` before
+each push must leave at least one cycle between pushes (the I2C target's write stretch
+leaves eight bits).
+**Byte CRC / checksum unit (R7, 2026-12-08; CSR 0x1F `crc_cfg` {src 2, mode 1:0}).** A
+16-bit register `crc` and a check bit `crc_good` follow the bytes the engine frames:
+with `src` 0 each engine RX push (the staged byte, R2's aligned byte for a partial push,
+in t+1 for a push action in t, whether or not the byte gets into the FIFO); with `src` 1
+each engine TX load (the FIFO head as loaded, 0xFF from an empty FIFO, not bit-reversed,
+in t+1 for a load in t). Modes: 1 CRC-8, polynomial 0x07, MSB first, initial 0 (SMBus
+PEC); 2 CRC-16/Modbus, reflected polynomial 0xA001, initial 0xFFFF; 3 an 8-bit sum,
+initial 0. Per byte b: CRC-8 `crc = step8(crc xor b)`; Modbus `crc = rstep8(crc xor b)`;
+sum `crc = (crc + b) mod 256`. `crc_good` after the byte: the CRC modes, `crc = 0` (the
+check bytes were included: the residue); the sum, the sum before b equals b (the last byte
+is the checksum of the ones before: DHT22). While mode is not 0, **flag 14 reads
+`crc_good`** instead of lane 1's `sync_hit` (no spec read it, 2026-12-08); a guard sees a
+byte's result from t+2 for a push or load in t. **Fresh start:** a commit (R5's bit, with
+or without `rx_commit`, in its stage cycle after its own byte), a violation's rewind, or
+an edge with `rx_op` = none and `rx_pin` bit 2 marks the unit fresh: the next byte starts
+from the initial value; `crc` and `crc_good` keep their values until then, so a spec
+checks flag 14 after the frame's committing push. `start` and mode 0 set `crc` to the
+initial value (0 for mode 0) and clear `crc_good` and fresh. The host reads `crc` at CSRs
+0x2A (bits 7:0) and 0x2B.
+
+**RX frame commit (R5, 2026-12-08; CONFIG bit 6 `rx_commit`).** With `rx_commit` set
+the RX FIFO keeps a committed count `rc` beside its fill level `used`: the host sees only
+committed bytes (`rx_empty` is `rc = 0`, a pop needs `rc > 0`, the RX watermark IRQ
+counts `rc`), while `rx_full` (flag 5, the drop test) counts all of them. An engine push
+with `rx_pin` bit 1 set **commits**: when its byte enters the FIFO, every byte in the
+FIFO after that cycle's push is committed. A commit travels with its byte through the
+push stage and the engine's wait buffer: a byte that waits keeps its commit; a commit
+whose byte is dropped (full wait buffer) is merged into the waiting byte's. A partial
+push with nothing shifted (R2) and bit 1 set commits without a byte: at once in the
+stage cycle, or with the waiting engine byte if there is one. In the cycle a violation
+entry is written (t+1 for a violation in t, the log stage), the FIFO drops every
+uncommitted byte (`used` = `rc`), that cycle's push included, and the engine's wait
+buffer is emptied; a commit in that cycle is ignored. Lane bytes are committed by the
+engine's commits like any other byte (a lane byte in the lane's wait buffer is not
+dropped by the violation; it enters later, uncommitted). Without `rx_commit`, `rc`
+follows `used` every cycle (the old behaviour) and the commit bit does nothing. The
+RX drop counters and `rx_overflow` do not count bytes a violation drops.
+
+**Bridge (`rx_to_tx`, CONFIG bit 3).** A lane byte that wins the arbitration goes into
+the TX FIFO instead of the RX FIFO (engine pushes still go to RX), so a spec can forward
+received bytes on another pin with `tx load` and no host traffic. A lane byte into a
+full TX FIFO is dropped, sets `rx_overflow` and is counted in that lane's RX drop
+counter. While the bit is set the host's TX pushes are refused (`host_err` cause 6).
+Formal P12: with the bit set, the RX FIFO takes no lane byte. The collision rule below
+is about two consumers of TX; an RX lane feeding TX is a producer (compile with the
+lane in `rx_lanes`), and `tx_collision` keeps its meaning (two pops in one cycle).
+
+**TX FIFO.** If the engine and a lane both pop TX in one cycle, both receive the same
+byte and one byte is popped; `tx_collision` is set. Compiled specs never do this: the
+compiler rejects an engine `tx load` / `load_rev` that may run while a TX lane may be
+active (from a GO or CRC command to an END, the reset command, or an edge guarded on the
+lane's done flag), searching the location graph with every location a possible start
+and a recover-policy location able to jump to any location.
+
+## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
+
+The location store doubles as a packet buffer: a lane in packet mode takes its TX bytes
+from the store and writes its RX bytes into the store, in place of the TX and RX FIFOs.
+The engine reads the store only during FETCH, so lanes and the host use the idle cycles.
+No new macro.
+
+**Byte addresses.** The store is 4,096 bytes: byte address `a` (12 bits) is byte
+`a[3:0]` of word `a[11:4]`, little-endian (byte 0 = bits 7:0), the same numbering as the
+records space `{loc 6, beat 2, byte 4}`. Byte writes use the macros' bit write mask (the
+IHP model: `memory = (memory & ~bm) | (din & bm)`); record writes keep all bits enabled.
+A read returns its word the cycle after the read, and the output holds until the next
+read [Source: IHP-Open-PDK 2bbec755, `RM_IHPSG13_1P_core_behavioral_bm_bist.v`].
+
+**Spec region.** CSR `spec_locs` (0x1E, read/write, 7 bits, 1..64; 0 acts as 64; reset
+64) gives the number of locations the spec uses, locations 0 .. `spec_locs` − 1, so the
+spec region is bytes 0 .. 64 × `spec_locs` − 1. Everything above it can be packet
+space: a 20-location spec leaves 2,816 bytes. The register is in the core; a write
+(values above 64 also act as 64) is accepted only while Idle (else ignored, `host_err`
+cause 1), clears `image_valid`, aborts a running sweep like a `crc_expect` write, and
+sets the length of the image check sweep (Image validation). A `start` with `start_loc` or `recover_loc` ≥
+`spec_locs` is refused like a start with an invalid image (`host_err` cause 4).
+
+**Lane CSRs** (lane configuration bytes 24..27, written under the lane rules): `pkt_en`
+(byte 27 bit 7), `pkt_start` (12 bits, bytes 24-25) and `pkt_len` (12 bits, bytes
+26-27 bits 11:0; 0 means no bytes). Read-only status `pkt_cnt` (12 bits, CSRs 0x25-0x26
+lane 0, 0x27-0x28 lane 1, little-endian): the bytes the lane has moved since its last GO.
+A region is accepted only if it lies above the spec region and inside the store
+(`64 × spec_locs ≤ pkt_start` and `pkt_start + pkt_len ≤ 4096`); the loader and the
+compiler reject anything else, and the hardware refuses lane accesses outside it (below).
+
+**TX lane with `pkt_en`.** GO sets the lane's pointer `p = 0`, empties its one-byte head
+register (discarding a read in flight) and **arms** the lane (mode Armed, also with
+`clk_pin_en`). While the lane is Armed or Run, its head is empty, no read is in flight
+and byte `pkt_start + p` is in its region (`p < pkt_len`, and the address is in the store
+and above the spec region), the lane requests a read of that byte. In the cycle the read
+is granted `p += 1`; the store returns the word in the next cycle, and the byte is in the
+head register at the end of that cycle. An Armed packet TX lane goes to Run in the first
+cycle in which its head is full or no read can be made; with the divider that cycle is
+its first bit start (as an RX lane's first edge), with `clk_pin_en` the first clock edge
+from then on is. So a frame starts at least 3 cycles after GO (7 when the GO edge's
+location change makes the engine FETCH first [Measured: test_packet.ml]). The lane's
+FIFO load (step 2 of TX) takes the head instead of the TX FIFO's head: a byte if the head
+is full (the head empties at the end of the cycle), 0xFF if it is empty (as an empty
+FIFO). The TX FIFO is not touched by this lane. END, the reset command and `stop` end the
+lane's reads (head emptied, a read in flight discarded) until the next GO. The head is a
+register, so the lane's byte never comes straight from the macro output.
+
+**RX lane with `pkt_en`.** GO sets `p = 0`. Each byte the lane pushes (a full byte, or
+END's partial byte) goes, instead of the RX FIFO arbitration, into the lane's one-byte
+write register together with its address `pkt_start + p`, and `p += 1`; from the next
+cycle the register requests a write, and when it is granted the byte is written (a
+read-modify-write, below). A push is taken if the register is empty or is written in the
+same cycle; otherwise, or if
+the address is outside the region (`p == pkt_len`, past the store, or inside the spec
+region), the byte is dropped, counted in that lane's RX drop counter, and sets
+`rx_overflow`. A push in a GO cycle takes the pointer from before the GO (GO's `p = 0`
+comes after). GO, END, the reset command and `stop` leave the write register alone: a
+byte taken is always written. The RX FIFO takes no byte from this lane (the bridge bit
+does not apply to it either). `pkt_cnt` is `p`: bytes taken since GO for RX, bytes read
+into the head since GO for TX (one more than sent while the head holds the next byte).
+
+**Host access** (new space 7, packet bytes, read/write, address = byte address, auto-
+increment). Allowed Idle and Running. Core port: a request (`pkt_req` with `pkt_we`,
+12-bit `pkt_addr`, `pkt_wdata`) enters a one-entry request register at the end of its
+cycle and competes for the store from the next cycle; `pkt_busy` is high while a request
+waits or its read is in flight; a read's byte is in `pkt_rdata` (held until the next
+read) at the end of the cycle after its grant. So with a free store port a write frees
+the port 3 cycles after the request (a read-modify-write) and a read 3 cycles after
+[Measured: test_packet.ml].
+Refused, setting `host_err`: any request during the image check sweep (cause 5); a
+request while `pkt_busy`, or a write to a byte inside the spec region (cause 7). A refused
+write does not change the store or `image_valid`; a write above the spec region never
+clears `image_valid`. The SPI port issues one request per data byte. A read's first data
+byte is a dummy 0, then come the bytes from the address on: the first read is requested
+when the address is complete, and each next one once MISO has loaded the byte before
+it, so each read has a whole SPI byte (at least 48 cycles) to be served (below), and a
+new read never overwrites `pkt_rdata` before MISO has taken it [Measured: test_spi_host
+"packet mode through SPI only": 00 5a a5 3c 42 for 4 bytes written]. The records space (1) keeps its rules: whole words, Idle only, and any
+accepted write clears `image_valid`.
+
+**Byte mask (2026-12-15, branch pd/f1-bytemask, not on the submitted chip):** the write-back below drives its byte on all 16 places and
+a one-hot byte mask (`rec_bm`, to the macros' `A_BM`) instead of the word read with one byte replaced. The read cycle and all timing stay.
+
+**Byte writes are read-modify-writes** (2026-12-02; the macros' bit mask is tied to all
+ones, so no byte-enable wiring reaches the macro pins: WO-3.1's first harden failed global
+routing with byte enables). A granted write (lane or host) reads its word in the grant
+cycle; in the next cycle, if the engine does not take the port, the word is written back
+with the one byte replaced (from the macro's output register, which holds the word read)
+and the write register or host request is freed; nobody else is granted in that cycle,
+so the pair is atomic. If the engine takes the port in that cycle (a FETCH starting, a
+record write) the write is abandoned and the request stays, to be granted again. A
+`spec_locs` write also abandons a pending write-back (with the waiting byte, above).
+
+**Arbitration of the store port**, one access per cycle, in this order:
+1. the engine: FETCH reads and the image check sweep (never delayed);
+2. lane 0, then lane 1 (a TX read request or an RX write request);
+3. the host (space 7).
+A record write (Idle only) counts as the engine. A request waits, unchanged, until it
+is granted. The sweep reads the store in every cycle, so a lane still running while the
+engine is Idle (after a halt) gets no access during a sweep and its RX bytes are dropped
+and counted; `stop` first. FETCH reads at most 4 cycles in a row
+and is followed by at least 2 cycles without an engine read (the last FETCH cycle and the
+first EVAL cycle). A read-modify-write fits in such a gap; a lane can lose the gap to the
+other lane's write and then waits for the next one: at most 4 + 2 + 4 = 10 cycles until
+its write is granted, 13 when a host `start` restarts FETCH at beat 0 (up to 3 + 4 = 7
+reads in a row, at most once per SPI command) [Estimate]. A lane
+moves at most one byte per 8 bits; with the divider (`div_int ≥ 4`) that is at least 32
+cycles, so its one-byte register never waits for a grant when the next byte arrives
+[Estimate, checked by formal (b), (c) only for correctness, not for this bound]. With
+`clk_pin_en` the bit rate is set by the external clock; a byte every 16 cycles or slower
+still leaves a margin over the 14 cycles (wait and write-back) above. A host
+byte takes at least 64 cycles over SPI (8 bits at SCK ≤ clk / 8), far longer than the
+longest wait [Estimate].
+
+**Formal (formal/spex_props.sv, 2026-12-01).** P13 = (a): in a FETCH read cycle the
+store port reads, does not write, and its address is `{cur_loc, beat}` (ABC PDR). P14 = (b):
+at a lane's write-back the store writes the word at the address computed at acceptance,
+the cycle before read that word and wrote nothing (atomic), and the word written is the
+word read with only the accepted byte replaced; that address is below 4096,
+at or above `spec_locs · 64` and inside `[pkt_start, pkt_start + pkt_len)` as all three
+stood **at acceptance** (the props snapshot them: the region inputs may change at any
+time) (k-induction, yosys-smtbmc + yices, K = 12; ABC PDR does not converge in 900 s).
+P15 = (c): accepted bytes minus written bytes equals the write register's valid bit, and a
+pushed byte is accepted or dropped, never both (ABC PDR). In P14/P15 the lanes' RX pushes,
+their bytes and the TX read requests are cut to free inputs (a TX request is assumed only on
+a packet TX lane, as `tx_req` is built). Planted bugs: `formal/vacuity.py` (P14: spec-region check, `pkt_len` check, address one on, port
+granted during a write-back, the next byte replaced; P15: write register overwritten while
+full; P13 also: write-back not abandoned when the engine takes the port). P1-P12 leave the store data free
+and hold unchanged.
+
+**A byte in flight across a configuration change.** A `spec_locs` write (Idle only)
+discards a byte waiting in either lane's write register and a waiting host request (their
+addresses were checked against the old spec region); the discarded lane byte is not
+counted as a drop. A change of a lane's `pkt_start` / `pkt_len` does not: the waiting byte
+lands at the address computed when it was accepted (normally within 8 cycles; longer only
+if `pkt_en` is cleared with the byte waiting). So nothing is ever written inside the spec
+region while the engine runs (formal P8, A8d).
+
+**Loader (2026-12-02, image format version 2).** The image holds the spec region only:
+header byte 12 = `spec_locs` (default: the spec's own location count), then
+`spec_locs` x 64 bytes and their CRC-32. The loader writes stop, SPEC_LOCS, the spec
+region, `crc_expect`, `verify`; it never writes the packet area. `Spec.store_image`
+refuses a spec with more locations than `spec_locs`; jump targets are resolved by name,
+so they are always below the spec's own location count. `Loader.packet_regions` refuses
+an empty region, one starting inside the spec region, one past byte 4095, and two that
+overlap; `set_packet_regions` writes lane bytes 24..27 only after the check.
+
+**Open points.** 10BASE-T receive also needs WO-3.3 or a different Manchester receive rule
+(WO-3.0: no jitter tolerance at divider 4); transmit does not.
+
+## 10BASE-T transmit (WO-3.2, 2026-12-03)
+
+No new hardware: a spec (`Protocols.eth10_tx`) on lane 0 in packet mode, with the
+engine for the line states the lane cannot make. Receive is in the next section (WO-3.3:
+the 2026-12-03 decision for transmit only was reversed on 2026-12-04).
+
+**Clock.** 40 MHz, lane divider 4: a bit is 4 cycles (100 ns), each Manchester half 2
+cycles, with no fractional divider and so no added jitter. Other clocks give 4 or 5
+cycle bits; do not use them for Ethernet.
+
+**Pins.** TD+ uses source "lane 0 AND engine" and TD- uses "NOT lane 0 AND engine", both
+push-pull. The engine pin value is the transmit enable: engine 0 drives both low, zero
+differential (idle); engine 1 gives TD+ = `out` and TD- = NOT `out`. The lane's Manchester
+line is `out = NOT bit` in the first half of a bit and `out = bit` in the second
+(ENGINE.md, Bit lanes), which is 802.3's Manchester with a 1 positive (TD+ high) in the
+second half.
+
+**Frame.** The host writes the whole frame into the lane's packet region (preamble
+7 x 0x55, SFD 0xD5, destination, source, type or length, data padded to 46 bytes)
+without the FCS. It sets `frame_bits` to 8 x the byte count and pushes any byte into the
+TX FIFO as a doorbell. Lane 0 configuration:
+- Manchester, `lsb_first`, no stuffing;
+- `poly` 0x04C11DB7, `crc_width` 32, `crc_inv` 1;
+- `init` = the register value the 8 preamble and SFD bytes bring to all ones
+  (`Protocols.eth10_crc_init`, the CRC step run backwards as for USB's SYNC and PID),
+  so the CRC covers destination to data as 802.3's FCS does.
+
+The lane sends the FCS from `crc[31]` on, inverted: 802.3's x^31 coefficient first,
+complemented.
+
+**Spec locations.**
+- **idle** (prescale /512, accepting; entry: both pins zero). The doorbell edge pops the
+  TX FIFO, sends lane 0 GO and goes to **arm**. After `nlp` clock ticks (16 ms at
+  40 MHz, 1250 x 512 cycles) with no doorbell, it goes to **nlp**.
+- **nlp**: a positive link pulse: nlp's entry action sets the enable (the lane is Idle,
+  so `out = 1`), a self-loop edge at clock `lpw` clears it (no fetch), and the next edge
+  (`after lpw`) returns to idle. Idle's edge resets the clock, which counts through the
+  FETCH; `lpw` 6 gives 100 ns [Measured: test_eth10.ml]. The period measured
+  15.974 ms [Measured: test_eth10.ml].
+- **arm**: the doorbell edge resets clock 0. At `at 4` (the clock counts through the
+  FETCH) the enable turns on in the cycle the lane's first cell starts, 7 cycles after
+  GO, so nothing positive shows before the preamble [Measured: at 5 clips the first half
+  bit]. This relies on no other store access delaying lane 0's first read (lane 1 idle;
+  the host has finished writing the frame before the doorbell). It also arms the CRC and
+  goes to **frame**.
+- **frame**: a self-loop on the lane's done flag. From the cycle `done` sets, `out` is 1
+  (TD+ high).
+- **tp_idl**: hold the positive level for at least 250 ns after the last bit (802.3
+  TP_IDL [Memory: clause 14.3.1.2.1, at least 250 ns]), then enable 0 and go back to
+  idle. Measured: 300 ns after a last bit 0, 350 ns after a last bit 1.
+
+## 10BASE-T receive (WO-3.3, 2026-12-04; owner decision: receive is needed)
+
+The lane's Manchester phase tracker (Bit lanes) tolerates +-12.5 ns of edge jitter at
+divider 4. Framing and the FCS check are the host's: the preamble may lose bits on the way
+(the receiver locks on part of it), so the lane receives everything from its first edge and
+the host finds the SFD in the bits.
+
+**Pin.** RD: the receive pair through an external line receiver, 1 for a positive
+differential. Idle (no differential) must read 1, so TP_IDL's positive level and the idle
+that follows are one quiet high level [Estimate: a receiver with offset or squelch to the
+high side; to check on the board]. A link pulse on an idle-high line makes no change.
+
+**Lane** (lane 0 in packet mode, RX):
+- Manchester, divider 4, `lsb_first`, no stuffing, no CRC (`crc_width` 0, `crc_resid` 0);
+- `skip` 0 and `frame_bits` 65535: END ends the frame;
+- region `pkt_len` >= 1,530 bytes (preamble, SFD, frame and FCS, plus a few bytes for line
+  noise after TP_IDL).
+
+**Spec locations** (`Protocols.eth10_rx`):
+- **arm**: a self-loop decrements the counter to 0; at 0, GO for lane 0 (Armed) and go to
+  **rx**.
+- **rx**: any change on RD resets clock 0 and loads the counter with 8 (a self-loop, so no
+  FETCH while the frame comes in). Eight cycles with no change, with the counter not 0,
+  send END and go to **eof**: two bit times of silence is TP_IDL.
+- **eof** (IRQ on entry, accepting): the frame is in the region and `pkt_cnt` holds its byte
+  count. The host reads it, then pushes any byte into the TX FIFO as an acknowledgement. The
+  edge pops it and goes to **arm**.
+
+A frame that starts during the FETCH into **rx** (5 cycles after GO) can see more than one
+RD change before the first EVAL (AMBIGUOUS). Frames are at least 9.6 us apart (the
+interframe gap), so this happens only for a frame already under way when the spec
+starts.
+
+**Host.**
+1. Read `pkt_cnt` bytes from the region.
+2. Find the SFD: the first `1 1` after alternating bits, LSB first. Realign the bits after
+   it into octets.
+3. Check the FCS (CRC-32 over destination to data). Drop frames shorter than 64 octets.
+
+**Not done.**
+- The host side of ARP and ping: there is no new-arch MicroPython library yet (WO-2.2).
+- Collision detection and full duplex: a half-duplex station would need the receiver's
+  activity during its own transmit; not specified.
+- The analog shape (802.3 templates after the transmit filter and magnetics) is not
+  checked: the tests read the digital pins only.
+
+**Limits.**
+- Frame length up to `frame_bits` = 65,535 bits (8,191 bytes); 802.3 needs at most 1,526
+  with the preamble.
+- The packet region must hold the frame: for a 1,526-byte frame `pkt_len` >= 1,526, so
+  `spec_locs` <= 40.
+- The host writes the next frame while the engine is in idle. A doorbell during a frame
+  waits in the TX FIFO.

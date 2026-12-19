@@ -17,7 +17,8 @@ The engine is checked against an independent reference model on every cycle of e
 and an asynchronous reset (commit 169ab7e): LVS clean, 0 routing DRC, Tiny Tapeout precheck
 passed, no setup, hold, slew or capacitance violations, up to 57.5 MHz at the slow corner (the specs assume 40 MHz).
 The routed netlist matches the Hardcaml simulation through the chip's pins, both without delays and with extracted
-cell and wire delays at all three corners (48 MHz). The host SPI clock must stay at or below clk / 8. This repository holds the code; the design documents are kept separately.
+cell and wire delays at all three corners (48 MHz). The host SPI clock must stay at or below clk / 8. The engine's semantics are in
+[docs/ENGINE.md](docs/ENGINE.md), the claims with their evidence in [docs/CLAIMS.md](docs/CLAIMS.md).
 
 ## What it can do
 
@@ -70,7 +71,7 @@ run `python3 hardcaml/spex/harden/sync_root.py` (`--check` reports a stale root)
 ## Use of AI
 
 Most of the code, tests, proofs and documents here were written by Claude Code sessions (Anthropic's Claude models),
-working from a written semantics (`hardcaml/spex/ENGINE.md`) and the owner's decisions. The owner chose the architecture,
+working from a written semantics ([docs/ENGINE.md](docs/ENGINE.md)) and the owner's decisions. The owner chose the architecture,
 decided every rule change, approved every harden and push, and reviewed the results. An independent Claude Fable review of the
 design was measured item by item before anything changed.
 
@@ -82,7 +83,7 @@ The checks do not trust the AI that wrote the code:
 
 The AI's mistakes were real. Examples: a mutation run counted unfinished test runs as caught bugs; a layout was recorded as clean
 while it had an antenna violation; a USB CRC initial value was wrong. A dated log of what AI did, what checked it and what it got
-wrong is kept with the design documents.
+wrong is in [docs/AI_USE.md](docs/AI_USE.md); the bugs found are in [docs/BUGS.md](docs/BUGS.md).
 
 ## Licence
 
