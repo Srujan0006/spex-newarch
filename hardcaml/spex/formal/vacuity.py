@@ -142,6 +142,10 @@ LANE_TARGETS = {
     "byte pushed in its own cycle (stage bypassed)": "L5 (RX skip and length field match the reference)",
 }
 
+# lane mutants searched for in one simple configuration (prove_lanes.sh, NARROW)
+NARROW = ("RX MSB-first shift takes the wrong end", "residual crc_ok sticky (only ever set)")
+
+
 def in_shard(k):
     """SHARD=i/n (GitHub Actions matrix): run only the selected mutants whose running
     index k is i mod n; unset runs all."""
@@ -201,6 +205,8 @@ def main():
             group = re.match(r"(L\d+)", LANE_TARGETS[name]).group(1)
             # L2, L3: a BMC counterexample to the property itself (lemmas left out)
             bmc = "" if group == "L1" else "BMC=40 "
+            # these two need a whole byte or two to pass: no answer in 900 s with every configuration free (2026-12-20)
+            if name in NARROW: bmc = "NARROW=1 BMC=50 "
             p = subprocess.run(f"PROPS={group} {bmc}formal/prove_lanes.sh {out.resolve()}/spex_lane.v", shell=True, capture_output=True, text=True)
             rows.append((name, LANE_TARGETS[name], p.stdout.strip().replace("\n", "; ")))
         for name, old, new in SPI_MUTANTS:

@@ -10,6 +10,8 @@
 # T = limit per group in seconds; PROPS = the groups to run (default: all).
 # BMC=<depth>: instead, search for a counterexample to the properties alone (the lemmas
 # left out, -DNO_LEMMAS) up to that depth: for the mutant runs of formal/vacuity.py.
+# NARROW=1 (with BMC, L2 and L6): only one simple configuration, so a search that needs a
+# whole frame ends in seconds; a counterexample there is one of the full property too.
 set -e
 cd "$(dirname "$0")"
 FAILED=""
@@ -20,7 +22,7 @@ for g in ${PROPS:-L1 L3 L2 L5 L6 L7}; do
   case $g in L2) TOP=lane_loop_props; K=6 ;; L3) TOP=lane_tx_props; K=12 ;; L5) TOP=lane_len_props; K=${K5:-12} ;; L6) TOP=lane_len_props; K=${K6:-12} ;; L7) TOP=lane_manch_props; K=${K7:-4} ;; *) TOP=lane_tx_props ;; esac
   printf "%-11s " "$g"
   if [ -n "$BMC" ]; then
-    yosys -q -p "read_verilog -formal $V; expose spex_lane/g_*; read_verilog -sv -formal -D$g -DNO_LEMMAS lane_props.sv; prep -top $TOP; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2"
+    yosys -q -p "read_verilog -formal $V; expose spex_lane/g_*; read_verilog -sv -formal -D$g -DNO_LEMMAS ${NARROW:+-DNARROW} lane_props.sv; prep -top $TOP; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2"
     r=$(timeout ${T:-900} yosys-smtbmc -s yices -t $BMC model_$g.smt2 | grep -E "Checking assertions in step|Assert failed|Status" | tail -3 | tr '\n' ' ')
     # a BMC that runs to the end prints "Status: PASSED"; anything else is a time-out
     case "$r" in *FAILED*) echo "counterexample: $r" ;; *PASSED*) echo "no counterexample to depth $BMC" ;;

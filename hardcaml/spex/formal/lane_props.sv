@@ -205,6 +205,16 @@ module lane_loop_props (
         if (!init0 && sck != pins_s[clk_pin]) assume (pins_s[clk_pin] == pins_q[clk_pin]);
     end
 
+`ifdef NARROW
+    // mutant runs only (prove_lanes.sh, NARROW=1): one plain 8-bit NRZ frame, MSB first, clocked as fast as allowed.
+    // Assumptions only remove behaviours, so a counterexample found here is one of the full property too
+    always @* begin
+        assume (code == 2'd0 && stuff == 2'd0 && crc_width == 6'd0 && frame_bits == 16'd8 && !lsb_first);
+        assume (!clk_edge && clk_pin == 3'd1 && data_pin == 3'd0 && pins_free == 8'd0 && !reset && !crc_cmd);
+        if (!init0 && t_active && pins_s[clk_pin] == pins_q[clk_pin]) assume (sck != pins_s[clk_pin]);
+    end
+`endif
+
     // every byte TX pops comes out of RX, in order, before the next pop
     reg inflight = 1'b0; reg [7:0] expect_b = 8'd0;
     always @(posedge clock)
@@ -352,6 +362,17 @@ module lane_len_props (
         , .g_resid_chk(g_resid_chk), .g_run(g_run), .g_last(g_last), .g_prev(g_prev)  // lemma only (a mutant may leave the flop unread)
 `endif
         );
+
+`ifdef NARROW
+    // mutant runs only (prove_lanes.sh, NARROW=1): CRC residual mode on one 16-bit NRZ frame with CRC-32's
+    // polynomial, clocked every second cycle. As in lane_loop_props, a counterexample here is one of the full property
+    always @* begin
+        assume (code == 2'd0 && stuff == 2'd0 && crc_resid && !len_en && skip == 6'd0 && len_pos == 6'd0);
+        assume (frame_bits == 16'd16 && poly == 32'h04C11DB7 && init == 32'hFFFFFFFF);
+        assume (!clk_edge && clk_pin == 3'd1 && data_pin == 3'd0 && !reset && !crc_cmd);
+        if (!init0 && active) assume (sync1[1] != pins_s[1]);
+    end
+`endif
 
     // CRC residual mode ignores len_en (len_pos is then the CRC start)
     wire len_on = len_en && !crc_resid;

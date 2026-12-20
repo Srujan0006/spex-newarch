@@ -331,6 +331,7 @@ module spex_props (
     // P20 (R3, 2026-12-06): tx_last changes only on an engine load (TX op 1 or 2), which
     // takes the head entry's frame-end mark, or 0 from an empty TX FIFO.
     wire f_tx_last, f_tx_head_mark, f_tx_empty; wire [1:0] f_a_tx_op;
+    wire \f_tx_head_mark.i , \f_tx_empty.i ;  // the FIFO's own values, where P20 cuts them (prove.sh)
     // P21 (R5, 2026-12-08; ENGINE.md, RX frame commit): the committed count rc never exceeds
     // the fill level; the host's empty is rc = 0; without rx_commit rc follows the fill
     // level; after a violation's rewind nothing uncommitted is left and the engine's wait
