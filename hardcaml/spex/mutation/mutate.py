@@ -616,7 +616,11 @@ def main():
     late = [n for n, r in rows if r == "TIMEOUT"]
     for n in late:
         print(f"ERROR: the tests did not finish in {TEST_TIMEOUT} s: {n}")
-    status = 1 if bad or late else 0
+    # a survivor fails the run too (until 2026-12-20 it was only listed, and CI stayed green)
+    alive = [n for n, r in rows if r == "SURVIVED"]
+    for n in alive:
+        print(f"ERROR: no test fails on this mutant: {n}")
+    status = 1 if bad or late or alive else 0
     if os.environ.get("ONLY") or os.environ.get("SHARD"):
         return status  # a partial run does not replace results.md
     with open("mutation/results.md", "w") as f:

@@ -356,6 +356,49 @@ let%expect_test "lane CSR writes: refused while the lane is Armed or Run, land i
     |}]
 ;;
 
+(* The lane CSRs cannot be read back, so the frame shows it: lane 1 (RX, a bit per rising edge of pin 1) is
+   armed for 16 bits, a write of 24 is refused, and the lane must still be Done after the 16th bit.
+   Planted bug: "lane CSR write lands while the lane is active" (mutation/mutate.py) *)
+let%expect_test "a refused lane CSR write changes nothing: the active lane keeps its frame length" =
+  let t = S.create () in
+  let open Spec in
+  let spec =
+    { name = "arm"
+    ; locs =
+        [ loc "s" [ edge ~goto:"w" always (nop |> lane (Layout.Lane_cmd.go 1)) ]
+        ; loc "w" ~accepting:true []
+        ]
+    }
+  in
+  let sck = ref 0 in
+  t.device <- (fun ~out:_ ~oe:_ -> 0xFD lor (!sck lsl 1));
+  let cfg = { (Test_can.can_cfg ~dir:1 ~frame_bits:16) with clk_pin_en = 1; clk_pin = 1; data_pin = 0; stuff = 0; crc_width = 0 } in
+  let bits n =
+    for _ = 1 to n do
+      sck := 1;
+      S.ticks t 8;
+      sck := 0;
+      S.ticks t 8
+    done
+  in
+  S.set_lane t 1 cfg;
+  S.load t spec;
+  S.start t ();
+  S.ticks t 40;
+  bits 3;
+  S.set_lane t 1 { cfg with frame_bits = 24 };
+  printf "refused: FLAGS %02x\n" (flags t);
+  bits 12;
+  printf "after 15 bits: lane 1 status %02x\n" (S.lane_status t 1);
+  bits 1;
+  printf "after 16 bits: lane 1 status %02x\n" (S.lane_status t 1);
+  [%expect {|
+    refused: FLAGS 1b
+    after 15 bits: lane 1 status 20
+    after 16 bits: lane 1 status a0
+    |}]
+;;
+
 let%expect_test "frame_bits written while lane 0 is Done is used by the next frame" =
   let n = Test_can.n in
   let t = S.create () in
