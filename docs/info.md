@@ -50,8 +50,10 @@ HDLC transmit and receive on a bit lane (zero insertion, X.25 FCS).
 
 Also expressed and tested, each as a driver and a checker: quad SPI, SD and SDIO, LPC, RMII, I3C (SDR private writes),
 MIL-STD-1553B, MicroWire, Joybus, UNI/O, ISO 7816-3 (T=0), a 1-Wire device, PS/2 host-to-device, ARINC 429,
-EM4100 RFID, DHT22, quadrature and STEP/DIR, SMBus with PEC, HDMI-CEC and Modbus RTU. A new protocol is a new spec
-loaded over SPI.
+EM4100 RFID, DHT22, quadrature and STEP/DIR, SMBus with PEC, HDMI-CEC, Modbus RTU, HD44780 displays, hobby-servo PPM, MIDI,
+KNX TP1, SSI encoders, DALI, DShot, SDI-12 (a monitor and a recorder), RC-5 infrared, SpaceWire (character level),
+SAE J1850 VPW, USB Power Delivery (300 kbit/s BMC on the CC wire) and the GPIB (IEEE 488.1) byte handshake. A new
+protocol is a new spec loaded over SPI.
 
 ### 10BASE-T Ethernet
 
@@ -142,14 +144,13 @@ Three specs written in the second held-out round check less than their whole sta
 
 ### Timing
 
-Timing closes at the 20.8 ns flow clock with worst setup slack 3.42 ns (slow), 6.38 ns (typical) and 6.27 ns (fast).
-At the slow corner the worst path is register to register, so the chip runs at up to 57.5 MHz there. At the other two
+Timing closes at the 20.8 ns flow clock with worst setup slack 1.37 ns (slow), 6.38 ns (typical) and 6.27 ns (fast).
+At the slow corner the worst path is register to register, so the chip runs at up to 51.5 MHz there. At the other two
 corners the worst path reported is a protocol pin into its falling-edge register, a half-cycle path, so
 1/(20.8 ns - slack) is only a lower bound: at least 69.3 MHz (typical) and 68.8 MHz (fast). The specs assume a 40 MHz
-clock. Worst hold slack is 16.7 ps at the fast corner, after 100 ps of clock uncertainty and a 5 % derate. Hold is signed
-off at 100 ps, not at the flow's default 250 ps; at 250 ps the same layout would read -133 ps. Launch and capture use the same
-clock edge, so cycle-to-cycle jitter does not apply to hold, and the propagated clock tree already carries the skew. Wire
-delays use the PDK's single extraction rule deck; it has no separate minimum and maximum decks.
+clock. Worst hold slack is 0.104 ns at the fast corner. Setup and hold are both signed off with the flow's default 0.25 ns of
+clock uncertainty and a 5 % derate. Wire delays use the PDK's single extraction rule deck; it has no separate minimum
+and maximum decks.
 
 The host SPI port samples SCK through a two-flop synchroniser and changes MISO a few clocks after the falling edge, so
 SCK must stay at or below clk / 8 (6 MHz at 48 MHz): at clk / 6 a mode-0 host's sampling edge leaves no margin for the

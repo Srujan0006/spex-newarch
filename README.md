@@ -13,16 +13,17 @@ SPEX does not run a program. It runs a **timed-automaton specification** of the 
 
 The engine is checked against an independent reference model on every cycle of every test, and formal proofs on the RTL hold for every spec that could be loaded (the SRAM contents are free in the proofs).
 
-**Status (2026-12-17):** the engine (Hardcaml, `hardcaml/spex/`) hardens at 8x4 with fetch-ahead (off at reset)
-and an asynchronous reset (commit 169ab7e): LVS clean, 0 routing DRC, Tiny Tapeout precheck
-passed, no setup, hold, slew or capacitance violations, up to 57.5 MHz at the slow corner (the specs assume 40 MHz).
+**Status (2026-12-20):** the engine (Hardcaml, `hardcaml/spex/`) hardens at 8x4 with fetch-ahead (off at reset)
+and an asynchronous reset (chip frozen at commit 6bd1895): LVS clean, 0 routing DRC, Tiny Tapeout precheck
+passed, no setup, hold, slew or capacitance violations with 0.25 ns of clock uncertainty, up to 51.5 MHz at the slow corner
+(the specs assume 40 MHz).
 The routed netlist matches the Hardcaml simulation through the chip's pins, both without delays and with extracted
 cell and wire delays at all three corners (48 MHz). The host SPI clock must stay at or below clk / 8. The engine's semantics are in
 [docs/ENGINE.md](docs/ENGINE.md), the claims with their evidence in [docs/CLAIMS.md](docs/CLAIMS.md).
 
 ## What it can do
 
-- **47 protocol families** (104 named specs: drivers, targets, transmitters, receivers and checkers): UART, SPI, I2C, CAN, USB low speed, JTAG, SWD, 1-Wire, I3C, HDLC
+- **51 protocol families** (112 named specs: drivers, targets, transmitters, receivers and checkers): UART, SPI, I2C, CAN, USB low speed, JTAG, SWD, 1-Wire, I3C, HDLC
   and others. The full list is in [docs/info.md](docs/info.md).
 - **10BASE-T Ethernet, transmit and receive**, with FCS, link pulses and frames up to 1518 bytes from the packet store.
   `hardcaml/spex/host/spex_eth.py` drives it. It needs a 40 MHz clock and fetch-ahead off, and has only been simulated so far.
