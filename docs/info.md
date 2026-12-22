@@ -39,7 +39,7 @@ Blocks:
 - A host SPI target (mode 0, SCK up to clk / 8) for everything: CSRs, the spec image (checked by CRC before
   `start` is accepted), FIFOs, log and coverage.
 
-The protocols tested so far: UART TX and RX (8N1, and 8E1/8O1 with the parity bit sent and checked in silicon), SPI controller and target (modes 0 to 3), I2C controller and target
+The protocols tested so far: UART TX and RX (8N1, and 8E1/8O1 with the parity bit sent and checked in silicon), SPI controller (mode 0) and target (modes 0 to 3), I2C controller and target
 (clock stretching), 1-Wire, CAN 2.0A transmit and receive, a CAN to UART bridge, and USB low-speed transmit and
 receive (NRZI, stuffing, CRC-16), and 10BASE-T transmit and receive (Manchester with a phase-tracking receiver,
 802.3 frames with FCS, link pulses; tested with ARP and ping frames), JTAG host and monitor, SWD host (read, write, ACK and parity)
@@ -63,7 +63,8 @@ connected to a network. It needs a 40 MHz clock, and fetch-ahead must be off (be
 - **Transmit** (`eth10_tx`): preamble, start delimiter, frame, FCS and end-of-frame pulse on a bit lane, then link
   pulses every 16 ms. Frames come from the packet store, so a full 1518-byte frame goes out without the host
   having to keep up.
-- **Receive** (`eth10_rx`): the lane tracks the phase of each bit, checks the FCS and hands the host whole frames only.
+- **Receive** (`eth10_rx`): the lane recovers the clock and stores the raw frame in the packet store. The host library
+  (`deframe` in `host/spex_eth.py`) finds the start delimiter, aligns the bytes and checks the FCS.
 - `host/spex_eth.py` does both from Python, and `host/examples/ethernet.py` sends an ARP request. Tested against an independent
   802.3 encoder and decoder with ARP, ping and 1518-byte frames.
 

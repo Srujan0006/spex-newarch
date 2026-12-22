@@ -25,7 +25,7 @@ cell and wire delays at all three corners (48 MHz). The host SPI clock must stay
 
 - **51 protocol families** (112 named specs: drivers, targets, transmitters, receivers and checkers): UART, SPI, I2C, CAN, USB low speed, JTAG, SWD, 1-Wire, I3C, HDLC
   and others. The full list is in [docs/info.md](docs/info.md).
-- **10BASE-T Ethernet, transmit and receive**, with FCS, link pulses and frames up to 1518 bytes from the packet store.
+- **10BASE-T Ethernet, transmit and receive**, with link pulses and frames up to 1518 bytes from the packet store. The chip makes the transmit FCS; on receive the host library checks it.
   `hardcaml/spex/host/spex_eth.py` drives it. It needs a 40 MHz clock and fetch-ahead off, and has only been simulated so far.
 - **Learn a bus**: record an unknown bus with the chip, then generate a checker and a player for it
   (`hardcaml/spex/host/capture.py`, `hardcaml/spex/bin/learn.ml`).

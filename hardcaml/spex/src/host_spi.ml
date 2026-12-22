@@ -2,8 +2,9 @@
 
     SCK, CS_n and MOSI pass through 2-flop synchronisers into the engine clock; SCK
     edges are detected there. MOSI is sampled on the detected rising edge, MISO changes
-    on the detected falling edge, so each SCK half period must last at least 3 engine
-    clocks (SCK <= clk / 6, 6.6 MHz at 40 MHz).
+    on the detected falling edge. 3 engine clocks per SCK half period is the
+    synchroniser's minimum, but MISO then has no margin in the worst phase: the host's
+    limit is SCK <= clk / 8 (5 MHz at 40 MHz).
 
     Frame (CS_n low): command byte, 16-bit address (MSB first), then data bytes with
     auto-increment. Command: bit 7 = read, bits 2:0 = space. MISO sends STATUS during

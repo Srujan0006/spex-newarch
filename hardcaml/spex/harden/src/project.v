@@ -1,6 +1,6 @@
 // new_arch harden top: the generated spex_chip (Hardcaml SPEX v0.1: host SPI port + engine core, GUIDE step 10)
 // with its real IHP SRAM macros, at 6x4. The host talks to the chip only through SPI (hardcaml/spex/src/host_spi.ml).
-//   ui_in:  [0] CS_n, [1] SCK, [2] MOSI (mode 0, SCK <= clk / 6); [7:3] unused
+//   ui_in:  [0] CS_n, [1] SCK, [2] MOSI (mode 0, SCK <= clk / 8); [7:3] unused
 //   uo_out: [0] MISO, [1] IRQ, [2] VIOL pulse, [3] ENTRY, [7:4] debug nibble (CONFIG.dbg_sel)
 //   uio:    the 8 protocol pins (pins_in / pins_out / pins_oe)
 // SPDX-License-Identifier: Apache-2.0
