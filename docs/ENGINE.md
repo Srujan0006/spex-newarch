@@ -433,6 +433,88 @@ while S1 is busy: the same address is merged, a different address is dropped and
 Coverage collected while `cov_overrun` is set (or the coverage drop count is non-zero)
 is incomplete: counts and min/max are lower bounds.
 
+## Trace (version 2, V1; PROPOSED 2026-12-22, not in the RTL or the model yet)
+
+The violation log holds 8 entries, so recording an unknown bus depends on how fast the host reads. Trace mode writes
+pin changes into the coverage SRAM instead: 256 entries with exact times, and no host traffic while it runs. It works
+beside any spec in any role and changes nothing the engine does.
+
+**Registers.** All are free in version 1.
+
+| CSR | Contents |
+|---|---|
+| 0x2D CONFIG2 bit 5 | `trace_en` |
+| 0x2D CONFIG2 bit 6 | `trace_wrap`: 0 stop when full, 1 keep the newest 256 entries |
+| 0x2E (read/write, reset 0xFF) | `trace_mask`: the pins whose changes make an entry |
+| 0x2F (read) | `trace_ptr`: entries written, modulo 256 |
+| 0x3D (read) | `{full 7, wrapped 6, 0}`: `full` at least 256 entries written, `wrapped` more than 256 |
+
+The host writes these three settings only while the engine is Idle. `trace_en` is latched at an accepted `start`.
+
+**An entry** is `{delta 24, pins 8}`, with `pins` in bits 7:0: the levels of all 8 pins (`pins_s`, whatever the mask) and
+the cycles since the entry before. Entry k is at address k mod 256.
+
+**Each running cycle** of a traced run, with `gap` the cycles since the last entry:
+
+```
+first  = the run's first cycle (the one after the start)
+change = not first and ((pins_s xor pins_q) & trace_mask) != 0
+marker = not first and gap == 2^24 - 1
+if first or change or marker:
+    write {first ? 0 : gap, pins_s};  gap = 1
+else
+    gap = gap + 1
+```
+
+- **The first entry** gives the levels at the start, with delta 0. A change in the first cycle is part of it.
+- **A marker** keeps the time exact on a quiet bus: about every 0.42 s at 40 MHz. A change in the marker's cycle
+  shares its entry, so one cycle never needs two writes.
+- **Nothing is lost at any pin speed**: one entry per cycle is possible, and the port takes one write per cycle.
+- **The end.** The cycle of a `stop`, or of a violation that halts, is still a running cycle and is recorded.
+- **A `start` while running** begins a new trace at entry 0. The old one is gone.
+
+**Full.** With `trace_wrap` 0 nothing is written after entry 255. Each later change counts in the coverage drop
+counter (CSR 0x24) and sets `cov_overrun`; markers do not count. With `trace_wrap` 1 the newest entry replaces the oldest.
+
+**Reading.** Only while Idle, through the coverage space (space 2: address k x 4, little-endian). `full` = 0: entries 0 to
+`trace_ptr` - 1. `full` = 1: 256 entries, the oldest at `trace_ptr`. The time of an entry is the sum of the deltas
+after the oldest one. The oldest entry's own delta is not used: it is 0, or it counts from an entry that is gone.
+
+**The write is staged by one cycle**: what cycle t decides is written in t + 1. In the first Idle cycle after a run
+a coverage access is therefore refused (`host_err` cause 2), as for the coverage pipeline.
+
+**Trace or coverage, not both.** They share the SRAM port. A `start` with `trace_en` and `cover_en` both set is refused
+(`host_err` cause 4). During a traced run `cover_en` has no effect. A `start` that turns trace on while a covered run is
+active drops the coverage update of its own cycle. Trace overwrites coverage counts, so clear them before the next covered run.
+
+**Example 1.** Pin 0 only, `start` accepted in cycle 0, `stop` in cycle 5:
+
+| Cycle | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| `pins_s[0]` | 1 | 0 | 0 | 0 | 1 | 0 | 1 |
+| event | start | first | | | change | change, stop | Idle |
+| entry decided | | {0, 0} | | | {3, 1} | {1, 0} | |
+| SRAM write | | | {0, 0} | | | {3, 1} | {1, 0} |
+
+The fall in cycle 1 is in the first entry. The fall in the stop cycle is recorded. The rise in cycle 6 is not.
+
+**Example 2.** A change near the marker limit, written here with 10 in place of 2^24 - 1. The pin is 1 in the first entry:
+
+| The pin falls | Entries |
+|---|---|
+| 9 cycles after the first entry | {0, 1} {9, 0} |
+| 10 cycles after | {0, 1} {10, 0} (one entry is both marker and change) |
+| 11 cycles after | {0, 1} {10, 1} {1, 0} |
+
+**Properties to prove.** (1) Until `full`, the entries are 1 + changes + markers. (2) The sum of the deltas plus `gap`
+equals the cycles since the first entry. (3) Every other output is the same with `trace_en` 0 and 1, except coverage, its drop counter and `cov_overrun`, and the `host_err` cases above.
+
+**Limits.** The trace starts and stops with the engine. Its times count from its own start and are not tied to
+TIMESTAMP. A quiet bus still writes markers, so it fills the store in 107 s at 40 MHz; with `trace_wrap` 1 the markers
+then push out older changes. The half-cycle samples (`pins_h`) are not recorded.
+
+**Cost.** About 80 flip-flops, 2 % of the 4,303 on the version 1 chip, and no new SRAM [Estimate].
+
 ## Host access rules
 
 | Access | Idle | Running |
