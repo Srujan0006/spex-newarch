@@ -1291,6 +1291,123 @@ has 11.36 ns, so C does not set the clock.
 **Limits.** Three compares, not a table: a table needs bits in each edge to pick a value, and an edge that shifts has none free. Only received bytes are compared,
 not sent ones (CEC's broadcast bit stays a limit).
 
+## Ethernet align mode (version 2, V4; PROPOSED 2026-12-22, not approved, nothing built)
+
+Today the lane stores a raw 10BASE-T frame from its first edge, and the host finds the start delimiter (SFD), aligns the bytes and checks the FCS. With this mode the lane does all three:
+the packet region holds the frame from destination to FCS, `pkt_cnt` is its length and the lane's `crc_ok` says whether the FCS was good.
+
+**Setting.** One new bit per lane, `align`: lane configuration byte 28 bit 7 (free, reset 0). RX lanes only; a TX lane ignores it. No new CSR.
+
+| Field | With `align` 0 | With `align` 1 |
+|---|---|---|
+| `sync`, `sync_mask` | sync pattern, or the residual with `crc_resid` | always the start pattern, compared with the last 16 bits |
+| `crc_resid` | compares `crc[31:16]` with `sync` | compares all 32 bits of `crc` with the constant 0xC704DD7B |
+| `frame_bits`, `skip`, `len_pos` | count from the first bit | count from the first bit after the pattern |
+
+For Ethernet: `sync` 0xAAAB, `sync_mask` 0xFFFF, `poly` 0x04C11DB7, `init` 0xFFFFFFFF, `crc_width` 0, `crc_resid` 1, `lsb_first` 1, `frame_bits` 65535, `skip` 0, `len_pos` 0. 0xAAAB is
+the end of the preamble and the SFD in line order, newest bit in bit 0. The constant is what the CRC register holds after any frame followed by its own FCS [Measured: sketch, every good frame].
+
+**State.** Two bits per lane, both 0 with `align` 0: `hunt` (the pattern has not come yet) and `slip` (the bit grid looks half a bit off). GO sets `hunt = align` and `slip = 0`.
+
+**Hunting** (`hunt` 1, mode Run). At each sample point:
+1. `sr` takes the bit, as always. `cnt`, `bitpos`, `byte` and `crc` do not change and nothing is pushed. The lane never goes Done while hunting, whatever `frame_bits` is.
+2. If `((sr_next ^ sync) & sync_mask) == 0`: `sync_hit = 1`, `hunt = 0`, `slip = 0`. **The next bit is data bit 0**: the first bit in the CRC and in the first byte.
+
+`hunt` never comes back before the next GO, so the same pattern inside the frame does nothing. `sync_hit` is sticky, with `crc_resid` too.
+
+**Finding the right half of the bit** (Manchester with the divider, while hunting). The lane takes the first edge as the start of a bit. That is right only if the first edge received is
+the first edge sent. If the receiver misses the start of the preamble, the first edge is usually the middle of a bit; the tracker then ignores every edge as a bit boundary and never recovers.
+The preamble 1010... changes only in the middle of its bits, so:
+1. A sample point with no mid-bit change since the last one (`mbit` empty, this cycle's change included) sets `slip`.
+2. With `slip` 1 the next change on the pin is taken as a mid-bit change, whatever the phase: `e = div_int >> 1`, `hoff = early`, `mbit` = the new level, `slip = 0`.
+
+After the pattern the tracker works as today.
+
+**END** on a lane with `align` 1 pushes no partial byte. The line reads 1 after the frame, and the lane stores 1 or 2 such bits before the END [Measured: 1,000 frames]; 802.3 also
+tells a receiver to drop bits after the last whole octet [Not checked against the text]. These bits are not counted as lost.
+
+**What `crc_ok` means.** As in residual mode: each byte boundary sets or clears it, so after the END it speaks for all whole bytes. GO and reset clear it. While a frame is coming in it can
+be 1 for a moment, so read it only after the END.
+
+**Example 1, the start** [sketch trace]. Divider 4, the first 46.5 bits of the preamble are lost, first byte 0x02:
+
+| Cycle | Pin | What happens | Seen in the next cycle |
+|---|---|---|---|
+| 14 | 1 → 0 | first edge: Armed to Run, taken as a bit start (wrong: it is a middle) | `ph` 1 |
+| 17 | 0 | sample point, no mid-bit change came | `slip` 1 |
+| 18 | 0 → 1 | taken as a mid-bit change | `ph` 3, `mbit` 1, `slip` 0 |
+| 19 | 1 | sample point: bit 1 | `sr` 0x0001 |
+| 23, 27, ... 75 | | one bit every 4 cycles | `sr` 0x5555 after cycle 75 |
+| 79 | 1 | bit 1: the pattern matches | `sr` 0xAAAB, `hunt` 0, `sync_hit` 1, `cnt` 0 |
+| 83 | 0 | data bit 0 = 0 | `cnt` 1 |
+| 111 | 0 | data bit 7: byte 0x02 is complete | pushed in cycle 112 |
+
+**Example 2, the end.** A 64-byte frame:
+
+| Event | `pkt_cnt` | bits over | `crc_ok` |
+|---|---|---|---|
+| byte 63 stored | 63 | 0 | 0 |
+| byte 64 stored (the last FCS byte) | 64 | 0 | 1 |
+| one or two idle 1 bits | 64 | 1 or 2 | 1 |
+| END | 64 | dropped | 1 |
+
+**No "last good boundary" register.** The plan asked to keep the count and `crc_ok` of the last byte boundary where the residual matched, because of the extra idle bits. It is not needed:
+the extra bits never fill a byte, even if the END comes after 29 quiet cycles instead of 8 (at 33 they do) [Measured]. It would also be wrong: a damaged frame whose first 64 bytes happen
+to be a good frame would be reported as a good 64-byte frame. With the rule above it reads `crc_ok` 0 [Measured].
+
+**Measured on a sketch** (the lane model with these rules, an 802.3 encoder from the test folder, random phase, 10 ns of jitter unless stated; 300 frames per point):
+
+| Case | Today, host library's method | Align mode |
+|---|---|---|
+| whole preamble | 300 | 300 |
+| 0.5, 1 or 1.5 bits lost | 32 | 300 |
+| 2 bits lost | 300 | 300 |
+| 2.5 to 7.5 bits lost, in half bits | 2 to 85 | 300 |
+| 40 and 45 bits lost | not run | 300 |
+| 47, 47.5, 48 bits lost | not run | 299, 299, 300 |
+| 48.5 bits lost or more | not run | 0: fewer than 16 bits are left |
+| 12.5 ns of jitter, clock 0 / -500 / +500 ppm | 300 / 281 / 276 | 300 / 281 / 276 |
+| 64 lengths from 64 to 1,518 bytes, ±100 ppm | not run | all good |
+| each of the 512 one-bit errors in a 64-byte frame | not run | all refused, count 64 |
+| random noise before the frame, 5 gaps, 500 frames each | not run | 500 each, no false start |
+
+With an 8-bit pattern (`sync_mask` 0x00FF) the noise test had 130 to 140 false starts in 500, and lost 30 or 31 frames when the noise ended less than 2 bits before the preamble. So the
+rule is 16 bits. The receiver on the frozen chip has the limit in the "Today" column: it needs the preamble from its first edge, or 2 whole bits later.
+
+**The new receive spec, `eth10_rx_v2`** (beside `eth10_rx`, which stays):
+- **Bad frames never reach the host.** After the END the spec tests `crc_ok`. If it is 0 (noise, a collision fragment, a bad FCS), it arms the same lane again.
+- **Two frames in a row.** Frames can be 9.6 us apart, 384 cycles, and the host cannot read one that fast. So lane 0 and lane 1 listen to the same pin in turn, each with its own region of
+  1,536 bytes; that leaves 1,024 bytes, 16 locations, for the spec. A good frame pushes one byte into the RX FIFO as a notice. The host takes the regions in turn, 0, 1, 0, ..., and
+  sends one doorbell byte per frame it has read. A third frame is lost if the first has not been read by then.
+- Not compiled yet; location count and timing are [Estimate].
+
+**Host library.** `Receiver.read` gets `pkt_cnt` bytes, checks 64 to 1,518 bytes and drops the last 4. The length check stays with the host for two reasons: four 0x00 bytes also have a
+good FCS, and a frame longer than its region loses bytes while `crc_ok` still covers all of them. `deframe` stays for the old spec.
+
+**Checks before loading** (compiler or host library). `align` 1 is refused with `dir` 0, with bit stuffing, or with `sync_mask` 0 (the first bit would match). `align` with
+`crc_resid` is refused unless `poly` is 0x04C11DB7, `init` all ones, `crc_width` 0 and `len_pos` 0. The chip checks none of this.
+
+**Without `crc_resid`** the mode is a plain "wait for a sync word, then receive a counted frame", for NRZ too, with the ordinary counted CRC and length field. This costs nothing extra. It gets
+lockstep and one directed test, and no protocol claim.
+
+**Unchanged.** With `align` 0 the lane does exactly what it does now.
+
+**Format version.** V4 ends group 1, so the image format version goes from 2 to 3 here, once for V1 to V4, with `caps`, `loader.ml`, `spex_host.py` and `spex_eth.py` together.
+
+**Properties to prove** (lane group L9). (1) While hunting nothing is pushed and `cnt`, `bitpos`, `byte` and `crc` hold. (2) `hunt` ends exactly when a reference shift register of
+the sampled bits matches, and only GO sets it. (3) With `align` and `crc_resid`, `crc_ok` after a byte boundary equals "the 32-bit CRC was the constant". (4) An END with `align` pushes nothing.
+(5) With `align` 0, `hunt` and `slip` stay 0.
+
+**Tests.** The plan's list, on model and RTL in lockstep, with the 802.3 encoder that does not use the lane: 0 to 7.5 preamble bits lost in half bits, 64 to 1,518 bytes, extra
+idle bits, every one-bit error in a short frame, noise before the preamble, two frames at the minimum gap and a third that must be dropped cleanly. Also a good frame as the start of a
+damaged one, no SFD at all, a pattern inside the data, GO during a frame, and random lane settings with `align` on and off. At least two planted bugs per rule.
+
+**Cost** [Estimate]: 6 flops (two state bits and one setting bit per lane) and about 100 to 200 cells, mostly the two 32-bit compares. The pattern compare exists already, and its result goes only into
+flops, not into the same cycle's counters.
+
+**Limits.** Receive only, 10 Mbit/s, one direction at a time. No collision detection. The host is not told how many bad frames were dropped. Noise that runs into a frame with no quiet
+time and happens to contain the 16-bit pattern loses that frame. Simulation only.
+
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
 
 The location store doubles as a packet buffer: a lane in packet mode takes its TX bytes
