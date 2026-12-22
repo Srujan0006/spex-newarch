@@ -2,6 +2,10 @@
 
 An entry for the [Jane Street protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/): Tiny Tapeout, IHP SG13CMOS5L, 8x4 tiles, deadline 2027-01-18.
 
+**Try it first:** [UART hello at 115,200 baud](hardcaml/spex/examples/uart/README.md), one of eight
+[examples](hardcaml/spex/examples/) that run in simulation: `python3 host/spex_run.py run uart --sim` from
+`hardcaml/spex`, after `dune build host/bridge/bridge.exe`.
+
 SPEX does not run a program. It runs a **timed-automaton specification** of the protocol: locations, clocks, timing windows and pin events. The same spec runs in four roles:
 
 | Role | What the chip does |

@@ -151,7 +151,8 @@ def can_bits(ident, data):
 
 
 def can_frame_bits(s, name, dlc):
-    """Set the lane of a CAN image for frames with [dlc] data bytes (before the frame)."""
+    """Set the lane of a CAN image for frames with [dlc] data bytes. A receiver arms its lane as soon as it
+    starts, so for can_rx_500k call this between load(..., run=False) and start()."""
     if not 0 <= dlc <= CAN_DLC_MAX:
         raise sh.SpexError("CAN DLC must be 0..8")
     for n, cfg in SETUP[name]["lanes"].items():

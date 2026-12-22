@@ -23,35 +23,12 @@ sys.path.insert(0, HERE)
 import capture  # noqa: E402
 import spex_eth as eth  # noqa: E402
 import spex_host as sh  # noqa: E402
+import spex_run  # noqa: E402
+import spex_sim  # noqa: E402
+from spex_sim import Bridge, SimIO as ExampleIO  # noqa: E402
 import spex_setup  # noqa: E402
 
 IMAGES = os.path.join(SPEX_DIR, "examples", "images")
-BRIDGE = os.path.join(SPEX_DIR, "_build", "default", "host", "bridge", "bridge.exe")
-
-
-class Bridge:
-    def __init__(self):
-        self.p = subprocess.Popen([BRIDGE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-
-    def cmd(self, line):
-        self.p.stdin.write(line + "\n")
-        self.p.stdin.flush()
-        r = self.p.stdout.readline().strip()
-        assert not r.startswith("error"), r
-        return r
-
-    def xfer(self, data):
-        return bytes.fromhex(self.cmd("F " + bytes(data).hex()))
-
-    def ticks(self, n):
-        self.cmd("T %d" % n)
-
-    def image(self, name):
-        return sh.Image(bytes.fromhex(self.cmd("IMAGE " + name)))
-
-    def close(self):
-        self.p.stdin.close()
-        self.p.wait()
 
 
 def new():
@@ -479,6 +456,108 @@ def test_uart_115200_from_the_image_file():
     b.close()
 
 
+# ---- the examples (examples/<name>/example.py): what each device model saw and what the chip received,
+# against values taken from the protocol, not from the example's own verdict ----
+class Spy(ExampleIO):
+    def __init__(self, b):
+        ExampleIO.__init__(self, b)
+        self.seen = []
+
+
+def _spy(name):
+    def method(self, *args):
+        r = getattr(ExampleIO, name)(self, *args)
+        self.seen.append(r)
+        return r
+    return method
+
+
+for _n in ("uart_seen", "spi_seen", "i2c_seen", "can_seen", "usb_seen", "debug_seen", "eth_seen"):
+    setattr(Spy, _n, _spy(_n))
+
+
+def run_example(name):
+    b, s = new()
+    rx, read_rx = [], s.read_rx
+
+    def record_rx(*a):
+        rx.append(read_rx(*a))
+        return rx[-1]
+
+    s.read_rx = record_rx
+    io = Spy(b)
+    ok, detail = spex_run.load(name).run(s, io)
+    b.close()
+    return ok, detail, io.seen, rx
+
+
+def test_example_uart():
+    ok, detail, seen, rx = run_example("uart")
+    assert ok, detail
+    assert seen == [b"hello"] and rx == [b"ok"]
+
+
+def test_example_spi():
+    ok, detail, seen, rx = run_example("spi")
+    assert ok, detail
+    assert seen == [[b"\x9f\x00\xa5\xff"]] and rx == [b"\x9f\x00\xa5\xff"]
+
+
+def test_example_i2c():
+    ok, detail, seen, rx = run_example("i2c")
+    assert ok, detail  # address 0x50: 0xA0 to write, 0xA1 to read; + is ACK, - is NACK
+    assert seen == [["START", "A:a0+", "00+", "12+", "34+", "STOP"], ["START", "A:a1+", "c3+", "5a-", "STOP"]]
+    assert rx == [b"\xc3\x5a"]
+
+
+def test_example_can():
+    ok, detail, seen, rx = run_example("can")
+    assert ok, detail
+    assert seen[0] == ["received 123 deadbe"] and seen[1] == ["acked true", "sent 456 010203"]
+    # SOF 0, id 0x456, RTR IDE r0 0, DLC 3, data 01 02 03: 43 bits
+    bits = "0" + format(0x456, "011b") + "000" + "0011" + "000000010000001000000011"
+    assert len(rx) == 1 and len(rx[0]) == 6 and rx[0][:5] == bytes(int(bits[k:k + 8], 2) for k in range(0, 40, 8))
+    assert rx[0][5] & 7 == int(bits[40:], 2)  # the last 3 bits, right-aligned; the bits above are not data
+
+
+def test_example_usb_ls():
+    ok, detail, seen, rx = run_example("usb_ls")
+    assert ok, detail
+    assert seen == [(0xC3, b"\x12\x34\x56\x78", True)]
+    data = b"\xa5\x00\xff\x7e"
+    assert rx == [b"\x4b" + data + spex_sim.usb_crc16(data).to_bytes(2, "little")]
+
+
+def test_example_jtag():
+    ok, detail, seen, rx = run_example("jtag")
+    assert ok, detail  # IR capture 0101 then 4 of the bits shifted in (0); IDCODE LSB first
+    assert seen == [["IR 2", "DR updates 1"]] and rx == [bytes([0x05, 0x79, 0x56, 0x34, 0x12])]
+
+
+def test_example_swd():
+    ok, detail, seen, rx = run_example("swd")
+    assert ok, detail
+    assert "read DP 0x0 = 2ba01477" in seen[0] and rx[0][:4] == bytes.fromhex("7714a02b")
+
+
+def test_example_ethernet():
+    ok, detail, seen, rx = run_example("ethernet")
+    assert ok, detail
+    frame = seen[0]
+    assert len(frame) == 60 and frame[:6] == b"\xff" * 6 and frame[12:14] == b"\x08\x06" and frame[38:42] == bytes([192, 168, 1, 11])
+
+
+def test_spex_run_lists_and_runs():
+    def run(*args):
+        return subprocess.run([sys.executable, "-B", os.path.join(HERE, "spex_run.py")] + list(args), capture_output=True, text=True)
+
+    names = [line.split()[0] for line in run("list").stdout.splitlines()]
+    assert names == ["can", "ethernet", "i2c", "jtag", "spi", "swd", "uart", "usb_ls"]
+    assert "115,200" in run("info", "uart").stdout
+    r = run("run", "uart", "--sim")
+    assert r.returncode == 0 and r.stdout.startswith("PASS"), r.stdout
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),
@@ -505,6 +584,16 @@ MUTANTS = [
     ("setup: monitor without its CRC", "crc_mode=sh.CRC16_MODBUS", "crc_mode=sh.CRC_OFF", "spex_setup.py"),
     ("setup: CAN bytes packed LSB first", "b << (7 - k)", "b << k", "spex_setup.py"),
     ("setup: UART image left out", '    "uart_rx_115200": {},\n', "", "spex_setup.py"),
+    ('example uart: wrong baud rate', 'BAUD = 115200', 'BAUD = 57600', "../examples/uart/example.py"),
+    ('example spi: SCK wired to MISO', 'io.loopback(2, 3)', 'io.loopback(1, 3)', "../examples/spi/example.py"),
+    ('example i2c: wrong address', 's.push_tx(bytes([ADDR << 1]) + WRITE)', 's.push_tx(bytes([(ADDR + 1) << 1]) + WRITE)', "../examples/i2c/example.py"),
+    ("example can: receiver started before its frame length is set",
+     'io.image("can_rx_500k"), run=False)', 'io.image("can_rx_500k"))', "../examples/can/example.py"),
+    ('example can: frame length one byte short', '"can_rx_500k", len(RX_DATA))', '"can_rx_500k", len(RX_DATA) - 1)', "../examples/can/example.py"),
+    ('example usb_ls: last data byte not pushed', 's.push_tx(packet)', 's.push_tx(packet[:-1])', "../examples/usb_ls/example.py"),
+    ('example jtag: BYPASS instead of IDCODE', 'IDCODE_IR = 0x20', 'IDCODE_IR = 0xF0', "../examples/jtag/example.py"),
+    ('example swd: reads CTRL/STAT instead', 'READ_DPIDR = [0x01, 0xA5]', 'READ_DPIDR = [0x01, 0x8D]', "../examples/swd/example.py"),
+    ('example ethernet: asks for the wrong address', 'MY_IP + bytes(6) + PEER_IP', 'MY_IP + bytes(6) + MY_IP', "../examples/ethernet/example.py"),
 ]
 
 

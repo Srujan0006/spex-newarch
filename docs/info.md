@@ -186,7 +186,11 @@ one location per SCK edge) is still what fetch-ahead knows.
 `hardcaml/spex/examples/images/` holds one built image per main protocol and rate (UART, SPI, I2C, CAN, USB low speed,
 JTAG, SWD and the monitors), with an index of pins and SHA-256 sums. No OCaml is needed to use one:
 `spex_setup.load(chip, name, image)` from `host/spex_setup.py` loads it, sets the open-drain mask, pin source, bit
-lanes and counters, and starts it. Tested in RTL simulation only.
+lanes and counters, and starts it. A bit-lane receiver arms as soon as it starts: for `can_rx_500k`, load with
+`run=False`, set the frame length, then start. Tested in RTL simulation only.
+
+`hardcaml/spex/examples/` has one example per protocol (UART, SPI, I2C, CAN, USB low speed, JTAG, SWD, 10BASE-T),
+each with its wiring and limits.
 
 ### Timing
 
