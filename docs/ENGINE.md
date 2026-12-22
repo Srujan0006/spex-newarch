@@ -433,7 +433,7 @@ while S1 is busy: the same address is merged, a different address is dropped and
 Coverage collected while `cov_overrun` is set (or the coverage drop count is non-zero)
 is incomplete: counts and min/max are lower bounds.
 
-## Trace (version 2, V1; PROPOSED 2026-12-22, not in the RTL or the model yet)
+## Trace (version 2, V1; approved by the owner 2026-12-22)
 
 The violation log holds 8 entries, so recording an unknown bus depends on how fast the host reads. Trace mode writes
 pin changes into the coverage SRAM instead: 256 entries with exact times, and no host traffic while it runs. It works
@@ -466,7 +466,12 @@ else
     gap = gap + 1
 ```
 
-- **The first entry** gives the levels at the start, with delta 0. A change in the first cycle is part of it.
+- **The baseline is entry 0.** Every accepted `start` of a traced run writes it, always, with delta 0 and the levels in the
+  first cycle. There is no status register for it. A change in the first cycle is part of it.
+- **`delta` is a difference of cycle numbers.** Entries decided in cycles t and t + 1 give delta 1, so `gap` restarts at 1,
+  not 0, and a reader adds the deltas as they are. Only entry 0 has delta 0.
+- **Marker or change** is not stored. A reader compares the entry with the one before, under `trace_mask`: equal is a pure
+  marker, different is a change, also when delta is 2^24 - 1. Entry 0 makes this possible for the first marker.
 - **A marker** keeps the time exact on a quiet bus: about every 0.42 s at 40 MHz. A change in the marker's cycle
   shares its entry, so one cycle never needs two writes.
 - **Nothing is lost at any pin speed**: one entry per cycle is possible, and the port takes one write per cycle.
