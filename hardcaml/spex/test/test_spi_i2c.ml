@@ -421,9 +421,9 @@ let i2c_target ~addr ~stretch =
   device, (fun () -> List.rev !log), fun () -> !longest_low
 ;;
 
-let run_i2c ~addr_on_bus ~stretch bytes =
+let run_i2c ?(q = 25) ~addr_on_bus ~stretch bytes =
   let t = H.create () in
-  let q = 25 (* 400 kHz at 40 MHz: 100 cycles per bit *) in
+  (* q = 25: 400 kHz at 40 MHz, 100 cycles per bit; q = 100: 100 kHz *)
   let spec = Protocols.i2c_controller_write ~scl ~sda ~q in
   H.load t spec;
   H.set t.i.host.open_drain 0b11;
@@ -462,5 +462,17 @@ let%expect_test "I2C: nobody at the address -> NACK is a TIMEOUT, then STOP" =
     bus: START A:a2- STOP
     TIMEOUT in ack_hi at cycle 5124
     longest SCL low: 75 cycles
+    |}]
+;;
+
+(* the parameters of the image i2c_write_100k (src/images.ml) *)
+let%expect_test "I2C controller write at 100 kHz" =
+  run_i2c ~q:100 ~addr_on_bus:0x50 ~stretch:0 [ 0x00; 0x12; 0x34 ];
+  run_i2c ~q:100 ~addr_on_bus:0x50 ~stretch:1200 [ 0xBE; 0xEF ];
+  [%expect {|
+    bus: START A:a0+ 00+ 12+ 34+ STOP
+    longest SCL low: 200 cycles
+    bus: START A:a0+ be+ ef+ STOP
+    longest SCL low: 1200 cycles
     |}]
 ;;

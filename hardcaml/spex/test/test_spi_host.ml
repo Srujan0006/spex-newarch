@@ -180,7 +180,7 @@ let can_tx_over_spi () =
        0xFE lor bus);
   let f : Can_node.frame = { id = 0x5A5; data = [ 0xCA; 0xFE ] } in
   let bits = Test_can.frame_bits f in
-  S.set_lane t 0 (Test_can.can_cfg ~dir:0 ~frame_bits:(List.length bits));
+  S.set_lane t 0 (Test_can.can_cfg ~dir:0 ~frame_bits:(List.length bits) ());
   S.set_pin_src t Layout.Pin_src.lane0_and_engine;
   S.write t ~space:S.Space.csr ~addr:S.csr_open_drain [ 1 ];
   S.load t (Protocols.can_tx ~pin:0 ~n ());
@@ -338,7 +338,7 @@ let%expect_test "lane CSR writes: refused while the lane is Armed or Run, land i
         ]
     }
   in
-  let cfg = Test_can.can_cfg ~dir:1 ~frame_bits:27 in
+  let cfg = Test_can.can_cfg ~dir:1 ~frame_bits:27 () in
   S.set_lane t 1 cfg;
   S.load t spec;
   S.start t ();
@@ -372,7 +372,7 @@ let%expect_test "a refused lane CSR write changes nothing: the active lane keeps
   in
   let sck = ref 0 in
   t.device <- (fun ~out:_ ~oe:_ -> 0xFD lor (!sck lsl 1));
-  let cfg = { (Test_can.can_cfg ~dir:1 ~frame_bits:16) with clk_pin_en = 1; clk_pin = 1; data_pin = 0; stuff = 0; crc_width = 0 } in
+  let cfg = { (Test_can.can_cfg ~dir:1 ~frame_bits:16 ()) with clk_pin_en = 1; clk_pin = 1; data_pin = 0; stuff = 0; crc_width = 0 } in
   let bits n =
     for _ = 1 to n do
       sck := 1;
@@ -414,7 +414,7 @@ let%expect_test "frame_bits written while lane 0 is Done is used by the next fra
   S.load t (Protocols.can_tx ~pin:0 ~n ());
   let send (f : Can_node.frame) =
     let bits = Test_can.frame_bits f in
-    S.set_lane t 0 (Test_can.can_cfg ~dir:0 ~frame_bits:(List.length bits));
+    S.set_lane t 0 (Test_can.can_cfg ~dir:0 ~frame_bits:(List.length bits) ());
     S.push_tx t (Test_can.pack bits)
   in
   send { id = 0x111; data = [ 0xAA ] };
@@ -587,7 +587,7 @@ let lane_push_run ~internal ~k ~cmd =
   S.set_lane
     t
     0
-    { (Test_can.can_cfg ~dir:1 ~frame_bits:64) with
+    { (Test_can.can_cfg ~dir:1 ~frame_bits:64 ()) with
       clk_pin_en = 1
     ; clk_pin = 1
     ; data_pin = 0

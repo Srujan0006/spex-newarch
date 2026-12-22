@@ -36,7 +36,7 @@ let can ~n ~num ~den (f : C.frame) =
   let t = H.create () in
   H.load t (Protocols.can_rx ~pin:0 ~n);
   let nbits = List.length (C.header_and_data f) in
-  Test_can.set_lane t 1 { (Test_can.can_cfg ~dir:1 ~frame_bits:nbits) with div_int = n };
+  Test_can.set_lane t 1 { (Test_can.can_cfg ~dir:1 ~frame_bits:nbits ()) with div_int = n };
   H.set t.i.host.open_drain 1;
   let bits = Array.of_list (C.tx_bits f) in
   let slot = Array.length bits in

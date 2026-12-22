@@ -117,7 +117,7 @@ let%expect_test "RX frame commit through the engine's wait buffer" =
     Test_can.set_lane
       t
       0
-      { (Test_can.can_cfg ~dir:1 ~frame_bits:64) with
+      { (Test_can.can_cfg ~dir:1 ~frame_bits:64 ()) with
         clk_pin_en = 1
       ; clk_pin = 1
       ; data_pin = 0

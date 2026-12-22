@@ -1,6 +1,6 @@
 #!/bin/bash
 # One regression run (musts plan 1.5, 2026-12-09), in order: build, dune test, generate,
-# vectors (engine replay, chip replay), reset synchronizer test, root sync check, document check, proofs
+# vectors (engine replay, chip replay), reset synchronizer test, root sync check, image folder check, document check, proofs
 # (core and lanes), vacuity, mutation. Writes OUT/summary.txt (commit, one line per step)
 # and each step's log in OUT; exits 1 if any step failed.
 # usage: scripts/regress.sh [OUT]   (default results/<short commit>)
@@ -40,6 +40,7 @@ step engine_replay engine_replay
 step chip_replay chip_replay
 step reset_sync  synth/reset_sync/run.sh
 step root_sync   root_check
+step images      python3 -B scripts/build_images.py --check
 step docs        bash -c 'python3 scripts/check_doc_links.py && python3 scripts/check_doc_links.py --selftest'
 step prove       formal/prove.sh
 step prove_lanes formal/prove_lanes.sh

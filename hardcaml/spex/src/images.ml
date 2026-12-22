@@ -1,7 +1,9 @@
 (** Named spec images for the host library's examples (host/examples) and its bridge test:
     each is a spec from [Protocols] at 40 MHz with fixed pins, the host configuration it
     runs with ([Spec.Host]: CONFIG and CSR values the host sets before [start]) and a
-    one-line note. [bin/image.exe NAME FILE] writes one as a Loader image (format 2). *)
+    one-line note. [bin/image.exe NAME FILE] writes one as a Loader image (format 2); the
+    tracked copies are in examples/images/ (scripts/build_images.py). An image holds only
+    the spec: open-drain mask, pin source and bit lane settings are in host/spex_setup.py. *)
 open! Base
 
 type t =
@@ -9,46 +11,96 @@ type t =
   ; note : string
   ; spec : Spec.t
   ; host : Spec.Host.t
+  ; pins : string
+  ; rx_lanes : int list (** bit lanes the host sets to receive *)
   }
 
-let mk ?(host = Spec.Host.default) name note spec = { name; note; spec; host }
+let mk ?(host = Spec.Host.default) ?(rx_lanes = []) ~pins name note spec = { name; note; spec; host; pins; rx_lanes }
 let u = 40 (* cycles per microsecond at 40 MHz *)
+
+(* One image per main protocol and rate. 115200 baud is 347 cycles per bit; SPI hp 20 is
+   1 MHz; I2C q is a quarter period (100: 100 kHz, 25: 400 kHz); CAN n 80 is 500 kbit/s. *)
+let main_protocols () =
+  let spi_pins = "CS 0, SCK 1, MOSI 2, MISO 3" in
+  let i2c_pins = "SCL 0, SDA 1" in
+  let cs, sck, mosi, miso = 0, 1, 2, 3 in
+  let _, _, eop_bit = Protocols.usb_ls_timing ~clk_hz:40_000_000 in
+  let spi =
+    List.concat_map (List.range 0 4) ~f:(fun mode ->
+      let cpol = mode / 2
+      and cpha = mode % 2 in
+      [ mk ~pins:spi_pins
+          (Printf.sprintf "spi_ctrl_m%d" mode)
+          (Printf.sprintf "SPI controller mode %d, 1 MHz SCK" mode)
+          (Protocols.spi_controller_mode ~cpol ~cpha ~cs ~sck ~mosi ~miso ~hp:20)
+      ; mk ~pins:spi_pins
+          (Printf.sprintf "spi_target_m%d" mode)
+          (Printf.sprintf "SPI target mode %d, tested at 1 MHz SCK" mode)
+          (Protocols.spi_target ~cpol ~cpha ~cs ~sck ~mosi ~miso ())
+      ])
+  in
+  let i2c =
+    List.concat_map [ "100k", 100; "400k", 25 ] ~f:(fun (rate, q) ->
+      [ mk ~pins:i2c_pins ("i2c_write_" ^ rate) ("I2C controller write at " ^ rate ^ "Hz")
+          (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q)
+      ; mk ~pins:i2c_pins ("i2c_read_" ^ rate) ("I2C controller read at " ^ rate ^ "Hz")
+          (Protocols.i2c_controller_read ~scl:0 ~sda:1 ~q)
+      ])
+  in
+  [ mk ~pins:"TX 0" "uart_tx_115200" "UART transmitter, 115200 baud 8N1" (Protocols.uart_tx ~pin:0 ~n:347 ())
+  ; mk ~pins:"RX 1" "uart_rx_115200" "UART receiver, 115200 baud 8N1" (Protocols.uart_rx ~pin:1 ~n:347)
+  ]
+  @ spi
+  @ i2c
+  @ [ mk ~pins:i2c_pins "i2c_target" "I2C target, 100 and 400 kHz; address set by the host" (Protocols.i2c_target ~scl:0 ~sda:1 ())
+    ; mk ~pins:"CAN 0" "can_tx_500k" "CAN 2.0A transmitter, 500 kbit/s, bit lane 0" (Protocols.can_tx ~lane:0 ~pin:0 ~n:80 ())
+    ; mk ~pins:"CAN 0" ~rx_lanes:[ 1 ] "can_rx_500k" "CAN 2.0A receiver with ACK, 500 kbit/s, bit lane 1" (Protocols.can_rx ~pin:0 ~n:80)
+    ; mk ~pins:"CAN 0, UART TX 1" ~rx_lanes:[ 1 ] "can_uart" "CAN to UART bridge: 2 Mbit/s CAN, 16 cycles per UART bit"
+        (Protocols.can_uart_bridge ~can_pin:0 ~uart_pin:1 ~n:20 ~baud:16)
+    ; mk ~pins:"D- 0, D+ 1" "usb_ls_tx" "USB low speed packet transmitter, bit lane 0"
+        (Protocols.usb_ls_tx ~dm:0 ~dp:1 ~bit:eop_bit ())
+    ; mk ~pins:"D- 0, D+ 1" ~rx_lanes:[ 0 ] "usb_ls_rx" "USB low speed packet receiver, bit lane 0" (Protocols.usb_ls_rx ~dm:0 ~dp:1 ())
+    ; mk ~pins:"TCK 0, TMS 1, TDI 2, TDO 3" "jtag_host" "JTAG host, 2.5 MHz TCK" (Protocols.jtag_host ~tck:0 ~tms:1 ~tdi:2 ~tdo:3 ~hp:8)
+    ; mk ~pins:"SWCLK 0, SWDIO 1" "swd_host" "SWD host, 2.5 MHz SWCLK" (Protocols.swd_host ~clk:0 ~dio:1 ~hp:8)
+    ]
+;;
 
 let all () =
   let open Spec in
   let modbus_n = 2083 in
-  [ mk "uart_tx" "UART transmitter on pin 0, 16 cycles per bit (the bridge test)" (Protocols.uart_tx ~pin:0 ~n:16 ())
-  ; mk "timeout" "location 0 waits for a pin 3 change in clock 50..60: TIMEOUT at 61 (the bridge test)"
+  [ mk ~pins:"TX 0" "uart_tx" "UART transmitter on pin 0, 16 cycles per bit (the bridge test)" (Protocols.uart_tx ~pin:0 ~n:16 ())
+  ; mk ~pins:"in 3" "timeout" "location 0 waits for a pin 3 change in clock 50..60: TIMEOUT at 61 (the bridge test)"
       { name = "timeout"; locs = [ loc "a" [ edge ~goto:"b" (always |> window 50 60 |> changes 3) nop ]; loc "b" [] ] }
-  ; mk "keep" "pins 1 and 3 fall together; edge 0 takes pin 3 back to location 0, edge 1 \"falls 1\" goes to location 1: only with keep_chg"
+  ; mk ~pins:"in 1, 3" "keep" "pins 1 and 3 fall together; edge 0 takes pin 3 back to location 0, edge 1 \"falls 1\" goes to location 1: only with keep_chg"
       { name = "keep"
       ; locs = [ loc "l" [ edge ~goto:"l" (always |> changes 3) nop; edge ~goto:"hit" (always |> falls 1) nop ]; loc "hit" ~accepting:true [] ]
       }
-  ; mk "quadrature" "quadrature decoder v2, A/B/Z on pins 0/1/2, 1 us minimum step; the position counts on chip from cnt_b = 128"
+  ; mk ~pins:"A 0, B 1, Z 2" "quadrature" "quadrature decoder v2, A/B/Z on pins 0/1/2, 1 us minimum step; the position counts on chip from cnt_b = 128"
       ~host:Protocols.quad_v2_host (Protocols.quad_monitor_v2 ~qa:0 ~qb:1 ~qz:2 ~tmin:u)
-  ; mk "modbus_rx" "Modbus RTU line monitor v2, 19200 baud on pin 0: CRC-16 on chip, whole good frames only"
+  ; mk ~pins:"RX 0" "modbus_rx" "Modbus RTU line monitor v2, 19200 baud on pin 0: CRC-16 on chip, whole good frames only"
       ~host:Protocols.modbus_v2_host
       (Protocols.modbus_monitor_v2 ~rxd:0 ~n:modbus_n ~t15:(33 * modbus_n / 2 / 8) ~t35:(77 * modbus_n / 2 / 8))
-  ; mk "qspi_read" "QSPI 1-4-4 read controller v2: CS 0, SCK 1, IO0..IO3 on pins 4..7, SCK 1.67 MHz"
+  ; mk ~pins:"CS 0, SCK 1, IO0-3 4-7" "qspi_read" "QSPI 1-4-4 read controller v2: CS 0, SCK 1, IO0..IO3 on pins 4..7, SCK 1.67 MHz"
       ~host:(Protocols.qspi_v2_host ~io0:4) (Protocols.qspi_read_v2 ~mode:`IO144 ~cs:0 ~sck:1 ~io0:4 ~hp:12)
-  ; mk "smbus" "SMBus monitor v2, SCL 0, SDA 1: PEC on chip, whole checked transactions only"
+  ; mk ~pins:"SCL 0, SDA 1" "smbus" "SMBus monitor v2, SCL 0, SDA 1: PEC on chip, whole checked transactions only"
       ~host:Protocols.smbus_v2_host (Protocols.smbus_monitor_v2 ~scl:0 ~sda:1 ~u)
-  ; mk "dht22" "DHT22 / AM2302 host v2, data on pin 0 (open drain): checksum on chip; push any TX byte for a reading"
+  ; mk ~pins:"DATA 0" "dht22" "DHT22 / AM2302 host v2, data on pin 0 (open drain): checksum on chip; push any TX byte for a reading"
       ~host:Protocols.dht22_v2_host (Protocols.dht22_host_v2 ~d:0 ~u ~tstart:(1100 * u))
-  ; mk "lpc_monitor" "LPC I/O-cycle monitor v2: LCLK 0, LFRAME# 1, LAD0..3 on pins 4..7; LCLK up to 1.7 MHz"
+  ; mk ~pins:"LCLK 0, LFRAME 1, LAD0-3 4-7" "lpc_monitor" "LPC I/O-cycle monitor v2: LCLK 0, LFRAME# 1, LAD0..3 on pins 4..7; LCLK up to 1.7 MHz"
       ~host:(Protocols.lpc_monitor_v2_host ~lad0:4) (Protocols.lpc_monitor_v2 ~lclk:0 ~lframe:1 ~lad0:4 ~waits:640)
-  ; mk "a429_monitor" "ARINC 429 monitor v2, 100 kb/s on pins 0 (A) / 1 (B): good words only" ~host:Protocols.commit_host
+  ; mk ~pins:"A 0, B 1" "a429_monitor" "ARINC 429 monitor v2, 100 kb/s on pins 0 (A) / 1 (B): good words only" ~host:Protocols.commit_host
       (Protocols.a429_monitor_v2 ~a:0 ~b:1 ~h:200 ~tol:8)
-  ; mk "cec_monitor" "HDMI-CEC monitor v2 on pin 0: whole frames only" ~host:Protocols.commit_host (Protocols.cec_monitor_v2 ~d:0 ~u)
-  ; mk "eth10_tx" "10BASE-T transmitter, TD+ 0, TD- 1: lane 0 in packet mode, frames up to 1518 bytes (host/spex_eth.py); fetch-ahead off"
+  ; mk ~pins:"CEC 0" "cec_monitor" "HDMI-CEC monitor v2 on pin 0: whole frames only" ~host:Protocols.commit_host (Protocols.cec_monitor_v2 ~d:0 ~u)
+  ; mk ~pins:"TD+ 0, TD- 1" "eth10_tx" "10BASE-T transmitter, TD+ 0, TD- 1: lane 0 in packet mode, frames up to 1518 bytes (host/spex_eth.py); fetch-ahead off"
       (Protocols.eth10_tx ~tdp:0 ~tdn:1 ())
-  ; mk "eth10_rx" "10BASE-T receiver, RD 2: lane 0 in packet mode (host/spex_eth.py); fetch-ahead off" (Protocols.eth10_rx ~rd:2 ())
-  ; mk "capture" "watches all 8 pins and logs every change (host/capture.py, bin/learn.exe)" (Learn.capture_spec ())
+  ; mk ~pins:"RD 2" "eth10_rx" "10BASE-T receiver, RD 2: lane 0 in packet mode (host/spex_eth.py); fetch-ahead off" (Protocols.eth10_rx ~rd:2 ())
+  ; mk ~pins:"watches 0-7" "capture" "watches all 8 pins and logs every change (host/capture.py, bin/learn.exe)" (Learn.capture_spec ())
   ]
+  @ main_protocols ()
 ;;
 
 let find name = List.find (all ()) ~f:(fun i -> String.equal i.name name)
-let bytes (i : t) = Loader.to_bytes (Loader.of_spec i.spec)
+let bytes (i : t) = Loader.to_bytes (Loader.of_spec ~rx_lanes:i.rx_lanes i.spec)
 
 (** The host settings an image needs beyond the reset values, as text. *)
 let host_settings (i : t) =

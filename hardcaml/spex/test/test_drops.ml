@@ -70,7 +70,7 @@ let%expect_test "stop drops a partial RX byte; it is counted for its lane" =
   let t = H.create () in
   H.load t spec;
   let rx l : int Lane_cfg.t =
-    { (Test_can.can_cfg ~dir:1 ~frame_bits:64) with
+    { (Test_can.can_cfg ~dir:1 ~frame_bits:64 ()) with
       clk_pin_en = 1
     ; clk_pin = 1
     ; data_pin = 0
@@ -168,7 +168,7 @@ let%expect_test "lane END push stage: timing, and stop / start in the cycle afte
     Test_can.set_lane
       t
       0
-      { (Test_can.can_cfg ~dir:1 ~frame_bits:64) with
+      { (Test_can.can_cfg ~dir:1 ~frame_bits:64 ()) with
         clk_pin_en = 1
       ; clk_pin = 1
       ; data_pin = 0
@@ -222,7 +222,7 @@ let%expect_test "lane byte push stage: timing, and stop / start in the cycle aft
     Test_can.set_lane
       t
       0
-      { (Test_can.can_cfg ~dir:1 ~frame_bits:64) with
+      { (Test_can.can_cfg ~dir:1 ~frame_bits:64 ()) with
         clk_pin_en = 1
       ; clk_pin = 1
       ; data_pin = 0

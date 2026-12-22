@@ -17,7 +17,7 @@ let baud = 16
 
 (* standard frames: header 19 bits (SOF..DLC), DLC in data bits 15..18; at most 8 bytes *)
 let std_cfg : int Layout.Lane_cfg.t =
-  { (Test_can.can_cfg ~dir:1 ~frame_bits:(19 + 64)) with
+  { (Test_can.can_cfg ~dir:1 ~frame_bits:(19 + 64) ()) with
     skip = 19
   ; len_en = 1
   ; len_pos = 18

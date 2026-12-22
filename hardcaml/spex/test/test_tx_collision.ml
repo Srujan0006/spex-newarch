@@ -116,7 +116,7 @@ let%expect_test "RTL backstop: an engine load and a lane pop in one cycle set tx
   let t = H.create () in
   H.load ~lane_check:false t colliding;
   let h = t.i.host in
-  Lane_cfg.iter2 h.lane0 { (Test_can.can_cfg ~dir:0 ~frame_bits:4000) with stuff = 0; readback = 0; div_int = 7 } ~f:H.set;
+  Lane_cfg.iter2 h.lane0 { (Test_can.can_cfg ~dir:0 ~frame_bits:4000 ()) with stuff = 0; readback = 0; div_int = 7 } ~f:H.set;
   H.start t ();
   let n = ref 0 in
   while (not (H.getb t.o.status.tx_collision)) && !n < 20000 do

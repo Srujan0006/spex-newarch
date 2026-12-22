@@ -180,6 +180,13 @@ Between bytes SCK pauses: 32 cycles from the last edge of a byte to the first of
 `hp` 8, with the next byte already in the TX FIFO. A stuck SCK is not detected. The older `spi_controller` (mode 0 only,
 one location per SCK edge) is still what fetch-ahead knows.
 
+### Ready-made images
+
+`hardcaml/spex/examples/images/` holds one built image per main protocol and rate (UART, SPI, I2C, CAN, USB low speed,
+JTAG, SWD and the monitors), with an index of pins and SHA-256 sums. No OCaml is needed to use one:
+`spex_setup.load(chip, name, image)` from `host/spex_setup.py` loads it, sets the open-drain mask, pin source, bit
+lanes and counters, and starts it. Tested in RTL simulation only.
+
 ### Timing
 
 Timing closes at the 20.8 ns flow clock with worst setup slack 1.37 ns (slow), 6.38 ns (typical) and 6.27 ns (fast).

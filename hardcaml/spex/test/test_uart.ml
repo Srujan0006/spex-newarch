@@ -167,3 +167,35 @@ let%expect_test "UART Check role: exact violation timestamps" =
     engine never drove the pins: oe = 0
     |}]
 ;;
+
+(* the parameters of the images uart_tx_115200 and uart_rx_115200 (src/images.ml):
+   347 cycles per bit at 40 MHz is 115,274 baud, 0.06 % fast *)
+let%expect_test "UART at 115200 baud: transmit, and receive on pin 1 from a sender 2 % off" =
+  let (bytes, _), _ = run_tx ~n:347 [ 0x55; 0x00; 0xFF; 0xA5 ] in
+  printf "sent: %s\n" (String.concat ~sep:" " (List.map bytes ~f:(fun (b, ok) -> Printf.sprintf "%02x%s" b (if ok then "" else " BAD"))));
+  List.iter [ 340; 347; 354 ] ~f:(fun sender ->
+    let t = H.create () in
+    H.load t (Protocols.uart_rx ~pin:1 ~n:347);
+    H.start t ();
+    let data = [ 0x55; 0x00; 0xFF; 0xA5 ] in
+    let wire =
+      List.concat_map data ~f:(fun b -> [ 0 ] @ List.init 8 ~f:(fun k -> (b lsr k) land 1) @ [ 1; 1 ])
+      |> List.concat_map ~f:(fun v -> List.init sender ~f:(fun _ -> v))
+      |> Array.of_list
+    in
+    let t0 = t.cycle + 20 in
+    t.device
+    <- (fun ~out:_ ~oe:_ ->
+         let k = t.cycle - t0 in
+         0xFD lor ((if k >= 0 && k < Array.length wire then wire.(k) else 1) lsl 1));
+    H.cycles t (Array.length wire + 1000);
+    printf "sender at %d cycles a bit: received %s, violations %d\n" sender
+      (String.concat ~sep:" " (List.map (H.drain_rx t) ~f:(Printf.sprintf "%02x")))
+      (List.length (H.drain_vlog t)));
+  [%expect {|
+    sent: 55 00 ff a5
+    sender at 340 cycles a bit: received 55 00 ff a5, violations 0
+    sender at 347 cycles a bit: received 55 00 ff a5, violations 0
+    sender at 354 cycles a bit: received 55 00 ff a5, violations 0
+    |}]
+;;

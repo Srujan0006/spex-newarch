@@ -11,6 +11,7 @@ Run:         python3 -B -m pytest -q host/test_host.py
 """
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,7 +23,9 @@ sys.path.insert(0, HERE)
 import capture  # noqa: E402
 import spex_eth as eth  # noqa: E402
 import spex_host as sh  # noqa: E402
+import spex_setup  # noqa: E402
 
+IMAGES = os.path.join(SPEX_DIR, "examples", "images")
 BRIDGE = os.path.join(SPEX_DIR, "_build", "default", "host", "bridge", "bridge.exe")
 
 
@@ -408,6 +411,74 @@ def test_bringup_against_the_simulation():
     b.close()
 
 
+# ---- named images (examples/images) and their host setup (spex_setup.py) ----
+def image_files():
+    return sorted(n[:-4] for n in os.listdir(IMAGES) if n.endswith(".img"))
+
+
+def file_image(name):
+    return sh.Image.from_file(os.path.join(IMAGES, name + ".img"))
+
+
+def reference_text():
+    with open(os.path.join(SPEX_DIR, "test", "test_images.ml")) as f:
+        return f.read()
+
+
+def test_setup_table_matches_the_test_settings():
+    """The expected output in test/test_images.ml is built from the protocol tests' settings (dune
+    test holds it to them); the table must say the same, line for line."""
+    lines = [line.strip() for line in reference_text().splitlines()]
+    printed = dict(line.split(": ", 1) for line in lines if line.split(": ", 1)[0] in spex_setup.SETUP and ": " in line)
+    assert len(printed) == 10
+    for name, want in printed.items():
+        got = spex_setup.describe(name).split(": ", 1)[1]
+        assert sorted(got.split()) == sorted(want.split()), name
+    for name in ("uart_tx_115200", "uart_rx_115200", "spi_ctrl_m0", "spi_target_m3", "jtag_host", "swd_host"):
+        assert spex_setup.describe(name) == name + ": reset values"
+    # the on-chip checks each image was compiled for (Images.host, printed by the first test there)
+    for name, host in re.findall(r"^    (\w+) +\d+ locations.*host: (.+)$", reference_text(), re.M):
+        cfg = spex_setup.SETUP[name]
+        for item in [] if host == "-" else host.split(", "):
+            word = item.split()
+            if word[0] == "rx_group":
+                assert cfg["rx_group"] == (int(word[1]), int(word[-1])), name
+            else:
+                assert cfg[word[0]] == (int(word[1]) if len(word) > 1 else True), (name, item)
+    crc = re.search(r"usb crc init DATA0 (\d+), DATA1 (\d+); sync (\d+)", reference_text())
+    assert [int(x) for x in crc.groups()] == [spex_setup.USB_CRC16_INIT[0xC3], spex_setup.USB_CRC16_INIT[0x4B], spex_setup.USB_SYNC]
+    bits, fifo = re.search(r"CAN id 123 data deadbeef: (\d+) bits, FIFO ([0-9a-f ]+)", reference_text()).groups()
+    assert len(spex_setup.can_bits(0x123, b"\xde\xad\xbe\xef")) == int(bits)
+    assert spex_setup.can_tx_bytes(0x123, b"\xde\xad\xbe\xef") == bytes.fromhex(fifo)
+
+
+def test_every_image_file_loads_sets_up_and_runs():
+    assert image_files() == sorted(spex_setup.SETUP)
+    b, s = new()
+    for name in image_files():  # one chip, one image after another, as a user would
+        spex_setup.load(s, name, file_image(name))
+        assert s.image_valid(), name
+        if name == "timeout":  # nothing drives pin 3: it must time out
+            b.ticks(100)
+            assert s.status() & sh.ST_HALTED and [e["kind"] for e in s.read_log()] == ["TIMEOUT"]
+        else:
+            assert s.status() & sh.ST_RUNNING and not s.status() & sh.ST_HALTED, name
+        assert s.tripwires() == [] and not s.flags()["host_err"], name
+        s.stop()
+    b.close()
+
+
+def test_uart_115200_from_the_image_file():
+    b, s = new()
+    spex_setup.load(s, "uart_tx_115200", file_image("uart_tx_115200"))
+    b.cmd("REC")
+    s.push_tx(b"Hi")
+    b.ticks(2 * 10 * 347 + 1000)
+    levels = "1" + "".join(str(v & 1) for v in bytes.fromhex(b.cmd("GET")))
+    assert bytes(uart_bytes(levels, n=347)) == b"Hi"
+    b.close()
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),
@@ -428,15 +499,21 @@ MUTANTS = [
     ("options clear keep_chg", "                c = (c & ~bit) | (bit if v else 0)", "                c = (c & ~(bit | 1)) | (bit if v else 0)"),
     ("digest read big-endian", "return _of_le(self.read_csr(DIGEST, 4))", "return _of_le(self.read_csr(DIGEST, 4)[::-1])"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),
+    # a fourth field names the file to edit (default spex_host.py)
+    ("setup: bridge length clip differs", "len_pos=18, len_max=8", "len_pos=18, len_max=7", "spex_setup.py"),
+    ("setup: I2C read recovers elsewhere", '"i2c_read_100k": dict(_I2C, recover=21)', '"i2c_read_100k": dict(_I2C, recover=12)', "spex_setup.py"),
+    ("setup: monitor without its CRC", "crc_mode=sh.CRC16_MODBUS", "crc_mode=sh.CRC_OFF", "spex_setup.py"),
+    ("setup: CAN bytes packed LSB first", "b << (7 - k)", "b << k", "spex_setup.py"),
+    ("setup: UART image left out", '    "uart_rx_115200": {},\n', "", "spex_setup.py"),
 ]
 
 
 def run_mutants():
-    src = os.path.join(HERE, "spex_host.py")
-    orig = open(src).read()
     ok = True
-    try:
-        for name, old, new_ in MUTANTS:
+    for name, old, new_, *where in MUTANTS:
+        src = os.path.join(HERE, where[0] if where else "spex_host.py")
+        orig = open(src).read()
+        try:
             if orig.count(old) != 1:
                 print("PATTERN NOT FOUND ONCE", name)
                 ok = False
@@ -445,9 +522,9 @@ def run_mutants():
             r = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-x", __file__], capture_output=True)
             res = "KILLED" if r.returncode != 0 else "SURVIVED"
             ok &= res == "KILLED"
-            print("%-9s %s" % (res, name))
-    finally:
-        open(src, "w").write(orig)
+            print("%-9s %s" % (res, name), flush=True)
+        finally:
+            open(src, "w").write(orig)
     return 0 if ok else 1
 
 

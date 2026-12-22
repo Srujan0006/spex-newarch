@@ -263,7 +263,7 @@ let%expect_test "TX underrun: an engine load and a lane load from an empty FIFO,
   show t "after err_clear";
   let t = H.create () in
   H.load t (Protocols.can_tx ~pin:0 ~n:16 ());
-  Test_can.set_lane t 0 { (Test_can.can_cfg ~dir:0 ~frame_bits:16) with div_int = 16; readback = 0 };
+  Test_can.set_lane t 0 { (Test_can.can_cfg ~dir:0 ~frame_bits:16 ()) with div_int = 16; readback = 0 };
   H.set t.i.host.pin_src Pin_src.lane0_and_engine;
   H.start t ();
   H.push_tx t [ 0x12 ];
