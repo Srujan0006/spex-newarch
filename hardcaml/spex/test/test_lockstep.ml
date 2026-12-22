@@ -86,7 +86,7 @@ let pf_starved = ref 0
 let pf_reads = ref 0
 let pkt_reads = ref 0
 
-let run_one ?(packet = false) ?(trace = false) ~seed ~cycles () =
+let run_one ?(packet = false) ?(trace = false) ?(clock = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create ~internal:trace () in
@@ -122,6 +122,18 @@ let run_one ?(packet = false) ?(trace = false) ~seed ~cycles () =
     H.set h.trace_wrap (tint 2);
     H.set h.trace_mask (if tint 3 = 0 then 0xFF else tint 256)
   in
+  (* V2 (2026-12-22): clock outputs, sampling by strobes and the fourth pin source bit *)
+  if clock
+  then (
+    let crs = Random.State.make [| seed; 19 |] in
+    let int n = Random.State.int crs n in
+    H.set h.pin_src_hi (int 256);
+    List.iter [ h.lane0; h.lane1 ] ~f:(fun l ->
+      H.set l.ck_en (int 2);
+      H.set l.cpol (int 2);
+      H.set l.cpha (int 2);
+      H.set l.samp_lane (int 2);
+      H.set l.samp_dly (int 8)));
   if trace
   then (
     H.set h.cover_en 0;
@@ -298,6 +310,14 @@ let%expect_test "trace mode in random runs: RTL and model agree" =
   printf "%d specs x %d cycles in lockstep, no mismatch; last run traced %d, full %d, wrapped %d, changes lost %d\n"
     specs cycles !traced !full !wrapped !lost;
   [%expect {| 120 specs x 3000 cycles in lockstep, no mismatch; last run traced 87, full 9, wrapped 6, changes lost 2 |}]
+;;
+
+let%expect_test "V2: random lane clocks and pin sources: RTL and model agree" =
+  for seed = 3001 to 3100 do
+    ignore (run_one ~clock:true ~seed ~cycles:3000 () : H.t)
+  done;
+  printf "100 specs x 3000 cycles in lockstep, no mismatch\n";
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
 let%expect_test "fetch-ahead while packet mode keeps the store port busy: RTL and model agree" =

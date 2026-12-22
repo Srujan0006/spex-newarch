@@ -23,6 +23,7 @@ SPEX_DIR = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import capture  # noqa: E402
 import spex_eth as eth  # noqa: E402
+import spex_spi  # noqa: E402
 import spex_host as sh  # noqa: E402
 import spex_run  # noqa: E402
 import spex_sim  # noqa: E402
@@ -450,12 +451,47 @@ def reference_text():
         return f.read()
 
 
+def test_spi_controller_on_the_lanes():
+    """V2: all four modes at 10 MHz against a device written from the bus definition (test_clock.ml)."""
+    for mode in range(4):
+        b, s = new()
+        bus = spex_spi.Controller(s, b.image("spi_lane"), mode=mode, div=4, delay=4)
+        for n in (1, 2, 40, 300):
+            back = bytes((7 * k + 3 * mode + n) & 0xFF for k in range(n))
+            out = bytes((k * k + mode) & 0xFF for k in range(n))
+            b.cmd("DEV spi %d %d 3 %s" % (mode >> 1, mode & 1, back.hex()))
+            assert bus.transfer(out) == back, (mode, n)
+            got, edges = b.cmd("DEVLOG").split("|")
+            assert bytes.fromhex(got) == out and int(edges) == 16 * n
+        assert not s.flags()["host_err"] and not s.tx_underrun()
+        b.close()
+
+
+def test_setup_sets_and_clears_the_fourth_pin_source_bit():
+    b, s = new()
+    spex_setup.apply(s, "spi_lane")
+    assert s.read_csr(sh.PIN_SRC_HI) == spex_spi.PIN_SRC_HI
+    spex_setup.apply(s, "uart_tx_115200")
+    assert s.read_csr(sh.PIN_SRC_HI) == 0
+    b.close()
+
+
+def test_spi_controller_refuses_bad_settings():
+    b, s = new()
+    for bad in (dict(mode=4), dict(div=3), dict(delay=0), dict(delay=9)):
+        assert "mode 0 to 3" in refused(lambda: spex_spi.Controller(s, b.image("spi_lane"), **bad))
+    bus = spex_spi.Controller(s, b.image("spi_lane"))
+    assert "1 to 1887" in refused(lambda: bus.transfer(b""))
+    assert "1 to 1887" in refused(lambda: bus.transfer(bytes(1888)))
+    b.close()
+
+
 def test_setup_table_matches_the_test_settings():
     """The expected output in test/test_images.ml is built from the protocol tests' settings (dune
     test holds it to them); the table must say the same, line for line."""
     lines = [line.strip() for line in reference_text().splitlines()]
     printed = dict(line.split(": ", 1) for line in lines if line.split(": ", 1)[0] in spex_setup.SETUP and ": " in line)
-    assert len(printed) == 10
+    assert len(printed) == 11
     for name, want in printed.items():
         got = spex_setup.describe(name).split(": ", 1)[1]
         assert sorted(got.split()) == sorted(want.split()), name
@@ -704,6 +740,11 @@ def test_two_pins_fall_through_the_right_register(monkeypatch):
 
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
+    ("V2: cpol and cpha swapped in byte 28", "cpol << 1 | cpha << 2", "cpha << 1 | cpol << 2"),
+    ("V2: the fourth pin source bit not written", "        self.write_csr(PIN_SRC_HI, hi)\n", ""),
+    ("V2: sample delay one cycle long", "samp_dly=delay - 1", "samp_dly=delay", "spex_spi.py"),
+    ("V2: the sending region no longer than the frame allowed", "MAX = ROOM - 1", "MAX = ROOM", "spex_spi.py"),
+    ("V2: setup leaves the fourth pin source bit", 'cfg.get("pin_src_hi", 0))', "0)", "spex_setup.py"),
     ("V1: trace entry's delta read one byte early", "(_of_le(raw[k + 1:k + 4]), raw[k])", "(_of_le(raw[k:k + 3]), raw[k])"),
     ("V1: a wrapped trace not put in order", "return e[ptr:] + e[:ptr] if st & 0x80 else e", "return e"),
     ("V1: trace turned on with coverage left on", "            self.configure(cover=False)\n", ""),

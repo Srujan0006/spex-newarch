@@ -46,7 +46,7 @@ let cfg_of l = Lane_cfg.map l.i.cfg ~f:get
 (** One cycle with command [k]. [pins] go into the synchroniser's first flop (the RTL's
     [sync1]); the model sees them a cycle later as [pins_s] and two cycles later as
     [pins_q], as in the chip. Both start at 0, the RTL pin registers' reset value. *)
-let cycle ?half l ~pins (k : Lane_model.cmd) =
+let cycle ?half ?(samp = false) l ~pins (k : Lane_model.cmd) =
   let head = Queue.peek l.fifo in
   let pins_s = l.ps
   and pins_q = l.pq in
@@ -59,6 +59,7 @@ let cycle ?half l ~pins (k : Lane_model.cmd) =
   l.ps <- pins;
   l.ph_ <- half;
   set l.i.hsync half;
+  set l.i.samp (Bool.to_int samp);
   set l.i.sync1 pins;
   set l.i.tx_head (Option.value head ~default:0);
   set l.i.tx_empty (Bool.to_int (Option.is_none head));
@@ -78,7 +79,9 @@ let cycle ?half l ~pins (k : Lane_model.cmd) =
   let out_before = l.model.out in
   let flags_before = List.map (Lane_model.flags l.model) ~f:Bool.to_int in
   let kind_before = l.model.kind in
-  let s = Lane_model.step l.model (cfg_of l) k ~pins_s ~pins_q ~pins_h ~tx_head:head in
+  let r_ck = get l.o.ck and r_strobe = get l.o.strobe = 1 in
+  let ck_before = Lane_model.clock l.model (cfg_of l) in
+  let s = Lane_model.step ~samp l.model (cfg_of l) k ~pins_s ~pins_q ~pins_h ~tx_head:head in
   let mdl = out_before, s.pop, s.push, flags_before, kind_before in
   let r_out, r_pop, r_push, r_flags, r_kind = rtl in
   if not
@@ -87,7 +90,9 @@ let cycle ?half l ~pins (k : Lane_model.cmd) =
         && Option.equal Int.equal r_push s.push
         && List.equal Int.equal r_flags flags_before
         && r_kind = kind_before
-        && Bool.equal r_lost s.lost)
+        && Bool.equal r_lost s.lost
+        && r_ck = ck_before
+        && Bool.equal r_strobe s.strobe)
   then
     raise_s
       [%message
@@ -134,6 +139,7 @@ let random_cfg rs : int Lane_cfg.t =
   ; len_pos = int 40
   ; len_max = int 16
   ; crc_resid = Bool.to_int (int 3 = 0)
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 
@@ -192,6 +198,52 @@ let%expect_test "lane RTL and model agree: 400 random configurations x 3000 cycl
   [%expect {| pushes 1357, pops 3900, configurations reaching Done 41, cycles with error 28203, with crc_ok 157, with a length from the field 2; crc_ok cycles in CRC residual mode 65 |}]
 ;;
 
+let%expect_test "V2: clock output and sampling by strobes, 300 random configurations x 1500 cycles" =
+  let strobes = ref 0 and edges = ref 0 and taken = ref 0 and aborted = ref 0 in
+  for seed = 1 to 300 do
+    let rs = Random.State.make [| seed; 17 |] in
+    let int n = Random.State.int rs n in
+    let c = random_cfg rs in
+    let l =
+      create
+        { c with
+          ck_en = Bool.to_int (int 6 <> 0)
+        ; cpol = int 2
+        ; cpha = int 2
+        ; samp_lane = Bool.to_int (int 6 <> 0)
+        ; samp_dly = int 8
+        ; clk_pin_en = Bool.to_int (int 10 = 0)
+        ; div_int = 4 + int 6
+        ; code = (if int 3 = 0 then int 4 else 0)
+        ; readback = Bool.to_int (int 8 = 0)
+        }
+    in
+    let pins = ref (int 256) in
+    for _ = 1 to 1500 do
+      if int 6 = 0 then pins := !pins lxor (1 lsl int 8);
+      if int 40 = 0 && Queue.length l.fifo < 8 then Queue.enqueue l.fifo (int 256);
+      let k : Lane_model.cmd =
+        match int 150 with
+        | 0 | 1 -> { Lane_model.no_cmd with go = true }
+        | 2 -> { Lane_model.no_cmd with end_ = true }
+        | 3 | 4 -> { Lane_model.no_cmd with crc = true }
+        | 5 when int 2 = 0 -> { Lane_model.no_cmd with reset = true }
+        | _ -> Lane_model.no_cmd
+      in
+      let before = l.model.act and run = Lane_model.equal_mode l.model.mode Run in
+      let samp = int 5 = 0 in
+      cycle ~samp l ~pins:!pins k;
+      if l.model.act <> before then Int.incr edges;
+      if get l.o.strobe = 1 then Int.incr strobes;
+      if run && before = 1 && (k.go || k.end_ || k.reset) then Int.incr aborted;
+      if run && samp && c.dir = 1 && (cfg_of l).samp_lane = 1 then Int.incr taken
+    done
+  done;
+  printf "clock edges %d, strobes %d, clocks cut by a command %d, strobes at a running receiver %d\n" !edges !strobes
+    !aborted !taken;
+  [%expect {| clock edges 24714, strobes 12292, clocks cut by a command 894, strobes at a running receiver 13454 |}]
+;;
+
 (* ---- TX -> RX loopback ---- *)
 
 let loopback ~code ~stuff ~stuff_len ~div_int ~div_frac bytes =
@@ -221,6 +273,7 @@ let loopback ~code ~stuff ~stuff_len ~div_int ~div_frac bytes =
     ; len_pos = 0
     ; len_max = 0
     ; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
     }
   in
   let tx = create base in
@@ -296,7 +349,8 @@ let jitter_pass ?(ppm = 0) ?(nbytes = 20) ?(div = 4) ~j ~frames ~seed () =
       ; poly = 0x4599 lsl (32 - crc_width); init = 0; crc_width; crc_inv = 0
       ; sync = 0; sync_mask = 0; data_pin = 0; lsb_first = 1; readback = 0
       ; frame_bits = 8 * List.length bytes; skip = 0; len_en = 0; len_pos = 0; len_max = 0
-      ; crc_resid = 0 }
+      ; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0 }
     in
     let tx = create base in
     let rx = create { base with dir = 1; data_pin = 1 } in

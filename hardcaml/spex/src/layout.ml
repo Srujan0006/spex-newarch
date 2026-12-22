@@ -150,6 +150,16 @@ module Pin_src = struct
   let lane1 = 5
   let not_lane1 = 6
   let lane1_and_engine = 7
+
+  (* V2: codes with the fourth bit (CSR 0x3E, one bit per pin) set *)
+  let lane0_clock = 8
+  let lane1_clock = 9
+
+  (** (pin_src, pin_src_hi) from (pin, 4-bit code) pairs; the other pins follow the engine. *)
+  let pack l =
+    List.fold l ~init:(0, 0) ~f:(fun (lo, hi) (p, code) ->
+      lo lor ((code land 7) lsl (3 * p)), hi lor ((code lsr 3) lsl p))
+  ;;
 end
 
 (** Lane configuration: host CSRs, fixed for a protocol (ENGINE.md, Bit lanes). *)
@@ -181,6 +191,11 @@ module Lane_cfg = struct
     ; crc_resid : 'a
       (** RX: CRC residual mode: [len_pos] is the CRC start, [sync] / [sync_mask] the residual,
           [crc_ok] set at each byte boundary (ENGINE.md, CRC residual) *)
+    ; ck_en : 'a (** TX: make a clock (V2; ENGINE.md, Lane clock output) *)
+    ; cpol : 'a (** TX: the clock's idle level *)
+    ; cpha : 'a (** TX: 0 data sampled at a bit's first clock edge, 1 at the second *)
+    ; samp_lane : 'a (** RX: sample points from the other lane's clock *)
+    ; samp_dly : 'a [@bits 3] (** RX: sample 1 + samp_dly cycles after the strobe *)
     }
   [@@deriving hardcaml]
 end

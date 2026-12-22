@@ -16,6 +16,15 @@ LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    "V2: the two clock codes swapped": "L4 (a lane drives only the pins selected for it)",
+    "V2: reserved pin sources read as lane 1's clock": "L4 (a lane drives only the pins selected for it)",
+    "V2: sample one cycle late": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
+    "V2: samp_dly 7 reads as 6": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
+    "V2: only lane 0's strobes used": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
+    "V2: a stop keeps the strobes": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
+    "V2: a lane reset keeps the strobes": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
+    "V2: GO to the receiver keeps old strobes": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
+    "V2: GO to the sender drops strobes": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
     "B4: rx_inv inverts after the group shift (missing pins read 1)": "P26 (an RX shift takes the group of the edge's map entry)",
     "B4: running parity not restarted by crc_init": "P16 (flag 6: rx_sr's parity, or the running parity with par_run)",
     "B4: running parity not restarted by a start": "P16 (flag 6: rx_sr's parity, or the running parity with par_run)",
@@ -112,6 +121,9 @@ TARGETS = {
 # bank aliases the CSRs at 0x00". "TX FIFO byte pushed without its data" leaves tx_data with no
 # driver, which bin/gen.exe refuses (the mutation run's tests catch it).
 SPI_TARGETS = {
+    "V2: cpol and cpha swapped in byte 28": "S3 (lane configuration bytes land in their register unless the lane is active)",
+    "V2: samp_dly one bit low": "S3 (lane configuration bytes land in their register unless the lane is active)",
+    "V2: pin_src_hi written at 0x3F": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "V1: trace_en and trace_wrap swapped": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "V1: trace mask resets to 0": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "G2: RX map resets to 0": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
@@ -136,6 +148,15 @@ SPI_TARGETS = {
 }
 # bit-lane mutants (src/lane.ml) -> property
 LANE_TARGETS = {
+    "V2: the clock stays active after the last bit (cpha 0)": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: a clock pulse without a bit": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: cpha ignored at the sampling edge": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: cpol ignored": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: END leaves the clock active": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: GO leaves the clock active": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: a lane reset leaves the clock active": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: a readback error leaves the clock active": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
+    "V2: a pin edge wins over the strobe": "L5 (RX skip and length field match the reference)",
     "stuff bit not complemented": "L1 (no stuff_len + 1 equal bits on the line)",
     "RX MSB-first shift takes the wrong end": "L2 (TX -> RX loopback returns the bytes)",
     "NRZI decode inverted": "L2 (TX -> RX loopback returns the bytes)",

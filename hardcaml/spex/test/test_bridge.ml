@@ -23,6 +23,7 @@ let std_cfg : int Layout.Lane_cfg.t =
   ; len_pos = 18
   ; len_max = 8
   ; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 

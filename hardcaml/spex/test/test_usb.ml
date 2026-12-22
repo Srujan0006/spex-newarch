@@ -52,6 +52,7 @@ let lane_cfg ~pid ~n : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 

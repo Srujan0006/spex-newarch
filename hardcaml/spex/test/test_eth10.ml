@@ -57,6 +57,7 @@ let lane_cfg ?(init = Protocols.eth10_crc_init) ?(crc_width = 32) ~bytes () : in
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 

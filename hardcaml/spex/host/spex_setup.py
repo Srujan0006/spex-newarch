@@ -14,6 +14,7 @@ test settings, and host/test_host.py compares that with this table).
 Runs on CPython and MicroPython. Tested in RTL simulation only.
 """
 import spex_eth as eth
+import spex_spi as spi
 import spex_host as sh
 
 CAN_DLC_MAX = 8
@@ -24,7 +25,8 @@ USB_CRC16_INIT = {USB_DATA0: 0xEB6B0000, USB_DATA1: 0xEB7A0000}  # Protocols.usb
 # lane configuration, as Layout.Lane_cfg names it; a field left out is 0
 LANE_FIELDS = ("dir", "div_int", "div_frac", "clk_pin_en", "clk_pin", "clk_edge", "code", "stuff",
                "stuff_len", "poly", "init", "crc_width", "crc_inv", "sync", "sync_mask", "data_pin",
-               "lsb_first", "readback", "frame_bits", "skip", "len_en", "len_pos", "len_max", "crc_resid")
+               "lsb_first", "readback", "frame_bits", "skip", "len_en", "len_pos", "len_max", "crc_resid",
+               "ck_en", "cpol", "cpha", "samp_lane", "samp_dly")
 
 
 def can_lane(dir, div_int, **more):
@@ -71,6 +73,8 @@ SETUP = {
     "eth10_tx": dict(pin_src=3 | 4 << 3, lanes={0: dict(ETH_LANE, crc_inv=1, crc_width=32, poly=eth.POLY,
                                                         init=eth.crc_init())}, regions={0: ETH_REGION}),
     "eth10_rx": dict(lanes={0: dict(ETH_LANE, dir=1, data_pin=2, frame_bits=0xFFFF)}, regions={0: ETH_REGION}),
+    # mode 0 at 10 MHz; spex_spi.Controller sets another mode, clock, sample delay and length
+    "spi_lane": dict(pin_src=spi.PIN_SRC, pin_src_hi=spi.PIN_SRC_HI, lanes=spi.lanes(), regions=spi.REGIONS),
     # UART
     "uart_tx_115200": {},
     "uart_rx_115200": {},
@@ -105,7 +109,7 @@ def apply(s, name, match_addr=None):
     cfg = SETUP[name]
     s.err_clear()
     s.set_open_drain(cfg.get("open_drain", 0))
-    s.set_pin_src(cfg.get("pin_src", 0))
+    s.set_pin_src(cfg.get("pin_src", 0), cfg.get("pin_src_hi", 0))
     s.set_match_addr(cfg.get("match_addr", 0) if match_addr is None else match_addr)
     s.set_counter_loads(a=cfg.get("cnt_a", 7), b=cfg.get("cnt_b", 8))
     s.set_crc(cfg.get("crc_mode", sh.CRC_OFF))
@@ -181,7 +185,7 @@ def describe(name):
     out = []
     if cfg.get("role", sh.DRIVE) != sh.DRIVE:
         out.append("role=check")
-    for k in ("recover", "open_drain", "pin_src", "match_addr", "rx_wm", "rx_to_tx", "rx_commit",
+    for k in ("recover", "open_drain", "pin_src", "pin_src_hi", "match_addr", "rx_wm", "rx_to_tx", "rx_commit",
               "cnt_updown", "cnt_a", "cnt_b", "crc_mode", "keep_chg"):
         if cfg.get(k):
             out.append("%s=%d" % (k, cfg[k]))

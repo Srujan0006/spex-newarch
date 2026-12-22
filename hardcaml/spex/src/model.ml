@@ -43,6 +43,7 @@ type inputs =
   ; lane0 : int Lane_cfg.t
   ; lane1 : int Lane_cfg.t
   ; pin_src : int
+  ; pin_src_hi : int (** V2: the fourth source bit of each pin *)
   ; cov_re : bool
   ; lane_we : int
   ; err_clear : bool
@@ -107,6 +108,7 @@ let idle_inputs =
   ; lane0 = zero_lane_cfg
   ; lane1 = zero_lane_cfg
   ; pin_src = 0
+  ; pin_src_hi = 0
   ; cov_re = false
   ; lane_we = 0
   ; err_clear = false
@@ -255,6 +257,7 @@ type t =
   ; mutable viol : bool
   ; mutable viol_kind : int
   ; lanes : Lane_model.t array
+  ; mutable strobes : int (* V2: clock strobes on their way, bit k from k + 1 cycles ago *)
   ; rx_wait : int option array (* lane 1, engine: one-entry wait buffers *)
   ; mutable rx_stage : int option
       (** the engine's push of last cycle (rx_sr then), entering the arbitration now *)
@@ -373,6 +376,7 @@ let create () =
     ; viol = false
     ; viol_kind = 0
     ; lanes = Array.init num_lanes ~f:(fun _ -> Lane_model.create ())
+    ; strobes = 0
     ; rx_wait = Array.create ~len:2 None
     ; rx_stage = None
     ; rx_stage_c = false
@@ -434,7 +438,7 @@ let pin_values t (i : inputs) =
     and l0 = lane_out t 0
     and l1 = lane_out t 1 in
     let v =
-      match (i.pin_src lsr (3 * p)) land 7 with
+      match ((i.pin_src lsr (3 * p)) land 7) + (8 * ((i.pin_src_hi lsr p) land 1)) with
       | 0 -> e
       | 1 -> l0
       | 2 -> 1 - l0
@@ -442,7 +446,10 @@ let pin_values t (i : inputs) =
       | 4 -> (1 - l0) land e
       | 5 -> l1
       | 6 -> 1 - l1
-      | _ -> l1 land e
+      | 7 -> l1 land e
+      | 8 -> Lane_model.clock t.lanes.(0) i.lane0
+      | 9 -> Lane_model.clock t.lanes.(1) i.lane1
+      | _ -> e
     in
     v lsl p)
   |> List.fold ~init:0 ~f:( lor )
@@ -876,13 +883,21 @@ let step t (i : inputs) =
   let lane_steps =
     Array.mapi t.lanes ~f:(fun l lane ->
       let cfg = lane_cfg l in
+      let samp = bit t.strobes cfg.samp_dly in
       if pkt_tx l
       then
         Lane_model.step
           ~pkt_ready:(Option.is_some t.pkt_head.(l) || not (pkt_room l))
           lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head:t.pkt_head.(l)
-      else Lane_model.step lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head)
+      else Lane_model.step ~samp lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head)
   in
+  (* V2: the strobes move on; GO of a lane that samples by them, reset or stop drops them *)
+  (let now = b2i (Array.exists lane_steps ~f:(fun s -> s.Lane_model.strobe)) in
+   let drop l =
+     let k = lane_cmds.(l) in
+     k.reset || (k.go && (lane_cfg l).dir = 1 && (lane_cfg l).samp_lane = 1)
+   in
+   t.strobes <- (if drop 0 || drop 1 then 0 else ((t.strobes lsl 1) lor now) land 0xFF));
   let lane_pop =
     Array.existsi lane_steps ~f:(fun l s -> s.Lane_model.pop && not (pkt_tx l))
   in

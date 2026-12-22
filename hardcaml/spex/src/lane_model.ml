@@ -41,6 +41,8 @@ type t =
   ; mutable push_stage : int option (* a completed RX byte, pushed in the next step *)
   ; mutable hoff : int (* Manchester RX: the bit grid's half-cycle offset *)
   ; mutable mbit : int option (* Manchester RX: the level after this bit's mid edge *)
+  ; mutable act : int (* TX clock output: the clock is away from its idle level *)
+  ; mutable slot : bool (* TX clock output: a bit is being sent *)
   }
 
 let create () =
@@ -72,6 +74,8 @@ let create () =
   ; push_stage = None
   ; hoff = 0
   ; mbit = None
+  ; act = 0
+  ; slot = false
   }
 ;;
 
@@ -90,6 +94,7 @@ type step =
   ; under : bool (** a byte was due and none was there *)
   ; push : int option
   ; lost : bool (** reset (or stop) dropped a partial RX byte *)
+  ; strobe : bool (** clock output: the other lane's sample point, before its delay *)
   }
 
 let bit v k = (v lsr k) land 1
@@ -101,6 +106,9 @@ let active t =
   | Idle | Done -> false
 ;;
 
+(** The clock output as the pins see it this cycle. *)
+let clock t (c : int Lane_cfg.t) = c.cpol lxor t.act
+
 let flags t =
   [ Bool.equal (equal_mode t.mode Done) true; t.crc_ok; t.sync_hit; t.error ]
 ;;
@@ -108,8 +116,8 @@ let flags t =
 (** One cycle. [tx_head] is the TX FIFO head ([None] when empty), or in packet mode the
     lane's head register. [pkt_ready] is [Some r] for a TX lane in packet mode (ENGINE.md,
     Packet mode): GO arms it, and it starts in the first cycle with [r] (its head is full,
-    or no read can be made). *)
-let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx_head =
+    or no read can be made). [samp] is the delayed strobe of the other lane (ENGINE.md, Lane clock output). *)
+let step ?pkt_ready ?(samp = false) t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx_head =
   let pkt_tx = Option.is_some pkt_ready && c.dir = 0 in
   let ready = Option.value pkt_ready ~default:false in
   let rx = c.dir = 1 in
@@ -123,7 +131,9 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
     and q = bit pins_q c.clk_pin in
     if c.clk_edge = 1 then q = 1 && s = 0 else s = 1 && q = 0
   in
-  let clk_mode = c.clk_pin_en = 1 in
+  let by_lane = rx && c.samp_lane = 1 in
+  (* no divider: the bits come with a pin's edges, or with the other lane's strobes *)
+  let clk_mode = c.clk_pin_en = 1 || by_lane in
   (* bit timing: an RX lane resynchronises to a change on its data pin *)
   let edge = rx && dedge && not clk_mode in
   let manch = c.code = Code.manchester in
@@ -168,7 +178,9 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
     else t.ph
   in
   let start, sample, last_cycle =
-    if clk_mode
+    if by_lane
+    then samp, samp, false
+    else if clk_mode
     then cedge, cedge, false
     else e = 0, e = samp_pt, e = c.div_int + t.extra - 1
   in
@@ -211,11 +223,29 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
   t.end_stage <- None;
   t.push_stage <- None;
   let became_done = ref false in
+  let strobe = ref false in
+  let has_clock = (not rx) && c.ck_en = 1 && not clk_mode in
+  let clock_idle () =
+    t.act <- 0;
+    t.slot <- false
+  in
   let len_now = ref false in
   let pushed = ref false in
   (* TX: pick the slot at a bit start *)
+  if in_run && has_clock && sample && (not start) && t.slot
+  then (
+    (* mid-bit: the sampling edge in every mode *)
+    t.act <- 1 - c.cpha;
+    strobe := true);
   if in_run && (not rx) && start
   then (
+    if has_clock
+    then
+      if stuff_due || t.cnt < limit || t.crc_left > 0
+      then (
+        t.act <- c.cpha;
+        t.slot <- true)
+      else clock_idle ();
     let data_avail = t.cnt < limit in
     if stuff_due
     then (
@@ -265,6 +295,7 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
   then (
     t.error <- true;
     t.kind <- (if t.out = 1 then 4 else 2);
+    clock_idle ();
     t.mode <- Idle;
     t.out <- 1);
   (* RX: the bit at a sample point *)
@@ -335,6 +366,7 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
   then t.crc_ok <- ((crc0 lsr 16) lxor c.sync) land c.sync_mask = 0;
   t.resid_chk <- !pushed && resid && (not k.go) && not k.reset;
   (* commands, after this cycle's step *)
+  if k.end_ || k.go || k.reset then clock_idle ();
   let lost =
     k.reset
     && (not k.end_)
@@ -385,5 +417,5 @@ let step ?pkt_ready t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pins_q ~pins_h ~tx
     t.sync_hit <- false;
     t.error <- false;
     t.kind <- 0);
-  { pop = !pop; under = !under; push = !push; lost }
+  { pop = !pop; under = !under; push = !push; lost; strobe = !strobe }
 ;;

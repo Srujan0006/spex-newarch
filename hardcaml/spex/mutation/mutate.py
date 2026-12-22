@@ -23,6 +23,16 @@ AHEAD = pathlib.Path("src/fetch_ahead.ml")
 CHIP = pathlib.Path("src/chip.ml")
 
 MUTANTS = [
+    # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
+    ('V2: the two clock codes swapped', '(mux code [ ck0; ck1; e ])', '(mux code [ ck1; ck0; e ])'),
+    ("V2: reserved pin sources read as lane 1's clock", '(mux code [ ck0; ck1; e ])', '(mux code [ ck0; ck1 ])'),
+    ('V2: sample one cycle late', 'select strobes.value 6 0; strobe_now ]', 'select strobes.value 6 0; reg spec strobe_now ]'),
+    ('V2: samp_dly 7 reads as 6', '(bits_lsb strobes.value)\n', '(bits_lsb (select strobes.value 6 0))\n'),
+    ("V2: only lane 0's strobes used", 'strobe_now <== reduce ~f:( |: ) (List.mapi', 'strobe_now <== List.hd_exn (List.mapi'),
+    ('V2: a stop keeps the strobes', '  <== (cmd_is Lane_cmd.reset\n       |: h.stop\n', '  <== (cmd_is Lane_cmd.reset\n'),
+    ('V2: a lane reset keeps the strobes', '  <== (cmd_is Lane_cmd.reset\n       |: h.stop\n', '  <== (h.stop\n'),
+    ('V2: GO to the receiver keeps old strobes', 'cmd_is (Lane_cmd.go l) &: c.Lane_cfg.dir &: c.Lane_cfg.samp_lane)', 'cmd_is (Lane_cmd.go l) &: c.Lane_cfg.dir &: c.Lane_cfg.samp_lane &: gnd)'),
+    ('V2: GO to the sender drops strobes', 'cmd_is (Lane_cmd.go l) &: c.Lane_cfg.dir &: c.Lane_cfg.samp_lane)', 'cmd_is (Lane_cmd.go l) &: (c.Lane_cfg.dir |: vdd) &: (c.Lane_cfg.samp_lane |: c.Lane_cfg.ck_en))'),
     ("edge priority: edge 1 beats edge 0",
      "mux2 f0 (of_int ~width:2 0) (mux2 f1 (of_int ~width:2 1)",
      "mux2 f1 (of_int ~width:2 1) (mux2 f0 (of_int ~width:2 0)"),
@@ -70,8 +80,8 @@ MUTANTS = [
      "  vlog_d <== reg spec @@ reg spec (concat_msb"),
     # coverage collisions (2026-12-17; test_drops.ml "coverage collisions")
     ("coverage: a collision never drops", "let drop_now = cov_fire &: s1_v.value &:", "let drop_now = gnd &: cov_fire &: s1_v.value &:"),
-    ("coverage: a drop is not counted", "[ vlog_drop; drop_now ]", "[ vlog_drop; drop_now &: gnd ]"),
-    ("coverage: a drop does not set cov_overrun", "; when_ drop_now [ cov_ovr <--. 1 ]", "; when_ (drop_now &: gnd) [ cov_ovr <--. 1 ]"),
+    ("coverage: a drop is not counted", "[ vlog_drop; drop_now |: tr_lost ]", "[ vlog_drop; tr_lost ]"),
+    ("coverage: a drop does not set cov_overrun", "; when_ (drop_now |: tr_lost) [ cov_ovr <--. 1 ]", "; when_ tr_lost [ cov_ovr <--. 1 ]"),
     ("coverage: the same edge again is not merged", "let merge_now = cov_fire &: s1_v.value &:", "let merge_now = gnd &: cov_fire &: s1_v.value &:"),
     ("coverage: a start does not clear cov_overrun", "        ; cov_ovr <--. 0\n", "\n"),
     # WO-1.2 engine RX push stage (test_drops.ml "engine RX push stage")
@@ -98,7 +108,7 @@ MUTANTS = [
     ("image_valid set by a crc_expect write", "when_ (store_we |: h.crc_expect_we |: spec_we) [ image_valid <--. 0 ]",
      "when_ (store_we |: spec_we) [ image_valid <--. 0 ]; when_ h.crc_expect_we [ image_valid <--. 1 ]"),
     ("the image check sweep skips the last word", "let sw_last = sw_cnt.value ==: spec_end in", "let sw_last = sw_cnt.value ==: (spec_end -:. 16) in"),
-    ("start allowed while the image is invalid", "let start_ok = h.start &: image_valid.value &: locs_ok in", "let start_ok = h.start &: locs_ok in"),
+    ("start allowed while the image is invalid", "let start_ok = h.start &: image_valid.value &: locs_ok", "let start_ok = h.start &: locs_ok"),
     ('send_bit drives the inverted bit', '(log_shift sll tx_sr.value we.tx_pin &: tmask)',
      '(log_shift sll ~:(tx_sr.value) we.tx_pin &: tmask)'),
     ("timestamp counter is only 24 bits", 'reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg"',
@@ -170,8 +180,8 @@ MUTANTS += [
     ("RX watermark compared with >", "rx_used >=: uresize", "rx_used >: uresize"),
     ("TX watermark ignores its enable", "(h.tx_wm_en &: (tx_used", "(vdd &: (tx_used"),
     # lane formal property L4 (formal/spex_props.sv); the second also test_can.ml (CAN TX on lane 1)
-    ("pin source select read from the next pin's field", "(select h.pin_src ((3 * p) + 2) (3 * p))",
-     "(select h.pin_src ((3 * ((p + 1) % 8)) + 2) (3 * ((p + 1) % 8)))"),
+    ("pin source select read from the next pin's field", "let code = select h.pin_src ((3 * p) + 2) (3 * p) in",
+     "let code = select h.pin_src ((3 * ((p + 1) % 8)) + 2) (3 * ((p + 1) % 8)) in"),
     ("pin source 'lane 1 AND engine' reads lane 0", "~:l1; l1 &: e ]", "~:l1; l0 &: e ]"),
     # CAN -> UART bridge route (test_bridge.ml; formal P12)
     ("rx_to_tx ignored: lane bytes stay in the RX FIFO", "let to_tx = h.rx_to_tx &: (l0_push |: acc1) in",
@@ -309,6 +319,20 @@ MUTANTS += [  # V1, trace mode (test_trace.ml, test_lockstep.ml, test_learn.ml)
     ("V1: a host write redirects the last entry", "mux2 tw_v.value tw_addr.value (", "mux2 (tw_v.value &: ~:(h.cov_we)) tw_addr.value ("),
 ]
 LANE_MUTANTS = [
+    # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
+    ('V2: the clock stays active after the last bit (cpha 0)', 'when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot', 'when_ (tx_step &: has_clock) [ when_ (has_slot |: c.cpha) [ act <-- (has_slot &: c.cpha) ]; ck_slot'),
+    ('V2: a clock pulse without a bit', 'when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot <-- has_slot ]', 'when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot <--. 1 ]'),
+    ('V2: cpha ignored at the sampling edge', 'when_ ck_mid [ act <-- ~:(c.cpha) ]', 'when_ ck_mid [ act <--. 1 ]'),
+    ('V2: cpol ignored', 'ck = c.cpol ^: act.value', 'ck = act.value'),
+    ('V2: END leaves the clock active', 'when_ (rb_check |: i.end_ |: i.go |: i.reset) [ act', 'when_ (rb_check |: i.go |: i.reset) [ act'),
+    ('V2: GO leaves the clock active', 'when_ (rb_check |: i.end_ |: i.go |: i.reset) [ act', 'when_ (rb_check |: i.end_ |: i.reset) [ act'),
+    ('V2: a lane reset leaves the clock active', 'when_ (rb_check |: i.end_ |: i.go |: i.reset) [ act', 'when_ (rb_check |: i.end_ |: i.go) [ act'),
+    ('V2: a readback error leaves the clock active', 'when_ (rb_check |: i.end_ |: i.go |: i.reset) [ act', 'when_ (i.end_ |: i.go |: i.reset) [ act'),
+    ('V2: ck_en ignored', 'let has_clock = ~:is_rx &: c.ck_en &:', 'let has_clock = ~:is_rx &:'),
+    ('V2: clock made with clk_pin_en set', 'let has_clock = ~:is_rx &: c.ck_en &: ~:(c.clk_pin_en) in', 'let has_clock = ~:is_rx &: c.ck_en in'),
+    ('V2: samp_lane reaches a sending lane', 'let by_lane = is_rx &: c.samp_lane in', 'let by_lane = c.samp_lane in'),
+    ('V2: a pin edge wins over the strobe', 'mux2 by_lane i.samp (mux2 c.clk_edge', 'mux2 (by_lane &: ~:(c.clk_pin_en)) i.samp (mux2 c.clk_edge'),
+    ('V2: the receiver waits for a data edge first', '(is_rx &: ~:ext |: i.pkt_tx)', '(is_rx &: ~:(c.clk_pin_en) |: i.pkt_tx)'),
     # WO-1.2 round 2 END push stage (test_drops.ml "lane END push stage")
     ("END's staged push dropped by a lane reset (stop)", "  let end_push_r = reg spec end_push in",
      "  let end_push_r = reg spec end_push &: ~:(i.reset) in"),
@@ -367,7 +391,7 @@ LANE_MUTANTS = [
      "  let inc = at_mid &: hoff.value in"),
     ("tracker: half-cycle sample ignored (every change late)", "  let early = h ==: d in", "  let early = h ==: d &: gnd in"),
     ("tracker: the mid edge's level not used for the bit",
-     "  let mbit_use = manch &: ~:(c.clk_pin_en) &: mbit_v.value &: ~:at_mid in", "  let mbit_use = gnd in"),
+     "  let mbit_use = manch &: ~:ext &: mbit_v.value &: ~:at_mid in", "  let mbit_use = gnd in"),
     ("tracker: grid offset not flipped by a correction", "    ; when_ corr [ hoff <-- ~:(hoff.value) ]",
      "    ; when_ corr [ hoff <-- hoff.value ]"),
     ("tracker: window lower bound one cycle early", "let in_win = (q >+ win_lo) &: (q <+ win_hi) in",
@@ -402,11 +426,16 @@ MUTANTS += [
     ("B4: trip 0, the Check role drives", "let drive = role.value ==:. Role.drive |: is_stress in", "let drive = vdd in"),
 ]
 SPI_MUTANTS_B4 = [
+    # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
+    ('V2: cpol and cpha swapped in byte 28', 'cpol = (b 28).:(1)\n  ; cpha = (b 28).:(2)', 'cpol = (b 28).:(2)\n  ; cpha = (b 28).:(1)'),
+    ('V2: samp_dly one bit low', 'samp_dly = select (b 28) 6 4', 'samp_dly = select (b 28) 5 3'),
+    ('V2: pin_src_hi written at 0x3F', '(select a 5 0 ==:. 0x3E)) [ pin_src_hi', '(select a 5 0 ==:. 0x3F)) [ pin_src_hi'),
+    ('V2: pin_src_hi not readable', 'zero 6 ]; pin_src_hi.value; zero 8 ]', 'zero 6 ]; zero 8; zero 8 ]'),
     ("V1: trace_en and trace_wrap swapped", "trace_en = config2.value.:(5)\n    ; trace_wrap = config2.value.:(6)", "trace_en = config2.value.:(6)\n    ; trace_wrap = config2.value.:(5)"),
     ("V1: trace mask resets to 0", "Reg_spec.override spec ~reset_to:(ones 8)", "Reg_spec.override spec ~reset_to:(zero 8)"),
     ("V1: full and wrapped swapped", "concat_msb [ st.trace_full; st.trace_wrapped;", "concat_msb [ st.trace_wrapped; st.trace_full;"),
     ("B4: digest bytes big-endian", "List.init 4 ~f:(fun k -> select st.digest ((8 * k) + 7) (8 * k))", "List.init 4 ~f:(fun k -> select st.digest (31 - (8 * k)) (24 - (8 * k)))"),
-    ("B4: tripwires read 0", "uresize st.trip 8; zero 8 ]", "zero 8; zero 8 ]"),
+    ("B4: tripwires read 0", "[ uresize st.trip 8; concat_msb [ st.trace_full", "[ zero 8; concat_msb [ st.trace_full"),
     ("B4: tx_underrun not in 0x13", "st.tx_collision; st.tx_underrun; zero 4 ]", "st.tx_collision; gnd; zero 4 ]"),
     ("B4: par_run and pre_entry bits swapped", "par_run = config2.value.:(3)\n    ; pre_entry = config2.value.:(4)", "par_run = config2.value.:(4)\n    ; pre_entry = config2.value.:(3)"),
 ]
@@ -415,7 +444,7 @@ SPI_MUTANTS_B4 = [
 SPI_MUTANTS = [
     ("reset: SPI CONFIG register not cleared by reset",
      "  let config = rv 8 in", "  let config = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:8 in"),
-    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 4 0 ]", "[ config2 <-- config2.value ]"),
+    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 6 0 ]", "[ config2 <-- config2.value ]"),
     ("M1: CONFIG2 reads 0", "            ; uresize config2.value 8\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
     ("counter load8 loads 7", "Reg_spec.override spec ~reset_to:(of_int ~width:8 8)) ~width:8 in",
@@ -453,6 +482,9 @@ SPI_MUTANTS = [
 # compiler: TX FIFO collision check (test_tx_collision.ml)
 # phase 5 reworked specs (test_modbus.ml, ...)
 PROTO_MUTANTS = [
+    # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
+    ('V2: spi_lane raises CS when the sender is done', '[ edge ~goto:"idle" (always |> flag (Flag.lane_done r)) (nop |> set cs true', '[ edge ~goto:"idle" always (nop |> set cs true'),
+    ("V2: spi_lane never drives SCK", "(nop |> set cs true |> set sck true |> set mosi true)", "(nop |> set cs true |> (fun a -> ignore (sck : int); a) |> set mosi true)"),
     # rework of the ten workaround specs onto R5-R8 (2026-12-11); the test file in brackets
     ("rework: smbus PEC not checked [smbus]", '[ edge ~goto:"done" (always |> flag Flag.crc_good) (rx_push_commit ~partial:true nop); edge ~goto:"pec_bad" always nop ]',
      '[ edge ~goto:"done" always (rx_push_commit ~partial:true nop); edge ~goto:"pec_bad" always nop ]'),
@@ -595,6 +627,23 @@ TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
 
 def main():
     originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD, LEARN, CHIP)}
+    mutants = (
+        [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
+        + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
+        + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
+        + [(LEARN, m) for m in LEARN_MUTANTS] + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
+        + [(CHIP, m) for m in CHIP_MUTANTS]
+    )
+    allow_f = pathlib.Path("mutation/allow_skip.txt")
+    allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""} if allow_f.exists() else set()
+    # a pattern that no longer matches tests nothing. Said first (2026-12-22), in a second, not after hours: V1 left
+    # five behind. PATTERNS=1 checks only this
+    stale = [name for src, (name, old, _) in mutants if originals[src].count(old) != 1 and name not in allow]
+    for n in stale:
+        print(f"ERROR: the pattern is not found exactly once: {n}")
+    if stale or os.environ.get("PATTERNS"):
+        print(f"{len(mutants)} mutants, {len(stale)} stale patterns")
+        return 1 if stale else 0
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
     mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
@@ -613,13 +662,7 @@ def main():
     rows = []
     k = 0
     try:
-        for src, (name, old, new) in (
-            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
-            + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
-            + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
-            + [(LEARN, m) for m in LEARN_MUTANTS] + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
-            + [(CHIP, m) for m in CHIP_MUTANTS]
-        ):
+        for src, (name, old, new) in mutants:
             # ONLY: substrings separated by "|", any one selects the mutant
             if os.environ.get("ONLY") and not any(o in name for o in os.environ["ONLY"].split("|")):
                 continue
@@ -656,10 +699,6 @@ def main():
     print(f"\n{killed}/{tried} mutants killed")
     # Phase 1.1 (2026-12-09): a skipped mutant is a silent hole, so it fails the run unless
     # mutation/allow_skip.txt names it (one mutant name per line, # comments) with a reason
-    allow_f = pathlib.Path("mutation/allow_skip.txt")
-    allow = set()
-    if allow_f.exists():
-        allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""}
     bad = [n for n, r in rows if r.startswith("SKIPPED") and n not in allow]
     for n in bad:
         print(f"ERROR: skipped and not in mutation/allow_skip.txt: {n}")

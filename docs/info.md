@@ -155,6 +155,23 @@ full and wrapped flags (CSR 0x3D, bits 7 and 6) after the engine has stopped, th
 counted in CSR 0x24. Trace and coverage share the store, so a `start` with both on is refused. `host/capture.py` does all this
 in `record_trace`.
 
+### SPI controller with a clock from a lane (version 2)
+
+A sending lane can make the clock next to its data, and the other lane can take its sample points from it. The engine then only
+moves CS, so SCK can be a quarter of the chip's clock: 10 MHz at 40 MHz, both directions at once, all four SPI modes.
+
+- Lane byte 28 (space 6): `ck_en` bit 0, `cpol` bit 1, `cpha` bit 2 for the sender; `samp_lane` bit 3 and `samp_dly` bits 6:4 for the
+  receiver, which samples `samp_dly` + 1 cycles after the middle of each bit.
+- `pin_src_hi` (CSR 0x3E) is a fourth source bit for each pin: source 8 is lane 0's clock, 9 is lane 1's; 10 to 15 read as the engine.
+- The divider is 4 or more; an odd divider or a fraction only makes the second half of a bit longer. The clock is at its idle level whenever
+  no bit is sent. A CRC the spec asks for late pauses the clock.
+- No sample delay fits every device. At divider 4 a setting works for four whole cycles of MISO delay (pads and device): `samp_dly` 2 for 0 to
+  2 cycles, 3 for 0 to 3, 4 for 1 to 4.
+- The host's own SPI port is slower than a 10 MHz bus, so a transfer over 32 bytes at that speed uses packet mode. The image `spi_lane` and
+  `host/spex_spi.py` do that, up to 1,887 bytes with CS low.
+- The spec must drive SCK before CS falls, and wait for the receiving lane's `done` before CS rises.
+- RTL simulation only, with a software target that answers on whole cycles. Not laid out, not tried on hardware.
+
 ### What some protocol specs leave out
 
 Three specs written in the second held-out round check less than their whole standard. The host does the rest.

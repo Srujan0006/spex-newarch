@@ -49,6 +49,7 @@ module Host_in = struct
     ; lane0 : 'a Lane_cfg.t [@rtlprefix "lane0_"] (** bit lane CSRs (ENGINE.md, Bit lanes) *)
     ; lane1 : 'a Lane_cfg.t [@rtlprefix "lane1_"]
     ; pin_src : 'a [@bits 24] (** 3 bits per pin, [Pin_src] *)
+    ; pin_src_hi : 'a [@bits 8] (** V2: the fourth source bit of each pin *)
     ; cov_re : 'a (** the host reads coverage this cycle (refused while running) *)
     ; lane_we : 'a [@bits 2] (** the host writes lane l's CSRs this cycle *)
     ; err_clear : 'a (** clears host_err *)
@@ -402,6 +403,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   (* ---- bit lanes ---- *)
   let lane_cmd = wire 3 in
+  ignore (lane_cmd -- "f_lane_cmd" : Signal.t);
   let cmd_is k = lane_cmd ==:. k in
   (* packet mode (ENGINE.md, Packet mode): per lane, the head register a TX lane loads
      from, and whether it may start; assigned by the packet unit below *)
@@ -416,6 +418,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let pkt_busy = wire 1 in
   let spec_locs = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:7 64)) ~width:7 in
   let spec_end = concat_msb [ spec_locs.value; zero 6 ] in
+  (* V2: the clock strobes on their way to the lane that samples by them; bit k is from
+     k + 1 cycles ago (ENGINE.md, Lane clock output) *)
+  let strobe_now = wire 1 in
+  let strobe_drop = wire 1 in
+  let strobes = rv 8 in
+  compile [ strobes <-- mux2 strobe_drop (zero 8) (concat_msb [ select strobes.value 6 0; strobe_now ]) ];
+  ignore (strobes.value -- "f_strobes" : Signal.t);
   let lanes =
     List.init num_lanes ~f:(fun l ->
       Lane.create
@@ -433,8 +442,20 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ; tx_empty = mux2 (pkt_tx l) ~:(List.nth_exn pkt_hv l) tx_empty
         ; pkt_tx = pkt_tx l
         ; pkt_ready = List.nth_exn pkt_ready l
+        ; samp =
+            mux (if l = 0 then h.lane0 else h.lane1).Lane_cfg.samp_dly (bits_lsb strobes.value)
+            -- Printf.sprintf "f_samp%d" l
         })
   in
+  strobe_now <== reduce ~f:( |: ) (List.mapi lanes ~f:(fun l o -> o.Lane.O.strobe -- Printf.sprintf "f_strobe%d" l));
+  strobe_drop
+  <== (cmd_is Lane_cmd.reset
+       |: h.stop
+       |: reduce
+            ~f:( |: )
+            (List.init num_lanes ~f:(fun l ->
+               let c = if l = 0 then h.lane0 else h.lane1 in
+               cmd_is (Lane_cmd.go l) &: c.Lane_cfg.dir &: c.Lane_cfg.samp_lane)));
   let lane_flags =
     List.init 2 ~f:(fun l ->
       match List.nth lanes l with
@@ -1618,13 +1639,18 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let l0 = lane_out 0 -- "f_lane0_out"
   and l1 = lane_out 1 -- "f_lane1_out"
   and pout_v = pout.value -- "f_pout" in
+  let ck l name = (match List.nth lanes l with Some (o : _ Lane.O.t) -> o.ck | None -> gnd) -- name in
+  let ck0 = ck 0 "f_lane0_ck"
+  and ck1 = ck 1 "f_lane1_ck" in
   ignore (poe.value -- "f_poe" : Signal.t);
   let pin_val =
     List.init 8 ~f:(fun p ->
       let e = pout_v.:(p) in
-      mux
-        (select h.pin_src ((3 * p) + 2) (3 * p))
-        [ e; l0; ~:l0; l0 &: e; ~:l0 &: e; l1; ~:l1; l1 &: e ])
+      let code = select h.pin_src ((3 * p) + 2) (3 * p) in
+      mux2
+        h.pin_src_hi.:(p)
+        (mux code [ ck0; ck1; e ])
+        (mux code [ e; l0; ~:l0; l0 &: e; ~:l0 &: e; l1; ~:l1; l1 &: e ]))
     |> concat_lsb
   in
   pins_val <== pin_val;

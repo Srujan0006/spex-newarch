@@ -8,11 +8,11 @@ set -e
 cd "$(dirname "$0")"
 FAILED=
 # the f_ names prove.sh cuts on purpose: free inputs
-CUTS='^f_(sw_cnt|lane[01]_out|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
+CUTS='^f_(sw_cnt|lane[01]_(out|ck)|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
 V=${1:-../out/spex_core.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_core.v || exit 2
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 L4 CHECK_ROLE}; do
   # P31 (V1): a check of the netlist's wiring, not a model: trace mode reaches no output but its own
   if [ $g = P31 ]; then
     if r=$(./trace_cone.sh "$V" 2>&1); then echo "P31         Property proved (wiring).  $r"; else echo "P31         asserted: $r"; FAILED="$FAILED $g"; fi
@@ -22,8 +22,8 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # end on any cycle. This only adds behaviours, so a proof still holds for the design,
   # and counterexamples need not first run the 4097-cycle sweep.
   case $g in P10|P11) CUT= ;; *) CUT="expose -cut spex_core/f_sw_cnt;" ;; esac
-  # L4: both lane outputs become free inputs at the pin stage
-  [ $g = L4 ] && CUT="$CUT expose -input spex_core/f_lane0_out spex_core/f_lane1_out;"
+  # L4: both lanes' data outputs and clocks (V2) become free inputs at the pin stage
+  [ $g = L4 ] && CUT="$CUT expose -input spex_core/f_lane0_out spex_core/f_lane1_out spex_core/f_lane0_ck spex_core/f_lane1_ck;"
   # P14/P15: the lanes' RX pushes and bytes and the TX read requests become free inputs
   # (the props assume a TX request only on a packet TX lane, as tx_req is built)
   case $g in P14|P15) CUT="$CUT expose -cut spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;; esac

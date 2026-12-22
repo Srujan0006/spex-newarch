@@ -12,6 +12,11 @@ k-induction, k = 4) and P31 (`trace_cone.sh`: with coverage off, no output but t
 P25 also covers changes lost to a full trace. Some P30 planted bugs fail only the induction step, because the state they need
 is thousands of cycles away; `test/test_trace.ml` shows the same bugs on a running chip.
 
+**With V2, the lane clock output** [Measured] 2026-12-22: all 33 core groups, the 7 lane groups and the 5 host SPI groups are proved. New: P32 (a
+sample pulse comes D cycles after each strobe that was not dropped, and at no other time; PDR, 0.25 s) and L8 (the clock output). L4 covers the
+two clocks and the reserved sources, L5 and L6 also a receiver sampled by strobes. 21 planted V2 bugs each break their property. The
+table below is from the V1 run; every group in it was proved again.
+
 | Group | Proved by |
 |---|---|
 | P1 | PDR, 0.08 s |
@@ -105,6 +110,7 @@ means a proof for all time (PDR, or k-induction with the base case and the induc
 | L5 | RX header skip and length field (CAN DLC), NRZ and NRZI, both stuffing modes | k-induction, k = 12 | proved | |
 | L6 | RX CRC residual mode: after each pushed byte crc_ok is the residual check | k-induction, k = 12 | proved | |
 | L7 | the Manchester receive phase tracker never runs away | k-induction, k = 4 | proved | |
+| L8 | (V2, branch `v2`) a sending lane's clock: every half at least div_int >> 1 cycles, one pulse for each bit sent, idle level outside Run, MOSI stable as long on both sides of the sampling edge | k-induction, k = 3 | proved | |
 
 ## Non-vacuity
 

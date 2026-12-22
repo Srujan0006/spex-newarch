@@ -145,6 +145,7 @@ let model_inputs (t : t) : Model.inputs =
   ; lane0 = Layout.Lane_cfg.map h.lane0 ~f:get
   ; lane1 = Layout.Lane_cfg.map h.lane1 ~f:get
   ; pin_src = get h.pin_src
+  ; pin_src_hi = get h.pin_src_hi
   ; cov_re = getb h.cov_re
   ; lane_we = get h.lane_we
   ; err_clear = getb h.err_clear

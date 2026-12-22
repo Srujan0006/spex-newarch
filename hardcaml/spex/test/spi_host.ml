@@ -157,10 +157,16 @@ let lane_bytes (c : int Layout.Lane_cfg.t) =
   @ [ c.len_pos; c.len_max ]
 ;;
 
-let set_lane t l cfg = write t ~space:Space.lanes ~addr:(32 * l) (lane_bytes cfg)
+(* byte 28 (V2) has its own frame, only when it is not 0: earlier tests keep their cycle counts *)
+let set_lane t l (cfg : int Layout.Lane_cfg.t) =
+  write t ~space:Space.lanes ~addr:(32 * l) (lane_bytes cfg);
+  let b = cfg.ck_en lor (cfg.cpol lsl 1) lor (cfg.cpha lsl 2) lor (cfg.samp_lane lsl 3) lor (cfg.samp_dly lsl 4) in
+  if b <> 0 then write t ~space:Space.lanes ~addr:((32 * l) + 28) [ b ]
+;;
 
 let set_pin_src t v = write t ~space:Space.csr ~addr:0x10 [ v land 0xFF; (v lsr 8) land 0xFF; (v lsr 16) land 0xFF ]
 
+let set_pin_src_hi t v = write t ~space:Space.csr ~addr:0x3E [ v ]
 let lane_status t l = List.hd_exn (read t ~space:Space.csr ~addr:(0x0C + l) 1)
 
 (** Set the engine's free-running timestamp (as [Harness.preload_timestamp], without a

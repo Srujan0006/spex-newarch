@@ -28,6 +28,7 @@ TIMESTAMP = 0x08
 LANE0_STATUS, LANE1_STATUS = 0x0C, 0x0D
 CNT_A, CNT_B = 0x0E, 0x0F
 PIN_SRC = 0x10
+PIN_SRC_HI = 0x3E  # version 2: the fourth source bit of each pin
 IMAGE = 0x13
 FORMAT, CAPS, RECORD16, LOCATIONS = 0x14, 0x15, 0x16, 0x17
 CRC_EXPECT = 0x18
@@ -240,9 +241,11 @@ class Spex:
     def set_match_addr(self, a):
         self.write_csr(MATCH_ADDR, a)
 
-    def set_pin_src(self, v):
-        """Pin source select, 3 bits per pin (pin 0 in bits 2:0)."""
+    def set_pin_src(self, v, hi=0):
+        """Pin source select, 3 bits per pin (pin 0 in bits 2:0). Version 2: [hi] holds a fourth, top bit
+        per pin; source 8 is lane 0's clock, 9 lane 1's. The frozen chip ignores it."""
         self.write(CSR, PIN_SRC, _le(v, 3))
+        self.write_csr(PIN_SRC_HI, hi)
 
     def set_watermarks(self, rx=None, tx=None):
         """RX watermark (0..31) and TX watermark (enabled when given)."""
@@ -395,8 +398,9 @@ class Spex:
     # ---- bit lanes and packet mode ----
     def set_lane(self, lane, div_int=0, div_frac=0, dir=0, clk_pin_en=0, clk_edge=0, code=0, lsb_first=0,
                  readback=0, crc_inv=0, clk_pin=0, data_pin=0, stuff=0, stuff_len=0, crc_width=0, skip=0,
-                 len_en=0, crc_resid=0, poly=0, init=0, sync=0, sync_mask=0, frame_bits=0, len_pos=0, len_max=0):
-        """Lane configuration bytes 0-23 (host_spi.ml, space 6)."""
+                 len_en=0, crc_resid=0, poly=0, init=0, sync=0, sync_mask=0, frame_bits=0, len_pos=0, len_max=0,
+                 ck_en=0, cpol=0, cpha=0, samp_lane=0, samp_dly=0):
+        """Lane configuration bytes 0-23 and, in version 2, 28 (host_spi.ml, space 6)."""
         b = (_le(div_int, 2)
              + bytes([div_frac,
                       dir | clk_pin_en << 1 | clk_edge << 2 | code << 3 | lsb_first << 5 | readback << 6 | crc_inv << 7,
@@ -405,6 +409,7 @@ class Spex:
              + _le(poly, 4) + _le(init, 4) + _le(sync, 2) + _le(sync_mask, 2) + _le(frame_bits, 2)
              + bytes([len_pos, len_max]))
         self.write(LANES, 32 * lane, b)
+        self.write(LANES, 32 * lane + 28, bytes([ck_en | cpol << 1 | cpha << 2 | samp_lane << 3 | samp_dly << 4]))
 
     def lane_status(self, lane):
         s = self.read_csr(LANE0_STATUS + lane)

@@ -16,9 +16,8 @@
 //   L6  (lane_len_props) RX CRC residual mode: after each pushed byte crc_ok is the residual
 //       compare of a reference CRC that leaves out the data bits below len_pos; crc_ok
 //       changes at no other time; sync_hit stays 0
-//   L6  (lane_len_props) RX CRC residual mode: after each pushed byte crc_ok is the residual
-//       compare of a reference CRC that leaves out the data bits below len_pos; crc_ok
-//       changes at no other time; sync_hit stays 0
+//   L7  (lane_manch_props) Manchester RX: the phase stays inside the bit
+//   L8  (lane_clock_props) the clock output of a TX lane (V2): halves, pulses, idle level, MOSI
 
 // The configuration a test drives into one lane.
 `define LANE_CFG_PORTS \
@@ -27,7 +26,8 @@
     input [15:0] frame_bits, input [31:0] init, input lsb_first, input [31:0] poly, \
     input readback, input [1:0] stuff, input [2:0] stuff_len, input [15:0] sync, \
     input [15:0] sync_mask, input [5:0] skip, input len_en, input [5:0] len_pos, \
-    input [3:0] len_max, input crc_resid
+    input [3:0] len_max, input crc_resid, \
+    input ck_en, input cpol, input cpha, input samp_lane, input [2:0] samp_dly
 
 // rxf_v = 1: the skip and length-field inputs reach the lane; 0: tied off
 `define LANE_CFG_CONNECT(dir_v, edge_v, rb_v, rxf_v) \
@@ -38,17 +38,18 @@
     .cfg_lsb_first(lsb_first), .cfg_readback(rb_v), .cfg_frame_bits(frame_bits), \
     .cfg_skip(rxf_v ? skip : 6'd0), .cfg_len_en(rxf_v ? len_en : 1'b0), \
     .cfg_len_pos(rxf_v ? len_pos : 6'd0), .cfg_len_max(rxf_v ? len_max : 4'd0), \
-    .cfg_crc_resid(rxf_v ? crc_resid : 1'b0)
+    .cfg_crc_resid(rxf_v ? crc_resid : 1'b0), \
+    .cfg_ck_en(ck_en), .cfg_cpol(cpol), .cfg_cpha(cpha), .cfg_samp_lane(samp_lane), .cfg_samp_dly(samp_dly)
 
 `define CFG_BUS {clk_edge, clk_pin, clk_pin_en, code, crc_inv, crc_width, data_pin, div_frac, \
     div_int, frame_bits, init, lsb_first, poly, readback, stuff, stuff_len, sync, sync_mask, \
-    skip, len_en, len_pos, len_max, crc_resid}
+    skip, len_en, len_pos, len_max, crc_resid, ck_en, cpol, cpha, samp_lane, samp_dly}
 
 // ---------------------------------------------------------------------------------------
 // One TX lane: L1, L3
 module lane_tx_props (
     input clock, `LANE_CFG_PORTS,
-    input go, input end_, input crc_cmd, input reset,
+    input go, input end_, input crc_cmd, input reset, input samp,
     input [7:0] sync1, input [7:0] tx_head, input tx_empty
 );
     reg init0 = 1'b1, init1 = 1'b1;
@@ -61,7 +62,7 @@ module lane_tx_props (
     wire out, pop, push, done_, crc_ok, sync_hit, error, active, lost, g_tx_bit, g_data_left;
     wire [7:0] push_data; wire [2:0] err_kind;
     wire [15:0] g_cnt; wire [31:0] g_crc; wire [2:0] g_run; wire g_last; wire [1:0] g_len;  // lemma only
-    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0), .samp(samp),
         .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(tx_head), .tx_empty(tx_empty), .out(out), .pop(pop), .push(push),
         .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
@@ -161,7 +162,7 @@ module lane_loop_props (
     reg [7:0] pins_s = 8'hFF, pins_q = 8'hFF;
     always @(posedge clock) begin pins_s <= sync1; pins_q <= pins_s; end
 
-    spex_lane tx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
+    spex_lane tx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0), .samp(1'b0),
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(tx_head), .tx_empty(1'b0), .out(t_out), .pop(t_pop), .push(t_push),
         .push_data(t_pd), .done_(t_done), .crc_ok(t_crc_ok), .sync_hit(t_sync), .error(t_err),
@@ -169,7 +170,7 @@ module lane_loop_props (
         .g_cnt(t_cnt), .g_crc(t_crc), .g_run(t_run), .g_last(t_last), .g_bitpos(t_bitpos),
         .g_byte(t_byte), .g_left(t_cleft), .g_crc_bad(t_crc_bad), .g_prev(t_prev), .g_mode(t_mode),
         .g_len_cap(t_len[1]), .g_len_known(t_len[0]));
-    spex_lane rx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, !clk_edge, 1'b0, 1'b0), .pkt_tx(1'b0), .pkt_ready(1'b0),
+    spex_lane rx (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, !clk_edge, 1'b0, 1'b0), .pkt_tx(1'b0), .pkt_ready(1'b0), .samp(1'b0),
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(r_out), .pop(r_pop), .push(r_push),
         .push_data(r_pd), .done_(r_done), .crc_ok(r_crc_ok), .sync_hit(r_sync), .error(r_err),
@@ -190,7 +191,7 @@ module lane_loop_props (
     always @* if (!init0) assume (`CFG_BUS == cfg_q);
     wire sck_idle = clk_edge;  // TX on the falling edge: idle high
     always @* begin
-        assume (clk_pin_en && code != 2'd2 && clk_pin != data_pin);
+        assume (clk_pin_en && code != 2'd2 && clk_pin != data_pin && !samp_lane);
         assume ($onehot0({go, crc_cmd}));
         if (crc_cmd) assume (t_active && t_left);
         // An RX lane with an empty frame takes one sample after GO and, as ENGINE.md
@@ -338,7 +339,7 @@ endmodule
 `endif
 module lane_len_props (
     input clock, `LANE_CFG_PORTS,
-    input go, input crc_cmd, input reset,
+    input go, input crc_cmd, input reset, input samp,
     input [7:0] sync1
 );
     reg init0 = 1'b1, init1 = 1'b1;
@@ -350,7 +351,7 @@ module lane_len_props (
     wire [7:0] push_data; wire [2:0] err_kind;
     wire [15:0] g_cnt; wire [2:0] g_bitpos; wire [7:0] g_byte, g_lim; wire [15:0] g_sr; wire [1:0] g_mode, g_len;
     wire [31:0] g_crc; wire g_resid_chk; wire [5:0] g_left; wire [2:0] g_run; wire g_last, g_prev;
-    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0), .samp(samp),
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(out), .pop(pop), .push(push),
         .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
@@ -369,7 +370,7 @@ module lane_len_props (
     always @* begin
         assume (code == 2'd0 && stuff == 2'd0 && crc_resid && !len_en && skip == 6'd0 && len_pos == 6'd0);
         assume (frame_bits == 16'd16 && poly == 32'h04C11DB7 && init == 32'hFFFFFFFF);
-        assume (!clk_edge && clk_pin == 3'd1 && data_pin == 3'd0 && !reset && !crc_cmd);
+        assume (!clk_edge && clk_pin == 3'd1 && data_pin == 3'd0 && !reset && !crc_cmd && !samp_lane);
         if (!init0 && active) assume (sync1[1] != pins_s[1]);
     end
 `endif
@@ -384,7 +385,8 @@ module lane_len_props (
     always @* if (!init0 && !(idle && !go)) assume (`CFG_BUS == cfg_q);
     always @* begin
         // NRZ or NRZI, either stuffing mode (review F5, 2026-11-14; NRZ without stuffing before)
-        assume (clk_pin_en && code != 2'd2 && code != 2'd3 && clk_pin != data_pin);
+        // the bits come with a pin's edges, or (V2) with the other lane's strobes, samp free
+        assume ((clk_pin_en || samp_lane) && code != 2'd2 && code != 2'd3 && clk_pin != data_pin);
         assume (stuff != 2'd3 && (stuff == 2'd0 || stuff_len != 3'd0));
         if (len_on) assume (skip > len_pos);
         assume ($onehot0({go, crc_cmd}));
@@ -393,7 +395,12 @@ module lane_len_props (
 
     // the line: a data bit is the data pin at a clock-pin edge (after the synchroniser)
     wire cs = pins_s[clk_pin], cq = pins_q[clk_pin];
-    wire cedge = clk_edge ? (cq && !cs) : (cs && !cq);
+    // two strobes are at least a clock period apart (L8; the divider is >= 4). Assumed here: never in two
+    // cycles in a row, as for a pin's edges; the lane needs one cycle after the length field
+    reg samp_q = 1'b0;
+    always @(posedge clock) samp_q <= samp;
+    always @* if (samp_q) assume (!samp);
+    wire cedge = samp_lane ? samp : clk_edge ? (cq && !cs) : (cs && !cq);
     wire raw = pins_s[data_pin];
 
     // line decoding and destuffing, from ENGINE.md (RX at each sample point; GO sets
@@ -542,7 +549,7 @@ module lane_manch_props (
     wire out, pop, push, done_, crc_ok, sync_hit, error, active, lost, g_tx_bit, g_data_left;
     wire [7:0] push_data; wire [2:0] err_kind;
     wire [15:0] g_ph; wire g_extra, g_hoff; wire [1:0] g_mode;
-    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0),
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0), .samp(1'b0),
         .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(hsync),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(out), .pop(pop), .push(push),
         .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
@@ -555,11 +562,105 @@ module lane_manch_props (
     always @(posedge clock) cfg_q <= `CFG_BUS;
     always @* if (!init0 && !(idle && !go)) assume (`CFG_BUS == cfg_q);
     always @* begin
-        assume (code == 2'd2 && !clk_pin_en && div_int >= 16'd4);
+        assume (code == 2'd2 && !clk_pin_en && div_int >= 16'd4 && !samp_lane);
         assume (go + end_ + crc_cmd + reset <= 1);
     end
 `ifdef L7
     always @* if (!init0 && (g_mode == 2'd2 || g_mode == 2'd3))
         assert ({1'b0, g_ph} <= {1'b0, div_int} + g_extra - 17'd1);
+`endif
+endmodule
+
+// ---------------------------------------------------------------------------------------
+// L8: the clock output of a TX lane (V2; ENGINE.md, Lane clock output). Divider timing, any
+// divider >= 4 and fraction, NRZ or NRZI, any stuffing and CRC, any commands, readback and
+// packet start free. H = div_int >> 1; `a` is the clock with cpol taken out (1 = active).
+//   A  a = 0 unless the lane is in Run
+//   B  the sampling edge comes in the cycle after a strobe, and only there
+//   C  one strobe, so one sampling edge, for every slot sent, before the next slot or Done
+//   D  a clock level lasts at least H cycles, unless an abort is among them
+//   E  the data output does not change for H cycles before and after a sampling edge
+// An abort is GO, END, a lane reset or a readback error.
+module lane_clock_props (
+    input clock, `LANE_CFG_PORTS,
+    input go, input end_, input crc_cmd, input reset, input samp, input pkt_tx, input pkt_ready,
+    input [7:0] sync1, input [7:0] tx_head, input tx_empty
+);
+    reg init0 = 1'b1, init1 = 1'b1;
+    always @(posedge clock) begin init0 <= 1'b0; init1 <= init0; end
+    wire out, pop, push, done_, crc_ok, sync_hit, error, active, lost, g_tx_bit, g_data_left, ck, strobe;
+    wire [7:0] push_data; wire [2:0] err_kind; wire [1:0] g_mode; wire [15:0] g_ph; wire g_ck_slot, g_extra;
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b0, clk_edge, readback, 1'b1), .pkt_tx(pkt_tx), .pkt_ready(pkt_ready), .samp(samp),
+        .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
+        .tx_head(tx_head), .tx_empty(tx_empty), .out(out), .pop(pop), .push(push),
+        .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
+        .error(error), .err_kind(err_kind), .active(active), .lost(lost), .g_tx_bit(g_tx_bit),
+        .g_data_left(g_data_left), .ck(ck), .strobe(strobe), .g_mode(g_mode), .g_ph(g_ph), .g_ck_slot(g_ck_slot), .g_extra(g_extra));
+
+    wire idle = !active && !done_;
+    reg [$bits(`CFG_BUS)-1:0] cfg_q;
+    always @(posedge clock) cfg_q <= `CFG_BUS;
+    always @* if (!init0 && !(idle && !go)) assume (`CFG_BUS == cfg_q);
+    always @* begin
+        assume (ck_en && !clk_pin_en && div_int >= 16'd4 && code[1] == 1'b0);
+        assume ($onehot0({go, end_, crc_cmd}));
+        if (init0 || init1) assume (!go && !end_ && !crc_cmd && !reset);
+    end
+
+    wire [16:0] H = {2'b00, div_int[15:1]};
+    wire a = ck ^ cpol;
+    reg a_q = 1'b0, out_q = 1'b1, strobe_q = 1'b0, cmd_q = 1'b0, run_q = 1'b0;
+    always @(posedge clock) begin
+        a_q <= a; out_q <= out; strobe_q <= strobe && !init0; cmd_q <= go || end_ || reset; run_q <= g_mode == 2'd2;
+    end
+    // the cycle after an abort: a command, or Run left other than for Done (a readback error)
+    wire aborted = cmd_q || (run_q && idle);
+    wire edge_a = a != a_q;
+    wire edge_s = edge_a && a == !cpha;       // the sampling edge
+    reg pend = 1'b0;                          // a slot was sent and has had no strobe yet
+    always @(posedge clock)
+        if (init0 || go || end_ || reset) pend <= 1'b0;
+        else if (g_tx_bit) pend <= 1'b1;
+        else if (strobe) pend <= 1'b0;
+    // how long each has been as it is, this cycle included; an abort forgets the past
+    localparam [16:0] MAX = 17'h1FFFF;
+    reg [16:0] n_a = MAX, n_out = MAX, n_s = MAX;
+    wire [16:0] c_a = aborted ? MAX : edge_a ? 17'd0 : n_a, c_out = aborted ? MAX : out != out_q ? 17'd0 : n_out;
+    wire [16:0] c_s = aborted ? MAX : edge_s ? 17'd0 : n_s;
+    always @(posedge clock) begin
+        n_a <= c_a == MAX ? MAX : c_a + 17'd1;
+        n_out <= c_out == MAX ? MAX : c_out + 17'd1;
+        n_s <= c_s == MAX ? MAX : c_s + 17'd1;
+    end
+`ifdef L8
+    always @* if (!init0 && !init1) begin
+        if (g_mode != 2'd2) assert (!a);                                   // A
+        if (!aborted) assert (edge_s == strobe_q);                         // B
+        if (strobe) assert (pend);                                         // C
+        if (g_tx_bit) assert (!pend);
+        if (done_) assert (!pend);
+        if (!aborted && edge_a) assert (n_a >= H);                         // D
+        if (!aborted && edge_s) assert (c_out >= H);                       // E, before
+        if (!aborted && out != out_q) assert (n_s >= H);                   // E, after
+    end
+`ifndef NO_LEMMAS
+    // helper lemmas (assertions too): the ages above follow the lane's phase counter
+    always @* if (!init0 && !init1) begin
+        assert (g_mode == 2'd2 || !g_ck_slot);
+        if (g_mode == 2'd2 || g_mode == 2'd3) assert ({1'b0, g_ph} < {1'b0, div_int} + g_extra);
+        assert (pend == (g_ck_slot && g_ph != 16'd0 && {1'b0, g_ph} <= H));
+        assert (a == (g_ck_slot && (pend ? cpha : !cpha)));
+        if (g_mode == 2'd1) assert (g_ph == 16'd0 && (aborted || (n_a == MAX && n_out == MAX && n_s == MAX && out == out_q)));
+        if (g_mode[1]) begin
+            if (g_ph != 16'd0) begin
+                assert (c_out >= {1'b0, g_ph} - 17'd1);
+                assert ({1'b0, g_ph} <= H ? c_a >= {1'b0, g_ph} - 17'd1 : c_a >= {1'b0, g_ph} - H - 17'd1);
+                assert ({1'b0, g_ph} <= H ? c_s >= H : c_s >= {1'b0, g_ph} - H - 17'd1);
+            end else begin
+                assert (c_a >= H - 17'd1 && c_s >= H - 17'd1);
+            end
+        end
+    end
+`endif
 `endif
 endmodule

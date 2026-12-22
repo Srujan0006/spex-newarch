@@ -94,6 +94,9 @@ let all () =
   ; mk ~pins:"TD+ 0, TD- 1" "eth10_tx" "10BASE-T transmitter, TD+ 0, TD- 1: lane 0 in packet mode, frames up to 1518 bytes (host/spex_eth.py); fetch-ahead off"
       (Protocols.eth10_tx ~tdp:0 ~tdn:1 ())
   ; mk ~pins:"RD 2" "eth10_rx" "10BASE-T receiver, RD 2: lane 0 in packet mode (host/spex_eth.py); fetch-ahead off" (Protocols.eth10_rx ~rd:2 ())
+  ; mk ~pins:"CS 0, SCK 1, MOSI 2, MISO 3" ~rx_lanes:[ 1 ] "spi_lane"
+      "SPI controller, clock from lane 0, both lanes in packet mode, up to 10 MHz (version 2; host/spex_spi.py)"
+      (Protocols.spi_lane ~cs:0 ~sck:1 ~mosi:2 ())
   ; mk ~pins:"watches 0-7" "capture" "watches all 8 pins and logs every change (host/capture.py, bin/learn.exe)" (Learn.capture_spec ())
   ]
   @ main_protocols ()

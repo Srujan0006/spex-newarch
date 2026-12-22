@@ -31,7 +31,8 @@
       clk_pin 3}, 5 {stuff_len 3, stuff 2}, 6 crc_width, 7 {len_en, crc_resid, skip 6}, 8-11 poly,
       12-15 init, 16-17 sync, 18-19 sync_mask, 20-21 frame_bits (all little-endian),
       22 len_pos, 23 len_max; packet mode (ENGINE.md, Packet mode): 24-25 pkt_start (12
-      bits), 26-27 pkt_len (bits 11:0), byte 27 bit 7 pkt_en.
+      bits), 26-27 pkt_len (bits 11:0), byte 27 bit 7 pkt_en;
+      28 {samp_dly 3, samp_lane, cpha, cpol, ck_en} (V2: ENGINE.md, Lane clock output).
     - 7 packet bytes, read/write, address = 12-bit store byte address. Each data byte
       written is one byte write (refused inside the spec region: host_err cause 7). A read
       returns a dummy 0 first, then the bytes from the address on: each byte is read from
@@ -57,7 +58,7 @@
     takes the group of entry r). 0x38..0x3B (read) the execution digest, little-endian (read
     it while Idle: its bytes are not latched together); 0x3C (read) {0, tripwires 3:0}.
     V1, trace: 0x2E (read/write, reset 0xFF) the pin mask, 0x2F (read) entries written modulo 256, 0x3D (read) {full 7,
-    wrapped 6, 0}.
+    wrapped 6, 0}. V2: 0x3E (read/write) the fourth pin source bit of each pin.
 
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
@@ -108,7 +109,7 @@ module Space = struct
 end
 
 (* bytes 0..23 the lane configuration, 24..27 its packet settings *)
-let lane_bytes = 28
+let lane_bytes = 29
 
 (** Record and CSR format of this chip; the host loader refuses an image built for
     another version (CSR 0x14). *)
@@ -142,6 +143,11 @@ let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
   ; len_pos = select (b 22) 5 0
   ; len_max = select (b 23) 3 0
   ; crc_resid = (b 7).:(6)
+  ; ck_en = (b 28).:(0)
+  ; cpol = (b 28).:(1)
+  ; cpha = (b 28).:(2)
+  ; samp_lane = (b 28).:(3)
+  ; samp_dly = select (b 28) 6 4
   }
 ;;
 
@@ -203,6 +209,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let match_addr = rv 8 in
   let ts_snap = rv 24 in
   let pin_src = List.init 3 ~f:(fun _ -> rv 8) in
+  let pin_src_hi = rv 8 in
   let crc_expect = List.init 4 ~f:(fun _ -> rv 8) in
   let crc_we_p = rv 1 in
   let verify_p = rv 1 in
@@ -334,7 +341,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
          (mux
             (select a 2 0)
             (List.init 4 ~f:(fun k -> select st.digest ((8 * k) + 7) (8 * k))
-             @ [ uresize st.trip 8; concat_msb [ st.trace_full; st.trace_wrapped; zero 6 ]; zero 8 ]))
+             @ [ uresize st.trip 8; concat_msb [ st.trace_full; st.trace_wrapped; zero 6 ]; pin_src_hi.value; zero 8 ]))
          (mux (select a 2 0) (List.map rx_map ~f:(fun r -> uresize r.value 8))))
       csr_rd
   in
@@ -404,6 +411,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 14))
         [ trace_mask <-- byte ]
+    ; when_ (wr_data &: sp Space.csr &: (select a 5 0 ==:. 0x3E)) [ pin_src_hi <-- byte ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -511,6 +519,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; lane0 = lane_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))
     ; lane1 = lane_cfg_of (List.map (List.nth_exn lane_regs 1) ~f:(fun r -> r.value))
     ; pin_src = concat_msb (List.rev_map pin_src ~f:(fun r -> r.value))
+    ; pin_src_hi = pin_src_hi.value
     ; cov_re = fall &: (bitn.value ==:. 0) &: in_data &: is_read &: sp Space.coverage
     ; lane_we = lane_we_p.value
     ; err_clear = err_clear_p.value

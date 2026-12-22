@@ -26,6 +26,7 @@ module I = struct
         (** TX in packet mode (ENGINE.md, Packet mode): GO arms the lane, and it starts
             in the first cycle with [pkt_ready] *)
     ; pkt_ready : 'a (** the head register is full, or no read can be made *)
+    ; samp : 'a (** V2: the other lane's clock strobe, delayed by [samp_dly] (engine) *)
     }
   [@@deriving hardcaml]
 end
@@ -44,6 +45,8 @@ module O = struct
     ; active : 'a (** Armed or Run: the host may not write this lane's CSRs *)
     ; under : 'a (** a TX byte was due and none was there: ones went out (sticky in the core) *)
     ; lost : 'a (** reset (or stop) dropped a partial RX byte this cycle *)
+    ; ck : 'a (** V2: the clock output *)
+    ; strobe : 'a (** V2: this cycle is a clocked bit's sample point *)
     }
   [@@deriving hardcaml]
 end
@@ -110,6 +113,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (lim.value -- "g_lim" : Signal.t);
   ignore (sr.value -- "g_sr" : Signal.t);
   let is_rx = c.dir in
+  (* V2 (ENGINE.md, Lane clock output): an RX lane sampled by the other lane's strobes; [ext]:
+     no divider, the bits come with a pin's edges or with the strobes *)
+  let by_lane = is_rx &: c.samp_lane in
+  let ext = c.clk_pin_en |: by_lane in
+  let act = rv 1 in
+  let ck_slot = rv 1 in
+  ignore (ck_slot.value -- "g_ck_slot" : Signal.t);
   let in_run = mode.value ==:. m_run in
   let in_armed = mode.value ==:. m_armed in
   let in_done = mode.value ==:. m_done in
@@ -130,9 +140,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let early = h ==: d in
   let cs = reg spec (pin c.clk_pin i.sync1) in
   let cq = reg spec cs in
-  let cedge = mux2 c.clk_edge (cq &: ~:cs) (cs &: ~:cq) in
+  let cedge = mux2 by_lane i.samp (mux2 c.clk_edge (cq &: ~:cs) (cs &: ~:cq)) in
   (* ---- bit timing ---- *)
-  let edge_rx = is_rx &: dedge &: ~:(c.clk_pin_en) in
+  let edge_rx = is_rx &: dedge &: ~:ext in
   let manch = c.code ==:. Code.manchester in
   (* values derived from the configuration, registered: the host changes the CSRs only
      while the lane is Idle (ENGINE.md), so the adders stay off the bit-timing path *)
@@ -181,14 +191,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let e = mux2 resync (zero 16) (mux2 dec ph_m1 (mux2 inc (ph.value +:. 1) ph.value)) in
   let lm = mux2 extra.value last1 last0 in
   let last_cycle =
-    ~:(c.clk_pin_en)
+    ~:ext
     &: mux2 resync (lm ==:. 0) (~:dec &: ~:inc &: (uresize ph.value 17 ==: lm))
   in
   let start =
-    mux2 c.clk_pin_en cedge (mux2 resync vdd (~:dec &: ~:inc &: (ph.value ==:. 0)))
+    mux2 ext cedge (mux2 resync vdd (~:dec &: ~:inc &: (ph.value ==:. 0)))
   in
   let sample =
-    mux2 c.clk_pin_en cedge
+    mux2 ext cedge
       (mux2 resync (samp_pt ==:. 0)
          (mux2 dec (ph_m1 ==: samp_pt) (~:inc &: (ph.value ==: samp_pt))))
   in
@@ -236,7 +246,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rx_step = in_run &: is_rx &: sample in
   (* Manchester: the level after this bit's mid-bit transition, if one came (this cycle's
      counts), else the sample *)
-  let mbit_use = manch &: ~:(c.clk_pin_en) &: mbit_v.value &: ~:at_mid in
+  let mbit_use = manch &: ~:ext &: mbit_v.value &: ~:at_mid in
   let rbit = mux2 (c.code ==:. Code.nrzi) (d ==: prev.value) (mux2 mbit_use mbit.value d) in
   let rx_stuff_bad = stuff_due &: (rbit <>: stuff_bit) in
   let rx_data = ~:stuff_due in
@@ -262,6 +272,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* END pushes the partial byte (bitpos after this cycle's step) *)
   (* the cycle a TX slot is sent (out takes it next cycle); read by formal/lane_props.sv *)
   let tx_bit = (tx_step &: has_slot) -- "g_tx_bit" in
+  (* V2: the clock output. The slot decides at a bit start, the sampling edge is at mid-bit *)
+  let has_clock = ~:is_rx &: c.ck_en &: ~:(c.clk_pin_en) in
+  let ck_mid = has_clock &: in_run &: ck_slot.value &: sample &: ~:start in
   let bitpos_after =
     mux2 (rx_byte |: (tx_bit &: ~:stuff_due &: data_avail)) (bitpos.value +:. 1) bitpos.value
   in
@@ -283,7 +296,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   compile
     [ (* bit timing *)
       when_
-        (timing_on &: ~:(c.clk_pin_en))
+        (timing_on &: ~:ext)
         [ if_
             last_cycle
             [ ph <--. 0
@@ -383,6 +396,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_
         resid_chk.value
         [ crc_ok <-- ((select crc.value 31 16 ^: c.sync) &: c.sync_mask ==:. 0) ]
+    ; when_ ck_mid [ act <-- ~:(c.cpha) ]
+    ; when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot <-- has_slot ]
+    ; when_ (rb_check |: i.end_ |: i.go |: i.reset) [ act <--. 0; ck_slot <--. 0 ]
     ; (* commands, after this cycle's step *)
       when_ i.end_ [ mode <--. m_idle; out <--. 1 ]
     ; when_
@@ -396,7 +412,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         i.go
         [ mode
           <-- mux2
-                (is_rx &: ~:(c.clk_pin_en) |: i.pkt_tx)
+                (is_rx &: ~:ext |: i.pkt_tx)
                 (of_int ~width:2 m_armed)
                 (of_int ~width:2 m_run)
         ; ph <--. 0
@@ -444,5 +460,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ; error = error.value
   ; err_kind = kind.value
   ; active = in_armed |: in_run
+  ; ck = c.cpol ^: act.value
+  ; strobe = ck_mid
   }
 ;;

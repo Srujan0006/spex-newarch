@@ -18,6 +18,8 @@ module spex_props (
     input [2:0] host_crc_cfg, input [4:0] host_rx_group, input [39:0] host_rx_map, input host_keep_chg, input host_fetch_ahead,
     input host_rx_inv, input host_par_run, input host_pre_entry,
     input host_trace_en, input host_trace_wrap, input [7:0] host_trace_mask,  // V1
+    input host_lane0_ck_en, input host_lane0_cpol, input host_lane0_cpha, input host_lane0_samp_lane, input [2:0] host_lane0_samp_dly,  // V2
+    input host_lane1_ck_en, input host_lane1_cpol, input host_lane1_cpha, input host_lane1_samp_lane, input [2:0] host_lane1_samp_dly, input [7:0] host_pin_src_hi,
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free
@@ -64,6 +66,8 @@ module spex_props (
     wire st_image_valid, st_verify_busy, f_image_valid, f_sweeping, f_sw_last, f_sw_match, f_store_we;
     wire [12:0] f_sw_cnt, \f_sw_cnt.i ;  // the cut, free sweep counter outside P10/P11 (prove.sh)
     wire f_lane0_out, f_lane1_out;  // lane outputs at the pin stage: free inputs in L4 (prove.sh)
+    wire f_lane0_ck, f_lane1_ck;    // V2: the lanes' clocks there, free in L4 too
+    wire [7:0] f_strobes; wire f_strobe0, f_strobe1, f_samp0, f_samp1; wire [2:0] f_lane_cmd;  // V2 (P32)
     wire [7:0] f_pout, f_poe;
     wire f_rx_push, f_eng_push;  // RX FIFO push; engine rx_op push (P12)
     wire [2:0] f_adjage0, f_adjage1, f_adjage2, f_adjage3;  // each edge's registered tick age (P18 lemma)
@@ -191,7 +195,7 @@ module spex_props (
     always @(posedge clock) if (!init && !$past(init)) begin
         assume (host_open_drain == $past(host_open_drain));
         assert (pins_oe == $past(pins_oe));
-        if (host_pin_src == 24'd0 && $past(host_pin_src) == 24'd0) assert (pins_out == $past(pins_out));
+        if ({host_pin_src_hi, host_pin_src} == 32'd0 && $past({host_pin_src_hi, host_pin_src}) == 32'd0) assert (pins_out == $past(pins_out));
     end
 `endif
 
@@ -231,7 +235,9 @@ module spex_props (
     for (p = 0; p < 8; p = p + 1) begin : l4
         wire [2:0] src = host_pin_src[3*p +: 3];
         wire e = f_pout[p];
-        wire v = src == 3'd0 ? e
+        // the fourth source bit: 8 and 9 are the lanes' clocks, 10 to 15 read as the engine
+        wire v = host_pin_src_hi[p] ? (src == 3'd0 ? f_lane0_ck : src == 3'd1 ? f_lane1_ck : e)
+               : src == 3'd0 ? e
                : src == 3'd1 ? f_lane0_out : src == 3'd2 ? !f_lane0_out
                : src == 3'd3 ? (f_lane0_out & e) : src == 3'd4 ? (!f_lane0_out & e)
                : src == 3'd5 ? f_lane1_out : src == 3'd6 ? !f_lane1_out : (f_lane1_out & e);
@@ -239,6 +245,25 @@ module spex_props (
             assert (pins_out[p] == (v & !host_open_drain[p]));
             assert (pins_oe[p] == (f_poe[p] & !(host_open_drain[p] & v)));
         end
+    end
+`endif
+    // P32 (V2; ENGINE.md, Lane clock output): the sample pulse of lane l comes D = 1 + samp_dly cycles after
+    // a strobe of either lane and at no other time, unless a drop (stop, a lane reset, a GO to an RX lane
+    // with samp_lane) came in the strobe's cycle or after it, up to the cycle before. L5 (lane_props.sv)
+    // shows that an RX lane with samp_lane takes one bit at each pulse
+`ifdef P32
+    wire p32_go0 = f_lane_cmd == 3'd1, p32_go1 = f_lane_cmd == 3'd5;
+    wire p32_drop = host_stop || f_lane_cmd == 3'd4 || (p32_go0 && host_lane0_dir && host_lane0_samp_lane)
+                    || (p32_go1 && host_lane1_dir && host_lane1_samp_lane);
+    reg [7:0] p32_s = 8'd0, p32_d = 8'd0;  // bit k: k + 1 cycles ago
+    always @(posedge clock) begin
+        p32_s <= {p32_s[6:0], (f_strobe0 || f_strobe1) && !init};
+        p32_d <= {p32_d[6:0], p32_drop && !init};
+    end
+    function p32_want(input [2:0] dly); p32_want = p32_s[dly] && (p32_d & (8'hFF >> (3'd7 - dly))) == 8'd0; endfunction
+    always @* if (!init) begin
+        assert (f_samp0 == p32_want(host_lane0_samp_dly));
+        assert (f_samp1 == p32_want(host_lane1_samp_dly));
     end
 `endif
     // P12: with rx_to_tx (bridge) set, lane RX bytes never reach the RX FIFO: from the

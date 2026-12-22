@@ -19,6 +19,7 @@ Tested in simulation only.
 | `cec_monitor.img` | 17 | 40 MHz | CEC 0 | `e7098a0d22cdd10780ad759c8d304897267232297b39ac8cfaa4ae2e74df8491` |
 | `eth10_tx.img` | 5 | 40 MHz | TD+ 0, TD- 1 | `8403b5830cf008c85e05ffadec650c80eda1013b6232cb6a5a702882dacff021` |
 | `eth10_rx.img` | 3 | 40 MHz | RD 2 | `6ce75b3a958029ff0708626b49c0504335927942808ebbb261d74ca1b0d48434` |
+| `spi_lane.img` | 5 | 40 MHz | CS 0, SCK 1, MOSI 2, MISO 3 | `0fb8b248818a5d3164ef5f9f0568b93eb9f724b40af921119ad57d7cec313d6a` |
 | `capture.img` | 1 | 40 MHz | watches 0-7 | `6a56c3bc336e05f9199c1cf03de214b32089c2b8c2f305edbb2eb5177d4900f7` |
 | `uart_tx_115200.img` | 3 | 40 MHz | TX 0 | `7f20dfa075c22b8bd60964bc575d8761dbbfe540c74b88a607b23b8018e8f5ea` |
 | `uart_rx_115200.img` | 3 | 40 MHz | RX 1 | `15e037e447316e3549f203839f4d2d38aec699670d4492039e6ef4a1c2e9215e` |

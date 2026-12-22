@@ -80,6 +80,16 @@ let () =
     | [ "loop"; o; i ] ->
       let o = Int.of_string o and i = Int.of_string i in
       attach (fun ~out ~oe -> (H.pullups ~out ~oe land lnot (1 lsl i)) lor (H.pin_level ~out ~oe o lsl i))
+    | [ "spi"; cpol; cpha; d; h ] ->
+      (* an SPI target written from the bus definition (test_clock.ml): CS 0, SCK 1, MOSI 2, MISO 3 *)
+      let module K = Spex_test.Test_clock in
+      let answer = Array.of_list (K.to_bits (of_hex h)) in
+      let v, device =
+        K.device ~d:(Int.of_string d) ~now:(fun () -> t.cycle) ~cpol:(Int.of_string cpol) ~cpha:(Int.of_string cpha)
+          ~answer:(fun k -> if k < Array.length answer then answer.(k) else 1)
+          ()
+      in
+      attach ~log:(fun () -> [ hex (K.to_bytes (List.rev v.got)); Int.to_string (List.length v.edges) ]) device
     | [ "i2c_write"; a ] ->
       let device, log, _ = Spex_test.Test_spi_i2c.i2c_target ~addr:(Int.of_string a) ~stretch:0 in
       attach ~log device

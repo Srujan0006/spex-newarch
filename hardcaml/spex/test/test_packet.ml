@@ -145,7 +145,8 @@ let lane_cfg ~dir ~clk : int Lane_cfg.t =
   { dir; div_int = 8; div_frac = 0; clk_pin_en = clk; clk_pin = 1; clk_edge = 0
   ; code = Code.nrz; stuff = 0; stuff_len = 5; poly = 0; init = 0; crc_width = 0; crc_inv = 0
   ; sync = 0; sync_mask = 0; data_pin = 0; lsb_first = 1; readback = 0; frame_bits = 32
-  ; skip = 0; len_en = 0; len_pos = 0; len_max = 0; crc_resid = 0 }
+  ; skip = 0; len_en = 0; len_pos = 0; len_max = 0; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0 }
 ;;
 
 (* lane 0 GO, then wait for its done flag; with [busy] the engine instead bounces between

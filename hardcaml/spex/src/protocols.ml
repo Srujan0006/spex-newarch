@@ -895,6 +895,48 @@ let usb_crc16_init ~pid =
   lane_crc_before ~poly:usb_crc16_poly ~width:16 ~target:(0xFFFF lsl 16) [ usb_sync; pid ]
 ;;
 
+(** {2 SPI controller on two lanes (version 2, V2)} *)
+
+(** Lane settings of an SPI controller whose clock a lane makes (ENGINE.md, Lane clock output):
+    (sender, receiver), [bits] a transfer, SCK = clock / [div] (4 up), a sample [d] cycles
+    after the strobe (1 to 8; ENGINE.md has the table of values that work). MSB first. *)
+let spi_lane_cfgs ?(div_frac = 0) ~cpol ~cpha ~div ~d ~mosi ~miso ~bits () =
+  let zero = Lane_cfg.map Lane_cfg.port_widths ~f:(fun _ -> 0) in
+  let base = { zero with div_int = div; div_frac; frame_bits = bits } in
+  ( { base with data_pin = mosi; ck_en = 1; cpol; cpha }
+  , { base with dir = 1; data_pin = miso; samp_lane = 1; samp_dly = d - 1 } )
+;;
+
+(** SPI controller, both lanes in packet mode: the host writes the bytes to send into lane
+    [tx]'s region, sets both lanes' [frame_bits], and pushes a doorbell byte into the TX
+    FIFO. The engine only moves CS: low, GO to the receiver, GO to the sender, both lanes
+    done (the receiver ends last), high. The received bytes are in the other lane's region,
+    and one byte in the RX FIFO (its value has no meaning) says that they are. [cs_high] =
+    least cycles CS is high between transfers. The pins [sck] and [mosi] take the lane's
+    clock and data as their source. *)
+let spi_lane ?tx:(s = 0) ?(cs_high = 8) ~cs ~sck ~mosi () =
+  let r = 1 - s in
+  { name = "spi_lane"
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set cs true |> set sck true |> set mosi true)
+          ~accepting:true
+          [ edge
+              ~goto:"arm"
+              (always |> not_flag Flag.tx_empty |> after cs_high)
+              (nop |> set cs false |> tx Tx_op.load)
+          ]
+      ; loc "arm" [ edge ~goto:"go" always (nop |> lane (Lane_cmd.go r)) ]
+      ; loc "go" [ edge ~goto:"send" always (nop |> lane (Lane_cmd.go s)) ]
+      ; loc "send" [ edge ~goto:"last" (always |> flag (Flag.lane_done s)) nop ]
+      ; loc
+          "last"
+          [ edge ~goto:"idle" (always |> flag (Flag.lane_done r)) (nop |> set cs true |> rx Rx_op.push |> reset 0) ]
+      ]
+  }
+;;
+
 (** {2 10BASE-T transmit} *)
 
 let eth10_poly = 0x04C11DB7
@@ -2545,6 +2587,7 @@ let hdlc_lane_cfg ~dir ~clk ~data ~frame_bits : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = dir
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 
@@ -2948,6 +2991,7 @@ let dshot_lane_cfg ~pin ~period : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = 1
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 
@@ -3629,6 +3673,7 @@ let sd_cmd_lane_cfg ~dir ~clk ~cmd : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = dir
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 
@@ -3893,7 +3938,8 @@ let lpc_monitor_v2_host ~lad0 = { (lpc_v2_host ~lad0) with rx_commit = true }
 let rmii_lane_cfg ~pin ~frame_bits : int Layout.Lane_cfg.t =
   { dir = 0; div_int = 8; div_frac = 0; clk_pin_en = 0; clk_pin = 0; clk_edge = 0; code = Layout.Code.nrz; stuff = 0; stuff_len = 0; poly = 0; init = 0
   ; crc_width = 0; crc_inv = 0; sync = 0; sync_mask = 0; data_pin = pin; lsb_first = 1; readback = 0; frame_bits; skip = 0; len_en = 0; len_pos = 0; len_max = 0
-  ; crc_resid = 0 }
+  ; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0 }
 ;;
 
 (** RMII MAC transmitter at 10 Mb/s (Drive; WO-4.2 batch 2, 2026-12-07). TXD0 from lane 0,
@@ -5769,6 +5815,7 @@ let uart_rx_lane_cfg ~pin ~n : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
   }
 ;;
 
