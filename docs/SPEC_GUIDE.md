@@ -1,27 +1,105 @@
 # How to write a SPEX spec
 
-A spec describes one protocol as a timed automaton, in OCaml, with the functions in `hardcaml/spex/src/spec.ml`. The compiler
-turns it into one 512-bit record per location, and the chip executes the records. The same spec runs in Drive, Check and
-Stress; Cover can be added to any of them. Working examples: `hardcaml/spex/src/protocols.ml`.
+A spec describes a protocol as a timed automaton, written in OCaml with the functions of `hardcaml/spex/src/spec.ml`. The
+compiler turns it into one record per location and the chip executes the records. Every code sample on this page is compiled
+and run by `hardcaml/spex/test/test_spec_guide.ml` or `hardcaml/spex/host/test_host.py`. All of it is simulation.
 
-## 1. The model
+## 1. The five words
 
-- A spec has up to 64 **locations**. The engine is in one location at a time.
-- Three 16-bit **clocks** (0 to 2) count system cycles (40 MHz: 25 ns) since they were last reset, and stop at 65,535.
-- A location has up to 4 **edges**. All four guards are checked every cycle. The first true edge in the list fires: its action
-  runs and the engine moves to its target.
-- An edge back to its own location costs no time. Entering another location takes 5 cycles (1 when fetch-ahead predicts it). No
-  edge can fire during entry, but pin changes are remembered and judged against the clock as it was when they were seen.
+- **Location:** a state. A spec has up to 64, and the engine is in one of them.
+- **Clock:** a 16-bit counter of system cycles since it was last reset. There are three. At 40 MHz a cycle is 25 ns.
+- **Window:** the clock values at which something may happen, for example 10 to 50.
+- **Guard:** what must be true for an edge to fire: pins, a window, a data flag.
+- **Action:** what the edge does: drive a pin, move a bit, reset a clock.
 
-## 2. A complete example
+A location has up to 4 **edges**. Each has a guard, an action and a target location. All guards are checked every cycle and the
+first true edge in the list fires.
 
-A monitor for a request/acknowledge pair: ACK must rise 10 to 50 cycles after REQ rises, and REQ must stay high until then.
+## 2. UART transmit, one location at a time
+
+A UART line idles high. A byte is a low start bit, 8 data bits with the lowest first, and a high stop bit. `n` is the number of
+cycles a bit lasts.
+
+**The start bit.** `idle` holds the pin high on entry. When the TX FIFO has a byte, its edge pulls the pin low, takes the byte,
+loads the bit counter with 8 and resets clock 0. `data` is empty for now: a `goto` must name a location that exists.
 
 ```ocaml
-open Spex
-open Layout
-open Spec
+let tx_step1 ~pin =
+  { name = "tx_step1"
+  ; locs =
+      [ loc "idle" ~entry:(nop |> set pin true)
+          [ edge ~goto:"data" (always |> not_flag Flag.tx_empty)
+              (nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0) ]
+      ; loc "data" []
+      ]
+  }
+```
 
+**The data bits.** `data` waits until a bit time has passed, then puts out the next bit. It is a **self-loop**: the edge goes
+back to the same location, which costs no time. When the counter reads zero all 8 bits are out, so the first edge takes over and
+raises the pin for the stop bit. It must be first, because both guards are true then.
+
+```ocaml
+let data_loc ~pin ~n =
+  loc "data"
+    [ edge ~goto:"stop" (always |> at (n - 1) |> flag Flag.cnt_zero) (nop |> set pin true |> reset 0)
+    ; edge ~goto:"data" (always |> at (n - 1))
+        (nop |> send_bit pin |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+    ]
+```
+
+**The stop bit.** After one bit time, start the next byte if there is one, else go back to `idle`. `~accepting:true` marks a
+location where a run may end.
+
+```ocaml
+let stop_loc ~pin ~n =
+  loc "stop" ~accepting:true
+    [ edge ~goto:"data" (always |> at (n - 1) |> not_flag Flag.tx_empty)
+        (nop |> set pin false |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0)
+    ; edge ~goto:"idle" (always |> at (n - 1)) nop
+    ]
+
+let my_uart_tx ~pin ~n =
+  let idle = List.hd_exn (tx_step1 ~pin).locs in
+  { name = "my_uart_tx"; locs = [ idle; data_loc ~pin ~n; stop_loc ~pin ~n ] }
+```
+
+## 3. Timing rules that catch people
+
+**`at n` means n + 1 cycles.** A clock reads 0 in the first cycle after its reset. An edge that resets a clock and the next edge
+`at (n - 1)` are `n` cycles apart. That is why the guards above say `n - 1`.
+
+**Entering another location takes 5 cycles.** The engine has to read the new record, and no edge fires meanwhile. Pin changes
+are kept and judged against the clock as it was when they arrived. So an interval that ends in another location needs at least
+6 cycles; put anything faster in one location as a self-loop. (Fetch-ahead can cut entry to 1 cycle, but only for specs tested
+with it, listed by `hardcaml/spex/test/test_fetch_ahead_ok.ml`.)
+
+**Edge order is priority.** The first true edge wins. Put the special case, such as "last bit", above the general one.
+
+**Pins are seen late.** An input passes a two-flop synchroniser: the engine sees a change 2 cycles after the pad does.
+
+**A prescaler changes the unit.** `~prescale` makes the clocks count every 8, 64 or 512 cycles in that location, for long waits.
+Then `at k` is about k ticks, not k + 1, and a self-loop on an `at` window fires on every cycle of the tick unless it resets the
+clock. Reset the clock in the location's entry action so the first tick is at the new rate. This holds 1 ms:
+
+```ocaml
+let one_ms_pulse =
+  { name = "one_ms_pulse"
+  ; locs =
+      [ loc "idle" [ edge ~goto:"high" (always |> not_flag Flag.tx_empty) (nop |> tx Tx_op.load) ]
+      ; loc "high" ~prescale:Prescale.div64 ~entry:(nop |> set 0 true |> reset 0)
+          [ edge ~goto:"done" (always |> at 625) (nop |> set 0 false) ]
+      ; loc "done" ~accepting:true []
+      ]
+  }
+```
+
+## 4. Compile, load, run, read a violation
+
+A spec that only watches is where violations come from. This one says: after REQ rises, ACK must rise 10 to 50 cycles later, and
+REQ must stay high until then.
+
+```ocaml
 let req = 0 and ack = 1
 
 let handshake =
@@ -35,100 +113,119 @@ let handshake =
   }
 ```
 
-What Check reports for it:
+`~watch` lists the pins whose changes must all be accounted for. `~policy:Policy.recover` sends the engine to the host's recover
+location after a violation instead of halting. Because every edge of `wait` has a closed window, the compiler adds the upper
+bound as a deadline.
 
-| On the wires | In the violation log |
+The test harness compiles the spec, loads it, and runs the chip's RTL and the reference model side by side, stopping at the
+first difference. `t.device` plays the outside world. Here it raises REQ, and perhaps ACK:
+
+```ocaml
+let check_handshake ~ack_after =
+  let t = H.create () in
+  H.load t handshake;
+  let now = ref 0 in
+  t.device <-
+    (fun ~out:_ ~oe:_ ->
+      Int.incr now;
+      let r = if !now > 20 then 1 else 0 in
+      let a = match ack_after with Some d when !now > 20 + d -> 1 | _ -> 0 in
+      0xFC lor (a lsl ack) lor (r lsl req));
+  H.start t ~role:Role.check ();
+  H.cycles t 200;
+  List.map (H.drain_vlog t) ~f:(fun v -> H.kind_name v.kind)
+```
+
+| ACK comes | Violation log |
 |---|---|
-| ACK 30 cycles after REQ | nothing |
-| ACK 5 cycles after REQ | UNEXPECTED: a watched pin changed and no edge took it |
-| no ACK | TIMEOUT, once clock 0 has passed 50 |
-| REQ falls before ACK | UNEXPECTED |
+| 30 cycles after REQ | empty |
+| 5 cycles after REQ | `UNEXPECTED`: a watched pin changed and no edge took it |
+| never | `TIMEOUT`: the deadline passed |
 
-The TIMEOUT comes from the compiler. When every edge of a location has a closed window on the same clock, it adds the largest
-upper bound as the location's invariant, so a missed window is reported and cannot hang the engine.
+A third kind, `AMBIGUOUS`, means a pin the location cares about changed more than once before the engine could look, so it
+cannot tell what happened. Each log entry holds the
+cycle, the location, the kind and the pins.
 
-## 3. Locations
+To run a spec on a chip, add it to `hardcaml/spex/src/images.ml` and write its image. From `hardcaml/spex`:
 
-`loc name ?entry ?inv ?watch ?policy ?accepting ?irq ?prescale edges`
+```bash
+dune exec bin/image.exe -- uart_rx_115200 my.img
+```
 
-| Argument | Meaning |
-|---|---|
-| `~entry` | action that runs on entry (pins, clock resets, TX load, counter; no `send_bit`, RX or lane command) |
-| `~inv:(clock, hi)` | the location must be left before this clock passes `hi`, otherwise TIMEOUT |
-| `~watch:mask` | a change on these pins that no edge takes is UNEXPECTED |
-| `~policy` | after a violation: `halt` (default), `continue`, or `recover` (go to the host's `recover_loc`) |
-| `~prescale` | clocks count every 1, 8, 64 or 512 cycles while in this location |
-| `~irq:true` | raises the interrupt on entry |
+Then, with `s` a `spex_host.Spex` connected to the chip:
 
-## 4. Guards
+```python
+s.load(sh.Image.from_file("my.img"))
+s.start(role=sh.CHECK, recover=0)
+for entry in s.read_log():
+    print(entry["ts"], entry["kind"], "in location", entry["loc"])
+```
 
-Start from `always` and add conditions with `|>`. All of them must hold.
+## 5. The same spec as Check and Stress
 
-| Function | Holds when |
-|---|---|
-| `pin_hi p`, `pin_lo p` | the pin is at that level now |
-| `rises p`, `falls p`, `changes p` | the pin changed (`rises` and `falls` also test the level) |
-| `at n`, `window lo hi`, `after n` | clock 0 equals n, is in the closed window, is at least n; add `~clk:1` or `~clk:2` for another clock |
-| `flag f`, `not_flag f` | a data flag: `cnt_zero`, `tx_bit`, `rx_bit0`, `tx_empty`, `rx_full`, `rx_parity`, `addr_match`, `crc_good`, or a lane's done, CRC, sync or error flag |
-
-A guard has one window and one flag. Two `changes` conditions on different pins mean *either* pin changed.
-
-## 5. Actions
-
-Start from `nop`.
-
-| Function | Effect |
-|---|---|
-| `set p v`, `release p` | drive the pin, or stop driving it; whether a pin is open-drain is a host setting |
-| `send_bit p` | drive the pin with the next TX bit |
-| `tx Tx_op.load`, `load_rev`, `shift` | take a byte from the TX FIFO (as is, or bit-reversed for MSB-first); move to the next bit |
-| `rx ~pin Rx_op.shift_lsb`, `shift_msb`, `rx Rx_op.push` | sample a pin into the RX byte; push the byte to the RX FIFO |
-| `cnt Cnt_op.load8`, `load7`, `dec` | the 8-bit loop counter, tested with `cnt_zero` |
-| `reset c` | restart clock c |
-| `lane (Lane_cmd.go 0)` and others | start, end or reset a bit lane (CAN, USB, HDLC, Ethernet framing) |
-
-## 6. Timing rules
-
-1. An edge that resets a clock and the next edge `at (n - 1)` on that clock are **n cycles** apart.
-2. An interval that crosses into another location must be at least **6 cycles**. Put faster work in one location as a self-loop.
-3. A pin change is seen two cycles after it reaches the pin (the synchroniser).
-4. A window narrower than 6 cycles on a pin change, in a location entered from elsewhere, gets a compiler warning: the edge may fire
-   up to 5 cycles after the change.
-5. Waits over 65,535 cycles need `~prescale` or a counted loop.
-6. Some specs rely on the 5-cycle entry, so fetch-ahead is refused unless this exact spec (pins and timing included) was tested with it.
-   To approve one, add a case to `test/test_fetch_ahead_ok.ml`, run it, and copy the CRC it prints into `src/fetch_ahead.ml`.
-
-## 7. Roles
+The host picks the **role** when it starts the engine.
 
 | Role | What changes |
 |---|---|
-| Drive | edges fire as soon as their guard holds |
-| Check | the same automaton, and the pins are never driven |
-| Stress | each edge's `~stress` picks the moment in its window: `at_lo`, `at_hi` or `random` |
-| Cover | on with any role: per edge, a count (to 255) and the smallest and largest clock value it fired at |
+| Drive | an edge fires as soon as its guard holds |
+| Check | the same automaton, and the chip never drives a pin |
+| Stress | each edge picks its own moment inside its window |
+| Cover | added to any role: per edge, a count and the earliest and latest clock value it fired at |
 
-Coverage needs two cycles per update. If a different edge fires in the cycle between, its update is dropped, `cov_overrun` is set and the
-coverage drop counter (CSR 0x24) adds one; the same edge firing again is merged and loses nothing. When either is non-zero, counts
-are lower bounds. `start` clears `cov_overrun`; only the drop-clear command clears the counter.
+If the host reports that coverage updates were lost (`cov_overrun`), read the counts as lower bounds.
 
-A driver and a monitor of the same protocol are often two specs, because a monitor must observe what the driver decides.
+**Check** needs a spec that waits for what the other side does. A UART receiver is also a UART monitor. A transmitter is not a
+monitor: it decides the moments itself.
 
-## 8. Test and load it
+**Stress** needs edges with room to move. Replace `at` with a window, and give each edge `~stress`: `at_lo`, `at_hi` or
+`random`. Here each data bit may last 15 to 17 cycles:
 
-1. Put the spec in `src/protocols.ml` and a test in `test/`. `H.load`, `H.start` and `H.cycles` from `test/harness.ml` run the RTL and
-   the reference model together and stop at the first difference.
-2. Write the device that answers the spec **from the protocol's standard**, never from the spec.
-3. Add a planted bug to `mutation/mutate.py` (`PROTO_MUTANTS`) and check that the test fails on it.
-4. To run it on a chip, add it to `src/images.ml` and write the image with `dune exec bin/image.exe -- NAME FILE`. The host library is
-   `hardcaml/spex/host/spex_host.py`.
+```ocaml
+let swept_bit ~pin ~n =
+  loc "data"
+    [ edge ~stress:Stress.at_hi ~goto:"stop"
+        (always |> window (n - 2) n |> flag Flag.cnt_zero) (nop |> set pin true |> reset 0)
+    ; edge ~stress:Stress.at_hi ~goto:"data" (always |> window (n - 2) n)
+        (nop |> send_bit pin |> tx Tx_op.shift |> cnt Cnt_op.dec |> reset 0)
+    ]
+```
 
-## 9. Compile errors
+In the Drive role this fires at the window's low end, so every bit lasts 15 cycles, 6 % fast, and the error adds up over a byte:
+use a window like this to stress a receiver, not for normal sending. In the Stress role `at_hi` makes the bits 17 cycles. The
+harness picks the role:
+
+```ocaml
+let run_tx spec ~role ~cycles =
+  let t = H.create () in
+  H.load t spec;
+  let levels = ref [] in
+  t.trace <- Some (fun pins -> levels := (pins land 1) :: !levels);
+  H.start t ~role ();
+  H.push_tx t [ 0x55; 0xA3 ];
+  H.cycles t cycles;
+  List.rev !levels, H.drain_vlog t
+```
+
+## 6. Checklist for a new protocol
+
+1. Read the standard. Note every time limit, and which side drives each line when.
+2. Count the pins (8 at most) and the clocks (3 at most). Decide which pins are open drain: that is a host setting.
+3. Write the locations: one per wait. Loop on bits inside one location.
+4. Turn each time into cycles at your clock. Check every interval that crosses locations is at least 6 cycles.
+5. Order the edges of each location by priority.
+6. In a monitor, set `~watch` on every line that must not glitch, and choose `~policy`.
+7. Write the device that answers the spec **from the standard, never from the spec**, and run it in the harness.
+8. Add a planted bug to `hardcaml/spex/mutation/mutate.py` and check that your test fails on it.
+9. Compile and read the warnings.
+10. Say what you did not test.
+
+Compile errors you may meet:
 
 | Message | Cause |
 |---|---|
 | `too many edges`, `too many locations` | over 4 edges in a location, or over 64 locations |
-| `unknown location`, `duplicate location name` | a wrong or repeated name in `~goto` or `loc` |
-| `field out of range` | often a window above 65,535 cycles |
-| `an edge cannot send_bit and command a lane` | they share a field: use two edges |
-| `rx after tx_width or crc_init` | these need an edge with no RX operation |
-| `TX FIFO collision` | the engine loads a TX byte while a lane may be taking bytes; the message gives the path |
+| `unknown location` | a `~goto` to a name no `loc` has |
+| `field out of range` | often a window above 65,535: use a prescaler |
+| `TX FIFO collision` | the engine loads a byte while a bit lane may be taking one |
+
+The full rules are in [ENGINE.md](ENGINE.md), and many finished specs in `hardcaml/spex/src/protocols.ml`.

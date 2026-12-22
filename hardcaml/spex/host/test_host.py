@@ -558,6 +558,39 @@ def test_spex_run_lists_and_runs():
     assert r.returncode == 0 and r.stdout.startswith("PASS"), r.stdout
 
 
+# ---- docs/SPEC_GUIDE.md: its samples are the tested ones ----
+def guide_blocks(lang):
+    with open(os.path.join(SPEX_DIR, "..", "..", "docs", "SPEC_GUIDE.md")) as f:
+        return re.findall(r"^```%s\n(.*?)^```$" % lang, f.read(), re.M | re.S)
+
+
+def lines(text):
+    return "\n" + "".join(line.strip() + "\n" for line in text.splitlines() if line.strip())
+
+
+def test_spec_guide_samples_are_the_tested_ones():
+    with open(os.path.join(SPEX_DIR, "test", "test_spec_guide.ml")) as f:
+        tested = lines(f.read())
+    blocks = guide_blocks("ocaml")
+    assert len(blocks) == 8
+    for block in blocks:
+        assert lines(block) in tested, block[:80]
+
+
+def test_spec_guide_host_sample_runs():
+    (command,), (code,) = guide_blocks("bash"), guide_blocks("python")
+    words = command.split()
+    assert words[:4] == ["dune", "exec", "bin/image.exe", "--"]
+    with tempfile.TemporaryDirectory() as d:
+        image = os.path.join(d, words[-1])
+        exe = os.path.join(SPEX_DIR, "_build", "default", "bin", "image.exe")
+        subprocess.run([exe, words[4], image], check=True, capture_output=True)
+        b, s = new()
+        exec(code.replace('"my.img"', repr(image)), {"s": s, "sh": sh})
+        assert s.status() & sh.ST_RUNNING
+        b.close()
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),
@@ -589,6 +622,7 @@ MUTANTS = [
     ('example i2c: wrong address', 's.push_tx(bytes([ADDR << 1]) + WRITE)', 's.push_tx(bytes([(ADDR + 1) << 1]) + WRITE)', "../examples/i2c/example.py"),
     ("example can: receiver started before its frame length is set",
      'io.image("can_rx_500k"), run=False)', 'io.image("can_rx_500k"))', "../examples/can/example.py"),
+    ("guide: a sample differs from the tested code", "window 10 50) nop", "window 10 60) nop", "../../../docs/SPEC_GUIDE.md"),
     ('example can: frame length one byte short', '"can_rx_500k", len(RX_DATA))', '"can_rx_500k", len(RX_DATA) - 1)', "../examples/can/example.py"),
     ('example usb_ls: last data byte not pushed', 's.push_tx(packet)', 's.push_tx(packet[:-1])', "../examples/usb_ls/example.py"),
     ('example jtag: BYPASS instead of IDCODE', 'IDCODE_IR = 0x20', 'IDCODE_IR = 0xF0', "../examples/jtag/example.py"),
