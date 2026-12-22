@@ -54,6 +54,18 @@ KNX TP1, SSI encoders, DALI, DShot, SDI-12 (a monitor and a recorder), RC-5 infr
 SAE J1850 VPW, USB Power Delivery (300 kbit/s BMC on the CC wire) and the GPIB (IEEE 488.1) byte handshake. A new
 protocol is a new spec loaded over SPI.
 
+### Lane plus engine: two unrelated signals at once
+
+SPEX has one automaton and two bit lanes. It does not run two independent specs. A lane can receive a serial
+line on its own while the engine sends something else, if the spec has one spare edge in every location to arm
+the lane for the next byte. `with_uart_rx` in `src/protocols.ml` adds that edge to a spec.
+
+Tested in simulation: the engine sends hobby-servo PPM on one pin while a lane receives UART on another. The
+PPM line is the same in every cycle with and without UART traffic, and no byte is lost at 115,200 baud with the
+bytes back to back (40 MHz). With this spec 307,692 baud still worked and 363,636 baud lost bytes: the lane must
+be armed again within half a stop bit, and the engine is sometimes busy for longer. A low stop bit is not
+reported.
+
 ### 10BASE-T Ethernet
 
 SPEX sends and receives 10BASE-T frames with no extra digital logic; a cable needs analog parts (External hardware). It has been simulated only, not measured on a chip or

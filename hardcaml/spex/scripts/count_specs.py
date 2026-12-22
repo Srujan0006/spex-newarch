@@ -2,7 +2,7 @@
 """Count the protocol specs and how full their locations are: python3 scripts/count_specs.py   (from hardcaml/spex)
 
 Named specs: the different spec names in src/protocols.ml, one per variant (SPI modes, UART parities, SIRC lengths).
-A reworked `_v2` spec is not counted again. Families: the names grouped by protocol (FAMILY).
+A reworked `_v2` spec is not counted again, nor is a spec with a lane receiver added (`with_uart_rx`). Families: the names grouped by protocol (FAMILY).
 
 Edges: from test/coverage.json, the full test run's coverage, for every spec it holds and then for the named
 protocol specs alone (the file also holds small specs that only tests use, and planted copies). Versions of one
@@ -31,6 +31,8 @@ def names(src):
             out |= {"spi_ctrl_m%d" % m for m in range(4)}
         elif "qspi_read" in x:
             out |= {"qspi_read_%s%s" % (m, v) for m in ("114", "144") for v in ("", "_v2")}
+        elif x.startswith("spec.name ^"):  # with_uart_rx: a spec already counted
+            pass
         elif x == "name":  # spi_target
             out |= {"spi_target_mode%d" % m for m in range(4)}
         else:

@@ -5739,6 +5739,62 @@ let ppm_tx ~pin ~u ~q ~sync_us () =
   }
 ;;
 
+(** Lane settings for [with_uart_rx]: a UART 8N1 character of [n]-cycle bits as an NRZ RX frame of
+    10 bits, LSB first. The start bit is skipped; the 8 data bits make one RX FIFO byte; the stop
+    bit is counted too, so the lane is done in the middle of the stop bit, when the line is high
+    and the next change is the next start bit. (With 9 bits the lane would be done earlier, but a low
+    stop bit after a data bit 7 of 1 would then pass for a start bit.) *)
+let uart_rx_lane_cfg ~pin ~n : int Layout.Lane_cfg.t =
+  { dir = 1
+  ; div_int = n
+  ; div_frac = 0
+  ; clk_pin_en = 0
+  ; clk_pin = 0
+  ; clk_edge = 0
+  ; code = Layout.Code.nrz
+  ; stuff = 0
+  ; stuff_len = 0
+  ; poly = 0
+  ; init = 0
+  ; crc_width = 0
+  ; crc_inv = 0
+  ; sync = 0
+  ; sync_mask = 0
+  ; data_pin = pin
+  ; lsb_first = 1
+  ; readback = 0
+  ; frame_bits = 10
+  ; skip = 1
+  ; len_en = 0
+  ; len_pos = 0
+  ; len_max = 0
+  ; crc_resid = 0
+  }
+;;
+
+(** Lane plus engine: [spec] unchanged, while lane [l] (set by [uart_rx_lane_cfg]) receives UART
+    bytes on [pin] into the RX FIFO. This is still one automaton: the lane does the bit timing, and
+    each location gets one more edge, the last, which arms the lane again after a byte. That edge
+    is a self-loop, so it costs [spec] no cycle, and it only fires in a cycle in which [spec] takes
+    no edge of its own. The lane must be armed again within the second half of the stop bit, so
+    [n / 2] must exceed the longest run of cycles in which [spec] only enters locations and leaves
+    them at once. For [ppm_tx] that is the eight bit locations of a zero byte [Measured:
+    test_lane_plus_engine.ml].
+    Limits: [spec] must have a free edge in every location, must not push to the RX FIFO in the
+    middle of its own frames, and must not use lane [l]. A low stop bit is not reported: its byte
+    arrives like any other, and the lane is armed again once the line is high. Compile with
+    [~rx_lanes:[ l ]]. *)
+let with_uart_rx ?lane:(l = 0) ~pin (spec : Spec.t) =
+  let first = (List.hd_exn spec.locs).name in
+  let again name =
+    edge ~goto:name (always |> flag (Flag.lane_done l) |> pin_hi pin) (nop |> lane (Lane_cmd.go l))
+  in
+  let arm = loc "arm" [ edge ~goto:first (always |> pin_hi pin) (nop |> lane (Lane_cmd.go l)) ] in
+  { name = spec.name ^ "+uart_rx"
+  ; locs = arm :: List.map spec.locs ~f:(fun (x : loc) -> { x with edges = x.edges @ [ again x.name ] })
+  }
+;;
+
 (** RC PPM monitor (Check), all at /8 (ticks of 8 cycles). From a sync (no fall for
     [smin] ticks since the last fall) a frame is a fall, then per channel a low separator
     of [lmin, lmax] ticks and a fall [cmin, cmax] ticks after the previous one; the frame

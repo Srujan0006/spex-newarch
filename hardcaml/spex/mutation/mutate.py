@@ -487,7 +487,7 @@ SPEC_MUTANTS = [
 # the named images (test_images.ml) and the TChecker export (test_tchecker.ml)
 TOOLS_MUTANTS = [
     ("images: smbus image without its host settings", "      ~host:Protocols.smbus_v2_host (Protocols.smbus_monitor_v2", "      ~host:Spec.Host.default (Protocols.smbus_monitor_v2"),
-    ("images: qspi_read image renamed", 'mk "qspi_read"', 'mk "qspi_rd"'),
+    ("images: qspi_read image renamed", 'IO0-3 4-7" "qspi_read"', 'IO0-3 4-7" "qspi_rd"'),
 ]
 # test_fetch_ahead_ok.ml
 LOADER_MUTANTS = [
@@ -512,6 +512,12 @@ PROTO_MUTANTS += [  # test_usb.ml
 PROTO_MUTANTS += [  # figures/check_ws2812.ml, test_ws2812.ml
     ("WS2812 monitor: the high pulse of a 0 may be 50 ns too long", "[ edge ~goto:\"lo\" (always |> fall_in t0h) shift",
      "[ edge ~goto:\"lo\" (always |> falls pin |> window (t0h - tol - 1) (t0h + tol + 1)) shift"),
+]
+PROTO_MUTANTS += [  # test_lane_plus_engine.ml
+    ("lane plus engine: the lane edge before the spec's own edges", "x with edges = x.edges @ [ again x.name ] }", "x with edges = again x.name :: x.edges }"),
+    ("lane plus engine: the lane armed while the line is low",
+     "(always |> flag (Flag.lane_done l) |> pin_hi pin) (nop", "(always |> flag (Flag.lane_done l)) (nop"),
+    ("lane plus engine: the start bit not skipped", "  ; frame_bits = 10\n  ; skip = 1\n", "  ; frame_bits = 10\n  ; skip = 0\n"),
 ]
 PROTO_MUTANTS += [  # test_spi_i2c.ml, spi_controller_mode
     ("spi modes: CPHA 1 samples MISO on the leading edge",
