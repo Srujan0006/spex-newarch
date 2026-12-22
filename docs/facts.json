@@ -1,0 +1,11 @@
+{
+  "default_clock_mhz": {"value": "40", "source": "hardcaml/spex/harden/info.yaml clock_hz"},
+  "slow_corner_mhz": {"value": "51.5", "source": "CLAIMS N28: gds run 50487250492, 1000 / (20.8 - 1.373) ns"},
+  "worst_hold_slack_ns": {"value": "0.104", "source": "CLAIMS N28: gds run 50487250492, fast corner"},
+  "sck_divisor": {"value": "8", "source": "CLAIMS and the audit of 2026-12-13 (hardcaml/spex/ng2/spex_audit_e313e65.md, finding 0)"},
+  "vector_cycles": {"value": "244,978", "source": "test/vectors_chip.txt, written by test/vectors/vectors.exe"},
+  "mutants": {"value": "290", "source": "CLAIMS N9: spex_verify run 50582234034 (before the USB 40 MHz mutant; update after the next run)"},
+  "protocol_families": {"value": "51", "source": "README; counted by hand, not yet verified by a command"},
+  "named_specs": {"value": "112", "source": "README; counted by hand, not yet verified by a command"},
+  "gds_run": {"value": "50487250492", "source": "GitHub Actions, commit 1c517d5 on main"}
+}

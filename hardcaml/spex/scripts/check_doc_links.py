@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""List every file that README.md or docs/*.md names and Git does not track.
+"""Check the documents: every file they name is tracked, and the current facts agree.
+
+The first check lists every file that README.md or docs/*.md names and Git does not track. The
+second compares the current documents (CURRENT below; of CLAIMS.md the part above "## History")
+with docs/facts.json and fails on a different value, on a fact no document states, on a retired
+figure (STALE) and on a superscript that lost its "^" (224 - 1 for 2^24 - 1).
 
 docs/notes/ holds dated records, published as written, so they are not checked.
 
 usage: python3 scripts/check_doc_links.py            (any directory of the repo)
-Exit status 1 when a name is neither tracked nor in ALLOW, or an ALLOW entry is no longer used.
+       python3 scripts/check_doc_links.py --selftest   (each planted fault must be caught)
+Exit status 1 on any finding.
 
 A name is any path-like word with a known extension, or a directory glob such as tests/model/*.
 It counts as tracked when it matches a tracked file from the repo root, from the document's
 folder, from hardcaml/spex, or as the tail of a tracked path (docs often give a bare file name).
 """
-import fnmatch, pathlib, posixpath, re, subprocess, sys
+import fnmatch, json, pathlib, posixpath, re, subprocess, sys
 
 # name -> why a document may name it although it is not tracked
 V1 = "version 1, archived, not published (said at the top of CLAIMS' History and of BUGS.md)"
@@ -43,6 +49,79 @@ NAME = re.compile(
 )
 BASES = ("", "hardcaml/spex", "hardcaml/spex/harden")
 
+CURRENT = ("README.md", "hardcaml/spex/harden/info.md", "hardcaml/spex/harden/info.yaml",
+           "docs/WRITEUP.md", "docs/SPEC_GUIDE.md", "docs/CLAIMS.md")  # a missing one is skipped
+
+# fact -> patterns whose group is the stated value
+PATTERNS = {
+    "default_clock_mhz": [r"default clock is (\d+) MHz", r"specs assume(?: a)? (\d+) MHz"],
+    "slow_corner_mhz": [r"up to ([\d.]+) MHz (?:at the slow corner|there)"],
+    "worst_hold_slack_ns": [r"[Ww]orst hold slack(?: is)? ([\d.]+) ns"],
+    "sck_divisor": [r"(?:SCK|SPI clock)[^.;|]{0,40}?(?:<=|\u2264|at most|up to|at or below) clk ?/ ?(\d+)"],
+    "vector_cycles": [r"replays ([\d,]+) (?:recorded )?cycles"],
+    "mutants": [r"([\d,]+) hand-written [^|]{0,40}?mutants are killed"],
+    "protocol_families": [r"(\d+) protocol famil"],
+    "named_specs": [r"(\d+) named specs"],
+    "gds_run": [r"same chip\) in gds run (\d{11})"],
+}
+# regex -> why it must not appear in a current document
+STALE = {
+    r"57\.[57] ?MHz": "slow-corner figure of an older chip",
+    r"\b0\.10 ns": "hold uncertainty of an experiment",
+    r"(?<![\d,^.])2(?:16|24|32) ?[-\u2212] ?1(?![\d,])": "lost superscript: write 2^n - 1",
+}
+
+
+def fact_errors(docs, facts):
+    """docs: {path: text}; facts: {name: value}."""
+    errors, seen = [], set()
+    for path, text in docs.items():
+        for n, line in enumerate(text.splitlines(), 1):
+            for name, patterns in PATTERNS.items():
+                for pattern in patterns:
+                    for value in re.findall(pattern, line):
+                        seen.add(name)
+                        if value != facts[name]:
+                            errors.append(f"{path}:{n}: {name} is {value}, docs/facts.json says {facts[name]}")
+            for pattern, why in STALE.items():
+                m = re.search(pattern, line)
+                if m:
+                    errors.append(f"{path}:{n}: {m.group(0)!r}: {why}")
+            m = re.search(r"^\s*clock_hz:\s*(\d+)", line)
+            if m and int(m.group(1)) != int(facts["default_clock_mhz"]) * 1_000_000:
+                errors.append(f"{path}:{n}: clock_hz {m.group(1)} is not the default clock")
+    errors += [f"docs/facts.json: no current document states {name}" for name in PATTERNS if name not in seen]
+    return errors
+
+
+def load(root):
+    docs = {p: (root / p).read_text() for p in CURRENT if (root / p).exists()}
+    if "docs/CLAIMS.md" in docs:
+        docs["docs/CLAIMS.md"] = docs["docs/CLAIMS.md"].split("\n## History", 1)[0]
+    facts = {k: v["value"] for k, v in json.loads((root / "docs/facts.json").read_text()).items()}
+    return docs, facts
+
+
+def selftest(root):
+    docs, facts = load(root)
+    planted = {
+        "old MHz figure in the README": ("README.md", "Runs at up to 57.7 MHz at the slow corner."),
+        "clock_hz 48000000": ("hardcaml/spex/harden/info.yaml", "  clock_hz:     48000000"),
+        "SCK limit of clk / 6": ("README.md", "Host SCK at most clk / 6."),
+        "lost superscript": ("README.md", "The window ends at 216 - 1."),
+    }
+    clean = len(fact_errors(docs, facts))
+    failed = [what for what, (path, line) in planted.items()
+              if len(fact_errors({**docs, path: docs[path] + "\n" + line + "\n"}, facts)) <= clean]
+    bad = NAME.findall("see `nope/missing.md`")
+    tracked = set(git("-C", str(root), "ls-files").splitlines())
+    if bad != ["nope/missing.md"] or tracked_match(bad[0], "", tracked):
+        failed.append("bad reference")
+    for what in failed:
+        print(f"selftest: planted fault not caught: {what}")
+    print(f"selftest: {len(planted) + 1 - len(failed)}/{len(planted) + 1} planted faults caught")
+    return 1 if failed else 0
+
 
 def git(*args):
     return subprocess.run(("git",) + args, check=True, capture_output=True, text=True).stdout
@@ -58,6 +137,8 @@ def tracked_match(name, folder, tracked):
 
 def main():
     root = pathlib.Path(git("rev-parse", "--show-toplevel").strip())
+    if "--selftest" in sys.argv:
+        return selftest(root)
     tracked = set(git("-C", str(root), "ls-files").splitlines())
     docs = ["README.md"] + sorted(f for f in tracked if fnmatch.fnmatch(f, "docs/*.md") and f.count("/") == 1)
     missing, used = [], set()
@@ -79,7 +160,11 @@ def main():
     for name in sorted(set(ALLOW) - used):
         print(f"ALLOW entry not used: {name}")
     print(f"{len({m[0] for m in missing})} untracked names in {len(missing)} places")
-    return 1 if missing or set(ALLOW) - used else 0
+    errors = fact_errors(*load(root))
+    for error in errors:
+        print(error)
+    print(f"{len(errors)} fact errors")
+    return 1 if missing or errors or set(ALLOW) - used else 0
 
 
 if __name__ == "__main__":
