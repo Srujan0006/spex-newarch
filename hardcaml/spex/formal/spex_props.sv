@@ -8,7 +8,7 @@ module spex_props (
     input host_cover_en, input host_irq_ack, input [31:0] ram_cov_rdata,
     input host_vlog_pop, input [7:0] host_open_drain, input [127:0] ram_rec_rdata,
     input [5:0] host_start_loc, input [5:0] host_recover_loc, input [1:0] host_role,
-    input [6:0] host_match_addr, input host_rx_pop, input [7:0] host_tx_data, input host_tx_mark,
+    input [7:0] host_match_addr, input host_match8, input [7:0] host_match_b, input [7:0] host_match_mask, input host_rx_pop, input [7:0] host_tx_data, input host_tx_mark,
     input host_tx_push, input [7:0] pins_in, input [7:0] pins_hn, input host_stop, input host_start,
     input host_cov_re, input [1:0] host_lane_we, input host_err_clear,
     input host_verify, input [31:0] host_crc_expect, input host_crc_expect_we,
@@ -73,6 +73,7 @@ module spex_props (
     wire [2:0] f_adjage0, f_adjage1, f_adjage2, f_adjage3;  // each edge's registered tick age (P18 lemma)
     wire [2:0] f_tage0, f_tage1, f_tage2, f_tage3, f_tage4, f_tage5, f_tage6, f_tage7;  // tick ages (P17, P18)
     wire [15:0] f_clk0; wire f_tick, f_act_en, f_entry_now; wire [7:0] f_changed; wire [2:0] f_a_rst;
+    wire f_match_a, f_flag13, f_flag15; wire [7:0] f_prev_rx;  // V3 (P33)
     wire f_flag6; wire [7:0] f_rx_sr;  // data flag 6 at the guards' flag mux input; rx_sr (P16)
     wire f_recover_jump = f_in_eval && fires == 4'd0 && f_viol_now && f_policy == 2'd2;
 
@@ -624,6 +625,25 @@ module spex_props (
         if (st_was) assert (!st_cov_overrun);                                           // A25d
         if (clr_was) assert (st_drops[39:32] == 8'd0);                                  // A25d
         if (!st_was && !d_was) assert (st_cov_overrun == $past(st_cov_overrun));         // A25d
+    end
+`endif
+    // P33 (V3; ENGINE.md, Byte compares): flags 7, 15 and 13 at the guards' flag mux: with match8 the masked
+    // compares of rx_sr with match_addr, match_b and the inverse of the last pushed byte; without it the 7-bit
+    // address compare and lane 1's error and crc_ok. The pushed byte is the one P19 checks, a cycle later (f_eng_d),
+    // whatever the RX FIFO does with it; an accepted start clears it
+`ifdef P33
+    reg [7:0] p33_g = 8'd0; reg p33_st = 1'b0;
+    wire [7:0] p33_prev = p33_st ? 8'd0 : f_eng_push ? f_eng_d : p33_g;
+    always @(posedge clock) begin
+        p33_g <= init ? 8'd0 : p33_prev;
+        p33_st <= init || (host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs && !t_refuse);
+    end
+    function p33_eq(input [7:0] v); p33_eq = (f_rx_sr | ~host_match_mask) == (v | ~host_match_mask); endfunction
+    always @* if (!init) begin
+        assert (f_prev_rx == p33_prev);
+        assert (f_match_a == (host_match8 ? p33_eq(host_match_addr) : f_rx_sr[7:1] == host_match_addr[6:0]));
+        assert (f_flag15 == (host_match8 ? p33_eq(host_match_b) : st_lane_status[12]));
+        assert (f_flag13 == (host_match8 ? p33_eq(~p33_prev) : st_lane_status[14]));
     end
 `endif
     // P27 (2026-12-18; ENGINE.md, Tripwires): the tripwires never set: the Check role drives no

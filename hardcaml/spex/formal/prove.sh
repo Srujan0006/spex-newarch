@@ -12,7 +12,7 @@ CUTS='^f_(sw_cnt|lane[01]_(out|ck)|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
 V=${1:-../out/spex_core.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_core.v || exit 2
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 L4 CHECK_ROLE}; do
   # P31 (V1): a check of the netlist's wiring, not a model: trace mode reaches no output but its own
   if [ $g = P31 ]; then
     if r=$(./trace_cone.sh "$V" 2>&1); then echo "P31         Property proved (wiring).  $r"; else echo "P31         asserted: $r"; FAILED="$FAILED $g"; fi

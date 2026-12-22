@@ -38,7 +38,7 @@ let of_le l = List.foldi l ~init:0 ~f:(fun k a b -> a lor (b lsl (8 * k)))
     a lane flag, 0 if none. *)
 let lanes_needed (t : Spec.t) =
   let of_cmd c = if c = Layout.Lane_cmd.none || c = Layout.Lane_cmd.reset then -1 else (c - 1) / 4 in
-  let of_flag f = if f >= 8 then (f - 8) / 4 else -1 in
+  let of_flag f = if f >= 8 && f < 16 (* 16 up: a byte compare, V3 *) then (f - 8) / 4 else -1 in
   let of_action (a : Spec.action) = of_cmd a.lane_cmd in
   List.fold t.locs ~init:(-1) ~f:(fun m (l : Spec.loc) ->
     List.fold l.edges ~init:(max m (of_action l.entry)) ~f:(fun m (e : Spec.edge) ->

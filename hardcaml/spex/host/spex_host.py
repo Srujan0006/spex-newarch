@@ -39,10 +39,10 @@ CNT = 0x29
 CRC_VALUE = 0x2A
 RX_GROUP = 0x2C
 CONFIG2 = 0x2D
-TRACE_MASK, TRACE_PTR, TRACE_STATUS = 0x2E, 0x2F, 0x3D  # version 2
+TRACE_MASK, TRACE_PTR, MATCH_B, MATCH_MASK = 0x2E, 0x2F, 0x3D, 0x3F  # version 2
 RX_MAP = 0x30
 DIGEST = 0x38
-TRIPWIRES = 0x3C
+TRIPWIRES = TRACE_STATUS = 0x3C  # bits 3:0 the tripwires, bits 7 and 6 the trace's full and wrapped
 
 # CTRL pulses
 CTRL_START, CTRL_STOP, CTRL_IRQ_ACK, CTRL_ERR_CLEAR, CTRL_VERIFY, CTRL_DROP_CLEAR = (
@@ -302,6 +302,18 @@ class Spex:
                 c = (c & ~bit) | (bit if v else 0)
         self.write_csr(CONFIG2, c)
 
+    def set_match(self, on, a=0, b=0, mask=0xFF):
+        """Version 2: flags 7, 15 and 13 compare all 8 bits of the RX byte with [a], with [b] and with the
+        inverse of the byte before it; only the bits that are 1 in [mask]. Only while Idle. Off: flag 7
+        is the 7-bit address again (set_match_addr) and the others lane 1's."""
+        if on and not (0 <= a <= 0xFF and 0 <= b <= 0xFF and 0 < mask <= 0xFF):
+            raise SpexError("match: 8-bit values, and a mask that is not 0")
+        if on:
+            self.write_csr(MATCH_ADDR, a)
+        self.write_csr(MATCH_B, b if on else 0)
+        self.write_csr(MATCH_MASK, mask if on else 0xFF)
+        self.write_csr(CONFIG2, (self.read_csr(CONFIG2) & 0x7F) | (0x80 if on else 0))
+
     def set_trace(self, on, wrap=False, mask=0xFF):
         """Version 2: record pin changes in the coverage store from the next start on (at most 256; [wrap]
         keeps the newest). Only while Idle. Turning it on turns coverage off: they share the store."""
@@ -328,7 +340,7 @@ class Spex:
 
     def tripwires(self):
         """Names of the tripped proof monitors; anything but [] means a hardware fault."""
-        t = self.read_csr(TRIPWIRES)
+        t = self.read_csr(TRIPWIRES) & 0x0F
         return [n for k, n in enumerate(("check_role_drives", "open_drain_high", "illegal_phase", "fifo_range")) if t >> k & 1]
 
     def tx_underrun(self):

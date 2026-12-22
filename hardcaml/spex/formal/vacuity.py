@@ -16,6 +16,19 @@ LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    'V3: A leaves out bit 0': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: A compared one bit off, as the old compare': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: the old compare looks at bit 0': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: the mask inverted': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: B ignores the mask': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: C compares with the byte, not its inverse': 'P33 (V3: the byte compares and prev_rx)',
+    "V3: B replaces lane 1's error with match8 off": 'P33 (V3: the byte compares and prev_rx)',
+    "V3: C replaces lane 1's crc_ok with match8 off": 'P33 (V3: the byte compares and prev_rx)',
+    'V3: B and C swapped': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: a start keeps prev_rx': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: a push with no bits sets prev_rx': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: prev_rx takes a partial byte unaligned': 'P33 (V3: the byte compares and prev_rx)',
+    'V3: a byte lost to a full FIFO does not set prev_rx': 'P33 (V3: the byte compares and prev_rx)',
     "V2: the two clock codes swapped": "L4 (a lane drives only the pins selected for it)",
     "V2: reserved pin sources read as lane 1's clock": "L4 (a lane drives only the pins selected for it)",
     "V2: sample one cycle late": "P32 (V2: a sample pulse comes D cycles after each strobe that was not dropped, and at no other time)",
@@ -121,6 +134,10 @@ TARGETS = {
 # bank aliases the CSRs at 0x00". "TX FIFO byte pushed without its data" leaves tx_data with no
 # driver, which bin/gen.exe refuses (the mutation run's tests catch it).
 SPI_TARGETS = {
+    'V3: match8 reads trace_wrap': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
+    'V3: match_b written at 0x3F': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
+    'V3: match_mask resets to 0': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
+    'V3: match_addr bit 7 lost': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
     "V2: cpol and cpha swapped in byte 28": "S3 (lane configuration bytes land in their register unless the lane is active)",
     "V2: samp_dly one bit low": "S3 (lane configuration bytes land in their register unless the lane is active)",
     "V2: pin_src_hi written at 0x3F": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
@@ -224,7 +241,8 @@ def main():
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit
             # since X1 (2026-12-12) PDR no longer finds it in 2400 s (10800 s locally); a BMC search does, frame 33 in 2 s
             # P27's FIFO-range mutant needs 33 pushes too: frame 43 (2026-12-18)
-            lim = "BMC=100 " if group in ("P5", "P27") else ""
+            # and the V3 mutant that needs a full RX FIFO (2026-12-22)
+            lim = "BMC=100 " if group in ("P5", "P27") or "full FIFO" in name else ""
             p = subprocess.run(f"{lim}PROPS={group} formal/prove.sh {out.resolve()}/spex_core.v", shell=True, capture_output=True, text=True)
             res = p.stdout.strip().replace("\n", "; ")
             rows.append((name, TARGETS[name], res))

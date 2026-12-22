@@ -122,6 +122,14 @@ module Flag = struct
   (** R7 (2026-12-08): flag 14 reads the byte CRC unit's check while CSR crc_cfg's mode is
       not 0 (lane 1's sync_hit otherwise) *)
   let crc_good = 14
+
+  (** V3 (2026-12-22): with [match8] (CSR 0x2D bit 7) flags 7, 15 and 13 compare all 8 bits of rx_sr,
+      under match_mask, with match_addr, with match_b and with the inverse of the last pushed byte.
+      Bit 4 of the two borrowed codes is for the compiler only: the record keeps bits 3:0. *)
+  let match_a = 7
+  let match_b = 16 + 15
+  let match_inv = 16 + 13
+  let code f = f land 15
 end
 
 (** Lane commands, in the edge's [tx_pin] field when [tx_pin_en = 0]. *)

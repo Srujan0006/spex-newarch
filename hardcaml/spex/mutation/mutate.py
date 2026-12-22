@@ -23,6 +23,22 @@ AHEAD = pathlib.Path("src/fetch_ahead.ml")
 CHIP = pathlib.Path("src/chip.ml")
 
 MUTANTS = [
+    # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
+    ('V3: A leaves out bit 0', '(mux2 h.match8 h.match_mask (of_int ~width:8 0xFE))', '(mux2 h.match8 (h.match_mask &: of_int ~width:8 0xFE) (of_int ~width:8 0xFE))'),
+    ('V3: A compared one bit off, as the old compare', '(mux2 h.match8 h.match_addr (concat_msb [ select h.match_addr 6 0; gnd ]))', '(concat_msb [ select h.match_addr 6 0; gnd ])'),
+    ('V3: the old compare looks at bit 0', '(mux2 h.match8 h.match_mask (of_int ~width:8 0xFE))', '(mux2 h.match8 h.match_mask (ones 8))'),
+    ('V3: the mask inverted', '(rx_sr.value ^: value) &: mask ==:. 0', '(rx_sr.value ^: value) &: ~:mask ==:. 0'),
+    ('V3: B ignores the mask', 'rx_is h.match_b h.match_mask', 'rx_is h.match_b (ones 8)'),
+    ('V3: C compares with the byte, not its inverse', 'rx_is ~:(prev_rx.value) h.match_mask', 'rx_is prev_rx.value h.match_mask'),
+    ("V3: B replaces lane 1's error with match8 off", 'mux2 h.match8 match_b f', 'mux2 (h.match8 |: vdd) match_b f'),
+    ("V3: C replaces lane 1's crc_ok with match8 off", 'mux2 h.match8 match_inv f', 'mux2 (h.match8 |: vdd) match_inv f'),
+    ('V3: B and C swapped', '      then mux2 h.match8 match_inv f -- "f_flag13"\n      else if k = 7\n      then mux2 h.match8 match_b f', '      then mux2 h.match8 match_b f -- "f_flag13"\n      else if k = 7\n      then mux2 h.match8 match_inv f'),
+    ('V3: a start keeps prev_rx', '[ if_ start_ok [ prev_rx <--. 0 ]', '[ if_ gnd [ prev_rx <--. 0 ]'),
+    ('V3: a push with no bits sets prev_rx', '[ when_ push_byte [ prev_rx <-- eng_byte ] ]', '[ when_ push_now [ prev_rx <-- eng_byte ] ]'),
+    ('V3: prev_rx takes a partial byte unaligned', '[ prev_rx <-- eng_byte ]', '[ prev_rx <-- rx_sr.value ]'),
+    ('V3: a byte lost to a full FIFO does not set prev_rx', '[ when_ push_byte [ prev_rx', '[ when_ (push_byte &: ~:rx_full) [ prev_rx'),
+    ('V3: a start clears the tripwires', 'if_ h.err_clear [ trip <--. 0 ]', 'if_ (h.err_clear |: start_ok) [ trip <--. 0 ]'),
+    ('V3: err_clear clears the trace flags', '        start_ok\n        [ tr_on <-- h.trace_en;', '        (start_ok |: h.err_clear)\n        [ tr_on <-- h.trace_en;'),
     # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
     ('V2: the two clock codes swapped', '(mux code [ ck0; ck1; e ])', '(mux code [ ck1; ck0; e ])'),
     ("V2: reserved pin sources read as lane 1's clock", '(mux code [ ck0; ck1; e ])', '(mux code [ ck0; ck1 ])'),
@@ -85,8 +101,8 @@ MUTANTS = [
     ("coverage: the same edge again is not merged", "let merge_now = cov_fire &: s1_v.value &:", "let merge_now = gnd &: cov_fire &: s1_v.value &:"),
     ("coverage: a start does not clear cov_overrun", "        ; cov_ovr <--. 0\n", "\n"),
     # WO-1.2 engine RX push stage (test_drops.ml "engine RX push stage")
-    ('staged engine RX push dropped by stop', '    reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) -- "f_eng_push"',
-     '    (reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) &: ~:(h.stop)) -- "f_eng_push"'),
+    ('staged engine RX push dropped by stop', '    reg spec push_byte -- "f_eng_push"',
+     '    (reg spec push_byte &: ~:(h.stop)) -- "f_eng_push"'),
     ('staged RX byte from the cycle before the action', '[ lane_push 1; eng_push, eng_d ]',
      '[ lane_push 1; eng_push, reg spec eng_d ]'),
     ("AMBIGUOUS only when no edge fires", "  let viol_now = timeout_now |: unexp_now |: amb_now in",
@@ -142,14 +158,14 @@ MUTANTS += [
      "    mux2 (entry_now |: vdd) (zero 3) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))"),
     # partial push (R2, 2026-12-06; test_partial_push.ml, formal P19)
     ("R2: a partial push with nothing shifted pushes rx_sr",
-     "reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0)))", "reg spec (push_now &: (~:partial |: vdd))"),
+     "reg spec push_byte --", "reg spec (push_now &: (~:partial |: vdd)) --"),
     ("R2: alignment ignores the direction (always left)",
      "mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)", "mux2 (rx_msb.value |: vdd) (sll rx_sr.value k) (srl rx_sr.value k)"),
     ("R2: a push does not clear rx_n", "; c2 Rx_op.push, [ rx_n <--. 0 ]", "; c2 Rx_op.push, []"),
     ('R2: rx_n does not saturate at 8 (LSB-first shifts)', '    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)',
      '    mux2 (sum >:. 15) (of_int ~width:4 8) (select sum 3 0)'),
     ("R2: the partial push stages rx_sr, not the aligned byte",
-     "let eng_d = reg spec (mux2 partial aligned rx_sr.value) in", "let eng_d = reg spec (mux2 (partial &: gnd) aligned rx_sr.value) in"),
+     "let eng_d = reg spec eng_byte in", "let eng_d = reg spec (mux2 (partial &: gnd) aligned rx_sr.value) in"),
     # frame-end mark (R3, 2026-12-06; test_tx_mark.ml, test_spi_host.ml, formal P20)
     ("R3: a bit-reversed load does not take the mark",
      "(act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))\n        [ tx_last",
@@ -170,8 +186,7 @@ MUTANTS += [
     ("send_bit edges also command the lanes",
      "lane_cmd <== mux2 (any_fire &: ~:(we.tx_pin_en)) we.tx_pin (zero 3);",
      "lane_cmd <== mux2 any_fire we.tx_pin (zero 3);"),
-    ('lane flags read as 0', "    @ List.mapi lane_flags ~f:(fun k f ->\n      (* R7: flag 14 reads the byte CRC unit's check while it is on *)\n      if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f)",
-     "    @ List.mapi lane_flags ~f:(fun k f ->\n      (* R7: flag 14 reads the byte CRC unit's check while it is on *)\n      if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value (f &: gnd) else f &: gnd)"),
+    ('lane flags read as 0', '    @ List.mapi lane_flags ~f:(fun k f ->\n', '    @ List.mapi lane_flags ~f:(fun k f ->\n      let f = f &: gnd in\n'),
     # section 3 and 4 of review-fixes.md (test_tx_collision.ml, test_drops.ml)
     ("tx_collision never set", "[ when_ tx_collision_now [ tx_collision <--. 1 ] ]",
      "[ when_ (tx_collision_now &: gnd) [ tx_collision <--. 1 ] ]"),
@@ -239,8 +254,7 @@ MUTANTS += [
      "let crc_fresh_set = eng_commit |: rx_rewind |: (crc_init_edge &: gnd) in"),
     ("R7: source select swapped", "let crc_v = mux2 h.crc_cfg.:(2) tx_ld eng_push in\n  let crc_b = mux2 h.crc_cfg.:(2) tx_ld_d eng_d in",
      "let crc_v = mux2 h.crc_cfg.:(2) eng_push tx_ld in\n  let crc_b = mux2 h.crc_cfg.:(2) eng_d tx_ld_d in"),
-    ("R7: flag 14 ignores the CRC unit", "if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f",
-     "if k = 6 then mux2 gnd crc_good.value f else f"),
+    ("R7: flag 14 ignores the CRC unit", "then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f", "then mux2 gnd crc_good.value f"),
     # F1 fetch-ahead (test_fetch_ahead.ml, test_lockstep.ml; P24)
     ("F1: fetch_ahead ignored (always on)", "    &: (h.fetch_ahead |: pf_cont.value)\n    &: pf_on.value\n",
      "    &: (h.fetch_ahead |: pf_cont.value |: vdd)\n    &: pf_on.value\n"),
@@ -426,16 +440,23 @@ MUTANTS += [
     ("B4: trip 0, the Check role drives", "let drive = role.value ==:. Role.drive |: is_stress in", "let drive = vdd in"),
 ]
 SPI_MUTANTS_B4 = [
+    # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
+    ('V3: match8 reads trace_wrap', 'match8 = config2.value.:(7)', 'match8 = config2.value.:(6)'),
+    ('V3: match_b written at 0x3F', '(select a 5 0 ==:. 0x3D)) [ match_b', '(select a 5 0 ==:. 0x3F)) [ match_b'),
+    ('V3: match_mask resets to 0', 'let match_mask = Variable.reg (Reg_spec.override spec ~reset_to:(ones 8))', 'let match_mask = Variable.reg (Reg_spec.override spec ~reset_to:(zero 8))'),
+    ('V3: match_mask not readable', 'pin_src_hi.value; match_mask.value ]', 'pin_src_hi.value; zero 8 ]'),
+    ('V3: match_b not readable', 'st.trip ]; match_b.value;', 'st.trip ]; zero 8;'),
+    ('V3: match_addr bit 7 lost', 'match_addr = match_addr.value\n', 'match_addr = uresize (select match_addr.value 6 0) 8\n'),
     # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
     ('V2: cpol and cpha swapped in byte 28', 'cpol = (b 28).:(1)\n  ; cpha = (b 28).:(2)', 'cpol = (b 28).:(2)\n  ; cpha = (b 28).:(1)'),
     ('V2: samp_dly one bit low', 'samp_dly = select (b 28) 6 4', 'samp_dly = select (b 28) 5 3'),
     ('V2: pin_src_hi written at 0x3F', '(select a 5 0 ==:. 0x3E)) [ pin_src_hi', '(select a 5 0 ==:. 0x3F)) [ pin_src_hi'),
-    ('V2: pin_src_hi not readable', 'zero 6 ]; pin_src_hi.value; zero 8 ]', 'zero 6 ]; zero 8; zero 8 ]'),
+    ('V2: pin_src_hi not readable', 'match_b.value; pin_src_hi.value;', 'match_b.value; zero 8;'),
     ("V1: trace_en and trace_wrap swapped", "trace_en = config2.value.:(5)\n    ; trace_wrap = config2.value.:(6)", "trace_en = config2.value.:(6)\n    ; trace_wrap = config2.value.:(5)"),
-    ("V1: trace mask resets to 0", "Reg_spec.override spec ~reset_to:(ones 8)", "Reg_spec.override spec ~reset_to:(zero 8)"),
+    ("V1: trace mask resets to 0", "let trace_mask = Variable.reg (Reg_spec.override spec ~reset_to:(ones 8))", "let trace_mask = Variable.reg (Reg_spec.override spec ~reset_to:(zero 8))"),
     ("V1: full and wrapped swapped", "concat_msb [ st.trace_full; st.trace_wrapped;", "concat_msb [ st.trace_wrapped; st.trace_full;"),
     ("B4: digest bytes big-endian", "List.init 4 ~f:(fun k -> select st.digest ((8 * k) + 7) (8 * k))", "List.init 4 ~f:(fun k -> select st.digest (31 - (8 * k)) (24 - (8 * k)))"),
-    ("B4: tripwires read 0", "[ uresize st.trip 8; concat_msb [ st.trace_full", "[ zero 8; concat_msb [ st.trace_full"),
+    ("B4: tripwires read 0", "zero 2; st.trip ]", "zero 6 ]"),
     ("B4: tx_underrun not in 0x13", "st.tx_collision; st.tx_underrun; zero 4 ]", "st.tx_collision; gnd; zero 4 ]"),
     ("B4: par_run and pre_entry bits swapped", "par_run = config2.value.:(3)\n    ; pre_entry = config2.value.:(4)", "par_run = config2.value.:(4)\n    ; pre_entry = config2.value.:(3)"),
 ]
@@ -444,8 +465,8 @@ SPI_MUTANTS_B4 = [
 SPI_MUTANTS = [
     ("reset: SPI CONFIG register not cleared by reset",
      "  let config = rv 8 in", "  let config = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:8 in"),
-    ("M1: CONFIG2 write ignored", "[ config2 <-- select byte 6 0 ]", "[ config2 <-- config2.value ]"),
-    ("M1: CONFIG2 reads 0", "            ; uresize config2.value 8\n", "            ; zero 8\n"),
+    ("M1: CONFIG2 write ignored", "[ config2 <-- byte ]", "[ config2 <-- config2.value ]"),
+    ("M1: CONFIG2 reads 0", "            ; config2.value\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
     ("counter load8 loads 7", "Reg_spec.override spec ~reset_to:(of_int ~width:8 8)) ~width:8 in",
      "Reg_spec.override spec ~reset_to:(of_int ~width:8 7)) ~width:8 in"),
@@ -482,6 +503,13 @@ SPI_MUTANTS = [
 # compiler: TX FIFO collision check (test_tx_collision.ml)
 # phase 5 reworked specs (test_modbus.ml, ...)
 PROTO_MUTANTS = [
+    # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
+    ('V3: nec_rx_v2 does not check the address inverse', '| Some `All -> k = 1 || k = 3', '| Some `All -> k = 3'),
+    ('V3: nec_rx_v2 never commits', '(if Option.is_some inverse then rx_push_commit ~partial:true nop else nop)', 'nop'),
+    ('V3: nec_rx_v2 takes any byte for the inverse', '(always |> flag Flag.match_inv) (nop |> rx Rx_op.push', 'always (nop |> rx Rx_op.push'),
+    ('V3: sdi12_monitor_v2 ends at any character', 'edge ~goto:"done" (always |> flag Flag.match_b) nop; next_start', 'edge ~goto:"done" always nop; next_start'),
+    ("V3: sdi12_monitor_v2 gives no response window after '!'", 'edge ~goto:"rwait" (always |> flag Flag.match_a) nop; ', ''),
+    ('V3: sdi12_recorder_v2 ends at CR', 'match_b = 0xFF lxor 0x0A', 'match_b = 0xFF lxor (0x0D lor 0x80)'),
     # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
     ('V2: spi_lane raises CS when the sender is done', '[ edge ~goto:"idle" (always |> flag (Flag.lane_done r)) (nop |> set cs true', '[ edge ~goto:"idle" always (nop |> set cs true'),
     ("V2: spi_lane never drives SCK", "(nop |> set cs true |> set sck true |> set mosi true)", "(nop |> set cs true |> (fun a -> ignore (sck : int); a) |> set mosi true)"),
@@ -522,6 +550,12 @@ PROTO_MUTANTS = [
 ]
 
 SPEC_MUTANTS = [
+    # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
+    ('V3 rules: a compare with match8 off accepted', '&& not h.match8\n', '&& false\n'),
+    ("V3 rules: lane 1's error accepted with match8 on", 'if (f = Flag.lane_error 1 || f = Flag.lane_crc_ok 1) && h.match8', 'if f = Flag.lane_crc_ok 1 && h.match8'),
+    ("V3 rules: lane 1's crc_ok accepted with match8 on", 'if (f = Flag.lane_error 1 || f = Flag.lane_crc_ok 1) && h.match8', 'if f = Flag.lane_error 1 && h.match8'),
+    ('V3 rules: mask 0 accepted', 'if h.match8 && h.match_mask = 0', 'if false && h.match_mask = 0'),
+    ('V3 rules: a value over 8 bits accepted', 'if v < 0 || v > 0xFF then', 'if v < 0 then'),
     # test_fetch_ahead_ok.ml
     ("fetch-ahead list: the compiler does not check it", "     if h.fetch_ahead && not (fetch_ahead_tested t)", "     if false && not (fetch_ahead_tested t)"),
     ("fetch-ahead list: the key skips the last record byte", "List.init (record_bits / 8) ~f:(fun k -> Bits.to_int (Bits.select r", "List.init ((record_bits / 8) - 1) ~f:(fun k -> Bits.to_int (Bits.select r"),

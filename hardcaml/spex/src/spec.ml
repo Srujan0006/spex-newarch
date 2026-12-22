@@ -243,7 +243,7 @@ let edge_of t (e : edge) : int Edge.t =
   ; clk = g.clk
   ; lo = g.lo
   ; hi = g.hi
-  ; flag = g.flag
+  ; flag = Flag.code g.flag
   ; flag_inv = Bool.to_int g.flag_inv
   ; drive_mask = a.drive_mask
   ; out_val = a.out_val
@@ -332,13 +332,18 @@ module Host = struct
     ; par_run : bool (** CSR 0x2D bit 3: flag 6 is the running parity (since start, crc_init or a commit) *)
     ; pre_entry : bool (** CSR 0x2D bit 4: a clock reset on the way into a /N location counts at /N only *)
     ; rx_map : (int * int * int) list (** CSRs 0x30-0x37 (G2): rx_pin, width (1, 2, 4, 8), base pin *)
+    ; match8 : bool (** CSR 0x2D bit 7 (V3): the byte compares *)
+    ; match_a : int (** CSR 0x05, written with [match8] only *)
+    ; match_b : int (** CSR 0x3D (V3) *)
+    ; match_mask : int (** CSR 0x3F (V3), reset 0xFF *)
     ; fetch_ahead : bool (** CSR 0x2D bit 1 (F1); only for specs in [Fetch_ahead.tested] *)
     }
 
   (** The reset values: every spec written before batch 2 runs with these. *)
   let default =
     { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false
-    ; rx_inv = false; par_run = false; pre_entry = false; rx_map = []; fetch_ahead = false }
+    ; rx_inv = false; par_run = false; pre_entry = false; rx_map = []; fetch_ahead = false
+    ; match8 = false; match_a = 0; match_b = 0; match_mask = 0xFF }
   ;;
 end
 
@@ -377,7 +382,8 @@ let all_actions (t : t) =
     running past pin 7 (R8); with [~host], an RX group that is not 1, 2, 4 or 8 pins or
     runs past pin 7, a commit push with [rx_commit] off (it would be a plain push), flag 14
     read as crc_good with the CRC unit off and lane 1 unused (it would read lane 1's
-    sync_hit), fetch_ahead on for a spec not in [Fetch_ahead.tested]. Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
+    sync_hit), fetch_ahead on for a spec not in [Fetch_ahead.tested]; V3: a byte compare with match8
+    off, lane 1's error or crc_ok with it on, match8 with mask 0, a value over 8 bits. Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
     with no commit, crc_init with the CRC unit off, a counter load of 0, and with keep_chg an edge waiting on a pin change and the TX
     FIFO flag (a change from before the byte would fire it: ENGINE.md, Kept changes). *)
 let check_rules ?host (t : t) =
@@ -423,6 +429,15 @@ let check_rules ?host (t : t) =
         && (not lane1)
         && List.exists edges ~f:(fun (_, _, e) -> e.guard.flag = Flag.crc_good)
      then err "flag 14 (crc_good) read with the CRC unit off: it reads lane 1's sync_hit";
+     List.iter edges ~f:(fun (l, j, e) ->
+       let f = e.guard.flag in
+       if (f = Flag.match_b || f = Flag.match_inv) && not h.match8
+       then err "location %s edge %d: a byte compare with match8 off: it reads lane 1's %s" l.name j (if f = Flag.match_b then "error" else "crc_ok");
+       if (f = Flag.lane_error 1 || f = Flag.lane_crc_ok 1) && h.match8
+       then err "location %s edge %d: lane 1's %s with match8 on: it reads a byte compare" l.name j (if f = Flag.lane_error 1 then "error" else "crc_ok"));
+     if h.match8 && h.match_mask = 0 then err "match8 on with match_mask 0: every compare is true";
+     List.iter [ "match_a", h.match_a; "match_b", h.match_b; "match_mask", h.match_mask ] ~f:(fun (n, v) ->
+       if v < 0 || v > 0xFF then err "%s 0x%x: 8 bits" n v);
      List.iter h.rx_map ~f:(fun (r, w, b) ->
        if not (List.mem [ 1; 2; 4; 8 ] w ~equal:Int.equal) || r < 0 || r > 7
        then err "rx_map entry: pin 0..7, width 1, 2, 4 or 8 (got width %d)" w

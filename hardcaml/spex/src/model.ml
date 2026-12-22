@@ -70,6 +70,9 @@ type inputs =
   ; trace_en : bool (** V1: CSR 0x2D bit 5, latched at start *)
   ; trace_wrap : bool (** V1: CSR 0x2D bit 6 *)
   ; trace_mask : int (** V1: CSR 0x2E, reset 0xFF *)
+  ; match8 : bool (** V3: CSR 0x2D bit 7, flags 7, 15 and 13 are the byte compares *)
+  ; match_b : int (** V3: CSR 0x3D *)
+  ; match_mask : int (** V3: CSR 0x3F, reset 0xFF: the bits compared *)
   ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
   ; spec_locs : int
   ; pkt0 : pkt_cfg
@@ -135,6 +138,9 @@ let idle_inputs =
   ; trace_en = false
   ; trace_wrap = false
   ; trace_mask = 0xFF
+  ; match8 = false
+  ; match_b = 0
+  ; match_mask = 0xFF
   ; spec_locs_we = false
   ; spec_locs = 0
   ; pkt0 = pkt_off
@@ -228,6 +234,7 @@ type t =
   ; mutable poe : int
   ; mutable tx_sr : int
   ; mutable rx_sr : int
+  ; mutable prev_rx : int (** V3: the byte of the engine's last RX push of this run *)
   ; mutable rx_n : int (* shifts into rx_sr since the last push, saturating at 8 (R2) *)
   ; mutable rx_msb : bool (* the last shift was MSB-first (shift_msb) *)
   ; mutable cnt : int
@@ -350,6 +357,7 @@ let create () =
     ; poe = 0
     ; tx_sr = 0
     ; rx_sr = 0
+    ; prev_rx = 0
     ; rx_n = 0
     ; rx_msb = false
     ; cnt = 0
@@ -593,8 +601,13 @@ let step t (i : inputs) =
   let rx_full = Queue.length t.rx_fifo = fifo_depth in
   (* this cycle's lane flags: the lanes step below, before the fetch-ahead prediction reads them *)
   let lane_flags_now = Array.map t.lanes ~f:Lane_model.flags in
+  (* V3 (ENGINE.md, Byte compares): the masked bits of rx_sr equal those of [v] *)
+  let same_as v = List.for_all (List.init 8 ~f:Fn.id) ~f:(fun k -> (not (bit i.match_mask k)) || Bool.equal (bit t.rx_sr k) (bit v k)) in
   let flag f =
     match f with
+    | 7 when i.match8 -> same_as i.match_addr
+    | 15 when i.match8 -> same_as i.match_b
+    | 13 when i.match8 -> same_as (0xFF - t.prev_rx)
     | 0 -> true
     | 1 -> t.cnt = 0
     | 2 -> bit t.tx_sr 0
@@ -753,6 +766,7 @@ let step t (i : inputs) =
     if t.rx_msb then (t.rx_sr lsl k) land 0xFF else t.rx_sr lsr k
   in
   let rx_push = act_en && a_rx_op = Rx_op.push && ((not partial) || t.rx_n > 0) in
+  let rx_byte_pushed = rx_push in
   (* R5: a push with rx_pin bit 1 commits (with or without a byte) *)
   let rx_commit_act =
     act_en && a_rx_op = Rx_op.push && (not entry_now) && we.rx_pin land 2 <> 0
@@ -1286,6 +1300,7 @@ let step t (i : inputs) =
            lor (t.cur_loc lsl 8)
            lor t.pins_s)
       else None);
+  if rx_byte_pushed then t.prev_rx <- (if partial then aligned else t.rx_sr);
   t.rx_sr <- n_rx_sr;
   t.tx_last <- n_tx_last;
   t.rx_n <- n_rx_n;
@@ -1388,6 +1403,7 @@ let step t (i : inputs) =
     t.crc_good <- false;
     t.crc_fresh <- false;
     t.par <- false;
+    t.prev_rx <- 0;
     t.digest <- 0;
     t.dig_ev <- None;
     t.ent_rst <- 7;

@@ -2032,14 +2032,25 @@ let nec_tx ?carrier ?(prescale = Prescale.div1) ?(gap = 72) ~pin ~u () =
     space ends near 1u and 1 when the line is still high at 2u. Each of the four bytes
     is pushed to the RX FIFO, LSB first as sent; the host checks the inverted bytes. A
     repeat code (16u mark, 4u space, 1u mark) pushes nothing and raises the IRQ on entry
-    to "rpt". Policy recover: set the recover location to 0. *)
-let nec_rx ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
+    to "rpt". Policy recover: set the recover location to 0.
+
+    [inverse] (version 2, V3; [nec_rx_v2]): the chip compares each inverse byte with the byte before it (flag 13
+    with [match8]) in a location of its own, "chk1" (the address) and "chk3" (the command); a wrong one is a
+    TIMEOUT there. The pushes commit at the end of the frame, so the host sees whole checked frames only.
+    [`Command] is for remotes with a 16-bit address, which send no inverse of it. *)
+let nec_rx ?inverse ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
+  let checked k =
+    match inverse with
+    | None -> false
+    | Some `Command -> k = 3
+    | Some `All -> k = 1 || k = 3
+  in
   let near k g = g |> window (ticks ~prescale ((k * u) - tol)) (ticks ~prescale ((k * u) + tol)) in
   let w ?irq ?inv name edges = loc ?irq ?inv name ~prescale ~watch:(bit pin) ~policy:Policy.recover edges in
   let bm k = Printf.sprintf "bm%d" k
   and bs k = Printf.sprintf "bs%d" k in
   let next k = if k < 3 then bm (k + 1) else "stop" in
-  { name = "nec_rx"
+  { name = (if Option.is_some inverse then "nec_rx_v2" else "nec_rx")
   ; locs =
       [ (* a leader only after [idle]u of high line, so that after a violation the rest
            of the frame is not taken for leaders: the clock restarts on entry (also by
@@ -2066,7 +2077,9 @@ let nec_rx ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
              mark location (the clock keeps running from the fall) *)
           w
             (bm k)
-            [ edge ~goto:(next k) (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
+            [ (if checked k
+               then edge ~goto:(Printf.sprintf "chk%d" k) (always |> flag Flag.cnt_zero) nop
+               else edge ~goto:(next k) (always |> flag Flag.cnt_zero) (nop |> rx Rx_op.push |> cnt Cnt_op.load8))
             ; edge ~goto:(bs k) (always |> rises pin |> near 1) (nop |> reset 0 |> reset 1)
             ]
         ; (* the 2u sample is a self-loop, not a move to another location: a fall that
@@ -2084,9 +2097,22 @@ let nec_rx ?(prescale = Prescale.div1) ?(idle = 10) ~pin ~u ~tol () =
             ; edge ~goto:(bm k) (always |> falls pin |> near 3) (nop |> reset 0)
             ]
         ])
-      @ [ w "stop" [ edge ~goto:"idle" (always |> rises pin |> near 1) nop ] ]
+      @ [ w "stop"
+            [ edge ~goto:"idle" (always |> rises pin |> near 1) (if Option.is_some inverse then rx_push_commit ~partial:true nop else nop) ]
+        ]
+      @ List.filter_map [ 1; 3 ] ~f:(fun k ->
+        Option.some_if
+          (checked k)
+          (* in the mark that ends the byte: decided at once, or a TIMEOUT half a mark in *)
+          (w
+             (Printf.sprintf "chk%d" k)
+             ~inv:(0, ticks ~prescale (u / 2))
+             [ edge ~goto:(next k) (always |> flag Flag.match_inv) (nop |> rx Rx_op.push |> cnt Cnt_op.load8) ]))
   }
 ;;
+
+let nec_rx_v2 = nec_rx ~inverse:`All
+let nec_rx_v2_host = { Spec.Host.default with match8 = true; rx_commit = true }
 
 (* ---- Wiegand (SIA AC-01): a 0 is a low pulse on D0, a 1 a low pulse on D1 ---- *)
 
@@ -2818,15 +2844,17 @@ let dali_monitor ?(prescale = Prescale.div1) ~pin ~u ~tol () =
     from tx_sr); the command is the TX FIFO bytes up to the first pause. Each response
     character is pushed to the RX FIFO as received: inverted, parity in bit 7 (the even
     parity is checked: an error is a TIMEOUT in "rpar"); the IRQ rises when the response
-    has ended. No response is a TIMEOUT in "wait". *)
-let sdi12_recorder ?(prescale = Prescale.div1) ~pin ~u ~brk ~mark ~resp ~gap () =
+    has ended. No response is a TIMEOUT in "wait". [lf] (version 2; [sdi12_recorder_v2]): the
+    response ends at its LF, found by flag 15 with [match8], not after a pause; one with no LF is a
+    TIMEOUT in "rgap". *)
+let sdi12_recorder ?(lf = false) ?(prescale = Prescale.div1) ~pin ~u ~brk ~mark ~resp ~gap () =
   let tk k = ticks ~prescale k in
   let half = tk (u / 2) in
   let l ?entry ?inv ?accepting ?irq ?watch name edges =
     loc ?entry ?inv ?accepting ?irq ?watch ~policy:Policy.recover ~prescale name edges
   in
   let start_bit = nop |> set pin true |> tx Tx_op.load |> cnt Cnt_op.load8 |> reset 0 in
-  { name = "sdi12_recorder"
+  { name = (if lf then "sdi12_recorder_v2" else "sdi12_recorder")
   ; locs =
       [ l "idle" ~entry:(nop |> set pin false) ~accepting:true
           [ edge ~goto:"brk" (always |> not_flag Flag.tx_empty) (nop |> set pin true |> reset 0) ]
@@ -2854,14 +2882,23 @@ let sdi12_recorder ?(prescale = Prescale.div1) ~pin ~u ~brk ~mark ~resp ~gap () 
       ; (* at the stop bit's centre (the clock not reset): judged at once *)
         l "rpar" ~inv:(0, tk u + 1)
           [ edge ~goto:"rgap" (always |> pin_lo pin |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push |> reset 0) ]
-      ; l "rgap" ~watch:(bit pin)
-          [ edge ~goto:"rstart" (always |> rises pin |> window 0 (tk gap)) (nop |> reset 0)
-          ; edge ~goto:"done" (always |> at (tk gap + 1)) nop
-          ]
+      ; (if lf
+         then
+           l "rgap" ~inv:(0, tk gap) ~watch:(bit pin)
+             [ edge ~goto:"done" (always |> flag Flag.match_b) nop; edge ~goto:"rstart" (always |> rises pin) (nop |> reset 0) ]
+         else
+           l "rgap" ~watch:(bit pin)
+             [ edge ~goto:"rstart" (always |> rises pin |> window 0 (tk gap)) (nop |> reset 0)
+             ; edge ~goto:"done" (always |> at (tk gap + 1)) nop
+             ])
       ; l "done" ~irq:true [ edge ~goto:"idle" always nop ]
       ]
   }
 ;;
+
+(** V3: the response's LF, as the recorder stores it: inverted, its even parity bit 0. *)
+let sdi12_recorder_v2 = sdi12_recorder ~lf:true
+let sdi12_recorder_v2_host = { Spec.Host.default with match8 = true; match_b = 0xFF lxor 0x0A }
 
 (** SDI-12 line monitor (Check). The same character timing as [sdi12_recorder]; a
     transaction is a break of at least [brk_min] ticks (a fall after 9.5 bits and before
@@ -2922,6 +2959,43 @@ let sdi12_monitor ?(prescale = Prescale.div1) ~pin ~u ~brk_min ~mark_min ~resp ~
         ]
   }
 ;;
+
+(** SDI-12 line monitor with the byte compares (version 2, V3; Check): [sdi12_monitor]'s break, marking and
+    character timing in 9 locations, not 14. One copy of the character serves command and response: after each
+    character '!' (flag 7) opens the response window, LF (flag 15) ends the transaction, anything else needs the next
+    start bit within [gap]. So a response with no LF is a TIMEOUT in "gap" (binary packets need [sdi12_monitor]), and
+    after a '!' inside a response the next character may come as late as [resp]. With [rx_inv] the FIFO holds the
+    characters as they are, parity in bit 7. Policy recover: set the recover location to 0. *)
+let sdi12_monitor_v2 ?(prescale = Prescale.div1) ~pin ~u ~brk_min ~mark_min ~resp ~gap () =
+  let tk k = ticks ~prescale k in
+  let half = tk (u / 2) in
+  let l ?inv name edges = loc ?inv ~watch:(bit pin) ~policy:Policy.recover ~prescale name edges in
+  let next_start = edge ~goto:"start" (always |> rises pin) (nop |> reset 0) in
+  { name = "sdi12_monitor_v2"
+  ; locs =
+      [ loc "idle" ~policy:Policy.recover ~prescale ~accepting:true [ edge ~goto:"brk" (always |> rises pin) (nop |> reset 0) ]
+      ; l "brk"
+          [ edge ~goto:"mrk" (always |> falls pin |> after (tk brk_min)) (nop |> reset 0)
+          ; edge ~goto:"idle" (always |> falls pin |> window 0 (tk ((19 * u) / 2))) nop
+          ]
+      ; l "mrk" [ edge ~goto:"start" (always |> rises pin |> after (tk mark_min)) (nop |> reset 0) ]
+      ; l "start" ~inv:(0, half) [ edge ~goto:"data" (always |> pin_hi pin |> at half) (nop |> reset 0 |> cnt Cnt_op.load8) ]
+      ; loc "data" ~policy:Policy.recover ~prescale ~inv:(0, tk u)
+          [ edge ~goto:"par" (always |> at (tk u) |> flag Flag.cnt_zero) nop
+          ; edge ~goto:"data" (always |> at (tk u)) (nop |> rx ~pin Rx_op.shift_lsb |> cnt Cnt_op.dec |> reset 0)
+          ]
+      ; loc "par" ~policy:Policy.recover ~prescale ~inv:(0, tk u + 1)
+          [ edge ~goto:"gap" (always |> pin_lo pin |> not_flag Flag.rx_parity) (nop |> rx Rx_op.push |> reset 0) ]
+      ; l "gap" ~inv:(0, tk gap)
+          [ edge ~goto:"rwait" (always |> flag Flag.match_a) nop; edge ~goto:"done" (always |> flag Flag.match_b) nop; next_start ]
+      ; l "rwait" ~inv:(0, tk resp) [ next_start ]
+      ; loc "done" ~policy:Policy.recover ~prescale ~irq:true [ edge ~goto:"idle" always nop ]
+      ]
+  }
+;;
+
+(** '!' and LF with their even parity bits (both 0). *)
+let sdi12_monitor_v2_host = { Spec.Host.default with rx_inv = true; match8 = true; match_a = Char.to_int '!'; match_b = 0x0A }
 
 (* ---- DShot600 (ESC throttle): 16-bit frames, pulse-width bits at 600 kbit/s ---- *)
 

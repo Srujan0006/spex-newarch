@@ -100,6 +100,42 @@ let%expect_test "M1: keep_chg and a change waiting with the TX FIFO flag" =
     |}]
 ;;
 
+let%expect_test "V3: the byte compares and lane 1's flags (host CSR 0x2D bit 7)" =
+  let on f = one "compare" [ edge ~goto:"b" (always |> flag f) nop ] in
+  let m = { h with match8 = true; match_a = 0x21; match_b = 0x0A } in
+  List.iter [ Flag.match_a; Flag.match_b; Flag.match_inv; Flag.lane_error 0; Flag.lane_crc_ok 0; Flag.lane_done 1 ] ~f:(fun f -> show ~host:m (on f));
+  (* refused: lane 1's error and crc_ok with match8 on, a compare with it off *)
+  List.iter [ Flag.lane_error 1; Flag.lane_crc_ok 1 ] ~f:(fun f -> show ~host:m (on f));
+  show ~host:m (one "inverted" [ edge ~goto:"b" (always |> not_flag (Flag.lane_error 1)) nop ]);
+  List.iter [ Flag.match_b; Flag.match_inv; Flag.lane_error 1; Flag.match_a ] ~f:(fun f -> show ~host:h (on f));
+  show ~host:{ m with match_mask = 0 } (on Flag.match_a);
+  show ~host:{ m with match_b = 0x10A } (on Flag.match_b);
+  (* the compiler stops; the record holds the 4-bit code *)
+  (match Spec.compile ~warn:ignore ~host:m (on (Flag.lane_error 1)) with
+   | _ -> printf "compiled\n"
+   | exception _ -> printf "compile: refused\n");
+  printf "same record: %b\n" (Array.equal Hardcaml.Bits.equal (Spec.records (on Flag.match_b)) (Spec.records (on (Flag.lane_error 1))));
+  [%expect {|
+    compare: clean
+    compare: clean
+    compare: clean
+    compare: clean
+    compare: clean
+    compare: clean
+    error: compare: location a edge 0: lane 1's error with match8 on: it reads a byte compare
+    error: compare: location a edge 0: lane 1's crc_ok with match8 on: it reads a byte compare
+    error: inverted: location a edge 0: lane 1's error with match8 on: it reads a byte compare
+    error: compare: location a edge 0: a byte compare with match8 off: it reads lane 1's error
+    error: compare: location a edge 0: a byte compare with match8 off: it reads lane 1's crc_ok
+    compare: clean
+    compare: clean
+    error: compare: match8 on with match_mask 0: every compare is true
+    error: compare: match_b 0x10a: 8 bits
+    compile: refused
+    same record: true
+    |}]
+;;
+
 let%expect_test "compile raises on an error" =
   (match Spec.compile ~warn:ignore ~host:h commit with
    | _ -> printf "compiled\n"

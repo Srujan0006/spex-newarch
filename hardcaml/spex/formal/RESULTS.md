@@ -17,6 +17,10 @@ sample pulse comes D cycles after each strobe that was not dropped, and at no ot
 two clocks and the reserved sources, L5 and L6 also a receiver sampled by strobes. 21 planted V2 bugs each break their property. The
 table below is from the V1 run; every group in it was proved again.
 
+**With V3, the byte compares** [Measured] 2026-12-22: all 34 core groups and the 5 host SPI groups are proved; the lane RTL is unchanged since V2. New: P33
+(flags 7, 13 and 15 equal their formulas with `match8` on and off, and `prev_rx` is the last pushed byte; PDR, 0.13 s). S1 covers the new registers.
+17 planted V3 bugs each break their property; the one that needs a full RX FIFO is found by a bounded search (frame 43), as for P5 and P27.
+
 | Group | Proved by |
 |---|---|
 | P1 | PDR, 0.08 s |

@@ -316,7 +316,7 @@ let%expect_test "over SPI: the options, the pointer and the full and wrapped fla
     from := t.cycle + 20;
     S.ticks t (changes + 40);
     S.stop t;
-    printf "%d changes, wrap %b: mask %02x, trace_ptr %d, 0x3D %02x, lost %d\n" changes wrap (csr 0x2E) (csr 0x2F) (csr 0x3D) (csr 0x24)
+    printf "%d changes, wrap %b: mask %02x, trace_ptr %d, 0x3C %02x, lost %d\n" changes wrap (csr 0x2E) (csr 0x2F) (csr 0x3C) (csr 0x24)
   in
   go false 9;
   go false 255;
@@ -324,10 +324,10 @@ let%expect_test "over SPI: the options, the pointer and the full and wrapped fla
   go true 255;
   go true 300;
   [%expect {|
-    9 changes, wrap false: mask 01, trace_ptr 10, 0x3D 00, lost 0
-    255 changes, wrap false: mask 01, trace_ptr 0, 0x3D 80, lost 0
-    300 changes, wrap false: mask 01, trace_ptr 0, 0x3D 80, lost 45
-    255 changes, wrap true: mask 01, trace_ptr 0, 0x3D 80, lost 0
-    300 changes, wrap true: mask 01, trace_ptr 45, 0x3D c0, lost 0
+    9 changes, wrap false: mask 01, trace_ptr 10, 0x3C 00, lost 0
+    255 changes, wrap false: mask 01, trace_ptr 0, 0x3C 80, lost 0
+    300 changes, wrap false: mask 01, trace_ptr 0, 0x3C 80, lost 45
+    255 changes, wrap true: mask 01, trace_ptr 0, 0x3C 80, lost 0
+    300 changes, wrap true: mask 01, trace_ptr 45, 0x3C c0, lost 0
     |}]
 ;;

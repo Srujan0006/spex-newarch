@@ -177,10 +177,10 @@ let wave ?(lead = 16.) ?(space_at = -1) ?(space_len = 1.) ?(bits = 32) bytes =
 
 let repeat = List.init (12 * tc) ~f:(fun _ -> 1) @ List.init (16 * tc) ~f:(fun _ -> 0) @ List.init (4 * tc) ~f:(fun _ -> 1) @ List.init tc ~f:(fun _ -> 0) @ List.init (20 * tc) ~f:(fun _ -> 1)
 
-let monitor ?(role = Layout.Role.check) waves =
+let monitor ?inverse ?(role = Layout.Role.check) waves =
   let t = H.create () in
-  let spec = Protocols.nec_rx ~prescale:Layout.Prescale.div8 ~pin ~u ~tol () in
-  H.load t spec;
+  let spec = Protocols.nec_rx ?inverse ~prescale:Layout.Prescale.div8 ~pin ~u ~tol () in
+  if Option.is_some inverse then H.load_v2 t spec Protocols.nec_rx_v2_host else H.load t spec;
   H.set t.i.host.recover_loc 0;
   H.set t.i.host.rx_wm 31;
   H.start t ~role ();
@@ -272,5 +272,68 @@ let%expect_test "NEC spec sizes and compiler warnings (40 MHz at /64: T = 352 ti
     nec_tx: 17 locations, warnings []
     nec_tx: 17 locations, warnings []
     nec_rx: 13 locations, warnings []
+    |}]
+;;
+
+(* ---- V3: the chip checks the inverse bytes (flag 13) ---- *)
+let%expect_test "NEC receiver v2 (Check): whole frames with good inverses only" =
+  monitor ~inverse:`All [ wave f1; repeat; wave f2 ];
+  monitor ~inverse:`All [ wave f1; wave ~lead:14. f2; wave f1 ];
+  monitor ~inverse:`All [ wave f1; wave ~bits:31 f2; wave f1 ];
+  (* a wrong address inverse, a wrong command inverse, then good; a 16-bit address *)
+  monitor ~inverse:`All [ wave [ 0x04; 0xFA; 0x08; 0xF7 ]; wave [ 0x04; 0xFB; 0x08; 0x77 ]; wave f1 ];
+  let wide = [ 0x04; 0x12; 0x08; 0xF7 ] in
+  monitor ~inverse:`All [ wave wide; wave f1 ];
+  monitor ~inverse:`Command [ wave wide; wave [ 0x04; 0x12; 0x08; 0xF6 ]; wave f1 ];
+  [%expect {|
+    RX [04 fb 08 f7 00 ff 16 e9]
+      repeat IRQs at [11848]; engine drove the pins: false
+    RX [04 fb 08 f7 04 fb 08 f7]
+      UNEXPECTED at line cycle 11458 in lead
+      repeat IRQs at []; engine drove the pins: false
+    RX [04 fb 08 f7 04 fb 08 f7]
+      TIMEOUT at line cycle 18008 in bs3
+      repeat IRQs at []; engine drove the pins: false
+    RX [04 fb 08 f7]
+      TIMEOUT at line cycle 5288 in chk1
+      TIMEOUT at line cycle 18024 in chk3
+      repeat IRQs at []; engine drove the pins: false
+    RX [04 fb 08 f7]
+      TIMEOUT at line cycle 4776 in chk1
+      repeat IRQs at []; engine drove the pins: false
+    RX [04 12 08 f7 04 fb 08 f7]
+      TIMEOUT at line cycle 16872 in chk3
+      repeat IRQs at []; engine drove the pins: false
+    |}]
+;;
+
+let%expect_test "NEC receiver v2: every one-bit error in the four bytes is refused" =
+  let one b k = List.mapi f2 ~f:(fun j v -> if j = b then v lxor (1 lsl k) else v) in
+  let lines =
+    List.map (List.range 0 4) ~f:(fun b ->
+      monitor ~inverse:`All (List.map (List.range 0 8) ~f:(fun k -> wave (one b k)) @ [ wave f1 ]);
+      let out = String.split_lines [%expect.output] in
+      let ends s = List.count out ~f:(fun l -> String.is_suffix l ~suffix:s) in
+      Printf.sprintf "byte %d: %s; TIMEOUT in chk1 %d, in chk3 %d, all violations %d" b (List.hd_exn out) (ends "in chk1") (ends "in chk3")
+        (List.count out ~f:(fun l -> String.is_substring l ~substring:" at line cycle ")))
+  in
+  List.iter lines ~f:print_endline;
+  [%expect {|
+    byte 0: RX [04 fb 08 f7]; TIMEOUT in chk1 8, in chk3 0, all violations 8
+    byte 1: RX [04 fb 08 f7]; TIMEOUT in chk1 8, in chk3 0, all violations 8
+    byte 2: RX [04 fb 08 f7]; TIMEOUT in chk1 0, in chk3 8, all violations 8
+    byte 3: RX [04 fb 08 f7]; TIMEOUT in chk1 0, in chk3 8, all violations 8
+    |}]
+;;
+
+let%expect_test "NEC v2 sizes" =
+  List.iter [ "none", None; "command", Some `Command; "all", Some `All ] ~f:(fun (n, inverse) ->
+    let s = Protocols.nec_rx ?inverse ~prescale:Layout.Prescale.div64 ~pin ~u:352 ~tol:70 () in
+    ignore (Spec.compile ~warn:ignore s : _ array);
+    printf "%s: %s, %d locations\n" n s.name (List.length s.locs));
+  [%expect {|
+    none: nec_rx, 13 locations
+    command: nec_rx_v2, 14 locations
+    all: nec_rx_v2, 15 locations
     |}]
 ;;

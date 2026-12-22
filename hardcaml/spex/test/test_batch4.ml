@@ -380,7 +380,7 @@ let%expect_test "batch 4 registers over SPI" =
   let got = csr 0x38 4 in
   printf "one edge: digest %s (oracle %s); tripwires %s; 0x13 %s\n" (hex got)
     (if value (List.concat_map (List.rev got) ~f:(fun b -> List.init 8 ~f:(fun k -> (b lsr (7 - k)) land 1))) = want then "agrees" else "DIFFERS")
-    (hex (csr 0x3C 1)) (hex (csr 0x13 1));
+    (hex (List.map (csr 0x3C 1) ~f:(fun v -> v land 0x0F))) (hex (csr 0x13 1));
   S.write t ~space:S.Space.csr ~addr:0 [ 8 ];
   printf "after err_clear: 0x13 %s\n" (hex (csr 0x13 1));
   (* the tripwires cannot be set on the good engine: the port alone, its status inputs driven *)
@@ -389,6 +389,7 @@ let%expect_test "batch 4 registers over SPI" =
   let i = Hardcaml.Cyclesim.inputs sim and o = Hardcaml.Cyclesim.outputs sim in
   let set r v = r := Hardcaml.Bits.of_int ~width:(Hardcaml.Bits.width !r) v in
   set i.st.trip 0b1010;
+  set i.st.trace_full 1; (* V3: bits 7 and 6 of the same CSR *)
   set i.st.digest 0x12345678;
   set i.cs_n 1;
   let cyc n = for _ = 1 to n do Hardcaml.Cyclesim.cycle sim done in
@@ -406,12 +407,12 @@ let%expect_test "batch 4 registers over SPI" =
       (2 * a) + m)
   in
   let r = List.map [ 0x80; 0; 0x38; 0; 0; 0; 0; 0; 0 ] ~f:byte in
-  printf "port alone, digest 12345678, tripwires 1010: %s\n" (hex (List.drop r 3));
+  printf "port alone, digest 12345678, tripwires 1010, trace full: %s\n" (hex (List.drop r 3));
   [%expect {|
-    after reset: RX_MAP 00 01 02 03 04 05 06 07; 0x38-0x3F 00 00 00 00 00 00 00 00; 0x13 00
+    after reset: RX_MAP 00 01 02 03 04 05 06 07; 0x38-0x3F 00 00 00 00 00 00 00 ff; 0x13 00
     one edge: digest fd 0c f8 bf (oracle agrees); tripwires 00; 0x13 90
     after err_clear: 0x13 80
-    port alone, digest 12345678, tripwires 1010: 78 56 34 12 0a 00
+    port alone, digest 12345678, tripwires 1010, trace full: 78 56 34 12 8a 00
     |}]
 ;;
 
@@ -446,7 +447,7 @@ let options_over_spi () =
     S.stop t;
     S.ticks t 4;
     let status = hex (csr 0x13 1) in
-    let digest = hex (csr 0x38 4) and trip = hex (csr 0x3C 1) in
+    let digest = hex (csr 0x38 4) and trip = hex (List.map (csr 0x3C 1) ~f:(fun v -> v land 0x0F)) in
     let rx = S.read t ~space:S.Space.rx ~addr:0 8 in
     printf "CONFIG2 %02x: RX %s; digest %s; tripwires %s; 0x13 %s\n" config2 (hex rx) digest trip status;
     wr 0 [ 8 ])

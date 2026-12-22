@@ -134,7 +134,7 @@ Edges can also receive on different pin groups in one spec: each edge picks one 
 - **Digest** (CSRs 0x38 to 0x3B): a 32-bit value updated on every edge and every violation, from the edge taken, the
   location, the violation kind and the pins. `start` clears it. Two runs with the same bus timing give the same value, so a host
   can compare a chip with the simulation in one read. Read it after the engine has stopped.
-- **Tripwires** (CSR 0x3C): four flags that must stay 0: the Check role drove a pin, an open-drain pin was driven high,
+- **Tripwires** (CSR 0x3C, bits 3:0): four flags that must stay 0: the Check role drove a pin, an open-drain pin was driven high,
   the engine reached an illegal state, a FIFO count left its range. Formal proofs show that the design never sets them, so a 1 on a real
   chip means a fault.
 - **TX underrun** (CSR 0x13 bit 4): the engine or a lane asked for a byte and the TX FIFO was empty.
@@ -151,7 +151,7 @@ host must read the log at least as fast as the pins change; if it falls behind, 
 **Trace mode (version 2).** With `trace_en` set at `start`, the chip writes every pin change of the run into the coverage store:
 up to 256 entries of `{cycles since the last entry, levels of all 8 pins}`, at any speed up to a change in every cycle. The first
 entry always holds the levels at the start. `trace_mask` (CSR 0x2E) picks the pins that count. Read `trace_ptr` (CSR 0x2F) and the
-full and wrapped flags (CSR 0x3D, bits 7 and 6) after the engine has stopped, then the entries from space 2. Changes lost to a full store are
+full and wrapped flags (CSR 0x3C, bits 7 and 6; its bits 3:0 are the tripwires) after the engine has stopped, then the entries from space 2. Changes lost to a full store are
 counted in CSR 0x24. Trace and coverage share the store, so a `start` with both on is refused. `host/capture.py` does all this
 in `record_trace`.
 
@@ -171,6 +171,25 @@ moves CS, so SCK can be a quarter of the chip's clock: 10 MHz at 40 MHz, both di
   `host/spex_spi.py` do that, up to 1,887 bytes with CS low.
 - The spec must drive SCK before CS falls, and wait for the receiving lane's `done` before CS rises.
 - RTL simulation only, with a software target that answers on whole cycles. Not laid out, not tried on hardware.
+
+### Byte compares (version 2)
+
+With `match8` (CSR 0x2D bit 7) an edge can wait for a whole received byte. Set the values while the engine is stopped.
+
+| Flag | True when the receive register equals | Register |
+|---|---|---|
+| 7 | value A | `match_addr`, CSR 0x05, all 8 bits |
+| 15 | value B | `match_b`, CSR 0x3D |
+| 13 | the inverse of the last byte the spec pushed | |
+
+- `match_mask` (CSR 0x3F, reset 0xFF): only the bits that are 1 are compared, in all three. Mask 0 makes all three true.
+- Flags 13 and 15 are lane 1's `crc_ok` and `error` when `match8` is 0, so a spec cannot use both. The compiler refuses that.
+- An edge that shifts a bit in does not see that bit in its own guard.
+- `host/spex_host.py`: `set_match(True, a=..., b=..., mask=...)`.
+
+Three specs use it. The SDI-12 monitor needs 9 locations instead of 14 and ends at LF; a response without LF, such as a binary packet, is a
+TIMEOUT there. The SDI-12 recorder ends a response at LF, not 1.66 ms later. The NEC receiver refuses a frame whose inverse bytes are wrong,
+for two more locations. RTL simulation only, not laid out, not tried on hardware.
 
 ### What some protocol specs leave out
 

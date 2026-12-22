@@ -51,14 +51,15 @@
     lane 1, RX engine, violation log, coverage (saturating at 255). CTRL bit 5 clears them;
     CTRL bit 3 also clears tx_collision, tx_underrun and the tripwires. CSRs 0x25-0x26 / 0x27-0x28 (read) pkt_cnt of lane
     0 / 1, little-endian 12 bits. 0x29 (read) the bit counter (R6); 0x2A-0x2B (read) the byte
-    CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {trace_wrap 6, trace_en 5, pre_entry 4, par_run 3, rx_inv 2, fetch_ahead 1, keep_chg 0} (M1: keep unused
+    CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {match8 7, trace_wrap 6, trace_en 5, pre_entry 4, par_run 3, rx_inv 2, fetch_ahead 1, keep_chg 0} (M1: keep unused
     unwatched pin changes in EVAL); 0x2C (read/write) RX_GROUP {width 4:3 (1, 2, 4, 8
     pins), base 2:0} (R8: an RX shift of pin base takes the group); 0x30..0x37 (read/write)
     RX_MAP[r] {width 4:3, base 2:0}, reset {0, r} (G2: an RX shift of an edge with rx_pin r
     takes the group of entry r). 0x38..0x3B (read) the execution digest, little-endian (read
-    it while Idle: its bytes are not latched together); 0x3C (read) {0, tripwires 3:0}.
-    V1, trace: 0x2E (read/write, reset 0xFF) the pin mask, 0x2F (read) entries written modulo 256, 0x3D (read) {full 7,
-    wrapped 6, 0}. V2: 0x3E (read/write) the fourth pin source bit of each pin.
+    it while Idle: its bytes are not latched together); 0x3C (read) {trace full 7, trace wrapped 6, 0, 0, tripwires 3:0}.
+    V1, trace: 0x2E (read/write, reset 0xFF) the pin mask, 0x2F (read) entries written modulo 256, full and wrapped
+    in 0x3C. V2: 0x3E (read/write) the fourth pin source bit of each pin. V3: CONFIG2 bit 7 match8, 0x3D
+    (read/write) match_b, 0x3F (read/write, reset 0xFF) match_mask.
 
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
@@ -226,7 +227,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rx_map =
     List.init 8 ~f:(fun r -> Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:5 r)) ~width:5)
   in
-  let config2 = rv 7 in
+  let config2 = rv 8 in
+  let match_b = rv 8 in
+  let match_mask = Variable.reg (Reg_spec.override spec ~reset_to:(ones 8)) ~width:8 in
   let trace_mask = Variable.reg (Reg_spec.override spec ~reset_to:(ones 8)) ~width:8 in
   let lane_regs = List.init 2 ~f:(fun _ -> List.init lane_bytes ~f:(fun _ -> rv 8)) in
   (* host-side strobes and data, one cycle after the byte that causes them *)
@@ -326,13 +329,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ; select st.crc 7 0
             ; select st.crc 15 8
             ; uresize rx_group.value 8
-            ; uresize config2.value 8
+            ; config2.value
             ; trace_mask.value
             ; st.trace_ptr
             ]))
       csr_rd
   in
-  (* G2: 0x30..0x37 the RX map; 0x38..0x3B the digest, 0x3C the tripwires, then 0 *)
+  (* G2: 0x30..0x37 the RX map; 0x38..0x3B the digest, 0x3C the tripwires and trace flags, 0x3D-0x3F V3 and V2 *)
   let csr_rd =
     mux2
       (a.:(5) &: a.:(4))
@@ -341,7 +344,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
          (mux
             (select a 2 0)
             (List.init 4 ~f:(fun k -> select st.digest ((8 * k) + 7) (8 * k))
-             @ [ uresize st.trip 8; concat_msb [ st.trace_full; st.trace_wrapped; zero 6 ]; pin_src_hi.value; zero 8 ]))
+             @ [ concat_msb [ st.trace_full; st.trace_wrapped; zero 2; st.trip ]; match_b.value; pin_src_hi.value; match_mask.value ]))
          (mux (select a 2 0) (List.map rx_map ~f:(fun r -> uresize r.value 8))))
       csr_rd
   in
@@ -407,11 +410,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ proc (List.mapi rx_map ~f:(fun k r -> when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ])) ]
     ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
-        [ config2 <-- select byte 6 0 ]
+        [ config2 <-- byte ]
     ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 14))
         [ trace_mask <-- byte ]
     ; when_ (wr_data &: sp Space.csr &: (select a 5 0 ==:. 0x3E)) [ pin_src_hi <-- byte ]
+    ; when_ (wr_data &: sp Space.csr &: (select a 5 0 ==:. 0x3D)) [ match_b <-- byte ]
+    ; when_ (wr_data &: sp Space.csr &: (select a 5 0 ==:. 0x3F)) [ match_mask <-- byte ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -503,7 +508,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; recover_loc = recover_loc.value
     ; cover_en = config.value.:(2)
     ; open_drain = open_drain.value
-    ; match_addr = select match_addr.value 6 0
+    ; match_addr = match_addr.value
     ; irq_ack = ack_p.value
     ; rec_we = rec_we_p.value
     ; rec_waddr = rec_waddr.value
@@ -546,6 +551,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; trace_en = config2.value.:(5)
     ; trace_wrap = config2.value.:(6)
     ; trace_mask = trace_mask.value
+    ; match8 = config2.value.:(7)
+    ; match_b = match_b.value
+    ; match_mask = match_mask.value
     ; spec_locs_we = spec_we_p.value
     ; spec_locs = spec_locs_r.value
     ; pkt0 = pkt_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))

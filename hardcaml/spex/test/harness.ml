@@ -111,6 +111,7 @@ and create_raw ~waves ~internal =
   i.host.cnt_b := Bits.of_int ~width:8 8;
   i.host.rx_map := identity_map;
   i.host.trace_mask := Bits.ones 8;
+  i.host.match_mask := Bits.ones 8;
   { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None
   ; cov = None; cov_loc = 0; cov_last = -1 }
 ;;
@@ -172,6 +173,9 @@ let model_inputs (t : t) : Model.inputs =
   ; trace_en = getb h.trace_en
   ; trace_wrap = getb h.trace_wrap
   ; trace_mask = get h.trace_mask
+  ; match8 = getb h.match8
+  ; match_b = get h.match_b
+  ; match_mask = get h.match_mask
   ; spec_locs_we = getb h.spec_locs_we
   ; spec_locs = get h.spec_locs
   ; pkt0 = { en = getb h.pkt0.en; start = get h.pkt0.start; len = get h.pkt0.len }
@@ -435,6 +439,10 @@ let apply_host t (h : Spec.Host.t) =
   set t.i.host.rx_inv (Bool.to_int h.rx_inv);
   set t.i.host.par_run (Bool.to_int h.par_run);
   set t.i.host.pre_entry (Bool.to_int h.pre_entry);
+  set t.i.host.match8 (Bool.to_int h.match8);
+  if h.match8 then set t.i.host.match_addr h.match_a; (* else as the test set it *)
+  set t.i.host.match_b h.match_b;
+  set t.i.host.match_mask h.match_mask;
   t.i.host.rx_map
   := map_bits
        (List.init 8 ~f:(fun r ->

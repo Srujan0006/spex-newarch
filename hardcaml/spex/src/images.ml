@@ -117,5 +117,6 @@ let host_settings (i : t) =
     ; Option.map h.rx_group ~f:(fun (w, b) -> Printf.sprintf "rx_group %d pins from %d" w b)
     ; Option.some_if h.keep_chg "keep_chg"
     ; Option.some_if h.fetch_ahead "fetch_ahead"
+    ; Option.some_if h.match8 (Printf.sprintf "match8 a 0x%02x b 0x%02x mask 0x%02x" h.match_a h.match_b h.match_mask)
     ]
 ;;

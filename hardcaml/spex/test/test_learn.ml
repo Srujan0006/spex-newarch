@@ -125,7 +125,7 @@ let capture_trace ?fault ~fast bytes ~seed =
   S.ticks t (fst (List.last_exn wave) + 500);
   S.stop t;
   let csr a = List.hd_exn (S.read t ~space:S.Space.csr ~addr:a 1) in
-  let n = if csr 0x3D land 0x80 <> 0 then 256 else csr 0x2F in
+  let n = if csr 0x3C land 0x80 <> 0 then 256 else csr 0x2F in
   let raw = S.read t ~space:S.Space.coverage ~addr:0 (4 * n) in
   let entries = List.init n ~f:(fun k -> le (List.sub raw ~pos:((4 * k) + 1) ~len:3), List.nth_exn raw (4 * k)) in
   wave, Learn.of_trace entries, csr 0x23, csr 0x24

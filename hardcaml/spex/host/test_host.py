@@ -476,6 +476,28 @@ def test_setup_sets_and_clears_the_fourth_pin_source_bit():
     b.close()
 
 
+def test_match_settings():
+    b, s = new()
+    regs = (sh.MATCH_ADDR, sh.MATCH_B, sh.MATCH_MASK, sh.CONFIG2)
+    assert [s.read_csr(r) for r in regs] == [0, 0, 0xFF, 0]
+    s.set_options(pre_entry=True)
+    s.set_match(True, a=0xA1, b=0x0A, mask=0xDF)
+    assert [s.read_csr(r) for r in regs] == [0xA1, 0x0A, 0xDF, 0x90]
+    s.set_options(pre_entry=False)
+    s.set_trace(True, wrap=True)
+    assert s.read_csr(sh.CONFIG2) == 0xE0  # the other options leave match8 on
+    s.set_trace(False)
+    s.set_match(False)
+    assert [s.read_csr(r) for r in regs] == [0xA1, 0, 0xFF, 0]
+    for bad in (dict(a=0x100), dict(b=-1), dict(mask=0), dict(mask=0x100)):
+        assert "a mask that is not 0" in refused(lambda: s.set_match(True, **bad))
+    assert s.read_csr(sh.CONFIG2) == 0
+    s.set_match(True, a=1, b=2, mask=3)
+    spex_setup.apply(s, "uart_tx_115200")  # nothing of it stays for the next image
+    assert [s.read_csr(r) for r in regs] == [0, 0, 0xFF, 0]
+    b.close()
+
+
 def test_spi_controller_refuses_bad_settings():
     b, s = new()
     for bad in (dict(mode=4), dict(div=3), dict(delay=0), dict(delay=9)):
@@ -740,6 +762,11 @@ def test_two_pins_fall_through_the_right_register(monkeypatch):
 
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
+    ("V3: match_b and the mask at each other's address", "0x2E, 0x2F, 0x3D, 0x3F", "0x2E, 0x2F, 0x3F, 0x3D"),
+    ("V3: match8 off leaves the mask", "self.write_csr(MATCH_MASK, mask if on else 0xFF)", "self.write_csr(MATCH_MASK, 0x0F if not on else mask)"),
+    ("V3: match8 clears the other options", "(self.read_csr(CONFIG2) & 0x7F) | (0x80", "0 | (0x80"),
+    ("V3: mask 0 accepted", "0 < mask <= 0xFF", "0 <= mask <= 0xFF"),
+    ("V3: setup leaves match8", "    s.set_match(False)\n", "", "spex_setup.py"),
     ("V2: cpol and cpha swapped in byte 28", "cpol << 1 | cpha << 2", "cpha << 1 | cpol << 2"),
     ("V2: the fourth pin source bit not written", "        self.write_csr(PIN_SRC_HI, hi)\n", ""),
     ("V2: sample delay one cycle long", "samp_dly=delay - 1", "samp_dly=delay", "spex_spi.py"),

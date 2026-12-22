@@ -86,7 +86,7 @@ let pf_starved = ref 0
 let pf_reads = ref 0
 let pkt_reads = ref 0
 
-let run_one ?(packet = false) ?(trace = false) ?(clock = false) ~seed ~cycles () =
+let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create ~internal:trace () in
@@ -103,7 +103,7 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ~seed ~cycles ()
   H.set h.open_drain (if int 2 = 0 then int 256 else 0);
   H.set h.cover_en (int 2);
   H.set h.recover_loc (int nlocs);
-  H.set h.match_addr (int 256 land 0x7F);  (* the same draw as before the port became 7 bits *)
+  H.set h.match_addr (int 256);  (* bit 7 counts with match8 only *)
   (* bit lanes: random configurations; lane outputs on random pins *)
   Layout.Lane_cfg.iter2 h.lane0 (Test_lane.random_cfg rs) ~f:H.set;
   Layout.Lane_cfg.iter2 h.lane1 (Test_lane.random_cfg rs) ~f:H.set;
@@ -134,6 +134,16 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ~seed ~cycles ()
       H.set l.cpha (int 2);
       H.set l.samp_lane (int 2);
       H.set l.samp_dly (int 8)));
+  (* V3 (2026-12-22): the byte compares, on their own stream; few mask bits, so that they are often true *)
+  let vrs = Random.State.make [| seed; 23 |] in
+  let vint n = Random.State.int vrs n in
+  let compares () =
+    H.set h.match8 (Bool.to_int (vint 8 <> 0));
+    H.set h.match_b (vint 256);
+    H.set h.match_addr (vint 256);
+    H.set h.match_mask (match vint 4 with 0 -> 0xFF | 1 -> 0 | 2 -> 1 lsl vint 8 | _ -> vint 256 land vint 256)
+  in
+  if compare then compares ();
   if trace
   then (
     H.set h.cover_en 0;
@@ -198,6 +208,7 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ~seed ~cycles ()
     (* M1: kept changes on or off *)
     if int 200 = 0 then H.set h.keep_chg (int 2);
     if int 300 = 0 then H.set h.recover_loc (int nlocs);
+    if compare && vint 60 = 0 then compares ();
     if bint 300 = 0
     then (
       H.set h.rx_inv (bint 2);
@@ -339,6 +350,14 @@ let%expect_test "fetch-ahead while packet mode keeps the store port busy: RTL an
     entries from the shadow 458, cycles waiting for it 1043, refetched 2995
     200 specs x 3000 cycles in lockstep, no mismatch
     |}]
+;;
+
+let%expect_test "V3: random byte compares: RTL and model agree" =
+  for seed = 4001 to 4150 do
+    ignore (run_one ~compare:true ~packet:(seed % 3 = 0) ~seed ~cycles:3000 () : H.t)
+  done;
+  printf "150 specs x 3000 cycles in lockstep, no mismatch\n";
+  [%expect {| 150 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
 let%expect_test "lanes and the engine push into the RX FIFO together: RTL and model agree" =

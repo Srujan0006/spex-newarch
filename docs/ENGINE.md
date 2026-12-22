@@ -447,7 +447,7 @@ beside any spec in any role and changes nothing the engine does.
 | 0x2D CONFIG2 bit 6 | `trace_wrap`: 0 stop when full, 1 keep the newest 256 entries |
 | 0x2E (read/write, reset 0xFF) | `trace_mask`: the pins whose changes make an entry |
 | 0x2F (read) | `trace_ptr`: entries written, modulo 256 |
-| 0x3D (read) | `{full 7, wrapped 6, 0}`: `full` at least 256 entries written, `wrapped` more than 256 |
+| 0x3C (read) | bits 7 and 6, `full` and `wrapped` (at 0x3D before V3; bits 3:0 are the tripwires): `full` at least 256 entries written, `wrapped` more than 256 |
 
 The host writes these three settings only while the engine is Idle. `trace_en` is latched at an accepted `start`, which
 also clears `trace_ptr`, `full` and `wrapped`, traced run or not.
@@ -639,7 +639,7 @@ limit only when three or more protocols hit the same one; the count is in the la
 | 64 locations | SWD host (51), SWD monitor (42) | none needed yet. **Built on branch `limits` (X1, 2026-12-12, not hardened):** 127 locations (7-bit targets, 127 = no edge), two 1P_512x64 + one 1P_512x32 in a new floorplan (gen_config.py); directed tests, 10 mutants, all proofs [Measured]. Harden 20 keeps 64 | 1 |
 | One automaton and two lanes | protocols needing two independent state machines at once (full-duplex with unrelated timing) | the lanes cover the receive side (`with_uart_rx`, `test_lane_plus_engine.ml`); a second engine needs new semantics, model and proofs. **Dropped (owner, 2026-12-12)** | 0 |
 | One RX pin group per chip (R8) | a spec that must receive on two different pin groups in one frame | one group per loaded spec (the host sets it). **Built on branch `limits` (G2, 2026-12-11, not hardened; in batch 4 and the frozen chip, 6bd1895, 2026-12-19):** a group per edge through the RX map (CSRs 0x30-0x37, indexed by the edge's rx_pin; no edge-word bits); test_rx_map.ml, 6 mutants, P26 [Measured] | 0 |
-| No byte comparison | NEC IR receiver (inverted address and command bytes) | the host compares them | 1 |
+| No byte comparison | NEC IR receiver (inverted address and command bytes) | the host compares them; version 2: `nec_rx_v2` (V3) | 1 |
 | No period-to-value conversion (a pulse's length coding one of many values) | SENT receiver (16 values per nibble) | the monitor checks the timing only; the transmitter picks the period through a 15-location tree on the nibble's bits, one of 16 leaves timing it [Measured: test_sent.ml]; decoding is left to another receiver or the host | 1 |
 | 16-bit clocks (1.6 ms at ÷1 and 40 MHz) | NEC IR (a 9 ms leader, 40 ms between frames), Wiegand (pulse interval up to 20 ms, frame end after it) | the prescaler: ÷64 (1.6 us ticks) at 40 MHz; see the three consequences under Prescaler | 2 |
 
@@ -657,7 +657,7 @@ WO-4.1 hits above where the limit is the same.
 | One clock window per guard | HD44780 monitor (tAS on clock 2 and tcycE on clock 1, or the busy time on clock 0, at the same E rise) | edge order: a change edge first, then an early-rise edge on clock 2 to a violation location, then the edges that take the rise with their own window [Measured: test_hd44780.ml, exact thresholds] | 1 |
 | An engine-made edge after a location change needs 6 cycles | HD44780 writer (tAS of 2 cycles: an [at] that never fired; now [after], so tAS is at least 6 cycles, 150 ns, above the 40 ns minimum) | [after] instead of [at] | 3 with JTAG, SWD (harmless here) |
 | Entry actions cannot command a lane (compiler rule) | DShot monitor (GO for the RX lane) | GO on the edge into the waiting location | 1 |
-| One byte comparison (flag 7 against match_addr) | SDI-12 monitor (the command's '!' found; the response's CR LF cannot be, so its end is a 1.66 ms pause) | as described | 2 with NEC (no comparison at all there) |
+| One byte comparison (flag 7 against match_addr) | SDI-12 monitor (the command's '!' found; the response's CR LF cannot be, so its end is a 1.66 ms pause) | as described; version 2: `sdi12_monitor_v2`, `sdi12_recorder_v2` (V3) | 2 with NEC (no comparison at all there) |
 | 16-bit clocks | DALI (4 Te = 66667 cycles at ÷1), SDI-12 (15 ms), RC-5 (28 half bits on clock 1) | the prescaler (÷8, ÷64) | 5 with NEC, Wiegand (the prescaler is the RTL answer, already in) |
 
 Not limits: the 4-bit CRC of DShot is the remainder mod x^4 + 1, so the RX lane checks it in
@@ -1191,7 +1191,7 @@ bus, so a transfer longer than the 32-byte FIFO needs packet mode at that speed.
 is why a middle D is the right choice. About 34 flops [Estimate]: 14 for the settings, 8 for `pin_src_hi`, 8 for the strobes on their way, 4 for `act` and `slot`.
 10 MHz at 40 MHz works in simulation of the RTL and the model (`test/test_clock.ml`: 300 bytes each way without a gap); not laid out.
 
-## Byte compares (version 2, V3; PROPOSED 2026-12-22, not approved, nothing built)
+## Byte compares (version 2, V3; approved by the owner 2026-12-22)
 
 Flag 7 compares seven bits of the receive register with one value. With the option `match8`, three flags compare all eight bits: with
 a value A, with a value B, and with the inverse of the byte received before. A spec can then act on two different characters.
@@ -1210,38 +1210,57 @@ all 128 characters with all 256 masks]:
 | 0x2D bit 7 | `match8` | 0: all flags as before. 1: the table below |
 | 0x05 | `match_addr` | value A, now all 8 bits (bit 7 is already stored and read back) |
 | 0x3D | `match_b` | value B |
-| 0x3F | `match_mask` | reset 0xFF; a 0 bit is not compared, in all three compares |
+| 0x3F | `match_mask` | reset 0xFF. A 1 bit is compared, a 0 bit is not, in all three compares |
 
-CSR 0x3D holds the trace's full and wrapped flags today (V1). They move to 0x3C bits 7 and 6, above the tripwires, whose bits 7:4 read 0 now.
-No chip with trace mode exists, so nothing depends on the old place.
+- **The mask is stored as written, not inverted.** Its reset value 0xFF compares all 8 bits, as for `trace_mask`, so a host that never writes it gets a full compare. Mask 0 makes
+  all three flags true; the compiler refuses it with `match8`, the chip accepts it.
+- **The trace flags move.** 0x2E and 0x2F hold V1's mask and pointer, and 0x3F was the only free CSR, so 0x3D is freed: `full` and `wrapped` go to 0x3C bits 7 and 6. 0x3C is
+  now `{full 7, wrapped 6, 0, 0, tripwires 3:0}`. No chip with trace mode exists, so nothing depends on the old place.
+- **Tripwires are bits 3:0 of 0x3C only**; a reader masks with 0x0F. The two halves have separate clears: an accepted `start` clears `full` and `wrapped` and never a tripwire; CTRL
+  bit 3 clears the tripwires and never a trace flag. P27 watches the four tripwire bits inside the engine, so it does not see the move.
 
-**The flags**, with `match8` 1. `last` is the byte of the engine's most recent RX push:
+**The flags**, with `match8` 1:
 
 | Flag | With `match8` 0 | With `match8` 1 |
 |---|---|---|
-| 7 | `rx_sr[7:1] == match_addr[6:0]` | A: `((rx_sr ^ match_addr) & match_mask) == 0` |
-| 15 | lane 1 `error` | B: `((rx_sr ^ match_b) & match_mask) == 0` |
-| 13 | lane 1 `crc_ok` | C: `((rx_sr ^ ~last) & match_mask) == 0` |
+| 7 | `rx_sr[7:1] == match_addr[6:0]` | A: `((rx_sr[7:0] ^ match_addr[7:0]) & match_mask) == 0` |
+| 15 | lane 1 `error` | B: `((rx_sr[7:0] ^ match_b[7:0]) & match_mask) == 0` |
+| 13 | lane 1 `crc_ok` | C: `((rx_sr[7:0] ^ ~prev_rx[7:0]) & match_mask) == 0` |
 
+- **No shift with `match8` 1**: bit k of `rx_sr` is compared with bit k of the value. The old compare is one bit off (`rx_sr` bit k + 1 with `match_addr` bit k), so an I2C address 0x50 is
+  `match_addr` 0x50 in the old mode, and 0xA0 with mask 0xFE in the new one.
 - All 16 flag codes are in use, so B and C borrow two of lane 1's, as flag 14 does for the byte CRC unit. The record format does not change, and any edge
   can use them, inverted too. Lane 1 itself works as before; a spec with `match8` only cannot read its `error` and `crc_ok`. The host still can.
 - A flag reads `rx_sr` as it is at the start of the cycle. **An edge that shifts a bit does not see that bit in its own guard**; the next cycle does.
-- `last` is 0 after `start`. A push in cycle t puts its byte in `last` from cycle t + 1: `rx_sr` for a full push, the aligned byte for a partial one. A push that writes no
-  byte (a partial push with no bits) leaves it. A byte lost to a full FIFO still counts. Lane bytes never change it.
-- **An edge that pushes compares with the byte before it.** In the cycle after the push `rx_sr` equals `last`, so C is false until new bits are shifted in (with mask 0 all three
-  are always true).
 - With `rx_inv` the register holds inverted levels, so the values are the characters themselves.
+
+**`prev_rx`**, the byte of the engine's most recent RX push. A change in cycle t is seen from cycle t + 1:
+
+| Event in cycle t | `prev_rx` |
+|---|---|
+| reset, or an accepted `start` | 0x00 (`start` wins over a push in the same cycle) |
+| a full push (only edges push; an entry action has no RX field) | `rx_sr` |
+| a partial push (R2) with 1 to 8 bits | the aligned byte, as pushed |
+| a partial push with no bits | unchanged: there is no byte |
+| a push whose byte is lost to a full RX FIFO | updated: the compare follows the line, not the FIFO |
+| a violation that drops uncommitted bytes (R5) | unchanged |
+| a lane byte, a shift, `stop`, a refused `start` | unchanged |
+
+- It is kept whatever `match8` is.
+- **An edge that pushes compares with the byte before it.** In the cycle after a full push `rx_sr` equals `prev_rx`, so C is false until new bits are shifted in (with mask 0 all three
+  are always true).
+- Before the first push of a run C compares with ~0x00 = 0xFF. `start` does not clear `rx_sr`, so a spec uses C only after a push and eight more bits.
 
 **Example, C.** NEC sends 0x04, then 0xFB. `match_mask` 0xFF:
 
-| Cycle | `rx_sr` | `last` | C | Edge taken |
+| Cycle | `rx_sr` | `prev_rx` | C | Edge taken |
 |---|---|---|---|---|
 | t | 0x04 | 0x00 | 0 | push |
 | t + 1 | 0x04 | 0x04 | 0 | |
 | u (8 bits later) | 0xFB | 0x04 | 1 | guard C true: push |
 | u + 1 | 0xFB | 0xFB | 0 | |
 
-**What the two specs gain** [Measured: compiled with the flag codes above; behaviour not yet tested]:
+**What the two specs gain** [Measured: compiled]:
 
 | Spec | Locations now | With V3 | Change |
 |---|---|---|---|
@@ -1251,21 +1270,23 @@ No chip with trace mode exists, so nothing depends on the old place.
 
 These become new specs beside the old ones. Two differences to accept: a response with no LF, such as SDI-12's binary packets, is a TIMEOUT in the new monitor (the old one ends it by
 the pause), and a `!` inside a response lets the next character come later than normal. NEC with a 16-bit address sends no inverse of the address, so the new
-receiver takes an option that checks the command only.
+receiver takes an option that checks the command only. It pushes with `rx_commit`, so the host sees a frame only once all of it has been checked.
 
-**Compiler.** `Spec.Host` gets `match8`, `match_a`, `match_b` and `match_mask`. An edge that uses B or C without `match8` is an error, and so is a spec with `match8` that reads
-lane 1's `error` or `crc_ok`.
+**Compiler.** `Spec.Host` gets `match8`, `match_a`, `match_b` and `match_mask`. In a spec the compares have names of their own (`Flag.match_b`, `Flag.match_inv`: the lane codes plus 16, a bit the
+record does not keep), so the compiler can tell a compare from a lane flag. With the host settings given it refuses: a compare with `match8` off; lane 1's `error` or `crc_ok` with
+`match8` on; `match8` on with mask 0; a value over 8 bits.
 
 **Unchanged.** With `match8` 0 every output is the same as before, whatever the other three registers hold.
 
-**Properties to prove.** (1) With `match8` 1 flags 7, 15 and 13 equal the three formulas, against a reference that keeps its own `last` from the pushed bytes. (2) With `match8` 0 flags
+**Properties to prove.** (1) With `match8` 1 flags 7, 15 and 13 equal the three formulas, against a reference that keeps its own `prev_rx` from the pushed bytes. (2) With `match8` 0 flags
 7, 13 and 15 are the old ones. (3) The registers take their writes and reset values (S1).
 
 **Tests.** All 256 bytes against A and B with every one-bit mask, 0x00 and 0xFF. C after full, partial, empty and dropped pushes, and after a restart. Random lockstep with
 `match8` on. SDI-12: every character in place of `!` and of LF, a missing LF. NEC: every one-bit error in each of the four bytes. At least two planted bugs per rule.
 
-**Cost.** About 25 flops [Estimate]: 8 for `match_b`, 8 for the mask, 8 for `last`, 1 for `match8`. The compares sit in front of the guards, a path that limits the clock, so timing before
-layout is checked against V2.
+**Cost** [Measured, synthesis before placement]: 25 flops by count: 8 for `prev_rx` in the core; 8 for `match_b`, 8 for the mask and 1 for `match8` in the host port. Core 26,570 cells
+against V2's 26,340, buffered area 382,241 um² against 379,516 (+0.7 %). Worst slack at the slow corner 7.63 ns against 7.42 ns, within the noise of resynthesis. The worst path through `prev_rx` (compare C)
+has 11.36 ns, so C does not set the clock.
 
 **Limits.** Three compares, not a table: a table needs bits in each edge to pick a value, and an edge that shifts has none free. Only received bytes are compared,
 not sent ones (CEC's broadcast bit stays a limit).

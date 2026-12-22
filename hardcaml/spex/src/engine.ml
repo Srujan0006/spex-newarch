@@ -33,7 +33,7 @@ module Host_in = struct
     ; recover_loc : 'a [@bits 6]
     ; cover_en : 'a
     ; open_drain : 'a [@bits 8]
-    ; match_addr : 'a [@bits 7] (** the I2C target address (flag 7); the CSR's bit 7 stays in the host *)
+    ; match_addr : 'a [@bits 8] (** flag 7: the I2C target address (bits 6:0), or with [match8] value A *)
     ; irq_ack : 'a
     ; rec_we : 'a (** location store write, ignored while running *)
     ; rec_waddr : 'a [@bits 8] (** {loc, beat} *)
@@ -78,6 +78,9 @@ module Host_in = struct
     ; trace_en : 'a (** V1: CSR 0x2D bit 5, latched at an accepted start *)
     ; trace_wrap : 'a (** V1: CSR 0x2D bit 6, keep the newest entries *)
     ; trace_mask : 'a [@bits 8] (** V1: CSR 0x2E, the pins whose changes make an entry *)
+    ; match8 : 'a (** V3: CSR 0x2D bit 7, flags 7, 15 and 13 compare rx_sr with A, B and ~prev_rx *)
+    ; match_b : 'a [@bits 8] (** V3: CSR 0x3D *)
+    ; match_mask : 'a [@bits 8] (** V3: CSR 0x3F, 1 = the bit is compared *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
     ; spec_locs : 'a [@bits 7]
     ; pkt0 : 'a Pkt_cfg.t [@rtlprefix "pkt0_"]
@@ -295,6 +298,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let poe = rv 8 in
   let tx_sr = rv 8 in
   let rx_sr = rv 8 in
+  let prev_rx = rv 8 in (* V3: the byte of the last engine RX push *)
   let rx_n = rv 4 in
   let rx_msb = rv 1 in
   let cnt = rv 8 in
@@ -482,6 +486,17 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* named at the flag mux input for formal P16 (an unused named wire is dropped) *)
   let flag6 = rx_parity -- "f_flag6" in
   ignore (rx_sr.value -- "f_rx_sr" : Signal.t);
+  (* V3 (ENGINE.md, Byte compares): flags 7, 15 and 13. The value and mask of flag 7 are chosen
+     from host registers, so its path from rx_sr is one masked compare in both modes: the old
+     compare (bits 7:1 with match_addr[6:0]) is value match_addr << 1 with mask 0xFE *)
+  let rx_is value mask = (rx_sr.value ^: value) &: mask ==:. 0 in
+  let match_a =
+    rx_is
+      (mux2 h.match8 h.match_addr (concat_msb [ select h.match_addr 6 0; gnd ]))
+      (mux2 h.match8 h.match_mask (of_int ~width:8 0xFE))
+  in
+  let match_b = rx_is h.match_b h.match_mask in
+  let match_inv = rx_is ~:(prev_rx.value) h.match_mask in
   let flags =
     [ vdd
     ; cnt.value ==:. 0
@@ -490,11 +505,17 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; tx_empty
     ; rx_full
     ; flag6
-    ; select rx_sr.value 7 1 ==: h.match_addr
+    ; match_a -- "f_match_a"
     ]
     @ List.mapi lane_flags ~f:(fun k f ->
       (* R7: flag 14 reads the byte CRC unit's check while it is on *)
-      if k = 6 then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f else f)
+      if k = 6
+      then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f
+      else if k = 5
+      then mux2 h.match8 match_inv f -- "f_flag13"
+      else if k = 7
+      then mux2 h.match8 match_b f -- "f_flag15"
+      else f)
   in
   (* M1 (ENGINE.md, Kept changes): with keep_chg, an unwatched change that no taken edge
      used stays visible in the later EVAL cycles of the same visit, until an edge uses it *)
@@ -836,10 +857,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
          mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)))
   in
   let push_now = act_en &: (a_rx_op ==:. Rx_op.push) in
+  let push_byte = push_now &: (~:partial |: (rx_n.value <>:. 0)) in
   let eng_push =
-    reg spec (push_now &: (~:partial |: (rx_n.value <>:. 0))) -- "f_eng_push"
+    reg spec push_byte -- "f_eng_push"
   in
-  let eng_d = reg spec (mux2 partial aligned rx_sr.value) in
+  let eng_byte = mux2 partial aligned rx_sr.value in
+  let eng_d = reg spec eng_byte in
   (* R5: the push commits (with or without a byte), staged with it *)
   let eng_commit = reg spec (push_now &: ~:entry_now &: we.rx_pin.:(1)) in
   (* names for formal P19 *)
@@ -1044,6 +1067,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           [ par_r <--. 0; par_g <--. 0 ]
           [ par_r <-- par_now; par_g <-- mux2 rx_shift_now a_rg (zero 8) ]
       ]);
+  (* V3: the byte an edge pushes, whether or not the RX FIFO has room for it *)
+  Always.(compile [ if_ start_ok [ prev_rx <--. 0 ] [ when_ push_byte [ prev_rx <-- eng_byte ] ] ]);
+  ignore (prev_rx.value -- "f_prev_rx" : Signal.t);
   let good_new = mux2 (crc_mode ==:. 3) (select c0 7 0 ==: crc_b) (crc_new ==:. 0) in
   let crc_init_edge = any_fire &: (we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) in
   let crc_fresh_set = eng_commit |: rx_rewind |: crc_init_edge in
@@ -1095,6 +1121,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ tr_on <-- h.trace_en; tr_first <--. 1; tr_ptr <--. 0; tr_full <--. 0; tr_wrapped <--. 0 ]
     ];
   ignore (tr_gap.value -- "tr_gap" : Signal.t);
+  ignore (tr_full.value -- "tr_full" : Signal.t);
   ignore (tw_v.value -- "f_tw_v" : Signal.t);
   ignore (tr_on.value -- "f_tr_on" : Signal.t);
   ignore (tr_first.value -- "f_tr_first" : Signal.t);
@@ -1569,6 +1596,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     -- "f_trip_now"
   in
   let trip = rv 4 in
+  ignore (trip.value -- "trip_r" : Signal.t);
   Always.(
     compile
       [ if_

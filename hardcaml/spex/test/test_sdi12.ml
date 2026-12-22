@@ -124,11 +124,10 @@ let host_parity_ok b = Int.popcount (lnot b land 0xFF) land 1 = 0
 
 (* ---- Drive: the data recorder, with a sensor in the testbench ---- *)
 
-let%expect_test "SDI-12 data recorder (Drive): break, command, the sensor's response" =
-  let run ?(delay = ms 10.) ?(bad = -1) ?(response = "0\r\n") command =
+let record ?(v2 = false) ?(delay = ms 10.) ?(bad = -1) ?(response = "0\r\n") command =
     let t = H.create () in
-    let spec = Protocols.sdi12_recorder ~prescale ~pin ~u ~brk ~mark ~resp ~gap () in
-    H.load t spec;
+    let spec = (if v2 then Protocols.sdi12_recorder_v2 else Protocols.sdi12_recorder ~lf:false) ~prescale ~pin ~u ~brk ~mark ~resp ~gap () in
+    if v2 then H.load_v2 t spec Protocols.sdi12_recorder_v2_host else H.load t spec;
     H.set t.i.host.recover_loc 0;
     H.set t.i.host.rx_wm 31;
     let levels = ref [] in
@@ -165,6 +164,7 @@ let%expect_test "SDI-12 data recorder (Drive): break, command, the sensor's resp
       then log := !log @ H.drain_vlog t
       else (
         Int.incr irqs;
+        if v2 then printf "  IRQ with %d of the %d cycles of the last stop bit still to come\n" (List.length !reply) ub;
         got := !got @ H.drain_rx t;
         H.pulse t t.i.host.irq_ack 1)
     done;
@@ -178,7 +178,10 @@ let%expect_test "SDI-12 data recorder (Drive): break, command, the sensor's resp
       (if List.for_all !got ~f:host_parity_ok then "" else " (a parity error)");
     List.iter (!log @ H.drain_vlog t) ~f:(fun v ->
       printf "  %s at cycle %d in %s\n" (H.kind_name v.kind) (v.ts - t0) (List.nth_exn spec.locs v.loc).name)
-  in
+;;
+
+let%expect_test "SDI-12 data recorder (Drive): break, command, the sensor's response" =
+  let run ?delay ?bad ?response command = record ?delay ?bad ?response command in
   run "0!";
   run "0M!" ~response:"00012\r\n";
   (* faults in the sensor: a parity error in its second character; no response *)
@@ -212,15 +215,55 @@ let%expect_test "SDI-12 data recorder (Drive): break, command, the sensor's resp
     |}]
 ;;
 
+let%expect_test "SDI-12 data recorder v2: the response ends at LF (flag 15)" =
+  record ~v2:true "0!";
+  record ~v2:true "0M!" ~response:"00012\r\n";
+  record ~v2:true "0M!" ~response:"00012";
+  record ~v2:true "0I!" ~response:"013ABC\r\n" ~bad:1;
+  [%expect {|
+      IRQ with 23 of the 80 cycles of the last stop bit still to come
+    break 12.45 ms, marking 9.00 ms
+      chars 0!
+      (10.00 ms of marking)
+      chars 0<CR><LF>
+      IRQs: 1 (3 characters read at an IRQ)
+      RX FIFO: 0<CR><LF>
+      IRQ with 23 of the 80 cycles of the last stop bit still to come
+    break 12.45 ms, marking 9.00 ms
+      chars 0M!
+      (10.00 ms of marking)
+      chars 00012<CR><LF>
+      IRQs: 1 (7 characters read at an IRQ)
+      RX FIFO: 00012<CR><LF>
+    break 12.45 ms, marking 9.00 ms
+      chars 0M!
+      (10.00 ms of marking)
+      chars 00012
+      IRQs: 0 (0 characters read at an IRQ)
+      RX FIFO: 00012
+      TIMEOUT at cycle 9584 in rgap
+    break 12.45 ms, marking 9.00 ms
+      chars 0I!
+      (10.00 ms of marking)
+      chars 01[parity!]
+      IRQs: 0 (0 characters read at an IRQ)
+      RX FIFO: 0
+      TIMEOUT at cycle 7000 in rpar
+    |}]
+;;
+
 (* ---- Check ---- *)
 
-let monitor wave =
+let monitor ?(v2 = false) wave =
   let t = H.create () in
-  let spec = Protocols.sdi12_monitor ~prescale ~pin ~u ~brk_min:(ms 12.) ~mark_min:(ms 8.33) ~resp:(resp + (u / 2)) ~gap () in
+  let spec = (if v2 then Protocols.sdi12_monitor_v2 else Protocols.sdi12_monitor) ~prescale ~pin ~u ~brk_min:(ms 12.) ~mark_min:(ms 8.33) ~resp:(resp + (u / 2)) ~gap () in
   t.device <- (fun ~out:_ ~oe:_ -> 0xFE);
-  H.load t spec;
+  (if v2
+   then H.load_v2 t spec Protocols.sdi12_monitor_v2_host
+   else (
+     H.load t spec;
+     H.set t.i.host.match_addr 0x6F));
   H.set t.i.host.recover_loc 0;
-  H.set t.i.host.match_addr 0x6F;
   H.set t.i.host.rx_wm 31;
   let w = ref wave in
   let t0 = t.cycle in
@@ -243,7 +286,7 @@ let monitor wave =
       got := !got @ [ H.drain_rx t ];
       H.pulse t t.i.host.irq_ack 1)
   done;
-  List.iter !got ~f:(fun m -> printf "transaction %s\n" (str (List.map m ~f:host_char)));
+  List.iter !got ~f:(fun m -> printf "transaction %s\n" (str (List.map m ~f:(fun b -> if v2 then b land 0x7F else host_char b))));
   List.iter (!log @ H.drain_vlog t) ~f:(fun v ->
     printf "  %s at cycle %d in %s\n" (H.kind_name v.kind) (v.ts - t0) (List.nth_exn spec.locs v.loc).name);
   printf "  monitor drove the pin: %b\n" (H.get t.o.pins_oe <> 0)
@@ -299,11 +342,69 @@ let%expect_test "SDI-12 monitor (Check): transactions, then planted faults" =
     |}]
 ;;
 
+let%expect_test "SDI-12 monitor v2 (Check): one character location set, the end at LF" =
+  let lead = level 0 (4 * ub) in
+  let good = txn "0!" "0\r\n" in
+  let monitor w = monitor ~v2:true w in
+  monitor (lead @ good @ txn "0M!" "00012\r\n" ~cgap:(ub / 2) ~rgap:ub);
+  (* the faults of the first monitor's test *)
+  monitor (lead @ txn ~brk_ms:10. "0!" "0\r\n" @ good);
+  monitor (lead @ txn ~mark_ms:6. "0!" "0\r\n" @ good);
+  monitor (lead @ txn ~bad:1 "0I!" "013ABC\r\n" @ good);
+  monitor (lead @ txn ~cgap:(ticks_c (ms 2.5)) "0M!" "00012\r\n" @ good);
+  monitor (lead @ level 1 (ticks_c (ms 13.)) @ level 0 (ticks_c (ms 9.)) @ chars (codes "1!") @ level 0 (60 * ub) @ good);
+  monitor (lead @ txn ~delay_ms:20. "0!" "0\r\n" @ good);
+  (* a response without LF: refused, where the first monitor ends it by the pause *)
+  monitor (lead @ txn "0!" "012" @ good);
+  [%expect {|
+    transaction 0!0<CR><LF>
+    transaction 0M!00012<CR><LF>
+      monitor drove the pin: false
+    transaction 0!0<CR><LF>
+      UNEXPECTED at cycle 1282 in brk
+      monitor drove the pin: false
+    transaction 0!0<CR><LF>
+      UNEXPECTED at cycle 2146 in mrk
+      monitor drove the pin: false
+    transaction 00!0<CR><LF>
+      TIMEOUT at cycle 4009 in par
+      monitor drove the pin: false
+    transaction 00!0<CR><LF>
+      TIMEOUT at cycle 3393 in gap
+      monitor drove the pin: false
+    transaction 1!0!0<CR><LF>
+      TIMEOUT at cycle 5481 in rwait
+      monitor drove the pin: false
+    transaction 0!0!0<CR><LF>
+      TIMEOUT at cycle 5481 in rwait
+      monitor drove the pin: false
+    transaction 0!0120!0<CR><LF>
+      TIMEOUT at cycle 7553 in gap
+      monitor drove the pin: false
+    |}];
+  (* every other character in the command, then in the response: none ends either *)
+  let others = List.range 0 128 |> List.filter ~f:(fun c -> c <> 0x21 && c <> 0x0A) in
+  let text = String.of_char_list (List.map others ~f:Char.of_int_exn) in
+  let t cmd rsp =
+    monitor (lead @ txn cmd rsp);
+    let out = [%expect.output] in
+    (* the RX watermark's IRQs cut the transaction into pieces: joined, they are all of it, and no violation follows *)
+    let got = String.substr_replace_all out ~pattern:"\ntransaction " ~with_:"" in
+    String.equal got (Printf.sprintf "transaction %s\n  monitor drove the pin: false\n" (str (codes (cmd ^ rsp))))
+  in
+  let a = t (text ^ "!") "0\r\n" in
+  let b = t "0!" (text ^ "\n") in
+  printf "%d other characters: whole transaction and no violation: in the command %b, in the response %b\n" (List.length others) a b;
+  [%expect {| 126 other characters: whole transaction and no violation: in the command true, in the response true |}]
+;;
+
 let%expect_test "SDI-12 spec sizes and compiler warnings (40 MHz at /64: a bit = 521 ticks)" =
   let u = 521 and ms x = Float.to_int (x *. 40_000. /. 64.) in
   List.iter
     [ Protocols.sdi12_recorder ~prescale:Layout.Prescale.div64 ~pin ~u ~brk:(ms 12.5) ~mark:(ms 9.) ~resp:(ms 15.) ~gap:(ms 1.66 + (u / 2)) ()
     ; Protocols.sdi12_monitor ~prescale:Layout.Prescale.div64 ~pin ~u ~brk_min:(ms 12.) ~mark_min:(ms 8.33) ~resp:(ms 15. + (u / 2)) ~gap:(ms 1.66 + (u / 2)) ()
+    ; Protocols.sdi12_recorder_v2 ~prescale:Layout.Prescale.div64 ~pin ~u ~brk:(ms 12.5) ~mark:(ms 9.) ~resp:(ms 15.) ~gap:(ms 1.66 + (u / 2)) ()
+    ; Protocols.sdi12_monitor_v2 ~prescale:Layout.Prescale.div64 ~pin ~u ~brk_min:(ms 12.) ~mark_min:(ms 8.33) ~resp:(ms 15. + (u / 2)) ~gap:(ms 1.66 + (u / 2)) ()
     ]
     ~f:(fun (s : Spec.t) ->
       ignore (Spec.compile ~warn:ignore s : _ array);
@@ -311,5 +412,7 @@ let%expect_test "SDI-12 spec sizes and compiler warnings (40 MHz at /64: a bit =
   [%expect {|
     sdi12_recorder: 11 locations, warnings []
     sdi12_monitor: 14 locations, warnings []
+    sdi12_recorder_v2: 11 locations, warnings []
+    sdi12_monitor_v2: 9 locations, warnings []
     |}]
 ;;

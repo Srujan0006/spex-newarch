@@ -118,6 +118,7 @@ def apply(s, name, match_addr=None):
         s.set_rx_map(pin, 1, pin)
     s.set_keep_chg(cfg.get("keep_chg", False))
     s.set_options(rx_inv=False, par_run=False, pre_entry=False)
+    s.set_match(False)
     s.set_watermarks(rx=cfg.get("rx_wm", 0))
     s.write_csr(sh.TX_WM, 0)
     for n in (0, 1):
