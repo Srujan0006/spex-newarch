@@ -506,6 +506,9 @@ LEARN_MUTANTS = [
 AHEAD_MUTANTS = [
     ("fetch-ahead list: JTAG at half period 2 listed", '  ; 0x398782d6, "jtag', '  ; 0xf2de7480, "x"\n  ; 0x398782d6, "jtag'),
 ]
+PROTO_MUTANTS += [  # test_usb.ml
+    ("usb: 40 MHz lane divider loses its fraction", "q / 256, q % 256,", "q / 256, 0,"),
+]
 TCK_MUTANTS = [
     ("tchecker: invariant not widened to the whole tick", 'Printf.sprintf "invariant:c%d<=%d" c ((hi + 1) * n)', 'Printf.sprintf "invariant:c%d<=%d" c (hi * n)'),
     ("tchecker: entry resets dropped", "      let rs = e.action.reset @ locs.(j).entry.reset in", "      let rs = e.action.reset in"),

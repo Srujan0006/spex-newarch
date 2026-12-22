@@ -142,6 +142,24 @@ Three specs written in the second held-out round check less than their whole sta
 | KNX TP1 transmitter and monitor | pulse width and position, even parity, 13-bit character spacing, 50-bit idle before a telegram | bus collisions (CSMA/CA: a sender's 1 overwritten by another's 0) and the acknowledge character after a telegram | the transmitter reads the bus only for parity; telegram meaning, the check octet and the acknowledge are left to the host |
 | SSI master and monitor | clock half periods, data stable while the clock is low, the monoflop time, retransmission | Gray code: the word is returned as sent | converting Gray to binary is one line on the host, and encoders differ in which code they send |
 
+### Clock per protocol
+
+The default clock is 40 MHz (`info.yaml`). The chip is signed off at 48 MHz (below), which leaves margin at 40 MHz.
+Cycle counts in a spec or a lane divider are tied to the clock: a UART timed for 40 MHz runs 20 % fast at 48 MHz.
+Rates from RTL simulation or from the divider arithmetic; none measured on a chip.
+
+| Protocol | Clock | Cycles per bit | Rate error |
+|---|---|---|---|
+| UART, 115,200 baud | 40 MHz | 347 | +0.06 % |
+| SPI controller, mode 0, 2.5 MHz | 40 MHz | 16 (8 per half period) | 0 % |
+| SPI target, 1 MHz | 40 MHz | 40 | set by the controller |
+| I2C, 400 kHz (nominal; SCL period not measured) | 40 MHz | 100 (4 quarters of 25) | not measured |
+| CAN, 2 Mbit/s | 40 MHz | 20 | 0 % |
+| USB low speed, 1.5 Mbit/s | 40 MHz | 26.67 on average (lane divider 26 + 171/256, EOP `bit` 27); cells are 26 or 27 | -0.005 % |
+| USB low speed, 1.5 Mbit/s | 48 MHz | 32 | 0 % |
+| JTAG host, 3.33 MHz | 40 MHz | 12 (6 per half period) | 0 % |
+| 10BASE-T, 10 Mbit/s | 40 MHz | 4 | 0 % |
+
 ### Timing
 
 Timing closes at the 20.8 ns flow clock with worst setup slack 1.37 ns (slow), 6.38 ns (typical) and 6.27 ns (fast).
@@ -153,7 +171,7 @@ clock uncertainty and a 5 % derate. Wire delays use the PDK's single extraction 
 and maximum decks.
 
 The host SPI port samples SCK through a two-flop synchroniser and changes MISO a few clocks after the falling edge, so
-SCK must stay at or below clk / 8 (6 MHz at 48 MHz): at clk / 6 a mode-0 host's sampling edge leaves no margin for the
+SCK must stay at or below clk / 8 (5 MHz at 40 MHz): at clk / 6 a mode-0 host's sampling edge leaves no margin for the
 output path in the worst phase.
 
 The sign-off has no setup, hold, slew or capacitance violations at any corner, and needs no design-rule waivers.

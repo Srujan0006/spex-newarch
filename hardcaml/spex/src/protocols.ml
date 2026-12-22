@@ -729,7 +729,7 @@ let onewire_controller ~pin ~u =
     Locations: [idle] (J; a packet in the TX FIFO starts it), [arm] (CRC armed during the
     frame), [frame] (a self-loop on the lane's done flag: the cycle it sets, both lines
     are driven low), [eop] (SE0 for 2 bit times, then J), [gap] (J for one bit time).
-    [bit] = cycles per bit (32 at 48 MHz). *)
+    [bit] = cycles per bit (32 at 48 MHz, 27 at 40 MHz: see [usb_ls_timing]). *)
 let usb_ls_tx ?lane:(l = 0) ~dm ~dp ~bit () =
   { name = "usb_ls_tx"
   ; locs =
@@ -752,6 +752,14 @@ let usb_ls_tx ?lane:(l = 0) ~dm ~dp ~bit () =
       ; loc "gap" [ edge ~goto:"idle" (always |> at (bit - 1)) (nop |> reset 0) ]
       ]
   }
+;;
+
+(** Host settings for 1.5 Mb/s from a [clk_hz] engine clock: the lane's divider
+    ([div_int] + [div_frac] / 256 cycles per bit, nearest) and the [bit] of [usb_ls_tx]
+    (whole cycles, nearest). 48 MHz: 32, 0, 32. 40 MHz: 26, 171, 27. *)
+let usb_ls_timing ~clk_hz =
+  let q = ((clk_hz * 256) + 750_000) / 1_500_000 in
+  q / 256, q % 256, (clk_hz + 750_000) / 1_500_000
 ;;
 
 (** USB low-speed packet receiver (monitor) on bit lane [lane], for data packets whose PID
