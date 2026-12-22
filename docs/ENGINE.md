@@ -1085,6 +1085,98 @@ active (from a GO or CRC command to an END, the reset command, or an edge guarde
 lane's done flag), searching the location graph with every location a possible start
 and a recover-policy location able to jump to any location.
 
+## Lane clock output (version 2, V2; PROPOSED 2026-12-22, not approved, no model or RTL yet)
+
+A TX lane makes the clock of a synchronous bus (SPI controller) next to its data, and gives the other lane its sample
+points. The engine then only drives chip select and starts the lanes, so its entry time no longer limits the clock.
+
+**Settings.** Byte 28 of each lane's CSRs, reset 0, written under the lane rules (only while that lane is Idle):
+
+| Bits | Name | Lane | Meaning |
+|---|---|---|---|
+| 0 | `ck_en` | TX | make a clock |
+| 1 | `cpol` | TX | the clock's idle level |
+| 2 | `cpha` | TX | 0: data is sampled at the first edge of a bit; 1: at the second |
+| 3 | `samp_lane` | RX | take the sample points from the other lane |
+| 6:4 | `samp_dly` | RX | sample `D = 1 + samp_dly` cycles after the strobe, 1 to 8 |
+
+**CSR 0x3E `pin_src_hi`** (read/write, reset 0): bit p is a fourth, top bit of pin p's source. With it 0, codes 0 to 7
+mean what they meant. Code 8 is lane 0's clock, code 9 lane 1's clock. Codes 10 to 15 are reserved and read as code 0
+(engine). The engine still decides whether the pin is driven, and open drain applies, as for a lane's data.
+
+**The clock** is `ck = cpol xor act`. `act` is a register of the lane, 0 at reset, and `slot` says that a bit is being sent.
+In Run of a TX lane with `ck_en` and the divider (bit start, sample point and slot as in Bit lanes):
+
+```
+at a bit start:   a slot is sent   -> act = cpha;      slot = 1
+                  no slot is left  -> act = 0;         slot = 0   (mode = Done)
+at the sample point (e = div_int >> 1), if slot = 1:
+                                      act = not cpha;  strobe in this cycle
+GO, END, lane reset, stop:            act = 0;         slot = 0
+```
+
+- **Every slot gets one clock pulse**: data bits, CRC bits and stuff bits. No pulse comes without a slot.
+- **The strobe is at mid-bit in all four modes**, because the sampling edge is there: the first edge with `cpha` 0, the second with `cpha` 1.
+- **A bit lasts `L = div_int + extra` cycles.** Its first half is always `div_int >> 1`. An odd divider or a fraction makes
+  only the second half longer, so no half is shorter than `div_int >> 1`. The mean clock is `f / (div_int + frac / 256)`.
+- **A late CRC command** pauses the clock at its idle level. The other side sees no extra bit.
+- **An empty TX FIFO does not stop the clock.** The lane sends 0xFF and sets `tx_underrun`, as without a clock.
+- **An abort** (END, GO, lane reset or `stop` in Run) returns the clock to `cpol` in the next cycle, which can cut a pulse.
+- `ck_en` does nothing in an RX lane or with `clk_pin_en`: the clock stays at `cpol`.
+
+**The sample points.** An RX lane with `samp_lane` uses the strobe, `D` cycles later, as bit start and sample point in one, as
+`clk_pin_en` does with a pin edge; `samp_lane` wins if both are set. GO puts it straight into Run. A strobe of cycle x samples
+in cycle x + D, and the bit is `pins_s[data_pin]` of that cycle: the pad level two cycles earlier. Up to 8 strobes can be on
+their way at once, since D can be longer than a bit. A GO to this RX lane, a lane reset or a `stop` in cycle g drops the
+strobes of cycles up to g. NRZ, NRZI, stuffing and CRC work. Manchester does not: it needs the divider.
+
+**Example.** `div_int` 4, two bits 1, 0, `cpol` 0, GO to the TX lane in cycle 0, `D` = 3:
+
+| Cycle | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| decided | bit 0 | | strobe | | bit 1 | | strobe | | no slot | | |
+| MOSI | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 1 | 1 |
+| SCK, `cpha` 0 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 1 | 1 | 0 | 0 |
+| SCK, `cpha` 1 | 0 | 1 | 1 | 0 | 0 | 1 | 1 | 0 | 0 | 0 | 0 |
+| RX lane samples | | | | | | bit 0 | | | | bit 1 | |
+
+**Which D works.** Let MISO change d cycles after the clock edge at the pad (d counts the pads and the device). Every bit is
+read correctly for
+
+```
+max(1, 3 + d - H)  <=  D  <=  min(8, 2 + d + div_int - H)        H = div_int >> 1
+```
+
+| Divider (clock at 40 MHz) | d = 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| 4 (10 MHz) | 1-4 | 2-5 | 3-6 | 4-7 | 5-8 | 6-8 | 7-8 |
+| 5 (8 MHz) | 1-5 | 2-6 | 3-7 | 4-8 | 5-8 | 6-8 | 7-8 |
+| 8 (5 MHz) | 1-6 | 1-7 | 1-8 | 2-8 | 3-8 | 4-8 | 5-8 |
+
+At divider 4 there is no D that suits every device. D = 3 covers d = 0 to 2, so a delay up to about 2 cycles (50 ns). That should cover
+common flash parts, which answer in about 10 ns or less [Estimate; check the device's data sheet].
+
+**Using it.** The spec: CS low; GO to the RX lane; GO to the TX lane; wait for the **RX** lane's `done`; CS high. Both lanes have the same
+number of bits. GO to the TX lane in cycle g gives the first clock edge in cycle g + 2 (`cpha` 1) or g + 2 + H (`cpha` 0), so
+with `cpha` 1 CS must fall at least one action earlier. Waiting for the RX lane matters: with a large D it ends after the TX lane.
+Set `cpol` before the pin is driven, since a change shows on the pin at once.
+
+**Unchanged.** With byte 28 and `pin_src_hi` at 0 every output is the same as before.
+
+**Properties to prove.** (1) Without an abort every clock half lasts at least `div_int >> 1` cycles. (2) The clock's pulses equal the
+slots sent, and it is at `cpol` outside a frame. (3) MOSI is stable for `div_int >> 1` cycles before and after each sampling edge.
+(4) An RX lane with `samp_lane` samples exactly D cycles after each strobe that was not dropped, and at no other time.
+
+**Checked before this was written** [Simulated on a small model of these rules, not the chip's model]: 16,128 frames of 24 bits, all four
+modes, dividers 4, 5, 8, 4 1/2, 6 37/256 and 13 200/256, d = 0 to 6, D = 1 to 8, against an SPI device written from the bus definition. No short or extra
+pulse, and the working D are exactly the formula's. A CRC command in every cycle around the end of the data gave no extra pulse;
+without the `slot` condition 48 of those frames were wrong.
+
+**Limits and cost.** One controller at a time: the TX lane takes one lane and the RX lane the other. A transfer without MISO needs only
+the TX lane. No QSPI. The delay d is a whole number of cycles here; a real device needs margin on both sides, which
+is why a middle D is the right choice. About 34 flops [Estimate]: 14 for the settings, 8 for `pin_src_hi`, 8 for the strobes on their way, 4 for `act` and `slot`.
+10 MHz is the target, not yet verified on the chip's model or in layout.
+
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
 
 The location store doubles as a packet buffer: a lane in packet mode takes its TX bytes
