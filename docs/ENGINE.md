@@ -1191,6 +1191,85 @@ bus, so a transfer longer than the 32-byte FIFO needs packet mode at that speed.
 is why a middle D is the right choice. About 34 flops [Estimate]: 14 for the settings, 8 for `pin_src_hi`, 8 for the strobes on their way, 4 for `act` and `slot`.
 10 MHz at 40 MHz works in simulation of the RTL and the model (`test/test_clock.ml`: 300 bytes each way without a gap); not laid out.
 
+## Byte compares (version 2, V3; PROPOSED 2026-12-22, not approved, nothing built)
+
+Flag 7 compares seven bits of the receive register with one value. With the option `match8`, three flags compare all eight bits: with
+a value A, with a value B, and with the inverse of the byte received before. A spec can then act on two different characters.
+
+**Why not one value and a mask, as first planned.** It saves nothing in the two specs it was meant for [Measured on the specs and by trying
+all 128 characters with all 256 masks]:
+
+- SDI-12 needs `!` (end of a command) and LF (end of a response). `!` alone is already found without error by today's seven bits, since the spec
+  checks parity. No single value and mask takes both characters without taking at least 6 others.
+- NEC sends each byte and then its inverse. The value to compare with is the byte before, not a constant.
+
+**Settings.** All reset to 0 except the mask. Change them only while the engine is Idle; as for `match_addr`, the chip does not check this.
+
+| CSR | Name | Meaning |
+|---|---|---|
+| 0x2D bit 7 | `match8` | 0: all flags as before. 1: the table below |
+| 0x05 | `match_addr` | value A, now all 8 bits (bit 7 is already stored and read back) |
+| 0x3D | `match_b` | value B |
+| 0x3F | `match_mask` | reset 0xFF; a 0 bit is not compared, in all three compares |
+
+CSR 0x3D holds the trace's full and wrapped flags today (V1). They move to 0x3C bits 7 and 6, above the tripwires, whose bits 7:4 read 0 now.
+No chip with trace mode exists, so nothing depends on the old place.
+
+**The flags**, with `match8` 1. `last` is the byte of the engine's most recent RX push:
+
+| Flag | With `match8` 0 | With `match8` 1 |
+|---|---|---|
+| 7 | `rx_sr[7:1] == match_addr[6:0]` | A: `((rx_sr ^ match_addr) & match_mask) == 0` |
+| 15 | lane 1 `error` | B: `((rx_sr ^ match_b) & match_mask) == 0` |
+| 13 | lane 1 `crc_ok` | C: `((rx_sr ^ ~last) & match_mask) == 0` |
+
+- All 16 flag codes are in use, so B and C borrow two of lane 1's, as flag 14 does for the byte CRC unit. The record format does not change, and any edge
+  can use them, inverted too. Lane 1 itself works as before; a spec with `match8` only cannot read its `error` and `crc_ok`. The host still can.
+- A flag reads `rx_sr` as it is at the start of the cycle. **An edge that shifts a bit does not see that bit in its own guard**; the next cycle does.
+- `last` is 0 after `start`. A push in cycle t puts its byte in `last` from cycle t + 1: `rx_sr` for a full push, the aligned byte for a partial one. A push that writes no
+  byte (a partial push with no bits) leaves it. A byte lost to a full FIFO still counts. Lane bytes never change it.
+- **An edge that pushes compares with the byte before it.** In the cycle after the push `rx_sr` equals `last`, so C is false until new bits are shifted in (with mask 0 all three
+  are always true).
+- With `rx_inv` the register holds inverted levels, so the values are the characters themselves.
+
+**Example, C.** NEC sends 0x04, then 0xFB. `match_mask` 0xFF:
+
+| Cycle | `rx_sr` | `last` | C | Edge taken |
+|---|---|---|---|---|
+| t | 0x04 | 0x00 | 0 | push |
+| t + 1 | 0x04 | 0x04 | 0 | |
+| u (8 bits later) | 0xFB | 0x04 | 1 | guard C true: push |
+| u + 1 | 0xFB | 0xFB | 0 | |
+
+**What the two specs gain** [Measured: compiled with the flag codes above; behaviour not yet tested]:
+
+| Spec | Locations now | With V3 | Change |
+|---|---|---|---|
+| SDI-12 monitor | 14 | 9 | one copy of the character's three locations serves command and response; 1 of the 5 saved needs no V3 |
+| SDI-12 recorder | 11 | 11 | the response ends at LF, not after a 1.66 ms pause |
+| NEC receiver | 13 | 15 | two more, but the chip now refuses a frame whose inverse bytes are wrong; today the host does that |
+
+These become new specs beside the old ones. Two differences to accept: a response with no LF, such as SDI-12's binary packets, is a TIMEOUT in the new monitor (the old one ends it by
+the pause), and a `!` inside a response lets the next character come later than normal. NEC with a 16-bit address sends no inverse of the address, so the new
+receiver takes an option that checks the command only.
+
+**Compiler.** `Spec.Host` gets `match8`, `match_a`, `match_b` and `match_mask`. An edge that uses B or C without `match8` is an error, and so is a spec with `match8` that reads
+lane 1's `error` or `crc_ok`.
+
+**Unchanged.** With `match8` 0 every output is the same as before, whatever the other three registers hold.
+
+**Properties to prove.** (1) With `match8` 1 flags 7, 15 and 13 equal the three formulas, against a reference that keeps its own `last` from the pushed bytes. (2) With `match8` 0 flags
+7, 13 and 15 are the old ones. (3) The registers take their writes and reset values (S1).
+
+**Tests.** All 256 bytes against A and B with every one-bit mask, 0x00 and 0xFF. C after full, partial, empty and dropped pushes, and after a restart. Random lockstep with
+`match8` on. SDI-12: every character in place of `!` and of LF, a missing LF. NEC: every one-bit error in each of the four bytes. At least two planted bugs per rule.
+
+**Cost.** About 25 flops [Estimate]: 8 for `match_b`, 8 for the mask, 8 for `last`, 1 for `match8`. The compares sit in front of the guards, a path that limits the clock, so timing before
+layout is checked against V2.
+
+**Limits.** Three compares, not a table: a table needs bits in each edge to pick a value, and an edge that shifts has none free. Only received bytes are compared,
+not sent ones (CEC's broadcast bit stays a limit).
+
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
 
 The location store doubles as a packet buffer: a lane in packet mode takes its TX bytes
