@@ -474,7 +474,7 @@ before the frame starts.
 The host validates format and compatibility; the chip permits execution only of bytes
 whose read-back CRC matches the approved digest.
 
-- Read-only CSRs: `format_version` (1) and `caps` (lanes, edges per location, record
+- Read-only CSRs: `format_version` (2 since 2026-12-02) and `caps` (lanes, edges per location, record
   bits / 16, locations). The host loader checks the image header (magic, format version,
   location count, caps required, CRC-32) against them and the CRC over the file **before
   writing anything**, and writes unused locations as zero records, so the image always
