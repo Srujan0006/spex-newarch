@@ -1,0 +1,58 @@
+# mutants whose kill is unproved: spex_verify 49611096292, over 890 s against a 900 s limit
+Check role drives the pins
+F1: a waiting hit is dropped when fetch_ahead is cleared
+F1: no prediction when no flag holds
+FIFO empty from used's low bits (full reads as empty)
+M1: kept not cleared by leaving the location
+R1b: the reset takes edge 0's age, not the winner's
+R3: an empty-FIFO load keeps the old mark
+R3: the mark is not stored (FIFO bit 8 from tx_data)
+R5: watermark counts uncommitted bytes
+R7: Modbus initial value 0
+R7: Modbus not reflected (shifts left)
+R8: LSB-first group bits reversed
+R8: TX width read with an RX op too
+R8: rx_n counts one per group shift
+RX Done before a trailing stuff bit
+RX MSB-first shift takes the wrong end
+compiler ignores END
+coverage count wraps instead of saturating
+coverage read while running returns SRAM data
+coverage write goes to the incremented address
+drop counter wraps instead of saturating
+drop counters cleared by CTRL bit 4
+engine push into a full RX FIFO not counted
+host packet request taken during the sweep
+host_err cause: last cause wins
+ignore age in windows (entry-time changes judged at the EVAL clock)
+images: qspi_read image renamed
+lane flags read as 0
+lane write lets bytes into the spec region
+length field read one bit late
+location store bytes assembled big-endian
+logged timestamp borrow register is only 21 bits
+phase5: modbus v2 CRC not checked
+phase5: modbus v2 good frame not committed
+phase5: quad v2 index does not reload
+residual compared in the push cycle (byte's last bit not in)
+residual compares the CRC's low half
+rework: em4100 bad stop committed [em4100]
+rework: lpc monitor CYCTYPE from LAD1 [lpc]
+rework: rc5 tx cnt_a 7 [rc5]
+rework: rc5 tx first bit decremented again [rc5]
+rework: sirc frame not committed [sirc]
+rework: smbus a byte's first bit not shifted [smbus]
+rules: crc_good with CRC off accepted
+rules: keep_chg TX-flag hazard not warned
+rules: rx_group width not checked
+skip one bit short (18 for CAN)
+spec_locs write keeps a waiting host request
+staged log entry dropped by stop
+staged push takes the shift input, not the held byte
+store write while running reaches the SRAM
+stuff bit not complemented
+sync_hit not suppressed in residual mode
+tracker: advance without its threshold (phase runs away)
+tracker: retard threshold two quarters late
+violation log popped after byte 4
+vlog byte 5 does not wrap the address

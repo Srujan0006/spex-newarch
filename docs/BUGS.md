@@ -4,7 +4,9 @@ Every bug found, including in tests, tools and specs, with the method that found
 
 ## new_arch (`hardcaml/spex/`, the chip being submitted)
 
-Added 2026-11-29 (WO-0.3) from `hardcaml/spex/PROGRESS.md` and `CHANGES.md`: every bug found since the Hardcaml build of 2026-10-24, in the RTL, the specs, the proofs, the tests, the flow and the tools. Commits and runs are in the PROGRESS row of the same date.
+Added 2026-11-29 (WO-0.3) from the progress and change logs (not published): every bug found since the Hardcaml build of 2026-10-24, in the RTL, the specs, the proofs, the tests, the flow and the tools. Commits and runs are in the progress log's row of the same date.
+
+Paths under `tests/`, `spec/`, `experiments/` and the version 1 `scripts/` belong to version 1 and its experiments: archived, not published.
 
 | # | Date | Where | Defect | Found by (method) | Fix | Status |
 |---|---|---|---|---|---|---|
@@ -35,7 +37,7 @@ Added 2026-11-29 (WO-0.3) from `hardcaml/spex/PROGRESS.md` and `CHANGES.md`: eve
 | N25 | 2026-12-12 | formal/prove.sh (tool) | The undriven-name check (added 2026-12-06) never matched: under /bin/sh the grep pattern lost a backslash, so a free `f_` wire would have passed unnoticed | reading the P7 counterexample, whose `f_valid` inputs were free while yosys had warned | single-quoted pattern; h20-freeze rechecked: no undriven name in any group | fixed (local) |
 | N26 | 2026-12-12 | formal/prove.sh (tool) | A yosys error (a port width mismatch after X1) made prove.sh exit under `set -e` with no message | X1 port changes: a proof run printed nothing | YOSYS ERROR printed and the group fails; checked with a planted width mismatch | fixed (local) |
 | N27 | 2026-12-12 | engine probes (RTL, X1) | The `f_valid0..3` probes were built from fresh comparators that nothing used, so Hardcaml left them out of the netlist and P7 saw free inputs (counterexample) | proof P7 | the valid signals are named once and used by the relevant mask | fixed (local) |
-| N28 | 2026-12-12 | engine log entry (RTL + model, X1) | loc[6] was put in bit 55 (byte 6 bit 7) while the host library and harness read bit 48 | test_x1.ml (a TIMEOUT in location 100 read back as 36 over SPI) | loc[6] in bit 48 (byte 6 bit 0) in RTL, model and ENGINE.md; mutant | fixed (local) |
+| N28 | 2026-12-12 | engine log entry (RTL + model, X1) | loc[6] was put in bit 55 (byte 6 bit 7) while the host library and harness read bit 48 | a directed X1 test on branch `limits`, not published (a TIMEOUT in location 100 read back as 36 over SPI) | loc[6] in bit 48 (byte 6 bit 0) in RTL, model and ENGINE.md; mutant | fixed (local) |
 | N29 | 2026-12-12 | formal/vacuity.py (P5) | since X1 the FIFO-empty mutant left P5 UNDECIDED (PDR 2400 s on Actions, 10800 s locally), so vacuity shard 4 failed on a9ee86f and 16ce0a9; earlier misread as the stale-pattern failure | spex_verify runs 48933151399, 48962630502; local bmc3 finds it at frame 33 in 2 s | prove.sh BMC=<depth> (ABC bmc3, counterexample search only); vacuity uses BMC=100 for P5; checked: real design no counterexample, mutant counterexample, PDR proof unchanged | fixed (local) |
 
 ## v1 (SPEX v1 Python model and experiments, kept for the record)
