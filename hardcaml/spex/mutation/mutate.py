@@ -509,6 +509,10 @@ AHEAD_MUTANTS = [
 PROTO_MUTANTS += [  # test_usb.ml
     ("usb: 40 MHz lane divider loses its fraction", "q / 256, q % 256,", "q / 256, 0,"),
 ]
+PROTO_MUTANTS += [  # figures/check_ws2812.ml, test_ws2812.ml
+    ("WS2812 monitor: the high pulse of a 0 may be 50 ns too long", "[ edge ~goto:\"lo\" (always |> fall_in t0h) shift",
+     "[ edge ~goto:\"lo\" (always |> falls pin |> window (t0h - tol - 1) (t0h + tol + 1)) shift"),
+]
 PROTO_MUTANTS += [  # test_spi_i2c.ml, spi_controller_mode
     ("spi modes: CPHA 1 samples MISO on the leading edge",
      '(nop |> lead |> next_bit |> reset 0)\n      ; edge ~goto:"xfer" (always |> half |> sck_active) (nop |> trail |> sample |> reset 0)',

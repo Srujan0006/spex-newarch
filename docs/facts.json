@@ -5,7 +5,7 @@
   "sck_divisor": {"value": "8", "source": "CLAIMS and the audit of 2026-12-13 (hardcaml/spex/ng2/spex_audit_e313e65.md, finding 0)"},
   "vector_cycles": {"value": "244,978", "source": "test/vectors_chip.txt, written by test/vectors/vectors.exe"},
   "mutants": {"value": "290", "source": "CLAIMS N9: spex_verify run 50582234034 (before the USB 40 MHz mutant; update after the next run)"},
-  "protocol_families": {"value": "51", "source": "README; counted by hand, not yet verified by a command"},
-  "named_specs": {"value": "112", "source": "README; counted by hand, not yet verified by a command"},
+  "protocol_families": {"value": "51", "source": "scripts/count_specs.py"},
+  "named_specs": {"value": "123", "source": "scripts/count_specs.py (spec names in src/protocols.ml, variants counted, _v2 reworks not)"},
   "gds_run": {"value": "50487250492", "source": "GitHub Actions, commit 1c517d5 on main"}
 }

@@ -1,0 +1,16 @@
+(executable
+ (name check_ws2812)
+ (libraries base stdio spex spex_test)
+ (preprocess
+  (pps ppx_jane)))
+
+; the committed figure data is what the simulation gives today
+(rule
+ (with-stdout-to
+  check_ws2812.out
+  (run ./check_ws2812.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff check_ws2812.json check_ws2812.out)))

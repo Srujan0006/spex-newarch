@@ -1,3 +1,55 @@
+# Formal results (frozen chip 6bd1895)
+
+[Measured] 2026-12-22, all 41 groups proved, unbounded: `formal/prove.sh` (30), `formal/prove_lanes.sh` (6) and
+`formal/prove_spi.sh` (5), Yosys and ABC as below, on Verilog generated from the current sources. They differ from 6bd1895 only
+in a comment, and `spex_chip.v` is identical. The properties are in `spex_props.sv`, `lane_props.sv` and `spi_props.sv`; the
+sections below describe P1 to P23 and the lane groups, P24 to P29 and S1 to S5 came later. The planted-bug check
+(116 of 116) is spex_verify run 50582234034.
+
+| Group | Proved by |
+|---|---|
+| P1 | PDR, 0.08 s |
+| P3 | PDR, 0.09 s |
+| P4 | PDR, 0.08 s |
+| P5 | PDR, 0.02 s |
+| P6 | PDR, 5.51 s |
+| P7 | PDR, 0.09 s |
+| P8 | PDR, 1.81 s |
+| P9 | PDR, 7.51 s |
+| P10 | PDR, 0.07 s |
+| P11 | PDR, 0.23 s |
+| P12 | PDR, 0.05 s |
+| P13 | PDR, 0.05 s |
+| P14 | k-induction, k = 12 |
+| P15 | PDR, 0.11 s |
+| P16 | PDR, 1.97 s |
+| P17 | PDR, 145.64 s |
+| P18 | k-induction, k = 8 |
+| P19 | PDR, 0.15 s |
+| P20 | PDR, 0.11 s |
+| P21 | PDR, 0.24 s |
+| P22 | PDR, 0.14 s |
+| P23 | PDR, 0.11 s |
+| P24 | k-induction, k = 12 |
+| P25 | PDR, 0.95 s |
+| P26 | PDR, 0.06 s |
+| P27 | PDR, 0.19 s |
+| P28 | PDR, 0.07 s |
+| P29 | PDR, 0.06 s |
+| CHECK_ROLE | PDR, 0.72 s |
+| L1 | PDR, 11.26 s |
+| L2 | k-induction, k = 6 |
+| L3 | k-induction, k = 12 |
+| L4 | PDR, 0.01 s |
+| L5 | k-induction, k = 12 |
+| L6 | k-induction, k = 12 |
+| L7 | k-induction, k = 4 |
+| S1 | PDR, 0.02 s |
+| S2 | PDR, 0.01 s |
+| S3 | PDR, 0.01 s |
+| S4 | PDR, 0.02 s |
+| S5 | PDR, 40.46 s |
+
 # Formal results (submitted chip 5590cc4)
 
 Published 2026-12-22. These runs cover the submitted RTL `5590cc4`, not the frozen chip `6bd1895`. [Measured] 2026-12-14 on branch `new-arch` 71f839d+ (RTL = 5590cc4 = e313e65): `formal/prove.sh`
