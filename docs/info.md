@@ -57,7 +57,7 @@ protocol is a new spec loaded over SPI.
 
 ### 10BASE-T Ethernet
 
-SPEX sends and receives 10BASE-T frames with no extra hardware. It has been simulated only, not measured on a chip or
+SPEX sends and receives 10BASE-T frames with no extra digital logic; a cable needs analog parts (External hardware). It has been simulated only, not measured on a chip or
 connected to a network. It needs a 40 MHz clock, and fetch-ahead must be off (below).
 
 - **Transmit** (`eth10_tx`): preamble, start delimiter, frame, FCS and end-of-frame pulse on a bit lane, then link
@@ -230,5 +230,45 @@ overrun}. VIOL (uo[2]) pulses for one cycle per violation. ENTRY (uo[3]) is high
 
 ## External hardware
 
-A host that talks SPI mode 0 (the demo board's RP2040), and the device or bus under test on uio[0..7]. Pins are
-push-pull or open-drain per spec. For I2C and 1-Wire add pull-up resistors.
+**No circuit here has been tested on hardware.** Pin numbers and clock facts are from the Tiny Tapeout firmware and the
+competition page, read 2026-12-22; resistor values are the usual ones for each bus.
+
+**Host.** Anything that talks SPI mode 0.
+
+| Host | Setup file | Pins |
+|---|---|---|
+| RP2350 (Tiny Tapeout demo board) | `host/examples/board_tt.py` | wired on the board: CS GP17, SCK GP18, MOSI GP19, MISO GP33 (software SPI: GP33 is not a hardware SPI input), protocol pins GP25 to GP32 |
+| RP2040 or RP2350 (Pico), with SPEX on an FPGA | `host/examples/board.py` | SCK GP2, MOSI GP3, MISO GP4, CS GP5 |
+
+**Clock.** Run the RP2350 at 80 MHz and divide by 2 for 40 MHz with a 50 % duty cycle; the board's firmware picks this by itself for
+40 MHz. Do not use 120 MHz / 3: its high phase is 8.3 ns, and the chip, which uses both clock edges, is signed off with 10.4 ns.
+Do not use the 60 MHz that the board can also make: the slow corner stops at 51.5 MHz. The one board Tiny Tapeout measured was 92 ppm
+fast, and others will differ.
+
+**Power.** A deselected design is powered down and loses its state. After every selection: reset, load the image again and let the
+host library verify it.
+
+**Protocol pins.** Eight, uio[0..7], 3.3 V logic on the demo board, push-pull or open-drain by a host setting. Tiny Tapeout estimates 10 ns
+for a round trip through the pads and the project mux; take it out of the SPI table's MISO delay.
+The board's firmware can leave pull-downs on in the RP2350, which work against a bus pull-up; `board_tt.py` turns them off.
+
+| Bus | What to add |
+|---|---|
+| UART, SPI, JTAG | nothing at 3.3 V; a level shifter for other voltages |
+| I2C, 1-Wire | a pull-up to 3.3 V on each line: 2.2 to 4.7 kOhm for I2C, 4.7 kOhm for 1-Wire |
+| SWD | a pull-down on SWCLK and a pull-up on SWDIO. The chip releases both pins for a moment when a spec restarts, and with a pull-up SWCLK would rise and clock the target |
+| CAN | see below |
+| USB low speed | see below |
+| 10BASE-T | a line driver, a receiver and a transformer; never connect the pins to a cable. 802.3 asks for +/-100 ppm: use an oscillator, not the demo board's clock |
+
+**CAN.** The CAN specs send and listen on one open-drain pin: the transmitter reads back each bit it sends to find errors and lost
+arbitration, and samples the ACK there. A transceiver has separate TXD and RXD. Do not tie both to the pin: when another
+node sends a dominant bit, RXD pulls the pin low, TXD follows, the transceiver drives the bus dominant itself, and RXD never
+rises again.
+What fits the specs is a short bus without transceivers: one wire with a pull-up to 3.3 V, the chip's pin and each other
+controller's RXD on the wire, and each other controller's TXD through a Schottky diode with its cathode at TXD. For a real CAN bus the
+specs need a version that sends and receives on two pins; it does not exist yet.
+
+**USB low speed.** The pins are ordinary logic outputs, not USB drivers: edge rate, output impedance and crossover are not controlled.
+A bench link needs a series resistor in each line (22 to 33 Ohm) and, for a device, 1.5 kOhm from D- to 3.3 V. `usb_ls_tx` drives both lines all
+the time, also when idle, so never connect it to a USB host or hub that drives them too.

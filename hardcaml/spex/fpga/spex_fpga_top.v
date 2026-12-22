@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Board-independent FPGA top for SPEX: the Tiny Tapeout project (harden/src/project.v + spex_chip.v)
 // unchanged, with sram_fpga.v in place of the IHP SRAM macros. Board-specific parts stay outside:
-//   - clk: the engine clock. The specs assume 40 MHz (the chip is rated to 57.7 MHz at the slow corner);
+//   - clk: the engine clock. The specs assume 40 MHz (the chip is rated to 51.5 MHz at the slow corner);
 //     derive it with the board's PLL in a board wrapper, or feed a 40 MHz oscillator directly.
 //   - rst_n: active low (a button, or the host). The chip synchronises its release (2 cycles).
 //   - host SPI (mode 0, SCK <= clk / 8): spi_cs_n, spi_sck, spi_mosi in, spi_miso out. Wire them to the
-//     RP2040 (host/examples/board.py uses SPI0: SCK GP2, MOSI GP3, MISO GP4, CS GP5).
+//     RP2040 or RP2350 (Pico; host/examples/board.py uses SPI0: SCK GP2, MOSI GP3, MISO GP4, CS GP5).
 //   - pins[7:0]: the 8 protocol pins, bidirectional. A pin drives when the chip sets its output enable;
 //     open-drain buses (I2C, 1-Wire, SMBus) need external pull-ups, as on the chip.
 //   - irq, viol, entry, dbg[3:0]: status outputs (LEDs or a logic analyser).

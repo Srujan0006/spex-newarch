@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Shared setup for the examples: the RP2040 demo board's SPI wiring (MicroPython).
+"""Shared setup for the examples: an RP2040 or RP2350 (Pico) wired to SPEX on an FPGA (MicroPython).
+The Tiny Tapeout demo board has other pins: use board_tt.py there.
 SPI0 SCK GP2 -> ui[1], MOSI GP3 -> ui[2], MISO GP4 <- uo[0], CS GP5 -> ui[0]; SCK <= clk / 8 (5 MHz at 40 MHz)."""
 from machine import SPI, Pin
 import time
 import spex_host as sh
+
+# for bringup.py: the Pico pins on chip pins 1 and 3, and (UART, tx, rx) with rx on chip pin 0
+PIN1, PIN3 = 7, 6
+UART = (0, 0, 1)
 
 
 def chip(baud=4_000_000):

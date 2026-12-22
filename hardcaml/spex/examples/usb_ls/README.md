@@ -23,9 +23,12 @@ python3 host/spex_run.py run usb_ls --sim
 
 Build the bridge once first: `dune build host/bridge/bridge.exe` (from `hardcaml/spex`).
 
-On a board (not yet run on hardware): copy `host/spex_host.py`, `host/spex_eth.py`, `host/spex_setup.py`,
-`host/examples/board.py`, this `example.py` and `usb_ls_tx.img` and `usb_ls_rx.img` from `examples/images/` to the RP2040, then run `example.py`
-under MicroPython. The host SPI wiring is in `host/examples/board.py`.
+On a board (not tested on hardware): copy `host/spex_host.py`, `host/spex_eth.py`, `host/spex_setup.py`,
+`host/examples/board.py`, this `example.py` and `usb_ls_tx.img` and `usb_ls_rx.img` from `examples/images/` to the board.
+
+- **RP2040 or RP2350 (Pico) wired to an FPGA:** wire the host SPI as in `board.py`, then run `example.py`.
+- **RP2350 (Tiny Tapeout demo board):** also copy `host/examples/board_tt.py`, then run
+  `import board_tt, example; print(example.run(board_tt.chip(), board_tt.io()))`.
 
 ## Expected output
 

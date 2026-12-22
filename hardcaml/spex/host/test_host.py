@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -591,6 +592,69 @@ def test_spec_guide_host_sample_runs():
         b.close()
 
 
+# ---- the board files, against stand-ins for MicroPython's `machine` and the demo board's `ttboard`.
+# Pin numbers: tt-micropython-firmware gpio_map_dbv3.py; registers: pico-sdk hardware/regs/sio.h (read 2026-12-22).
+def with_fake_board(monkeypatch, sys_hz=80_000_000):
+    calls = []
+
+    class Pin:
+        IN, OUT = "in", "out"
+
+        def __init__(self, n, mode=None, pull=None, value=None):
+            self.n = n
+            calls.append(("pin", n, mode))
+
+        def value(self, v):
+            pass
+
+    def soft_spi(**k):
+        calls.append(("spi", k["sck"].n, k["mosi"].n, k["miso"].n, k["polarity"], k["phase"], k["baudrate"]))
+
+    machine = types.SimpleNamespace(Pin=Pin, SPI=None, SoftSPI=soft_spi, freq=lambda: sys_hz, mem32={})
+    names = dict({"UI_IN%d" % k: 17 + k for k in range(8)}, **{"UIO%d" % k: 25 + k for k in range(8)}, UO_OUT0=33)
+    project = types.SimpleNamespace(enable=lambda: calls.append("enable"))
+    tt = types.SimpleNamespace(shuttle=types.SimpleNamespace(tt_um_srujan0006_newarch=project), auto_clocking_freq=40_000_000,
+                               reset_project=lambda on: calls.append("reset" if on else "run"),
+                               clock_project_PWM=lambda hz: calls.append(("clock", hz)))
+    for name, module in (("machine", machine), ("ttboard", types.ModuleType("ttboard")), ("ttboard.pins", types.ModuleType("p")),
+                         ("ttboard.demoboard", types.SimpleNamespace(DemoBoard=types.SimpleNamespace(get=lambda: tt))),
+                         ("ttboard.pins.gpio_map", types.SimpleNamespace(GPIOMap=types.SimpleNamespace(**names)))):
+        monkeypatch.setitem(sys.modules, name, module)
+    for name in ("board", "board_tt"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    import board_tt
+    return board_tt, machine, calls
+
+
+def test_demo_board_setup(monkeypatch):
+    board_tt, machine, calls = with_fake_board(monkeypatch)
+    board_tt.chip()
+    steps = [c for c in calls if isinstance(c, str) or c[0] == "clock"]
+    assert steps == ["enable", "reset", ("clock", 40_000_000), "run"]
+    (spi,) = [c for c in calls if c[0] == "spi"]
+    assert spi[1:6] == (18, 19, 33, 0, 0) and spi[6] <= 40_000_000 // 8
+    assert ("pin", 17, "out") in calls
+    assert not [c for c in calls if c[0] == "pin" and c[1] in range(25, 33) and c[2] != "in"]  # the chip's pins stay inputs
+    assert (board_tt.PIN1, board_tt.PIN3, board_tt.UART[2]) == (26, 28, 25)
+
+
+def test_demo_board_refuses_an_uneven_clock(monkeypatch):
+    board_tt, _, _ = with_fake_board(monkeypatch, sys_hz=120_000_000)
+    assert "120000000" in refused(board_tt.chip)
+
+
+def test_two_pins_fall_through_the_right_register(monkeypatch):
+    board_tt, machine, _ = with_fake_board(monkeypatch)
+    pico = sys.modules["board"]
+    for name, board, address, bits in (("Tiny Tapeout board with RP2350", board_tt, 0xD0000020, 1 << 26 | 1 << 28),
+                                       ("Raspberry Pi Pico with RP2040", pico, 0xD0000018, 1 << 7 | 1 << 6),
+                                       ("Raspberry Pi Pico2 with RP2350", pico, 0xD0000020, 1 << 7 | 1 << 6)):
+        machine.mem32.clear()
+        monkeypatch.setattr(os, "uname", lambda: types.SimpleNamespace(machine=name))
+        bringup.PicoIO(board).fall_together(1 << 1 | 1 << 3)
+        assert machine.mem32 == {address: bits}, name
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),
@@ -612,6 +676,9 @@ MUTANTS = [
     ("digest read big-endian", "return _of_le(self.read_csr(DIGEST, 4))", "return _of_le(self.read_csr(DIGEST, 4)[::-1])"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),
     # a fourth field names the file to edit (default spex_host.py)
+    ("board: RP2040 register on the RP2350", "return 0xD0000020", "return 0xD0000018", "examples/bringup.py"),
+    ("board: MISO on the wrong pin", "miso=Pin(GPIOMap.UO_OUT0)", "miso=Pin(GPIOMap.UI_IN3)", "examples/board_tt.py"),
+    ("board: uneven clock accepted", "machine.freq() % (2 * CLK_HZ)", "machine.freq() % CLK_HZ", "examples/board_tt.py"),
     ("setup: bridge length clip differs", "len_pos=18, len_max=8", "len_pos=18, len_max=7", "spex_setup.py"),
     ("setup: I2C read recovers elsewhere", '"i2c_read_100k": dict(_I2C, recover=21)', '"i2c_read_100k": dict(_I2C, recover=12)', "spex_setup.py"),
     ("setup: monitor without its CRC", "crc_mode=sh.CRC16_MODBUS", "crc_mode=sh.CRC_OFF", "spex_setup.py"),

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """SPEX host library (musts plan 4.3, 2026-12-09): drives the chip over its host SPI port.
 
-Runs on CPython and MicroPython (RP2040 demo board): no dataclasses, no typing, bytes and
+Runs on CPython and MicroPython (RP2040 or RP2350): no dataclasses, no typing, bytes and
 lists only. Written from the register map in hardcaml/spex/src/host_spi.ml and the image
 format in hardcaml/spex/src/loader.ml; tested against the Hardcaml simulation through the
 same SPI frames (host/test_host.py with test/spi_bridge.exe), so it cannot drift from the

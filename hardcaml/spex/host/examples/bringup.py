@@ -1,19 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Board bring-up for SPEX on an FPGA (fpga/spex_fpga_top.v) or the chip, from an RP2040 (MicroPython).
+"""Board bring-up for SPEX on an FPGA (fpga/spex_fpga_top.v) or the chip, from an RP2040 or RP2350
+(MicroPython).
 
 The same checks as host/test_host.py, with the same expected values, run against the board. host/test_host.py
 also runs these functions against the Hardcaml simulation (test_bringup_against_the_simulation), so the
 script is checked before it meets hardware. Prints one PASS / FAIL line per check and a summary.
 
-Files on the Pico: spex_host.py, board.py, bringup.py, and the images from `fpga/make_images.sh` (every
-*.img in the current directory is loaded and verified on chip).
+Files on the Pico: spex_host.py, board.py (and board_tt.py for the demo board), bringup.py, and the images
+from `fpga/make_images.sh` (every *.img in the current directory is loaded and verified on chip).
 
-Wiring (RP2040 -> SPEX), besides the host SPI of board.py (SCK GP2, MOSI GP3, MISO GP4, CS GP5):
+Wiring of a Pico (Pico -> SPEX), besides the host SPI of board.py (SCK GP2, MOSI GP3, MISO GP4, CS GP5):
     chip pin 0 -> GP1 (UART0 RX: reads the uart_tx image's output)
     chip pin 1 <- GP7, chip pin 3 <- GP6 (driven by the Pico: held high, then both fall in one write)
     chip rst_n <- a button or GP8; common ground; 3.3 V I/O.
 CLK_HZ is the engine clock (40 MHz in the specs); the uart_tx image sends 16 clocks per bit.
 Run: import bringup; bringup.main()
+On the Tiny Tapeout demo board (RP2350) nothing is wired: import bringup, board_tt; bringup.main(board_tt)
 """
 import spex_host as sh
 
@@ -139,16 +141,26 @@ def run(s, io, checks=CHECKS):
     return fails == 0
 
 
-# ---- the RP2040 adapter (MicroPython) ----
+# ---- the RP2040 / RP2350 adapter (MicroPython) ----
+
+def gpio_out_clr(machine_name):
+    """SIO GPIO_OUT_CLR for GPIO 0-31. The RP2350 moved it: 0xD0000018 is GPIO_OUT_SET there (pico-sdk,
+    hardware/regs/sio.h of each chip), so the RP2040 address would raise the pins."""
+    if "RP2350" in machine_name:
+        return 0xD0000020
+    if "RP2040" in machine_name:
+        return 0xD0000018
+    raise ValueError("unknown board %r" % machine_name)
+
 
 class PicoIO:
-    """Pins and timing on the RP2040. Wait is in engine cycles (rounded up to whole microseconds)."""
+    """Pins and timing on the board. Wait is in engine cycles (rounded up to whole microseconds)."""
 
-    def __init__(self):
+    def __init__(self, board):
         from machine import Pin
-        self.Pin = Pin
-        self.p1 = Pin(7, Pin.OUT, value=1)
-        self.p3 = Pin(6, Pin.OUT, value=1)
+        self.board = board  # board.py or board_tt.py: PIN1, PIN3, UART
+        self.p1 = Pin(board.PIN1, Pin.OUT, value=1)
+        self.p3 = Pin(board.PIN3, Pin.OUT, value=1)
         self.uart = None
 
     def image_names(self):
@@ -167,14 +179,16 @@ class PicoIO:
         self.p3.value((levels >> 3) & 1)
 
     def fall_together(self, mask):
-        # one write to SIO GPIO_OUT_CLR, so both pins fall in the same RP2040 cycle
+        # one write to SIO GPIO_OUT_CLR, so both pins fall in the same cycle of the microcontroller
         import machine
-        bits = (1 << 7 if mask & (1 << 1) else 0) | (1 << 6 if mask & (1 << 3) else 0)
-        machine.mem32[0xD0000018] = bits
+        import os
+        bits = (1 << self.board.PIN1 if mask & (1 << 1) else 0) | (1 << self.board.PIN3 if mask & (1 << 3) else 0)
+        machine.mem32[gpio_out_clr(os.uname().machine)] = bits
 
     def uart_open(self, baud):
         from machine import UART, Pin
-        self.uart = UART(0, baudrate=baud, bits=8, parity=None, stop=1, rx=Pin(1), tx=Pin(0))
+        n, tx, rx = self.board.UART
+        self.uart = UART(n, baudrate=baud, bits=8, parity=None, stop=1, rx=Pin(rx), tx=Pin(tx))
         while self.uart.any():
             self.uart.read()
 
@@ -188,6 +202,8 @@ class PicoIO:
         return list(out)
 
 
-def main():
-    import board
-    return run(board.chip(), PicoIO())
+def main(board=None):
+    if board is None:
+        import board
+    s = board.chip()
+    return run(s, PicoIO(board))
