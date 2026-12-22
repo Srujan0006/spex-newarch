@@ -72,6 +72,14 @@ def content(src, dst):
     return h + data
 
 
+def same(src, old, new):
+    """Equal, but for a file from the PDK not its header line: that names the PDK's path relative to this checkout, so
+    it differs between two clones."""
+    if old is not None and os.path.relpath(src, ROOT).startswith(".."):
+        return old.split("\n", 1)[1:] == new.split("\n", 1)[1:]
+    return old == new
+
+
 def main():
     check = "--check" in sys.argv[1:]
     # the chip netlist and the vectors must come from the current sources (scripts/fresh.py)
@@ -84,14 +92,14 @@ def main():
     stale = []
     for src, dst in plan():
         if not os.path.exists(src):
-            # CI (SPEX_ALLOW_STALE=1, a fresh checkout): a gitignored source such as the vectors is absent
+            # CI and judge.sh (SPEX_ALLOW_STALE=1, a fresh checkout): a gitignored source or the PDK is absent
             if check and os.environ.get("SPEX_ALLOW_STALE") == "1":
                 print(f"not checked (not in this checkout): {os.path.relpath(src, ROOT)}")
                 continue
             raise SystemExit(f"missing {src}")
         new = content(src, dst)
         old = open(dst).read() if os.path.exists(dst) else None
-        if old != new:
+        if not same(src, old, new):
             stale.append(os.path.relpath(dst, ROOT))
             if not check:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
