@@ -137,6 +137,70 @@ let spi_controller ~cs ~sck ~mosi ~miso ~hp =
   }
 ;;
 
+(** Below 3 the guards see SCK as it was before the last edge ([test_spi_i2c.ml], hp sweep). *)
+let spi_controller_min_hp = 3
+
+(** SPI controller, any mode ([cpol], [cpha] in 0/1), MSB first; the FIFO, CS and [hp]
+    conventions of [spi_controller]. The eight bits of a byte are self-loops of one location
+    [xfer], so the 5-cycle entry is paid per byte, not per SCK edge. The guards read SCK
+    back: [spi_sck idle] is the level of [cpol], [active] the other one.
+    CPHA 1: each leading edge puts the next bit on MOSI, each trailing edge samples MISO;
+    the byte is pushed half a period after the eighth sample. The exit is judged with SCK
+    idle: with SCK active and cnt = 0 it would send a ninth pulse.
+    CPHA 0: the first bit goes out in [bit0], each leading edge samples, each trailing edge
+    puts the next bit out; the byte is pushed with the eighth trailing edge.
+    Like [spi_controller] it does not detect a stuck SCK: one of the two bit edges stays true.
+    [Measured: test_spi_i2c.ml] every half period inside a byte is exactly [hp] from 3 up; MISO
+    may change up to [hp] - 3 cycles after the SCK edge that makes the device drive it. *)
+let spi_controller_mode ~cpol ~cpha ~cs ~sck ~mosi ~miso ~hp =
+  if hp < spi_controller_min_hp
+  then raise_s [%message "spi_controller_mode: hp below the smallest that works" (hp : int)];
+  let idle_level = cpol = 1 in
+  let sck_idle g = if cpol = 0 then pin_lo sck g else pin_hi sck g in
+  let sck_active g = if cpol = 0 then pin_hi sck g else pin_lo sck g in
+  let half g = g |> after (hp - 1) in
+  let lead a = a |> set sck (not idle_level) in
+  let trail a = a |> set sck idle_level in
+  let next_bit a = a |> send_bit mosi |> tx Tx_op.shift in
+  let sample a = a |> rx ~pin:miso Rx_op.shift_msb |> cnt Cnt_op.dec in
+  let next_byte a = a |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in
+  let first = if cpha = 0 then "bit0" else "xfer" in
+  let xfer =
+    if cpha = 1
+    then
+      [ edge ~goto:"next" (always |> half |> sck_idle |> flag Flag.cnt_zero) (nop |> rx Rx_op.push)
+      ; edge ~goto:"xfer" (always |> half |> sck_idle) (nop |> lead |> next_bit |> reset 0)
+      ; edge ~goto:"xfer" (always |> half |> sck_active) (nop |> trail |> sample |> reset 0)
+      ]
+    else
+      [ edge
+          ~goto:"next"
+          (always |> half |> sck_active |> flag Flag.cnt_zero)
+          (nop |> trail |> rx Rx_op.push |> reset 0)
+      ; edge ~goto:"xfer" (always |> half |> sck_active) (nop |> trail |> next_bit |> reset 0)
+      ; edge ~goto:"xfer" (always |> half |> sck_idle) (nop |> lead |> sample |> reset 0)
+      ]
+  in
+  { name = Printf.sprintf "spi_ctrl_m%d" ((2 * cpol) + cpha)
+  ; locs =
+      [ loc
+          "idle"
+          ~entry:(nop |> set cs true |> set sck idle_level |> set mosi false)
+          [ edge ~goto:first (always |> not_flag Flag.tx_empty) (nop |> set cs false |> next_byte |> reset 0) ]
+      ; loc "xfer" xfer
+      ; loc
+          "next"
+          ~accepting:true
+          [ edge ~goto:first (always |> not_flag Flag.tx_empty) (nop |> next_byte)
+          ; edge ~goto:"idle" (always |> half) nop
+          ]
+      ]
+      @ (if cpha = 0
+         then [ loc "bit0" [ edge ~goto:"xfer" always (nop |> next_bit |> reset 0) ] ]
+         else [])
+  }
+;;
+
 (** I2C controller, write transactions. SCL and SDA must be open-drain. The first TX
     FIFO byte is the address byte (addr << 1 | 0), the rest are data; the bus is
     released with STOP when the FIFO is empty. Supports clock stretching. A NACK is

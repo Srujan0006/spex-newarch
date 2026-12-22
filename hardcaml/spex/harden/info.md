@@ -38,7 +38,7 @@ Blocks:
 - A host SPI target (mode 0, SCK up to clk / 8) for everything: CSRs, the spec image (checked by CRC before
   `start` is accepted), FIFOs, log and coverage.
 
-The protocols tested so far: UART TX and RX (8N1, and 8E1/8O1 with the parity bit sent and checked in silicon), SPI controller (mode 0) and target (modes 0 to 3), I2C controller and target
+The protocols tested so far: UART TX and RX (8N1, and 8E1/8O1 with the parity bit sent and checked in silicon), SPI controller and target (modes 0 to 3), I2C controller and target
 (clock stretching), 1-Wire, CAN 2.0A transmit and receive, a CAN to UART bridge, and USB low-speed transmit and
 receive (NRZI, stuffing, CRC-16), and 10BASE-T transmit and receive (Manchester with a phase-tracking receiver,
 802.3 frames with FCS, link pulses; tested with ARP and ping frames), JTAG host and monitor, SWD host (read, write, ACK and parity)
@@ -159,6 +159,26 @@ Rates from RTL simulation or from the divider arithmetic; none measured on a chi
 | USB low speed, 1.5 Mbit/s | 48 MHz | 32 | 0 % |
 | JTAG host, 3.33 MHz | 40 MHz | 12 (6 per half period) | 0 % |
 | 10BASE-T, 10 Mbit/s | 40 MHz | 4 | 0 % |
+
+### SPI controller: clock rate and MISO delay
+
+`spi_controller_mode` covers modes 0 to 3. `hp` is the SCK half period in cycles, 3 or more, and SCK = 40 MHz / (2 `hp`).
+MISO may change up to `hp` - 3 cycles after the SCK edge that makes the device drive it. RTL simulation with a software
+target that changes MISO on whole cycles; pad and board delays come out of the same budget. Not tried on hardware.
+
+| `hp` | SCK | Largest MISO delay |
+|---|---|---|
+| 3 | 6.67 MHz | 0 cycles (no margin) |
+| 4 | 5.00 MHz | 1 cycle, 25 ns |
+| 5 | 4.00 MHz | 2 cycles, 50 ns |
+| 6 | 3.33 MHz | 3 cycles, 75 ns |
+| 8 | 2.50 MHz | 5 cycles, 125 ns |
+| 12 | 1.67 MHz | 9 cycles, 225 ns |
+| 20 | 1.00 MHz | 17 cycles, 425 ns |
+
+Between bytes SCK pauses: 32 cycles from the last edge of a byte to the first of the next at `hp` 20, and 20 cycles at
+`hp` 8, with the next byte already in the TX FIFO. A stuck SCK is not detected. The older `spi_controller` (mode 0 only,
+one location per SCK edge) is still what fetch-ahead knows.
 
 ### Timing
 

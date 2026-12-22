@@ -509,6 +509,18 @@ AHEAD_MUTANTS = [
 PROTO_MUTANTS += [  # test_usb.ml
     ("usb: 40 MHz lane divider loses its fraction", "q / 256, q % 256,", "q / 256, 0,"),
 ]
+PROTO_MUTANTS += [  # test_spi_i2c.ml, spi_controller_mode
+    ("spi modes: CPHA 1 samples MISO on the leading edge",
+     '(nop |> lead |> next_bit |> reset 0)\n      ; edge ~goto:"xfer" (always |> half |> sck_active) (nop |> trail |> sample |> reset 0)',
+     '(nop |> lead |> sample |> reset 0)\n      ; edge ~goto:"xfer" (always |> half |> sck_active) (nop |> trail |> next_bit |> reset 0)'),
+    ("spi modes: CPHA 0 samples MISO on the trailing edge",
+     '(nop |> trail |> next_bit |> reset 0)\n      ; edge ~goto:"xfer" (always |> half |> sck_idle) (nop |> lead |> sample |> reset 0)',
+     '(nop |> trail |> sample |> reset 0)\n      ; edge ~goto:"xfer" (always |> half |> sck_idle) (nop |> lead |> next_bit |> reset 0)'),
+    ("spi modes: CPOL inverted", "  let idle_level = cpol = 1 in\n", "  let cpol = 1 - cpol in\n  let idle_level = cpol = 1 in\n"),
+    ("spi modes: push after 7 bits", "let next_byte a = a |> tx Tx_op.load_rev |> cnt Cnt_op.load8 in", "let next_byte a = a |> tx Tx_op.load_rev |> cnt Cnt_op.load7 in"),
+    ("spi modes: CPHA 1 exits on SCK active (ninth pulse)",
+     "(always |> half |> sck_idle |> flag Flag.cnt_zero)", "(always |> half |> sck_active |> flag Flag.cnt_zero)"),
+]
 TCK_MUTANTS = [
     ("tchecker: invariant not widened to the whole tick", 'Printf.sprintf "invariant:c%d<=%d" c ((hi + 1) * n)', 'Printf.sprintf "invariant:c%d<=%d" c (hi * n)'),
     ("tchecker: entry resets dropped", "      let rs = e.action.reset @ locs.(j).entry.reset in", "      let rs = e.action.reset in"),
