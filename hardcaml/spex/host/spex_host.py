@@ -38,6 +38,7 @@ CNT = 0x29
 CRC_VALUE = 0x2A
 RX_GROUP = 0x2C
 CONFIG2 = 0x2D
+TRACE_MASK, TRACE_PTR, TRACE_STATUS = 0x2E, 0x2F, 0x3D  # version 2
 RX_MAP = 0x30
 DIGEST = 0x38
 TRIPWIRES = 0x3C
@@ -297,6 +298,26 @@ class Spex:
             if v is not None:
                 c = (c & ~bit) | (bit if v else 0)
         self.write_csr(CONFIG2, c)
+
+    def set_trace(self, on, wrap=False, mask=0xFF):
+        """Version 2: record pin changes in the coverage store from the next start on (at most 256; [wrap]
+        keeps the newest). Only while Idle. Turning it on turns coverage off: they share the store."""
+        if on:
+            self.configure(cover=False)
+            self.write_csr(TRACE_MASK, mask)
+        c = self.read_csr(CONFIG2) & ~0x60
+        self.write_csr(CONFIG2, c | (0x20 if on else 0) | (0x40 if on and wrap else 0))
+
+    def read_trace(self):
+        """[(delta, pins)], oldest first (stopped engine). Raises if changes were lost to a full store."""
+        st = self.read_csr(TRACE_STATUS)
+        ptr = self.read_csr(TRACE_PTR)
+        n = 256 if st & 0x80 else ptr
+        raw = self.read(COVERAGE, 0, 4 * n)
+        e = [(_of_le(raw[k + 1:k + 4]), raw[k]) for k in range(0, 4 * n, 4)]
+        if self.drops()[4]:
+            raise SpexError("%d changes lost: the trace store was full" % self.drops()[4])
+        return e[ptr:] + e[:ptr] if st & 0x80 else e
 
     def digest(self):
         """Signature of every taken edge and violation since the start (read it while Idle)."""

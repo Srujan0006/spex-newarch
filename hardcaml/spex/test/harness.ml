@@ -110,6 +110,7 @@ and create_raw ~waves ~internal =
   i.host.cnt_a := Bits.of_int ~width:8 7;
   i.host.cnt_b := Bits.of_int ~width:8 8;
   i.host.rx_map := identity_map;
+  i.host.trace_mask := Bits.ones 8;
   { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None
   ; cov = None; cov_loc = 0; cov_last = -1 }
 ;;
@@ -167,6 +168,9 @@ let model_inputs (t : t) : Model.inputs =
   ; rx_inv = getb h.rx_inv
   ; par_run = getb h.par_run
   ; pre_entry = getb h.pre_entry
+  ; trace_en = getb h.trace_en
+  ; trace_wrap = getb h.trace_wrap
+  ; trace_mask = get h.trace_mask
   ; spec_locs_we = getb h.spec_locs_we
   ; spec_locs = get h.spec_locs
   ; pkt0 = { en = getb h.pkt0.en; start = get h.pkt0.start; len = get h.pkt0.len }
@@ -220,6 +224,9 @@ let rtl_outputs (t : t) : Model.outputs =
   ; cnt = get s.cnt
   ; crc = get s.crc
   ; spec_locs = get s.spec_locs
+  ; trace_ptr = get s.trace_ptr
+  ; trace_full = getb s.trace_full
+  ; trace_wrapped = getb s.trace_wrapped
   }
 ;;
 
@@ -405,6 +412,15 @@ let preload_timestamp t ts =
   Cyclesim.Reg.of_int (reg "ts_reg") ts;
   Cyclesim.Reg.of_int (reg "ts_hi_m1_n") (lnot ((ts lsr 3) - 1) land 0x1FFF_FFFF)  (* held complemented *);
   t.model.timestamp <- ts
+;;
+
+(** V1: set the trace's gap counter (RTL and model together), so tests reach a marker without 2^24
+    cycles. Needs [create ~internal:true]. *)
+let preload_trace_gap t gap =
+  (match Cyclesim.lookup_reg_by_name t.sim "tr_gap" with
+   | Some r -> Cyclesim.Reg.of_int r gap
+   | None -> failwith "no register tr_gap");
+  t.model.tr_gap <- gap
 ;;
 
 (** Set the host registers a spec's [Spec.Host] record names (the v2 specs of R5-R8). *)

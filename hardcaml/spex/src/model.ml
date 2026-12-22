@@ -66,6 +66,9 @@ type inputs =
   ; rx_inv : bool (** CSR 0x2D bit 2: RX shifts take the inverted pin levels *)
   ; par_run : bool (** CSR 0x2D bit 3: flag 6 reads the running parity *)
   ; pre_entry : bool (** CSR 0x2D bit 4: clocks reset on the way into a /N location *)
+  ; trace_en : bool (** V1: CSR 0x2D bit 5, latched at start *)
+  ; trace_wrap : bool (** V1: CSR 0x2D bit 6 *)
+  ; trace_mask : int (** V1: CSR 0x2E, reset 0xFF *)
   ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
   ; spec_locs : int
   ; pkt0 : pkt_cfg
@@ -127,6 +130,9 @@ let idle_inputs =
   ; rx_inv = false
   ; par_run = false
   ; pre_entry = false
+  ; trace_en = false
+  ; trace_wrap = false
+  ; trace_mask = 0xFF
   ; spec_locs_we = false
   ; spec_locs = 0
   ; pkt0 = pkt_off
@@ -180,6 +186,9 @@ type outputs =
   ; cnt : int (** R6: the bit counter, host CSR 0x29 *)
   ; crc : int (** R7: the byte CRC unit's register, host CSRs 0x2A-0x2B *)
   ; spec_locs : int
+  ; trace_ptr : int (** V1: CSR 0x2F *)
+  ; trace_full : bool
+  ; trace_wrapped : bool
   }
 [@@deriving sexp_of, equal]
 
@@ -227,6 +236,13 @@ type t =
   ; mutable rx_ovf : bool
   ; mutable vlog_ovf : bool
   ; mutable cov_ovr : bool
+  ; (* V1, trace: on for this run, the run's first cycle, cycles since the last entry, entries
+       written since start, the entry decided last cycle *)
+    mutable tr_on : bool
+  ; mutable tr_first : bool
+  ; mutable tr_gap : int
+  ; mutable tr_n : int
+  ; mutable tr_stage : (int * int) option
   ; mutable timestamp : int
   ; tx_fifo : int Queue.t (* entries: bit 8 the frame-end mark (R3), bits 7:0 the byte *)
   ; mutable tx_last : bool (* R3: the last engine load's mark *)
@@ -341,6 +357,11 @@ let create () =
     ; rx_ovf = false
     ; vlog_ovf = false
     ; cov_ovr = false
+    ; tr_on = false
+    ; tr_first = false
+    ; tr_gap = 0
+    ; tr_n = 0
+    ; tr_stage = None
     ; timestamp = 0
     ; tx_fifo = Queue.create ()
     ; tx_last = false
@@ -495,6 +516,9 @@ let outputs t (i : inputs) =
   ; cnt = t.cnt
   ; crc = t.crc
   ; spec_locs = t.spec_locs
+  ; trace_ptr = t.tr_n % 256
+  ; trace_full = t.tr_n >= 256
+  ; trace_wrapped = t.tr_n > 256
   }
 ;;
 
@@ -538,6 +562,9 @@ let reverse8 v =
 ;;
 
 let clock_sel t c = t.clocks.(if c = 3 then 2 else c)
+
+(** V1: the longest delta a trace entry holds. *)
+let trace_gap_max = (1 lsl 24) - 1
 
 (** Advance one clock cycle with inputs [i]. *)
 let step t (i : inputs) =
@@ -778,6 +805,7 @@ let step t (i : inputs) =
   (* ENGINE.md, Packet mode: the spec region is locations 0 .. spec_locs - 1 *)
   let spec_end = 64 * t.spec_locs in
   let locs_ok = i.start_loc < t.spec_locs && i.recover_loc < t.spec_locs in
+  let start_ok = i.start && t.image_valid && locs_ok && not (i.trace_en && i.cover_en) in
   let pkt_busy_now = pkt_busy t in
   let pkt_refused =
     i.pkt_req && (pkt_busy_now || (i.pkt_we && i.pkt_addr land 0xFFF < spec_end))
@@ -787,10 +815,12 @@ let step t (i : inputs) =
     then 1
     else if ((i.cov_we || i.cov_re) && running)
             || (i.cov_we && (Option.is_some t.s1 || Option.is_some t.s2))
-    then 2 (* also a write while the coverage pipeline drains after stop *)
+            || ((i.cov_we || i.cov_re) && Option.is_some t.tr_stage)
+    then 2 (* also a write while the coverage pipeline drains after stop, or any access while the last
+              trace entry is written *)
     else if (bit i.lane_we 0 && lane_active 0) || (bit i.lane_we 1 && lane_active 1)
     then 3
-    else if i.start && not (t.image_valid && locs_ok)
+    else if i.start && not (t.image_valid && locs_ok && not (i.trace_en && i.cover_en))
     then 4 (* start refused: image not checked, or a start / recover location outside the spec *)
     else if t.sweeping && (i.rec_we || i.cov_we || i.cov_re || i.pkt_req)
     then 5 (* busy: the image check sweep owns the store *)
@@ -860,7 +890,8 @@ let step t (i : inputs) =
     if l < num_lanes && not (pkt_rx l) then lane_steps.(l).Lane_model.push else None
   in
   (* coverage *)
-  let cov_fire = any_fire && i.cover_en in
+  (* V1: no coverage in a traced run, nor in the cycle of a start that begins one *)
+  let cov_fire = any_fire && i.cover_en && (not t.tr_on) && not (start_ok && i.trace_en) in
   let cov_addr_now = (t.cur_loc lsl 2) lor w in
   let off_now = min 4095 (clock_seen we) in
   let merge_now, drop_now =
@@ -881,7 +912,8 @@ let step t (i : inputs) =
     | _ -> None
   in
   let host_cov_we =
-    i.cov_we && in_idle t && Option.is_none t.s2 && Option.is_none t.s1 && not t.sweeping
+    i.cov_we && in_idle t && Option.is_none t.s2 && Option.is_none t.s1 && Option.is_none t.tr_stage
+    && not t.sweeping
   in
   let n_rec_rdata =
     ref
@@ -971,7 +1003,6 @@ let step t (i : inputs) =
   (* a spec_locs write is taken while Idle (also during the sweep, which it aborts) *)
   let spec_we = i.spec_locs_we && in_idle t in
   let sweep_abort = t.sweeping && (i.start || i.rec_we || i.crc_expect_we || spec_we) in
-  let start_ok = i.start && t.image_valid && locs_ok in
   if store_we || i.crc_expect_we || spec_we then t.image_valid <- false;
   if verify_go
   then (
@@ -995,7 +1026,9 @@ let step t (i : inputs) =
     | None -> i.cov_addr
   in
   let n_cov_rdata =
-    if Option.is_some t.s2 || host_cov_we then t.cov_rdata else t.cov_mem.(cov_read_addr)
+    if Option.is_some t.s2 || host_cov_we || Option.is_some t.tr_stage
+    then t.cov_rdata
+    else t.cov_mem.(cov_read_addr)
   in
   (match t.s2 with
    | Some (a, n, mn, mx) ->
@@ -1010,6 +1043,25 @@ let step t (i : inputs) =
      in
      t.cov_mem.(a) <- word
    | None -> if host_cov_we then t.cov_mem.(i.cov_addr) <- i.cov_wdata);
+  (* ---- trace (ENGINE.md, Trace) ---- *)
+  Option.iter t.tr_stage ~f:(fun (a, w) -> t.cov_mem.(a) <- w);
+  t.tr_stage <- None;
+  let trace_lost = ref false in
+  if running && t.tr_on
+  then (
+    let first = t.tr_first in
+    let change = (not first) && chg_now land i.trace_mask <> 0 in
+    let marker = (not first) && t.tr_gap = trace_gap_max in
+    if first || change || marker
+    then (
+      if t.tr_n >= 256 && not i.trace_wrap
+      then trace_lost := change
+      else (
+        t.tr_stage <- Some (t.tr_n % 256, ((if first then 0 else t.tr_gap) lsl 8) lor t.pins_s);
+        t.tr_n <- t.tr_n + 1);
+      t.tr_gap <- 1)
+    else t.tr_gap <- t.tr_gap + 1;
+    t.tr_first <- false);
   (* ---- FIFOs ---- *)
   let push q v ovf =
     if Queue.length q < fifo_depth
@@ -1119,7 +1171,7 @@ let step t (i : inputs) =
   done;
   let vlog_push = Option.is_some t.vlog_stage in
   drop_ev.(3) <- vlog_push && vlog_full_now;
-  drop_ev.(4) <- drop_now;
+  drop_ev.(4) <- drop_now || !trace_lost;
   Array.iteri drop_ev ~f:(fun k ev ->
     if i.drop_clear then t.drops.(k) <- 0 else if ev then t.drops.(k) <- min 255 (t.drops.(k) + 1));
   let rx_push = Option.is_some accepted in
@@ -1182,7 +1234,7 @@ let step t (i : inputs) =
   ignore push;
   if (rx_push && dest_full) || !buf_drop || !pkt_drop then t.rx_ovf <- true;
   if vlog_push && vlog_full_now then t.vlog_ovf <- true;
-  if drop_now then t.cov_ovr <- true;
+  if drop_now || !trace_lost then t.cov_ovr <- true;
   (* ---- registers ---- *)
   let fb = (t.lfsr lsr 15) lxor (t.lfsr lsr 13) lxor (t.lfsr lsr 12) lxor (t.lfsr lsr 10) in
   t.lfsr <- ((t.lfsr lsl 1) land 0xFFFF) lor (fb land 1);
@@ -1313,6 +1365,9 @@ let step t (i : inputs) =
     t.rx_ovf <- false;
     t.vlog_ovf <- false;
     t.cov_ovr <- false;
+    t.tr_on <- i.trace_en;
+    t.tr_first <- true;
+    t.tr_n <- 0;
     Array.fill t.clocks ~pos:0 ~len:3 0;
     t.crc <- (if i.crc_cfg land 3 = 2 then 0xFFFF else 0);
     t.crc_good <- false;

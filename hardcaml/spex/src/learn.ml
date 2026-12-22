@@ -9,7 +9,8 @@
     The capture spec is one location with no edges that watches every pin: each change is an
     UNEXPECTED violation, logged as {timestamp, pins} without stopping the engine. The log holds
     8 entries, so the host must read one per change on average; drop counter 3 (CSR 0x23) says
-    whether any was lost, and a capture with a loss must not be used.
+    whether any was lost, and a capture with a loss must not be used. On version 2 the same spec run
+    with trace mode on records up to 256 entries at any speed ([of_trace]).
 
     What a learned checker cannot know: anything older than its history ([depth] pin
     patterns), such as how many bits a frame has, what the bits mean, or a rare case that the
@@ -28,6 +29,21 @@ let host = { Spec.Host.default with pre_entry = true }
 
 let capture_spec ?(watch = 0xFF) () : Spec.t =
   { name = "capture"; locs = [ Spec.loc "watch" ~watch ~policy:Layout.Policy.continue [] ] }
+;;
+
+(** V1 (ENGINE.md, Trace): a trace's entries, oldest first, as the levels before the first change and
+    the changes under [mask]. Pure markers only move the time on. The oldest entry's own delta is
+    not used. *)
+let of_trace ?(mask = 0xFF) entries =
+  match entries with
+  | [] -> 0, []
+  | (_, first) :: rest ->
+    let _, _, out =
+      List.fold rest ~init:(0, first, []) ~f:(fun (at, last, out) (delta, pins) ->
+        let at = at + delta in
+        at, pins, if (pins lxor last) land mask <> 0 then { at; pins } :: out else out)
+    in
+    first, List.rev out
 ;;
 
 (** The timestamps are 32 bits and wrap (every 107 s at 40 MHz): unwrap a log in order. *)

@@ -74,6 +74,9 @@ module Host_in = struct
     ; rx_inv : 'a (** CSR 0x2D bit 2: RX shifts take the inverted pin levels *)
     ; par_run : 'a (** CSR 0x2D bit 3: flag 6 is the running parity of the shifted-in bits *)
     ; pre_entry : 'a (** CSR 0x2D bit 4: a clock reset on the way into a /N location counts at /N only *)
+    ; trace_en : 'a (** V1: CSR 0x2D bit 5, latched at an accepted start *)
+    ; trace_wrap : 'a (** V1: CSR 0x2D bit 6, keep the newest entries *)
+    ; trace_mask : 'a [@bits 8] (** V1: CSR 0x2E, the pins whose changes make an entry *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
     ; spec_locs : 'a [@bits 7]
     ; pkt0 : 'a Pkt_cfg.t [@rtlprefix "pkt0_"]
@@ -134,6 +137,9 @@ module Status = struct
     ; cnt : 'a [@bits 8] (** R6: the bit counter (CSR 0x29) *)
     ; crc : 'a [@bits 16] (** R7: the byte CRC unit (CSRs 0x2A-0x2B) *)
     ; spec_locs : 'a [@bits 7] (** 1..64 *)
+    ; trace_ptr : 'a [@bits 8] (** V1: entries written since start, modulo 256 (CSR 0x2F) *)
+    ; trace_full : 'a (** at least 256 (CSR 0x3D bit 7) *)
+    ; trace_wrapped : 'a (** more than 256 (CSR 0x3D bit 6) *)
     }
   [@@deriving hardcaml]
 end
@@ -902,7 +908,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     mux a_cnt_op [ cnt.value; cnt.value -:. 1; mux2 h.cnt_updown (cnt.value +:. 1) h.cnt_a; h.cnt_b ]
   in
   (* ---- coverage: read in S1, merge and write in S2; 1 SRAM access per cycle ---- *)
-  let cov_fire = any_fire &: h.cover_en in
+  (* V1 (ENGINE.md, Trace): a traced run has no coverage: the two share the SRAM port. The start
+     that begins one needs cover_en = 0, so its own cycle updates none either *)
+  let tr_on = rv 1 in
+  let cov_fire = any_fire &: h.cover_en &: ~:(tr_on.value) in
   let cov_addr_now = concat_msb [ cur_loc.value; winner ] in
   (* the fired edge's clock and age; the subtract happens in S1 -> S2, off the EVAL path *)
   let c_w = clk_of we.clk in
@@ -981,7 +990,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let locs_ok =
     (uresize h.start_loc 7 <: spec_locs.value) &: (uresize h.recover_loc 7 <: spec_locs.value)
   in
-  let start_ok = h.start &: image_valid.value &: locs_ok in
+  let start_ok = h.start &: image_valid.value &: locs_ok &: ~:(h.trace_en &: h.cover_en) in
   (* R7: the byte CRC unit. Its byte is last cycle's engine push (staged, src 0) or load
      (src 1), so the unrolled byte step runs from flops into flops, off the EVAL path *)
   let crc_mode = select h.crc_cfg 1 0 in
@@ -1035,7 +1044,43 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (sw_cnt.value -- "f_sw_cnt" : Signal.t);
   ignore (sw_match -- "f_sw_match" : Signal.t);
   ignore (store_we -- "f_store_we" : Signal.t);
-  let host_cov_we = h.cov_we &: in_idle &: ~:(s2_v.value) &: ~:(s1_v.value) &: ~:(sweeping.value) in
+  (* ---- trace (V1): what cycle t decides is written in t + 1; pins_q then holds the levels of t ---- *)
+  let tr_first = rv 1 in
+  let tr_gap = rv 24 in
+  let tr_ptr = rv 8 in
+  let tr_full = rv 1 in
+  let tr_wrapped = rv 1 in
+  let tr_live = tr_on.value &: ~:in_idle in
+  let tr_change = tr_live &: ~:(tr_first.value) &: (chg_now &: h.trace_mask <>:. 0) in
+  let tr_due = tr_live &: (tr_first.value |: tr_change |: (tr_gap.value ==: ones 24)) in
+  let tr_write = tr_due &: (~:(tr_full.value) |: h.trace_wrap) in
+  let tr_lost = tr_change &: tr_full.value &: ~:(h.trace_wrap) in
+  let tw_v = rv 1 in
+  let tw_addr = rv 8 in
+  let tw_gap = rv 24 in
+  compile
+    [ tw_v <-- tr_write
+    ; tw_addr <-- tr_ptr.value
+    ; when_ tr_write [ tw_gap <-- mux2 tr_first.value (zero 24) tr_gap.value ]
+    ; when_ tr_live [ tr_gap <-- mux2 tr_due (one 24) (tr_gap.value +:. 1); tr_first <--. 0 ]
+    ; when_
+        tr_write
+        [ tr_ptr <-- tr_ptr.value +:. 1
+        ; when_ (tr_ptr.value ==: ones 8) [ tr_full <--. 1 ]
+        ; when_ tr_full.value [ tr_wrapped <--. 1 ]
+        ]
+    ; when_
+        start_ok
+        [ tr_on <-- h.trace_en; tr_first <--. 1; tr_ptr <--. 0; tr_full <--. 0; tr_wrapped <--. 0 ]
+    ];
+  ignore (tr_gap.value -- "tr_gap" : Signal.t);
+  ignore (tw_v.value -- "f_tw_v" : Signal.t);
+  ignore (tr_on.value -- "f_tr_on" : Signal.t);
+  ignore (tr_first.value -- "f_tr_first" : Signal.t);
+  ignore (tr_gap.value -- "f_tr_gap" : Signal.t);
+  let host_cov_we =
+    h.cov_we &: in_idle &: ~:(s2_v.value) &: ~:(s1_v.value) &: ~:(tw_v.value) &: ~:(sweeping.value)
+  in
   ignore (host_cov_we -- "f_host_cov_we" : Signal.t);
   (* host access rules: refused accesses set host_err; the first cause is kept *)
   let recover_lat = rv 6 in
@@ -1047,7 +1092,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     act_en &: is_load &: tx_empty |: reduce ~f:( |: ) (List.map lanes ~f:(fun o -> o.Lane.O.under))
   in
   let drop_cnt = List.init 5 ~f:(fun _ -> rv 8) in
-  let drop_events = rx_drops @ [ vlog_drop; drop_now ] in
+  let drop_events = rx_drops @ [ vlog_drop; drop_now |: tr_lost ] in
   let lane_active l = match List.nth lanes l with Some o -> o.Lane.O.active | None -> gnd in
   let err_cause =
     priority_select_with_default
@@ -1055,13 +1100,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; { With_valid.valid =
             (h.cov_we |: h.cov_re) &: ~:in_idle
             |: (h.cov_we &: in_idle &: (s1_v.value |: s2_v.value))
+            |: ((h.cov_we |: h.cov_re) &: tw_v.value)
         ; value = of_int ~width:3 2
         }
       ; { With_valid.valid =
             h.lane_we.:(0) &: lane_active 0 |: (h.lane_we.:(1) &: lane_active 1)
         ; value = of_int ~width:3 3
         }
-      ; { With_valid.valid = h.start &: ~:(image_valid.value &: locs_ok); value = of_int ~width:3 4 }
+      ; { With_valid.valid = h.start &: ~:(image_valid.value &: locs_ok &: ~:(h.trace_en &: h.cover_en)); value = of_int ~width:3 4 }
       ; { With_valid.valid = sweeping.value &: (h.rec_we |: h.cov_we |: h.cov_re |: h.pkt_req)
         ; value = of_int ~width:3 5
         }
@@ -1151,7 +1197,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (rx_drop |: buf_drop |: (br_push &: tx_full) |: reduce ~f:( |: ) pkt_drop)
         [ rx_ovf <--. 1 ]
     ; when_ vlog_drop [ vlog_ovf <--. 1 ]
-    ; when_ drop_now [ cov_ovr <--. 1 ]
+    ; when_ (drop_now |: tr_lost) [ cov_ovr <--. 1 ]
     ; (* coverage pipeline *)
       s1_v <-- (cov_fire &: ~:(s1_v.value))
     ; s1_addr <-- cov_addr_now
@@ -1462,10 +1508,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; rec_we = store_we |: pkt_we
     ; rec_wdata = mux2 store_we h.rec_wdata merged
     ; cov_addr =
-        mux2 s2_v.value s2_addr.value (mux2 s1_v.value s1_addr.value h.cov_addr)
-    ; cov_re = ~:(s2_v.value) &: ~:host_cov_we
-    ; cov_we = s2_v.value |: host_cov_we
-    ; cov_wdata = mux2 s2_v.value cov_word h.cov_wdata
+        mux2 tw_v.value tw_addr.value (mux2 s2_v.value s2_addr.value (mux2 s1_v.value s1_addr.value h.cov_addr))
+    ; cov_re = ~:(s2_v.value) &: ~:host_cov_we &: ~:(tw_v.value)
+    ; cov_we = s2_v.value |: host_cov_we |: tw_v.value
+    ; cov_wdata =
+        mux2 tw_v.value (concat_msb [ tw_gap.value; pins_q ]) (mux2 s2_v.value cov_word h.cov_wdata)
     }
   in
   (* ---- execution digest (ENGINE.md): one 20-bit word per cycle with a taken edge or a
@@ -1560,6 +1607,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cnt = cnt.value
     ; crc = crc_reg.value
     ; spec_locs = spec_locs.value
+    ; trace_ptr = tr_ptr.value
+    ; trace_full = tr_full.value
+    ; trace_wrapped = tr_wrapped.value
     }
   in
   (* open-drain pins drive only 0; a 1 releases the pin *)

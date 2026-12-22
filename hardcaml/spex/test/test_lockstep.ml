@@ -86,10 +86,10 @@ let pf_starved = ref 0
 let pf_reads = ref 0
 let pkt_reads = ref 0
 
-let run_one ?(packet = false) ~seed ~cycles () =
+let run_one ?(packet = false) ?(trace = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
-  let t = H.create () in
+  let t = H.create ~internal:trace () in
   let spec = random_spec rs in
   (* random specs may load TX while a lane runs: the RTL flags it (tx_collision) *)
   H.load ~lane_check:false t spec;
@@ -114,6 +114,18 @@ let run_one ?(packet = false) ~seed ~cycles () =
   (* batch 4 (2026-12-18): the RX map and CONFIG2 bits 2-4, on their own stream too *)
   let brs = Random.State.make [| seed; 11 |] in
   let bint n = Random.State.int brs n in
+  (* V1 (2026-12-22): trace mode, on its own stream *)
+  let trs = Random.State.make [| seed; 13 |] in
+  let tint n = Random.State.int trs n in
+  let trace_settings () =
+    H.set h.trace_en (Bool.to_int (tint 4 <> 0));
+    H.set h.trace_wrap (tint 2);
+    H.set h.trace_mask (if tint 3 = 0 then 0xFF else tint 256)
+  in
+  if trace
+  then (
+    H.set h.cover_en 0;
+    trace_settings ());
   if packet
   then (
     (* only the spec's records are protected, so host writes above them land *)
@@ -200,8 +212,13 @@ let run_one ?(packet = false) ~seed ~cycles () =
       H.set h.start 1;
       H.set h.start_loc (int nlocs);
       H.set h.role (int 3);
-      H.set h.cover_en (int 2))
+      H.set h.cover_en (int 2);
+      if trace
+      then (
+        trace_settings ();
+        if tint 4 <> 0 then H.set h.cover_en 0))
     else H.set h.start 0;
+    if trace && t.model.tr_on && tint 400 = 0 then H.preload_trace_gap t (Model.trace_gap_max - tint 6);
     let was_valid = t.model.image_valid in
     let m = t.model in
     let eval_before = (match m.phase with Eval -> true | _ -> false) in
@@ -264,6 +281,23 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
     runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 11
     |}]
+;;
+
+let%expect_test "trace mode in random runs: RTL and model agree" =
+  let specs = 120
+  and cycles = 3000 in
+  let full = ref 0 and wrapped = ref 0 and lost = ref 0 and traced = ref 0 in
+  for seed = 2001 to 2000 + specs do
+    let m = (run_one ~trace:true ~seed ~cycles ()).model in
+    let count r b = if b then Int.incr r in
+    count traced (m.tr_n > 1);
+    count full (m.tr_n >= 256);
+    count wrapped (m.tr_n > 256);
+    count lost (m.tr_n = 256 && m.drops.(4) > 0)
+  done;
+  printf "%d specs x %d cycles in lockstep, no mismatch; last run traced %d, full %d, wrapped %d, changes lost %d\n"
+    specs cycles !traced !full !wrapped !lost;
+  [%expect {| 120 specs x 3000 cycles in lockstep, no mismatch; last run traced 87, full 9, wrapped 6, changes lost 2 |}]
 ;;
 
 let%expect_test "fetch-ahead while packet mode keeps the store port busy: RTL and model agree" =

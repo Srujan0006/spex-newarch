@@ -346,6 +346,53 @@ def test_capture_to_spec():
         b.close()
 
 
+def test_capture_with_trace():
+    b, s = new()
+    # 30 changes 7 cycles apart: far faster than the log can be read
+    ev = [(100 + 7 * k, 0xCF | ((k * 5 + 1) % 4) << 4) for k in range(30)]
+    n = [0]
+
+    def done():
+        if n[0] == 0:
+            b.cmd("EV 0xcf " + " ".join("%d %d" % e for e in ev))
+            b.ticks(1000)
+        n[0] += 1
+        return n[0] > 1
+
+    b.cmd("EV 0xcf")
+    s.configure(cover=True)
+    first, got = capture.record_trace(s, b.image("capture"), done)
+    want = [(t, p) for (t, p), (_, q) in zip(ev, [(0, 0xCF)] + ev) if p != q]
+    assert first == 0xCF and [p for _, p in got] == [p for _, p in want]
+    assert len({a - e for (a, _), (e, _) in zip(got, want)}) == 1
+    assert s.read_csr(sh.CONFIG2) == 0 and s.flags()["host_err"] is False
+    # only pin 4, newest 256 of 300 entries
+    ev = [(100 + 7 * k, 0xCF | (k + 1) % 2 << 4 | (k // 3 % 2) << 5) for k in range(300)]
+    n[0] = 0
+
+    def done2():
+        n[0] += 1
+        if n[0] == 1:
+            b.cmd("EV 0xcf " + " ".join("%d %d" % e for e in ev))
+            b.ticks(3000)
+        return n[0] > 1
+
+    first, got = capture.record_trace(s, b.image("capture"), done2, wrap=True, mask=0x10)
+    assert first == ev[-256][1] and [p for _, p in got] == [p for _, p in ev[-255:]]
+    assert s.read_csr(sh.TRACE_MASK) == 0x10
+    n[0] = 0
+    try:
+        capture.record_trace(s, b.image("capture"), done2, mask=0x10)
+        assert False, "a full store must raise"
+    except sh.SpexError as e:
+        assert "lost" in str(e)
+    b.close()
+
+
+def test_trace_marker_is_not_a_change():
+    assert capture.changes([(0, 1), (0xFFFFFF, 1), (5, 0), (0xFFFFFF, 1)]) == (1, [(0x1000004, 0), (0x2000003, 1)])
+
+
 class SimIO:
     """host/examples/bringup.py's io adapter on the simulation: pins through the bridge's DEV and
     SAMPLE commands, waits in engine cycles, images from src/images.ml."""
@@ -657,6 +704,12 @@ def test_two_pins_fall_through_the_right_register(monkeypatch):
 
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
+    ("V1: trace entry's delta read one byte early", "(_of_le(raw[k + 1:k + 4]), raw[k])", "(_of_le(raw[k:k + 3]), raw[k])"),
+    ("V1: a wrapped trace not put in order", "return e[ptr:] + e[:ptr] if st & 0x80 else e", "return e"),
+    ("V1: trace turned on with coverage left on", "            self.configure(cover=False)\n", ""),
+    ("V1: a marker taken for a change", "        if (pins ^ last) & mask:\n", "        if True:\n", "capture.py"),
+    ("V1: a marker's time not added", "        at += delta\n        if (pins ^ last) & mask:\n            out.append((at, pins))",
+     "        if (pins ^ last) & mask:\n            at += delta\n            out.append((at, pins))", "capture.py"),
     ("CONFIG2 address off by one", "CONFIG2 = 0x2D", "CONFIG2 = 0x2E"),
     ("rx group code from width - 1", "self.write_csr(RX_GROUP, codes[width] << 3 | base)",
      "self.write_csr(RX_GROUP, (width - 1) << 3 | base)"),

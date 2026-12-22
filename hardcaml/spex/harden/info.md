@@ -112,7 +112,8 @@ check: a host that writes CONFIG2 directly must follow the same rule.
 
 ### Options
 
-CONFIG2 (CSR 0x2D) holds five options, all off at reset. The host libraries set them with `set_options`.
+CONFIG2 (CSR 0x2D) holds seven options, all off at reset. The host libraries set bits 2 to 4 with `set_options` and the trace
+with `set_trace`.
 
 | Bit | Name | What it does |
 |---|---|---|
@@ -121,6 +122,8 @@ CONFIG2 (CSR 0x2D) holds five options, all off at reset. The host libraries set 
 | 2 | `rx_inv` | inverts the bits the engine shifts in |
 | 3 | `par_run` | the parity flag covers every bit since the last `crc_init` or frame commit, not only the 8 in the shift register |
 | 4 | `pre_entry` | clocks reset on entry start at the new location's clock rate. Without it they can be up to 2 counts ahead |
+| 5 | `trace_en` | version 2: record pin changes, see below |
+| 6 | `trace_wrap` | version 2: a full trace keeps the newest 256 entries instead of the first 256 |
 
 Edges can also receive on different pin groups in one spec: each edge picks one of eight entries of the RX map (CSRs 0x30 to
 0x37).
@@ -143,6 +146,13 @@ The `capture` image watches all eight pins and logs each change with its cycle. 
 **checker**, which flags any later change or timing the capture did not show, and a **player**, which drives the same signals
 back. The checker remembers only the last few pin patterns, so it does not learn how long a frame is or what the bits mean. The
 host must read the log at least as fast as the pins change; if it falls behind, the capture is refused.
+
+**Trace mode (version 2).** With `trace_en` set at `start`, the chip writes every pin change of the run into the coverage store:
+up to 256 entries of `{cycles since the last entry, levels of all 8 pins}`, at any speed up to a change in every cycle. The first
+entry always holds the levels at the start. `trace_mask` (CSR 0x2E) picks the pins that count. Read `trace_ptr` (CSR 0x2F) and the
+full and wrapped flags (CSR 0x3D, bits 7 and 6) after the engine has stopped, then the entries from space 2. Changes lost to a full store are
+counted in CSR 0x24. Trace and coverage share the store, so a `start` with both on is refused. `host/capture.py` does all this
+in `record_trace`.
 
 ### What some protocol specs leave out
 

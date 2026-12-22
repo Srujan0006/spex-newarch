@@ -24,12 +24,12 @@ type fault =
   | Three_bits
 
 (** The sender: a list of (cycle, pins), each time within +-[jit] % of nominal. *)
-let sender ?(fault = None_) ?(jit = 4) ~seed bytes =
+let sender ?(fault = None_) ?(jit = 4) ?(fast = 1) ~seed bytes =
   let rs = Random.State.make [| seed |] in
   let t = ref 3000 in
   let pins = ref idle_pins in
   let out = ref [] in
-  let wait n = t := !t + (n * (100 - jit + Random.State.int rs ((2 * jit) + 1)) / 100) in
+  let wait n = t := !t + (n / fast * (100 - jit + Random.State.int rs ((2 * jit) + 1)) / 100) in
   let set m v =
     let p = if v then !pins lor m else !pins land lnot m in
     if p <> !pins then (pins := p; out := (!t, p) :: !out)
@@ -112,6 +112,25 @@ let capture bytes ~seed =
   wave, List.map log ~f:(fun (at, _, _, pins) -> { Learn.at; pins }), dropped
 ;;
 
+(** V1: the same capture spec with trace mode on; nothing is read until the run is over. *)
+let capture_trace ?fault ~fast bytes ~seed =
+  let t = S.create () in
+  t.device <- (fun ~out:_ ~oe:_ -> idle_pins);
+  S.load t (Learn.capture_spec ());
+  config2 t 0x20;
+  S.start t ~role:Role.check ();
+  S.ticks t 50;
+  let wave = sender ?fault ~fast ~seed bytes in
+  play_on t wave;
+  S.ticks t (fst (List.last_exn wave) + 500);
+  S.stop t;
+  let csr a = List.hd_exn (S.read t ~space:S.Space.csr ~addr:a 1) in
+  let n = if csr 0x3D land 0x80 <> 0 then 256 else csr 0x2F in
+  let raw = S.read t ~space:S.Space.coverage ~addr:0 (4 * n) in
+  let entries = List.init n ~f:(fun k -> le (List.sub raw ~pos:((4 * k) + 1) ~len:3), List.nth_exn raw (4 * k)) in
+  wave, Learn.of_trace entries, csr 0x23, csr 0x24
+;;
+
 let bytes seed n =
   let rs = Random.State.make [| seed |] in
   List.init n ~f:(fun _ -> Random.State.int rs 16)
@@ -189,6 +208,37 @@ let%expect_test "the learned spec checks a second device: good frames pass, faul
     select lost in a bit: UNEXPECTED in s_00000100_00000110, pins 00000111
     clock stops: TIMEOUT in s_00000000_00000100, pins 00000100
     a frame of 3 bits (not learnable: no history of the count): no violation
+    |}]
+;;
+
+let%expect_test "trace mode: a bus too fast for the 8-entry log" =
+  let fast = 40 in
+  let wave, (first, l), log_lost, lost = capture_trace ~fast (bytes 1 6) ~seed:1 in
+  let offs = List.map2 l wave ~f:(fun c (at, _) -> c.Learn.at - at) in
+  printf "%d changes sent, %d in the trace, %d lost; the 8-entry log lost %d; levels before them %s\n" (List.length wave)
+    (List.length l) lost log_lost (Learn.pattern first);
+  printf "pins and times exact: %b\n"
+    (List.for_all2_exn l wave ~f:(fun c (_, p) -> c.pins = p)
+     && match offs with Ok o -> List.length (List.dedup_and_sort o ~compare:Int.compare) = 1 | _ -> false);
+  (* a checker learned from the trace, on a second device at the same speed *)
+  let spec = Or_error.ok_exn (Learn.checker ~idle:(idle / fast) ~first l) in
+  List.iter [ "good device", None_; "one clock high time 40% short", Short_clock; "clock stops", Clock_stops ] ~f:(fun (what, fault) ->
+    let t = S.create () in
+    t.device <- (fun ~out:_ ~oe:_ -> idle_pins);
+    S.load t spec;
+    config2 t 0x10;
+    S.start t ~role:Role.check ();
+    S.ticks t 50;
+    let wave = sender ~fault ~fast ~seed:4 (bytes 104 2) in
+    play_on t wave;
+    let log = drain t (fst (List.last_exn wave) + 500) in
+    printf "%s: %d violation(s) in the log\n" what (List.length log));
+  [%expect {|
+    74 changes sent, 74 in the trace, 0 lost; the 8-entry log lost 66; levels before them 11111001
+    pins and times exact: true
+    good device: 0 violation(s) in the log
+    one clock high time 40% short: 1 violation(s) in the log
+    clock stops: 1 violation(s) in the log
     |}]
 ;;
 

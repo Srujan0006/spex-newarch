@@ -6,6 +6,12 @@ in a comment, and `spex_chip.v` is identical. The properties are in `spex_props.
 sections below describe P1 to P23 and the lane groups, P24 to P29 and S1 to S5 came later. The planted-bug check
 (116 of 116) is spex_verify run 50582234034.
 
+**Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
+the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;
+k-induction, k = 4) and P31 (`trace_cone.sh`: with coverage off, no output but the trace's own is reached by the trace settings in the netlist).
+P25 also covers changes lost to a full trace. Some P30 planted bugs fail only the induction step, because the state they need
+is thousands of cycles away; `test/test_trace.ml` shows the same bugs on a running chip.
+
 | Group | Proved by |
 |---|---|
 | P1 | PDR, 0.08 s |

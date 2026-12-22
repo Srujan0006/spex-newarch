@@ -286,6 +286,28 @@ SPI_MUTANTS_G2 = [
     ("G2: 0x38-0x3F read the map", "      (mux2\n         a.:(3)\n", "      (mux2\n         gnd\n"),
 ]
 
+MUTANTS += [  # V1, trace mode (test_trace.ml, test_lockstep.ml, test_learn.ml)
+    ("V1: gap restarts at 0 (adjacent changes give delta 0)", "mux2 tr_due (one 24) (tr_gap.value +:. 1)", "mux2 tr_due (zero 24) (tr_gap.value +:. 1)"),
+    ("V1: no baseline entry", "tr_live &: (tr_first.value |: tr_change |:", "tr_live &: (tr_change |:"),
+    ("V1: baseline entry with the old gap", "tw_gap <-- mux2 tr_first.value (zero 24) tr_gap.value", "tw_gap <-- tr_gap.value"),
+    ("V1: marker one cycle early", "(tr_gap.value ==: ones 24)", "(tr_gap.value ==: ones 24 -:. 1)"),
+    ("V1: no marker", "|: (tr_gap.value ==: ones 24)) in", ") in"),
+    ("V1: mask ignored", "(chg_now &: h.trace_mask <>:. 0)", "(chg_now <>:. 0)"),
+    ("V1: entry holds the levels one cycle late", "concat_msb [ tw_gap.value; pins_q ]", "concat_msb [ tw_gap.value; pins_s ]"),
+    ("V1: writes on after full without wrap", "tr_due &: (~:(tr_full.value) |: h.trace_wrap)", "tr_due"),
+    ("V1: wrap ignored", "tr_due &: (~:(tr_full.value) |: h.trace_wrap)", "tr_due &: ~:(tr_full.value)"),
+    ("V1: lost changes not counted", "vlog_drop; drop_now |: tr_lost ]", "vlog_drop; drop_now ]"),
+    ("V1: a marker after full counts as lost", "let tr_lost = tr_change &:", "let tr_lost = tr_due &:"),
+    ("V1: lost changes do not set cov_overrun", "when_ (drop_now |: tr_lost) [ cov_ovr", "when_ drop_now [ cov_ovr"),
+    ("V1: a start keeps the entry count", "tr_first <--. 1; tr_ptr <--. 0; tr_full", "tr_first <--. 1; tr_full"),
+    ("V1: wrapped set by entry 256", "when_ tr_full.value [ tr_wrapped", "when_ (tr_full.value |: (tr_ptr.value ==: ones 8)) [ tr_wrapped"),
+    ("V1: coverage updates during a traced run", "any_fire &: h.cover_en &: ~:(tr_on.value) in", "any_fire &: h.cover_en in"),
+    ("V1: start allowed with trace and coverage", "let start_ok = h.start &: image_valid.value &: locs_ok &: ~:(h.trace_en &: h.cover_en) in",
+     "let start_ok = h.start &: image_valid.value &: locs_ok in"),
+    ("V1: the engine sees no pin change while trace is on", "let changed_all = changed.value |: chg_now |:", "let changed_all = changed.value |: (chg_now &: ~:(repeat h.trace_en 8)) |:"),
+    ("V1: access during the last entry's write not refused", "            |: ((h.cov_we |: h.cov_re) &: tw_v.value)\n", ""),
+    ("V1: a host write redirects the last entry", "mux2 tw_v.value tw_addr.value (", "mux2 (tw_v.value &: ~:(h.cov_we)) tw_addr.value ("),
+]
 LANE_MUTANTS = [
     # WO-1.2 round 2 END push stage (test_drops.ml "lane END push stage")
     ("END's staged push dropped by a lane reset (stop)", "  let end_push_r = reg spec end_push in",
@@ -380,6 +402,9 @@ MUTANTS += [
     ("B4: trip 0, the Check role drives", "let drive = role.value ==:. Role.drive |: is_stress in", "let drive = vdd in"),
 ]
 SPI_MUTANTS_B4 = [
+    ("V1: trace_en and trace_wrap swapped", "trace_en = config2.value.:(5)\n    ; trace_wrap = config2.value.:(6)", "trace_en = config2.value.:(6)\n    ; trace_wrap = config2.value.:(5)"),
+    ("V1: trace mask resets to 0", "Reg_spec.override spec ~reset_to:(ones 8)", "Reg_spec.override spec ~reset_to:(zero 8)"),
+    ("V1: full and wrapped swapped", "concat_msb [ st.trace_full; st.trace_wrapped;", "concat_msb [ st.trace_wrapped; st.trace_full;"),
     ("B4: digest bytes big-endian", "List.init 4 ~f:(fun k -> select st.digest ((8 * k) + 7) (8 * k))", "List.init 4 ~f:(fun k -> select st.digest (31 - (8 * k)) (24 - (8 * k)))"),
     ("B4: tripwires read 0", "uresize st.trip 8; zero 8 ]", "zero 8; zero 8 ]"),
     ("B4: tx_underrun not in 0x13", "st.tx_collision; st.tx_underrun; zero 4 ]", "st.tx_collision; gnd; zero 4 ]"),

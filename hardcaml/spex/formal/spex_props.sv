@@ -17,6 +17,7 @@ module spex_props (
     input host_rx_commit, input host_cnt_updown, input [7:0] host_cnt_a, input [7:0] host_cnt_b,
     input [2:0] host_crc_cfg, input [4:0] host_rx_group, input [39:0] host_rx_map, input host_keep_chg, input host_fetch_ahead,
     input host_rx_inv, input host_par_run, input host_pre_entry,
+    input host_trace_en, input host_trace_wrap, input [7:0] host_trace_mask,  // V1
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free
@@ -42,6 +43,8 @@ module spex_props (
     wire [127:0] ram_rec_wdata; wire [31:0] ram_cov_wdata;
     wire [15:0] st_lane_status;
     wire st_tx_collision; wire [39:0] st_drops; wire st_tx_underrun; wire [31:0] st_digest; wire [3:0] st_trip;
+    wire [7:0] st_trace_ptr; wire st_trace_full, st_trace_wrapped, f_tw_v, f_tr_on, f_tr_first; wire [23:0] f_tr_gap;  // V1
+    wire t_refuse = host_trace_en && host_cover_en;  // V1: such a start is refused
     wire f_pre_fix; wire [2:0] f_ent_rst; wire [3:0] f_trip_now;
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
     wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [6:0] st_spec_locs;
@@ -153,7 +156,7 @@ module spex_props (
     reg [5:0] rec_lat = 6'd0;
     // only an accepted start latches: a start is refused while the image is invalid
     always @(posedge clock) if (host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs
-                                && {1'b0, host_recover_loc} < st_spec_locs) rec_lat <= host_recover_loc;
+                                && {1'b0, host_recover_loc} < st_spec_locs && !t_refuse) rec_lat <= host_recover_loc;
 `ifdef P9
     always @(posedge clock) if (!init && !$past(init) && $past(f_recover_jump) && !$past(host_start) && !$past(host_stop))
         assert (st_cur_loc == $past(rec_lat));     // A9
@@ -428,7 +431,7 @@ module spex_props (
     reg g_par = 1'b0;
     wire g_shift = f_act_en && !f_entry_now && (f_a_rx_op == 2'd1 || f_a_rx_op == 2'd2);
     wire g_parclr = f_act_en && !f_entry_now && ((f_w_rx_op == 2'd0 && f_w_rx_pin[2]) || (f_w_rx_op == 2'd3 && f_w_rx_pin[1]));
-    wire g_start = host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs;
+    wire g_start = host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs && !t_refuse;
     always @(posedge clock)
         if (init || g_start || g_parclr) g_par <= 1'b0;
         else if (g_shift) g_par <= g_par ^ (^p26_g);
@@ -564,14 +567,18 @@ module spex_props (
     // Two fires in consecutive cycles are in the same location (a fire that leaves goes to FETCH),
     // so the edge number decides merge or drop; PDR checks this through A25a's address.
 `ifdef P25
-    wire cfire = (f_fire0 | f_fire1 | f_fire2 | f_fire3) & host_cover_en;
+    // V1: no coverage in a traced run, nor in the cycle of the start that turns trace on; a change lost
+    // to a full trace counts as a drop
+    wire sok = host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs && !t_refuse;
+    wire cfire = (f_fire0 | f_fire1 | f_fire2 | f_fire3) & host_cover_en & !f_tr_on & !(sok & host_trace_en);
+    wire tlost = f_tr_on && st_running && !f_tr_first && (f_chg_now & host_trace_mask) != 8'd0 && st_trace_full && !host_trace_wrap;
     reg q1v = 1'b0, q2v = 1'b0, q2two = 1'b0; reg [1:0] q1w = 2'd0, q2w = 2'd0; reg [7:0] q1a = 8'd0;
     reg d_was = 1'b0, clr_was = 1'b0, st_was = 1'b0;
-    wire drop = cfire & q1v & (f_winner != q1w);
+    wire drop = (cfire & q1v & (f_winner != q1w)) | tlost;
     always @(posedge clock) begin
         q1v <= cfire & !q1v; q1w <= f_winner;
         q2v <= q1v; q2w <= q1w; q2two <= cfire & q1v & (f_winner == q1w);
-        d_was <= !init && drop; clr_was <= host_drop_clear; st_was <= host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs;
+        d_was <= !init && drop; clr_was <= host_drop_clear; st_was <= sok;
     end
     wire [8:0] want = {1'b0, ram_cov_rdata[31:24]} + (q2two ? 9'd2 : 9'd1);
     always @* if (!init) begin
@@ -579,7 +586,8 @@ module spex_props (
             assert (ram_cov_we && ram_cov_addr[1:0] == q2w);                          // A25a
             assert (ram_cov_wdata[31:24] == (want[8] ? 8'hFF : want[7:0]));           // A25a
         end
-        if (ram_cov_we && !q2v) assert (f_host_cov_we);                                 // A25a
+        assert (!(f_tw_v && q2v));                  // V1: the two never want the port together
+        if (ram_cov_we && !q2v && !f_tw_v) assert (f_host_cov_we);                                 // A25a
     end
     always @(posedge clock) if (!init && !$past(init)) begin
         if (d_was && !st_was) assert (st_cov_overrun);                                             // A25b
@@ -625,6 +633,71 @@ module spex_props (
     always @* if (!init) begin
         if (ec_was) assert (!st_tx_underrun);
         else if (u_was || e_was) assert (st_tx_underrun);
+    end
+`endif
+    // P30 (V1, 2026-12-22; ENGINE.md, Trace): the reference counts running cycles (g_t), the cycle of the
+    // last entry (g_last) and, separately, the changes and markers. A marker or change is found from
+    // cycle numbers, where the design has a gap counter.
+    //   A30a: a trace write puts {cycles since the last entry, the levels of the deciding cycle} at entry
+    //         number mod 256, one cycle after it was due, and there is no other trace write
+    //   A30b: until the store is full, entries = 1 + changes + markers
+    //   A30c: the deltas written plus the open gap = the running cycles since the first entry (no loss)
+    //   A30d: trace_ptr, full and wrapped are the entry count
+    //   A30e: in a traced run drop counter 4 counts each change lost to a full store, nothing else (not a
+    //         marker), and such a loss sets cov_overrun
+`ifdef P30
+    wire g_ok = host_start && f_image_valid && {1'b0, host_start_loc} < st_spec_locs && {1'b0, host_recover_loc} < st_spec_locs && !t_refuse;
+    reg g_on = 1'b0, g_any = 1'b0, g_lossy = 1'b0, w_v = 1'b0, w_old = 1'b0;
+    reg [31:0] g_t = 32'd0, g_last = 32'd0, g_sum = 32'd0;
+    reg [8:0] g_n = 9'd0, n_base = 9'd0, n_chg = 9'd0, n_mark = 9'd0;  // g_n stops at 257
+    reg [7:0] g_ptr = 8'd0, w_addr = 8'd0, w_pins = 8'd0, p_prev = 8'd0; reg [23:0] w_delta = 24'd0;
+    wire live = g_on && st_running;
+    wire [31:0] since = g_t - g_last;
+    wire g_base = live && !g_any;
+    wire g_chg = live && g_any && ((f_pins_s ^ p_prev) & host_trace_mask) != 8'd0;
+    wire g_mark = live && g_any && !g_chg && since == 32'h00FFFFFF;
+    wire g_due = g_base || g_chg || g_mark;
+    reg l_on = 1'b0, l_loss = 1'b0, l_clr = 1'b0; reg [7:0] l_d = 8'd0;
+    always @(posedge clock) begin
+        l_on <= !init && g_on; l_loss <= !init && g_chg && g_n >= 9'd256 && !host_trace_wrap;
+        l_clr <= host_drop_clear; l_d <= st_drops[39:32];
+    end
+    wire g_wr = g_due && (g_n < 9'd256 || host_trace_wrap);
+    always @(posedge clock) begin
+        p_prev <= init ? 8'd0 : f_pins_s;
+        w_v <= !init && g_wr; w_old <= g_ok; w_addr <= g_ptr; w_pins <= f_pins_s;
+        w_delta <= g_base ? 24'd0 : since[23:0];
+        if (init || g_ok) begin
+            g_on <= !init && host_trace_en; g_any <= 1'b0; g_lossy <= 1'b0; g_t <= 32'd0; g_last <= 32'd0; g_sum <= 32'd0;
+            g_n <= 9'd0; g_ptr <= 8'd0; n_base <= 9'd0; n_chg <= 9'd0; n_mark <= 9'd0;
+        end else begin
+            if (w_v && !w_old) g_sum <= g_sum + {8'd0, ram_cov_wdata[31:8]};
+            if (live) begin g_t <= g_t + 32'd1; g_any <= 1'b1; end
+            if (g_due) g_last <= g_t;
+            if (g_due && !g_wr) g_lossy <= 1'b1;
+            if (g_wr) begin g_ptr <= g_ptr + 8'd1; if (g_n != 9'd257) g_n <= g_n + 9'd1; end
+            if (g_due && g_n < 9'd256) begin
+                n_base <= n_base + g_base; n_chg <= n_chg + g_chg; n_mark <= n_mark + g_mark;
+            end
+        end
+    end
+    always @* if (!init) begin
+        assert (f_tw_v == w_v);                                                          // A30a
+        if (w_v) assert (ram_cov_we && ram_cov_addr == w_addr && ram_cov_wdata == {w_delta, w_pins});
+        if (g_n <= 9'd256) assert (g_n == n_base + n_chg + n_mark && n_base == (g_n != 9'd0));  // A30b
+        if (g_on && g_any && !g_lossy)
+            assert (g_sum + (w_v && !w_old ? {8'd0, ram_cov_wdata[31:8]} : 32'd0) + {8'd0, f_tr_gap} == g_t);  // A30c
+        assert (st_trace_ptr == g_ptr && st_trace_full == (g_n >= 9'd256) && st_trace_wrapped == (g_n == 9'd257));  // A30d
+        if (l_on && !l_clr) assert (st_drops[39:32] == (l_loss && l_d != 8'hFF ? l_d + 8'd1 : l_d));  // A30e
+        if (l_loss && !w_old) assert (st_cov_overrun);
+        // lemmas
+        assert (f_tr_on == g_on);
+        if (g_on) assert (f_tr_first == !g_any);
+        if (g_on && g_any) assert ({8'd0, f_tr_gap} == since && f_tr_gap != 24'd0 && g_n != 9'd0);
+        if (!g_any) assert (g_n == 9'd0 && g_t == 32'd0);
+        if (g_n <= 9'd256) assert (g_ptr == g_n[7:0]);
+        assert (g_n <= 9'd257);
+        if (g_lossy) assert (g_n >= 9'd256);
     end
 `endif
 endmodule

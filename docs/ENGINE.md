@@ -449,7 +449,8 @@ beside any spec in any role and changes nothing the engine does.
 | 0x2F (read) | `trace_ptr`: entries written, modulo 256 |
 | 0x3D (read) | `{full 7, wrapped 6, 0}`: `full` at least 256 entries written, `wrapped` more than 256 |
 
-The host writes these three settings only while the engine is Idle. `trace_en` is latched at an accepted `start`.
+The host writes these three settings only while the engine is Idle. `trace_en` is latched at an accepted `start`, which
+also clears `trace_ptr`, `full` and `wrapped`, traced run or not.
 
 **An entry** is `{delta 24, pins 8}`, with `pins` in bits 7:0: the levels of all 8 pins (`pins_s`, whatever the mask) and
 the cycles since the entry before. Entry k is at address k mod 256.
@@ -485,12 +486,13 @@ counter (CSR 0x24) and sets `cov_overrun`; markers do not count. With `trace_wra
 `trace_ptr` - 1. `full` = 1: 256 entries, the oldest at `trace_ptr`. The time of an entry is the sum of the deltas
 after the oldest one. The oldest entry's own delta is not used: it is 0, or it counts from an entry that is gone.
 
-**The write is staged by one cycle**: what cycle t decides is written in t + 1. In the first Idle cycle after a run
-a coverage access is therefore refused (`host_err` cause 2), as for the coverage pipeline.
+**The write is staged by one cycle**: what cycle t decides is written in t + 1. If a run's last
+cycle decided an entry, a coverage access in the cycle after it is refused (`host_err` cause 2; a read's data is then
+not valid), as for the coverage pipeline.
 
 **Trace or coverage, not both.** They share the SRAM port. A `start` with `trace_en` and `cover_en` both set is refused
-(`host_err` cause 4). During a traced run `cover_en` has no effect. A `start` that turns trace on while a covered run is
-active drops the coverage update of its own cycle. Trace overwrites coverage counts, so clear them before the next covered run.
+(`host_err` cause 4). During a traced run `cover_en` has no effect. A `start` that turns trace on has
+`cover_en` 0, so its own cycle updates no coverage either. Trace overwrites coverage counts, so clear them before the next covered run.
 
 **Example 1.** Pin 0 only, `start` accepted in cycle 0, `stop` in cycle 5:
 
