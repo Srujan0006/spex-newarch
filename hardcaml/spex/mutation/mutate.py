@@ -691,6 +691,11 @@ def run(cmd):
 TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
 
 
+# only the tests in test/: `dune test` also compares the write-up's figure data (figures/), which almost any
+# RTL bug changes, so it counted as a kill with no test failing (found 2026-12-23, BUGS N51)
+TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
+
+
 def main():
     originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD, LEARN, CHIP)}
     mutants = (
@@ -718,7 +723,7 @@ def main():
         return 1
     # the unmutated suite must pass, or every mutant reads as KILLED: in CI run 50277566960 (bf7c891)
     # test_images.ml already failed, so that run proved no kill (found 2026-12-19)
-    pre = run(f"timeout {TEST_TIMEOUT} dune test 2>&1")
+    pre = run(TESTS)
     if pre.returncode != 0:
         why = f"did not finish in {TEST_TIMEOUT} s" if pre.returncode == 124 else "fail"
         print(f"ERROR: the tests {why} on the unmutated tree; no mutant run:\n" + pre.stdout[-3000:])
@@ -748,15 +753,16 @@ def main():
                 rows.append((name, "NO BUILD"))
                 print(f"NO BUILD  {name}: does not compile\n{b.stdout[:600]}", flush=True)
                 continue
-            r = run(f"timeout {TEST_TIMEOUT} dune test 2>&1")
+            r = run(TESTS)
             by = ""
             if r.returncode == 124:  # the suite did not finish: no test is known to fail
                 rows.append((name, "TIMEOUT"))
             elif r.returncode != 0:
-                killed += 1
-                rows.append((name, "KILLED"))
-                m = re.search(r'File "([^"]+)"', r.stdout)
-                by = f"  [{m[1] if m else 'no file named'}]"  # the first failing test
+                # every test file that failed; a failure that names none (a crash, no memory) proves no kill
+                files = sorted(set(re.findall(r'File "(test/[^"]+\.ml)"', r.stdout)))
+                killed += bool(files)
+                rows.append((name, "KILLED" if files else "NO TEST"))
+                by = f"  [{', '.join(files)}]" if files else ": failed, but no test is named\n" + r.stdout[-600:]
             else:
                 rows.append((name, "SURVIVED"))
             print(f"{rows[-1][1]:9} {name}{by}", flush=True)
@@ -765,7 +771,7 @@ def main():
             f.write_text(text)
             os.utime(f, ns=(mtimes[f], mtimes[f]))
         run("dune build 2>&1")
-    tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED", "TIMEOUT"))
+    tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED", "TIMEOUT", "NO TEST"))
     print(f"\n{killed}/{tried} mutants killed")
     # Phase 1.1 (2026-12-09): a skipped mutant is a silent hole, so it fails the run unless
     # mutation/allow_skip.txt names it (one mutant name per line, # comments) with a reason
@@ -779,11 +785,14 @@ def main():
     late = [n for n, r in rows if r == "TIMEOUT"]
     for n in late:
         print(f"ERROR: the tests did not finish in {TEST_TIMEOUT} s: {n}")
+    unnamed = [n for n, r in rows if r == "NO TEST"]
+    for n in unnamed:
+        print(f"ERROR: the run failed but no test is named: {n}")
     # a survivor fails the run too (until 2026-12-20 it was only listed, and CI stayed green)
     alive = [n for n, r in rows if r == "SURVIVED"]
     for n in alive:
         print(f"ERROR: no test fails on this mutant: {n}")
-    status = 1 if bad or broken or late or alive else 0
+    status = 1 if bad or broken or late or unnamed or alive else 0
     if os.environ.get("ONLY") or os.environ.get("SHARD"):
         return status  # a partial run does not replace results.md
     with open("mutation/results.md", "w") as f:

@@ -196,7 +196,7 @@ jobs:
                   m = re.search(pat, open(f).read())
                   if m: a += int(m.group(1)); b += int(m.group(2))
               print(f"### {kind}: {a}/{b} ({len(files)} shard logs)\n")
-              rows = [l for f in files for l in open(f) if re.match(r"(SURVIVED|SKIPPED|NO BUILD|TIMEOUT|ERROR)", l)]
+              rows = [l for f in files for l in open(f) if re.match(r"(SURVIVED|SKIPPED|NO BUILD|NO TEST|TIMEOUT|ERROR)", l)]
               if kind == "vacuity":
                   rows = [l for f in files for l in open(f) if l.startswith("|") and not re.search("asserted|counterexample|Assert failed|---|Mutant", l)] + \
                          [l for f in files for l in open(f) if l.startswith("ERROR")]
