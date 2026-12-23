@@ -8,7 +8,7 @@ in the tests, or a change with no visible effect (an equivalent mutant).
 
 usage: python3 mutation/mutate.py        (from the repo root, with opam env loaded)
 """
-import subprocess, sys, pathlib, os
+import subprocess, sys, pathlib, os, re
 
 SRC = pathlib.Path("src/engine.ml")
 SPI = pathlib.Path("src/host_spi.ml")
@@ -568,8 +568,30 @@ def run(cmd):
 TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
 
 
+# only the tests in test/: `dune test` also compares the write-up's figure data (figures/), which almost any
+# RTL bug changes, so it counted as a kill with no test failing (found 2026-12-23, BUGS N51)
+TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
+
+
 def main():
     originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD, LEARN, CHIP)}
+    mutants = (
+        [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
+        + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
+        + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
+        + [(LEARN, m) for m in LEARN_MUTANTS] + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
+        + [(CHIP, m) for m in CHIP_MUTANTS]
+    )
+    allow_f = pathlib.Path("mutation/allow_skip.txt")
+    allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""} if allow_f.exists() else set()
+    # a pattern that no longer matches tests nothing. Said first (2026-12-22), in a second, not after hours: V1 left
+    # five behind. PATTERNS=1 checks only this
+    stale = [name for src, (name, old, _) in mutants if originals[src].count(old) != 1 and name not in allow]
+    for n in stale:
+        print(f"ERROR: the pattern is not found exactly once: {n}")
+    if stale or os.environ.get("PATTERNS"):
+        print(f"{len(mutants)} mutants, {len(stale)} stale patterns")
+        return 1 if stale else 0
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
     mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
@@ -578,7 +600,7 @@ def main():
         return 1
     # the unmutated suite must pass, or every mutant reads as KILLED: in CI run 50277566960 (bf7c891)
     # test_images.ml already failed, so that run proved no kill (found 2026-12-19)
-    pre = run(f"timeout {TEST_TIMEOUT} dune test 2>&1")
+    pre = run(TESTS)
     if pre.returncode != 0:
         why = f"did not finish in {TEST_TIMEOUT} s" if pre.returncode == 124 else "fail"
         print(f"ERROR: the tests {why} on the unmutated tree; no mutant run:\n" + pre.stdout[-3000:])
@@ -588,13 +610,7 @@ def main():
     rows = []
     k = 0
     try:
-        for src, (name, old, new) in (
-            [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
-            + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
-            + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
-            + [(LEARN, m) for m in LEARN_MUTANTS] + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
-            + [(CHIP, m) for m in CHIP_MUTANTS]
-        ):
+        for src, (name, old, new) in mutants:
             # ONLY: substrings separated by "|", any one selects the mutant
             if os.environ.get("ONLY") and not any(o in name for o in os.environ["ONLY"].split("|")):
                 continue
@@ -609,43 +625,51 @@ def main():
                 print(f"SKIPPED   {name}", flush=True)
                 continue
             src.write_text(original.replace(old, new))
-            if run("dune build 2>&1").returncode != 0:
-                rows.append((name, "SKIPPED (does not compile)"))
-                print(f"SKIPPED   {name} (does not compile)", flush=True)
+            b = run("dune build 2>&1")
+            if b.returncode != 0:
+                rows.append((name, "NO BUILD"))
+                print(f"NO BUILD  {name}: does not compile\n{b.stdout[:600]}", flush=True)
                 continue
-            r = run(f"timeout {TEST_TIMEOUT} dune test 2>&1")
+            r = run(TESTS)
+            by = ""
             if r.returncode == 124:  # the suite did not finish: no test is known to fail
                 rows.append((name, "TIMEOUT"))
             elif r.returncode != 0:
-                killed += 1
-                rows.append((name, "KILLED"))
+                # every test file that failed; a failure that names none (a crash, no memory) proves no kill
+                files = sorted(set(re.findall(r'File "(test/[^"]+\.ml)"', r.stdout)))
+                killed += bool(files)
+                rows.append((name, "KILLED" if files else "NO TEST"))
+                by = f"  [{', '.join(files)}]" if files else ": failed, but no test is named\n" + r.stdout[-600:]
             else:
                 rows.append((name, "SURVIVED"))
-            print(f"{rows[-1][1]:9} {name}", flush=True)
+            print(f"{rows[-1][1]:9} {name}{by}", flush=True)
     finally:
         for f, text in originals.items():
             f.write_text(text)
             os.utime(f, ns=(mtimes[f], mtimes[f]))
         run("dune build 2>&1")
-    tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED", "TIMEOUT"))
+    tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED", "TIMEOUT", "NO TEST"))
     print(f"\n{killed}/{tried} mutants killed")
     # Phase 1.1 (2026-12-09): a skipped mutant is a silent hole, so it fails the run unless
     # mutation/allow_skip.txt names it (one mutant name per line, # comments) with a reason
-    allow_f = pathlib.Path("mutation/allow_skip.txt")
-    allow = set()
-    if allow_f.exists():
-        allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""}
     bad = [n for n, r in rows if r.startswith("SKIPPED") and n not in allow]
     for n in bad:
         print(f"ERROR: skipped and not in mutation/allow_skip.txt: {n}")
+    # never excused by allow_skip.txt: a mutant that does not compile tests nothing (2026-12-23, BUGS N49)
+    broken = [n for n, r in rows if r == "NO BUILD"]
+    for n in broken:
+        print(f"ERROR: does not compile: {n}")
     late = [n for n, r in rows if r == "TIMEOUT"]
     for n in late:
         print(f"ERROR: the tests did not finish in {TEST_TIMEOUT} s: {n}")
+    unnamed = [n for n, r in rows if r == "NO TEST"]
+    for n in unnamed:
+        print(f"ERROR: the run failed but no test is named: {n}")
     # a survivor fails the run too (until 2026-12-20 it was only listed, and CI stayed green)
     alive = [n for n, r in rows if r == "SURVIVED"]
     for n in alive:
         print(f"ERROR: no test fails on this mutant: {n}")
-    status = 1 if bad or late or alive else 0
+    status = 1 if bad or broken or late or unnamed or alive else 0
     if os.environ.get("ONLY") or os.environ.get("SHARD"):
         return status  # a partial run does not replace results.md
     with open("mutation/results.md", "w") as f:

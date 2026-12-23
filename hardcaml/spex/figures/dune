@@ -4,13 +4,13 @@
  (preprocess
   (pps ppx_jane)))
 
-; the committed figure data is what the simulation gives today
-(rule
- (with-stdout-to
-  check_ws2812.out
-  (run ./check_ws2812.exe)))
-
+; the committed figure data is what the simulation gives today. The simulation is part of the test and no
+; build target: as a target, [dune build] ran it, so a planted RTL bug stopped the build and
+; mutation/mutate.py reported "does not compile" (docs/BUGS.md N49)
 (rule
  (alias runtest)
+ (deps check_ws2812.json)
  (action
-  (diff check_ws2812.json check_ws2812.out)))
+  (pipe-stdout
+   (run ./check_ws2812.exe)
+   (run diff check_ws2812.json -))))
