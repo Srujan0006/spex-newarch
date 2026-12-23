@@ -47,6 +47,20 @@ not run setup or hold checks on SDF: STA is the sign-off for those.
 synchroniser and an edge detect, so MISO changes about two to three clocks after SCK falls; at clk / 6 a mode-0
 host's sampling edge has no margin in the worst phase (pre-submission audit, `ng2/spex_audit_e313e65.md`).
 
+## Version 2, group 1 (branch `v2`, c0c8d5c, trace, lane clock, byte compares, Ethernet align)
+
+gds run 51269936045 (2026-12-23), against the frozen chip's 50404320855 recipe without its three buffers [Measured, CI]:
+
+| | Version 2, group 1 |
+|---|---|
+| Setup slack slow / typical / fast | 1.367 / 6.428 / 6.301 ns: 51.5 MHz at the slow corner |
+| Hold slack slow / typical / fast | 0.607 / 0.287 / 0.108 ns, after 0.25 ns of uncertainty |
+| Slew, capacitance, route DRC, antenna | 0, 0, 0, 0; LVS clean |
+| Standard cells | 572,316 um2 (frozen chip 551,924); utilisation 0.669 (0.652; 0.665 had been projected) |
+
+The worst slow path starts at a protocol pin's second synchroniser flop. Not checked yet when this was written: the run's gate-level test,
+precheck and viewer jobs, which were still queued.
+
 ## How it got here
 
 | Harden | Commit | Slow corner | What changed |
