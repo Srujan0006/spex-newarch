@@ -1,5 +1,5 @@
-(executable
- (name vectors)
+(executables
+ (names vectors vectors_g1)
  (libraries base stdio hardcaml spex spex_test)
  (preprocess
   (pps ppx_jane)))
