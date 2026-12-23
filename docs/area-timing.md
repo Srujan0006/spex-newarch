@@ -58,8 +58,10 @@ gds run 51269936045 (2026-12-23), against the frozen chip's 50404320855 recipe w
 | Slew, capacitance, route DRC, antenna | 0, 0, 0, 0; LVS clean |
 | Standard cells | 572,316 um2 (frozen chip 551,924); utilisation 0.669 (0.652; 0.665 had been projected) |
 
-The worst slow path starts at a protocol pin's second synchroniser flop. Not checked yet when this was written: the run's gate-level test,
-precheck and viewer jobs, which were still queued.
+The worst slow path starts at a protocol pin's second synchroniser flop. The run's gate-level test and Tiny Tapeout precheck (with the foundry's design rules) passed;
+its viewer job failed, because it found no page to show, which says nothing about the chip.
+Delay replay of the routed netlist (`synth/sdf_replay.sh`, 244,978 cycles, 48 MHz) [Measured, this computer]: slow, typical and fast corner pass;
+the control, the slow corner at 100 MHz, fails as it must (32,279 mismatches).
 
 ## How it got here
 
