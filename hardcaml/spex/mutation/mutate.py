@@ -8,7 +8,7 @@ in the tests, or a change with no visible effect (an equivalent mutant).
 
 usage: python3 mutation/mutate.py        (from the repo root, with opam env loaded)
 """
-import subprocess, sys, pathlib, os
+import subprocess, sys, pathlib, os, re
 
 SRC = pathlib.Path("src/engine.ml")
 SPI = pathlib.Path("src/host_spi.ml")
@@ -743,19 +743,23 @@ def main():
                 print(f"SKIPPED   {name}", flush=True)
                 continue
             src.write_text(original.replace(old, new))
-            if run("dune build 2>&1").returncode != 0:
-                rows.append((name, "SKIPPED (does not compile)"))
-                print(f"SKIPPED   {name} (does not compile)", flush=True)
+            b = run("dune build 2>&1")
+            if b.returncode != 0:
+                rows.append((name, "NO BUILD"))
+                print(f"NO BUILD  {name}: does not compile\n{b.stdout[:600]}", flush=True)
                 continue
             r = run(f"timeout {TEST_TIMEOUT} dune test 2>&1")
+            by = ""
             if r.returncode == 124:  # the suite did not finish: no test is known to fail
                 rows.append((name, "TIMEOUT"))
             elif r.returncode != 0:
                 killed += 1
                 rows.append((name, "KILLED"))
+                m = re.search(r'File "([^"]+)"', r.stdout)
+                by = f"  [{m[1] if m else 'no file named'}]"  # the first failing test
             else:
                 rows.append((name, "SURVIVED"))
-            print(f"{rows[-1][1]:9} {name}", flush=True)
+            print(f"{rows[-1][1]:9} {name}{by}", flush=True)
     finally:
         for f, text in originals.items():
             f.write_text(text)
@@ -768,6 +772,10 @@ def main():
     bad = [n for n, r in rows if r.startswith("SKIPPED") and n not in allow]
     for n in bad:
         print(f"ERROR: skipped and not in mutation/allow_skip.txt: {n}")
+    # never excused by allow_skip.txt: a mutant that does not compile tests nothing (2026-12-23, BUGS N49)
+    broken = [n for n, r in rows if r == "NO BUILD"]
+    for n in broken:
+        print(f"ERROR: does not compile: {n}")
     late = [n for n, r in rows if r == "TIMEOUT"]
     for n in late:
         print(f"ERROR: the tests did not finish in {TEST_TIMEOUT} s: {n}")
@@ -775,7 +783,7 @@ def main():
     alive = [n for n, r in rows if r == "SURVIVED"]
     for n in alive:
         print(f"ERROR: no test fails on this mutant: {n}")
-    status = 1 if bad or late or alive else 0
+    status = 1 if bad or broken or late or alive else 0
     if os.environ.get("ONLY") or os.environ.get("SHARD"):
         return status  # a partial run does not replace results.md
     with open("mutation/results.md", "w") as f:

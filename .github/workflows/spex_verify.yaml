@@ -196,13 +196,25 @@ jobs:
                   m = re.search(pat, open(f).read())
                   if m: a += int(m.group(1)); b += int(m.group(2))
               print(f"### {kind}: {a}/{b} ({len(files)} shard logs)\n")
-              rows = [l for f in files for l in open(f) if re.match(r"(SURVIVED|SKIPPED|ERROR)", l)]
+              rows = [l for f in files for l in open(f) if re.match(r"(SURVIVED|SKIPPED|NO BUILD|TIMEOUT|ERROR)", l)]
               if kind == "vacuity":
                   rows = [l for f in files for l in open(f) if l.startswith("|") and not re.search("asserted|counterexample|Assert failed|---|Mutant", l)] + \
                          [l for f in files for l in open(f) if l.startswith("ERROR")]
               print("```\n" + ("".join(rows) or "none\n") + "```\n")
           EOF
           cat "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        if: needs.mutation.result != 'skipped' && github.event.inputs.only == ''
+        with:
+          path: repo
+      - name: every mutant of the list was killed (a job stopped by its time limit leaves some out)
+        if: needs.mutation.result != 'skipped' && github.event.inputs.only == ''
+        run: |
+          n=$(cd repo/hardcaml/spex && PATTERNS=1 python3 mutation/mutate.py | grep -oE '^[0-9]+ mutants' | cut -d' ' -f1)
+          a=$(grep -hoE '^[A-Z]+ [A-Z]*|^KILLED ' logs/mutation_*.log | grep -c '^KILLED')
+          s=$(grep -vcE '^ *(#|$)' repo/hardcaml/spex/mutation/allow_skip.txt || true)
+          echo "$a killed + $s allowed to be skipped, of $n"
+          [ $((a + s)) = "$n" ]
       - name: fail if a shard failed
         if: (needs.mutation.result != 'success' && needs.mutation.result != 'skipped') || (needs.vacuity.result != 'success' && needs.vacuity.result != 'skipped') || (needs.host_fpga.result != 'success' && needs.host_fpga.result != 'skipped') || (needs.host_mutants.result != 'success' && needs.host_mutants.result != 'skipped')
         run: |
