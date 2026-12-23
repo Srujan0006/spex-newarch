@@ -140,7 +140,6 @@ jobs:
           eval $(opam env --switch=spex)
           dune build host/bridge/bridge.exe bin/gen.exe bin/learn.exe bin/image.exe test/vectors/vectors.exe
           python3 -B -m pytest -q host/test_host.py
-          python3 -B host/test_host.py --mutants
       - name: FPGA build
         run: |
           eval $(opam env --switch=spex)
@@ -153,8 +152,32 @@ jobs:
           python3 -B test/sigrok/sigrok_check.py | tee -a "$GITHUB_STEP_SUMMARY"
           exit ${PIPESTATUS[0]}
 
+  # the host library's planted bugs, apart from host_fpga since 2026-12-23: with version 2's tests they passed that job's 60 minutes
+  # (run 51269936146), so its FPGA and sigrok steps did not run
+  host_mutants:
+    needs: deps
+    if: github.event_name == 'push' || github.event.inputs.what == 'both'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: hardcaml/spex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.opam
+          key: ${{ env.OPAM_KEY }}
+          fail-on-cache-miss: true
+      - run: sudo apt-get update -q && sudo apt-get install -y -q opam iverilog yosys python3-pytest
+      - name: planted bugs in the host library
+        run: |
+          eval $(opam env --switch=spex)
+          dune build host/bridge/bridge.exe bin/gen.exe bin/learn.exe bin/image.exe test/vectors/vectors.exe
+          python3 -B host/test_host.py --mutants
+
   summary:
-    needs: [mutation, vacuity, host_fpga]
+    needs: [mutation, vacuity, host_fpga, host_mutants]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -181,7 +204,7 @@ jobs:
           EOF
           cat "$GITHUB_STEP_SUMMARY"
       - name: fail if a shard failed
-        if: (needs.mutation.result != 'success' && needs.mutation.result != 'skipped') || (needs.vacuity.result != 'success' && needs.vacuity.result != 'skipped') || (needs.host_fpga.result != 'success' && needs.host_fpga.result != 'skipped')
+        if: (needs.mutation.result != 'success' && needs.mutation.result != 'skipped') || (needs.vacuity.result != 'success' && needs.vacuity.result != 'skipped') || (needs.host_fpga.result != 'success' && needs.host_fpga.result != 'skipped') || (needs.host_mutants.result != 'success' && needs.host_mutants.result != 'skipped')
         run: |
           echo "mutation: ${{ needs.mutation.result }}, vacuity: ${{ needs.vacuity.result }}, host_fpga: ${{ needs.host_fpga.result }}"
           exit 1
