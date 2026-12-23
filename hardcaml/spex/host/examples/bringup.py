@@ -26,7 +26,7 @@ CLK_HZ = 40_000_000
 
 def check_identity(s, io):
     c = s.chip()
-    want = {"format_version": 2, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
+    want = {"format_version": 3, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
     ok = c == want and s.read_csr(sh.CNT_A, 2) == bytes([7, 8]) and s.read_csr(sh.CONFIG2) == 0
     return ok, str(c)
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""10BASE-T frames through SPEX (2026-12-18): the host side of the specs eth10_tx and eth10_rx.
+"""10BASE-T frames through SPEX (2026-12-18): the host side of the specs eth10_tx, eth10_rx and, for
+version 2 chips, eth10_rx_v2 (there the chip finds the SFD and checks the FCS: AlignReceiver).
 
 Clock 40 MHz, one direction at a time (one spec is loaded). The frame waits in the chip's packet
 store, so a full 1518-byte frame needs no host traffic while it is on the wire. The chip sends
@@ -19,6 +20,11 @@ POLY = 0x04C11DB7
 REGION = 320  # the packet region starts above the 5 (or 3) locations of the spec
 ROOM = 4096 - REGION
 MIN_FRAME, MAX_FRAME = 60, 1514  # octets without the FCS
+
+# eth10_rx_v2 (version 2): both lanes wait for the end of the preamble and the SFD, and check the FCS
+ALIGN_LANE = dict(dir=1, div_int=4, code=2, lsb_first=1, data_pin=2, frame_bits=0xFFFF, align=1, crc_resid=1,
+                  sync=0xAAAB, sync_mask=0xFFFF, poly=POLY, init=0xFFFFFFFF)
+REGIONS = {0: (1024, 1536), 1: (2560, 1536)}  # one frame each, 1518 octets at most
 
 
 def fcs(data):
@@ -88,6 +94,48 @@ class Receiver:
         self.s.irq_ack()
         self.s.push_tx(b"\x00")
         return deframe(raw)
+
+
+class AlignReceiver:
+    """Image eth10_rx_v2, role DRIVE (it drives no pin): two frames can come in with the minimum gap. The
+    chip passes on only frames with a good FCS; it counts the others."""
+
+    def __init__(self, chip, image, polls=10000):
+        self.s = chip
+        self.waiting = 0  # frames the chip has reported and read() has not taken
+        self.next = 0  # the region the next one is in
+        chip.load(image, polls=polls)
+        for lane, (start, length) in REGIONS.items():
+            chip.set_packet_region(lane, start, length)
+            chip.set_lane(lane, **ALIGN_LANE)
+        chip.start(loc=0, role=sh.DRIVE, cnt_updown=True)
+        self.bad_seen = chip.counter()
+        chip.push_tx(b"\x00\x00")  # both regions are free
+
+    def ready(self):
+        """Frames waiting: 0, 1 or 2 (the chip also raises IRQ)."""
+        self.waiting += len(self.s.read_rx())
+        return self.waiting
+
+    def read(self):
+        """The next frame without its FCS, or None if there is none (or its length is not an Ethernet
+        frame's). Gives the region back to the chip."""
+        if not self.ready():
+            return None
+        n = self.s.packet_count(self.next)
+        raw = self.s.packet_read(REGIONS[self.next][0], n) if MIN_FRAME + 4 <= n <= MAX_FRAME + 4 else None
+        self.s.irq_ack()
+        self.s.push_tx(b"\x00")
+        self.waiting -= 1
+        self.next ^= 1
+        return raw and raw[:-4]
+
+    def bad_frames(self):
+        """Frames with a bad FCS since the last call, modulo 256."""
+        now = self.s.counter()
+        n = (now - self.bad_seen) & 0xFF
+        self.bad_seen = now
+        return n
 
 
 def deframe(raw):

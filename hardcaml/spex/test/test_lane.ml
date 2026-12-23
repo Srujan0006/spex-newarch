@@ -139,7 +139,7 @@ let random_cfg rs : int Lane_cfg.t =
   ; len_pos = int 40
   ; len_max = int 16
   ; crc_resid = Bool.to_int (int 3 = 0)
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0
   }
 ;;
 
@@ -273,7 +273,7 @@ let loopback ~code ~stuff ~stuff_len ~div_int ~div_frac bytes =
     ; len_pos = 0
     ; len_max = 0
     ; crc_resid = 0
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0
     }
   in
   let tx = create base in
@@ -350,7 +350,7 @@ let jitter_pass ?(ppm = 0) ?(nbytes = 20) ?(div = 4) ~j ~frames ~seed () =
       ; sync = 0; sync_mask = 0; data_pin = 0; lsb_first = 1; readback = 0
       ; frame_bits = 8 * List.length bytes; skip = 0; len_en = 0; len_pos = 0; len_max = 0
       ; crc_resid = 0
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0 }
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0 }
     in
     let tx = create base in
     let rx = create { base with dir = 1; data_pin = 1 } in

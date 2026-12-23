@@ -94,6 +94,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let hoff = rv 1 in
   let mbit_v = rv 1 in
   let mbit = rv 1 in
+  (* V4 (ENGINE.md, Ethernet align mode): waiting for the start pattern; the grid is half a bit off *)
+  let hunt = rv 1 in
+  let slip = rv 1 in
+  ignore (hunt.value -- "g_hunt" : Signal.t);
+  ignore (slip.value -- "g_slip" : Signal.t);
   ignore (hoff.value -- "g_hoff" : Signal.t);
   ignore (ph.value -- "g_ph" : Signal.t);
   ignore (extra.value -- "g_extra" : Signal.t);
@@ -177,7 +182,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* NRZ/NRZI: an edge is a bit start; Armed: the first edge is a bit start; Manchester
      in Run or Done: a change in the window is the mid-bit transition *)
   let resync = edge_rx &: (in_armed |: ~:manch) in
-  let at_mid = edge_rx &: manch &: (in_run |: in_done) &: in_win in
+  (* V4: with [slip] the change is the middle of a bit, whatever the phase; e = mid, which is never
+     a bit start, a sample point or a last cycle (div_int >= 4) *)
+  let slip_edge = edge_rx &: manch &: in_run &: slip.value in
+  let at_mid = edge_rx &: manch &: (in_run |: in_done) &: in_win &: ~:(slip.value) in
   (* the grid moves half a cycle: e = ph - 1 (retard from hoff 0), ph + 1 (advance from
      hoff 1), otherwise e = ph with hoff flipped. A correction never reaches the bit's
      last cycle or its start (ENGINE.md), only the sample point after a retard *)
@@ -188,18 +196,19 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      first bit start (ph = 0 since GO), as an armed RX lane's first edge *)
   let pkt_go = in_armed &: i.pkt_tx &: i.pkt_ready in
   let timing_on = in_run |: in_done |: (in_armed &: edge_rx) |: pkt_go in
-  let e = mux2 resync (zero 16) (mux2 dec ph_m1 (mux2 inc (ph.value +:. 1) ph.value)) in
+  let e = mux2 slip_edge mid (mux2 resync (zero 16) (mux2 dec ph_m1 (mux2 inc (ph.value +:. 1) ph.value))) in
   let lm = mux2 extra.value last1 last0 in
   let last_cycle =
     ~:ext
+    &: ~:slip_edge
     &: mux2 resync (lm ==:. 0) (~:dec &: ~:inc &: (uresize ph.value 17 ==: lm))
   in
   let start =
-    mux2 ext cedge (mux2 resync vdd (~:dec &: ~:inc &: (ph.value ==:. 0)))
+    mux2 ext cedge (~:slip_edge &: mux2 resync vdd (~:dec &: ~:inc &: (ph.value ==:. 0)))
   in
   let sample =
     mux2 ext cedge
-      (mux2 resync (samp_pt ==:. 0)
+      (~:slip_edge &: mux2 resync (samp_pt ==:. 0)
          (mux2 dec (ph_m1 ==: samp_pt) (~:inc &: (ph.value ==: samp_pt))))
   in
   (* ---- stuffing and CRC helpers ---- *)
@@ -252,7 +261,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rx_data = ~:stuff_due in
   let sr_next = concat_msb [ select sr.value 14 0; rbit ] in
   let byte_rx = mux2 c.lsb_first (concat_msb [ rbit; select byte.value 7 1 ]) (concat_msb [ select byte.value 6 0; rbit ]) in
-  let rx_take = rx_step &: rx_data &: data_avail in
+  (* V4: a hunting lane only looks at its bits; the one after the pattern is data bit 0 *)
+  let sync_match = (sr_next ^: c.sync) &: c.sync_mask ==:. 0 in
+  let no_mid = manch &: ~:ext &: ~:(mbit_v.value) &: ~:at_mid in
+  let rx_take = rx_step &: rx_data &: ~:(hunt.value) &: data_avail in
   (* data bits before [skip] go into the CRC and [sr] but not into a byte *)
   let past_skip = (select cnt.value 15 6 <>:. 0) |: (select cnt.value 5 0 >=: c.skip) in
   let rx_byte = rx_take &: past_skip in
@@ -262,13 +274,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   (* a byte completes (pushed next cycle); read by formal/lane_props.sv *)
   let push = (rx_byte &: (bitpos.value ==:. 7)) -- "g_rx_push" in
-  let rx_crc = rx_step &: rx_data &: ~:data_avail &: crc_avail in
+  let rx_crc = rx_step &: rx_data &: ~:(hunt.value) &: ~:data_avail &: crc_avail in
   let crc_bad_next = crc_bad.value |: (rbit <>: crc_bit) in
   (* the same comparisons, formed from the registers for each outcome and then selected *)
   let cnt_done = mux2 rx_take (cnt.value +:. 1 ==: limit) (cnt.value ==: limit) in
   let left_done = mux2 rx_crc (crc_left.value ==:. 1) (crc_left.value ==:. 0) in
   let stuff_after = stuff_on &: mux2 rbit (run_next vdd ==: c.stuff_len) (run_next gnd ==: c.stuff_len) in
-  let rx_finish = rx_step &: ~:rx_stuff_bad &: cnt_done &: left_done &: ~:stuff_after in
+  let rx_finish = rx_step &: ~:(hunt.value) &: ~:rx_stuff_bad &: cnt_done &: left_done &: ~:stuff_after in
   (* END pushes the partial byte (bitpos after this cycle's step) *)
   (* the cycle a TX slot is sent (out takes it next cycle); read by formal/lane_props.sv *)
   let tx_bit = (tx_step &: has_slot) -- "g_tx_bit" in
@@ -278,7 +290,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let bitpos_after =
     mux2 (rx_byte |: (tx_bit &: ~:stuff_due &: data_avail)) (bitpos.value +:. 1) bitpos.value
   in
-  let end_push = i.end_ &: is_rx &: (bitpos_after <>:. 0) &: ~:push in
+  let end_push = i.end_ &: is_rx &: ~:(c.align) &: (bitpos_after <>:. 0) &: ~:push in
   (* WO-1.2 round 2: END's partial byte is pushed one cycle later, from a stage (the lane
      is Idle then, so it meets no push of its own), so the engine's lane command does not
      reach the RX FIFO slots in the cycle it is decided; always delivered. The byte needs
@@ -288,7 +300,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      no longer reaches the RX FIFO, bridge and packet unit in its own cycle; always
      delivered. [byte] holds the byte in that cycle (it was written with [byte_rx]), so
      both stages read it *)
-  let push_r = reg spec push in
+  (* V4: a GO drops the byte that completes in its own cycle: it is not the next frame's *)
+  let push_r = reg spec (push &: ~:(i.go &: c.align)) in
   ignore (push_r -- "g_push_r" : Signal.t);
   let lost =
     i.reset &: ~:(i.end_) &: is_rx &: (in_run |: in_done) &: (bitpos_after <>:. 0) &: ~:push
@@ -309,7 +322,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; (* Manchester RX phase tracker *)
       when_ (in_armed &: edge_rx &: manch) [ hoff <-- early ]
     ; when_ corr [ hoff <-- ~:(hoff.value) ]
-    ; if_ rx_step [ mbit_v <--. 0 ] [ when_ at_mid [ mbit_v <--. 1; mbit <-- d ] ]
+    ; when_ slip_edge [ hoff <-- early; slip <--. 0 ]
+    ; if_ rx_step [ mbit_v <--. 0 ] [ when_ (at_mid |: slip_edge) [ mbit_v <--. 1; mbit <-- d ] ]
     ; when_ pkt_go [ mode <--. m_run ]
     ; (* TX *)
       when_
@@ -358,8 +372,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                 rx_data
                 [ sr <-- sr_next
                 ; when_
-                    (~:(c.crc_resid) &: ((sr_next ^: c.sync) &: c.sync_mask ==:. 0))
-                    [ sync_hit <--. 1 ]
+                    ((~:(c.crc_resid) |: hunt.value) &: sync_match)
+                    [ sync_hit <--. 1; hunt <--. 0 ]
+                ; slip <-- (hunt.value &: ~:sync_match &: no_mid)
                 ; when_
                     rx_take
                     [ when_ crc_in [ crc <-- crc_next rbit ]
@@ -395,7 +410,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       resid_chk <-- (push &: c.crc_resid &: ~:(i.go) &: ~:(i.reset))
     ; when_
         resid_chk.value
-        [ crc_ok <-- ((select crc.value 31 16 ^: c.sync) &: c.sync_mask ==:. 0) ]
+        [ crc_ok
+          <-- mux2
+                c.align
+                (crc.value ==: of_int ~width:32 crc32_residual)
+                ((select crc.value 31 16 ^: c.sync) &: c.sync_mask ==:. 0)
+        ]
     ; when_ ck_mid [ act <-- ~:(c.cpha) ]
     ; when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot <-- has_slot ]
     ; when_ (rb_check |: i.end_ |: i.go |: i.reset) [ act <--. 0; ck_slot <--. 0 ]
@@ -418,6 +438,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ; ph <--. 0
         ; hoff <--. 0
         ; mbit_v <--. 0
+        ; hunt <-- (is_rx &: c.align)
+        ; slip <--. 0
         ; acc <--. 0
         ; extra <--. 0
         ; cnt <--. 0

@@ -42,6 +42,8 @@ type t =
   ; mutable hoff : int (* Manchester RX: the bit grid's half-cycle offset *)
   ; mutable mbit : int option (* Manchester RX: the level after this bit's mid edge *)
   ; mutable act : int (* TX clock output: the clock is away from its idle level *)
+  ; mutable hunt : bool (* V4: the start pattern has not come yet *)
+  ; mutable slip : bool (* V4: hunting, a bit had no mid-bit change: the grid is half a bit off *)
   ; mutable slot : bool (* TX clock output: a bit is being sent *)
   }
 
@@ -75,6 +77,8 @@ let create () =
   ; hoff = 0
   ; mbit = None
   ; act = 0
+  ; hunt = false
+  ; slip = false
   ; slot = false
   }
 ;;
@@ -160,6 +164,14 @@ let step ?pkt_ready ?(samp = false) t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pi
       else if edge && (equal_mode t.mode Run || equal_mode t.mode Done)
       then (
         (* the change's grid phase in quarter cycles *)
+        if t.slip
+        then (
+          (* V4: this change is the middle of a bit, whatever the phase says *)
+          t.slip <- false;
+          t.mbit <- Some d;
+          t.hoff <- Bool.to_int early;
+          mid)
+        else
         let p = (2 * t.ph) + t.hoff in
         let q = (2 * p) - if early then 3 else 1 in
         let m = 4 * mid in
@@ -302,12 +314,16 @@ let step ?pkt_ready ?(samp = false) t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pi
   if in_run && rx && sample
   then (
     let b = if c.code = Code.nrzi then Bool.to_int (d = t.prev) else d in
+    (* V4: only while hunting: no mid-bit change came in this bit *)
+    let no_mid = dpll && t.hunt && Option.is_none t.mbit in
     let b = if dpll then Option.value t.mbit ~default:b else b in
     t.mbit <- None;
     if c.code = Code.nrzi then t.prev <- d;
+    let hunting = t.hunt in
     let finish () =
-      (* Done once the frame and its CRC are in and no stuff bit is due *)
-      if t.cnt = limit
+      (* Done once the frame and its CRC are in and no stuff bit is due; never while hunting *)
+      if (not hunting)
+         && t.cnt = limit
          && t.crc_left = 0
          && not (c.stuff <> 0 && t.run = c.stuff_len)
       then (
@@ -327,8 +343,16 @@ let step ?pkt_ready ?(samp = false) t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pi
     else (
       count b;
       t.sr <- ((t.sr lsl 1) lor b) land 0xFFFF;
-      if (not resid) && (t.sr lxor c.sync) land c.sync_mask = 0 then t.sync_hit <- true;
-      if t.cnt < limit
+      let hit = (t.sr lxor c.sync) land c.sync_mask = 0 in
+      if hunting && hit
+      then (
+        t.hunt <- false;
+        t.sync_hit <- true);
+      t.slip <- no_mid && t.hunt;
+      if (not resid) && hit then t.sync_hit <- true;
+      if hunting
+      then () (* V4: the bit is only looked at; the next one may be data *)
+      else if t.cnt < limit
       then (
         (* CRC residual mode: data bits below [len_pos] stay out of the CRC *)
         if (not resid) || t.cnt >= c.len_pos then crc_update b;
@@ -363,7 +387,11 @@ let step ?pkt_ready ?(samp = false) t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pi
   (* CRC residual: the result for the byte pushed in the previous step, from the CRC as
      this step found it *)
   if t.resid_chk
-  then t.crc_ok <- ((crc0 lsr 16) lxor c.sync) land c.sync_mask = 0;
+  then
+    t.crc_ok
+    <- (if c.align = 1
+        then crc0 = crc32_residual
+        else ((crc0 lsr 16) lxor c.sync) land c.sync_mask = 0);
   t.resid_chk <- !pushed && resid && (not k.go) && not k.reset;
   (* commands, after this cycle's step *)
   if k.end_ || k.go || k.reset then clock_idle ();
@@ -377,7 +405,7 @@ let step ?pkt_ready ?(samp = false) t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pi
   in
   if k.end_
   then (
-    if rx && t.bitpos <> 0 && not !pushed then t.end_stage <- Some t.byte;
+    if rx && c.align = 0 && t.bitpos <> 0 && not !pushed then t.end_stage <- Some t.byte;
     t.mode <- Idle;
     t.out <- 1);
   if k.crc
@@ -386,10 +414,14 @@ let step ?pkt_ready ?(samp = false) t (c : int Lane_cfg.t) (k : cmd) ~pins_s ~pi
     if equal_mode t.mode Done || !became_done then t.mode <- Run);
   if k.go
   then (
+    (* V4: the byte that completed in this very cycle belongs to the frame given up *)
+    if rx && c.align = 1 then t.push_stage <- None;
     t.mode <- (if (rx && not clk_mode) || pkt_tx then Armed else Run);
     t.ph <- 0;
     t.hoff <- 0;
     t.mbit <- None;
+    t.hunt <- rx && c.align = 1;
+    t.slip <- false;
     t.acc <- 0;
     t.extra <- 0;
     t.cnt <- 0;

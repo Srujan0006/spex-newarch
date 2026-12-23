@@ -40,7 +40,7 @@ def new():
 
 def test_identity_and_reset_values():
     b, s = new()
-    assert s.chip() == {"format_version": 2, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
+    assert s.chip() == {"format_version": 3, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
     assert s.read_csr(sh.CNT_A, 2) == bytes([7, 8])  # R6 reset values
     assert s.read_csr(sh.CONFIG2) == 0 and s.read_csr(sh.RX_GROUP) == 0 and s.read_csr(sh.CRC_CFG) == 0
     b.close()
@@ -312,6 +312,70 @@ def strobe_bus(frames, seed, bad=None):
     return out
 
 
+# ---- 10BASE-T receive with the lanes in align mode (V4) ----
+def manchester(octets):
+    """The receive pin's level per half bit (IEEE 802.3 7.3.1.1): a bit's second half is its value."""
+    out = []
+    for o in octets:
+        for k in range(8):
+            out += [1 - (o >> k & 1), o >> k & 1]
+    return out
+
+
+def on_wire(frame, damage=None):
+    body = bytearray(eth.pad(frame))
+    body += zlib.crc32(body).to_bytes(4, "little")
+    if damage is not None:
+        body[damage >> 3] ^= 1 << (damage & 7)
+    return manchester(b"\x55" * 7 + b"\xd5" + body)
+
+
+def drive(b, halves):
+    """The half bits on pin 2, 2 cycles each at 40 MHz."""
+    ev, last = [], 1
+    for k, v in enumerate(list(halves) + [1]):
+        if v != last:
+            ev.append("%d %d" % (100 + 2 * k, 0xFF if v else 0xFB))
+            last = v
+    b.cmd("EV 0xff " + " ".join(ev))
+    b.ticks(2 * len(halves) + 200)
+
+
+def test_10baset_align_receiver():
+    gap = [1] * 192  # 9.6 us
+    b, s = new()
+    b.cmd("EV 0xff")
+    rx = eth.AlignReceiver(s, b.image("eth10_rx_v2"))
+    arp, longest = eth_frames()
+    assert rx.ready() == 0 and rx.read() is None
+    # 5.5 bits of the preamble lost, then the longest frame at the minimum gap
+    drive(b, on_wire(arp)[11:] + gap + on_wire(longest))
+    assert rx.ready() == 2 and s.status() & sh.ST_IRQ
+    assert [rx.read(), rx.read(), rx.read()] == [eth.pad(arp), longest, None]
+    assert rx.bad_frames() == 0
+    # damaged frames are counted and not reported; the regions stay in turn
+    drive(b, on_wire(arp, damage=77) + gap + on_wire(arp, damage=300) + gap + on_wire(arp[:-1] + b"\x07"))
+    assert rx.ready() == 1 and rx.read() == eth.pad(arp[:-1] + b"\x07")
+    assert (rx.bad_frames(), rx.bad_frames()) == (2, 0)
+    # a good FCS but not an Ethernet length: refused, and the next frame still comes through
+    short = manchester(b"\x55" * 7 + b"\xd5" + bytes(4))
+    drive(b, short + gap + on_wire(longest[:200]))
+    assert rx.ready() == 2 and [rx.read(), rx.read()] == [None, longest[:200]]
+    assert not s.flags()["host_err"] and s.tripwires() == []
+    b.close()
+
+
+def test_align_settings():
+    b, s = new()
+    for bad in (dict(dir=0), dict(stuff=1), dict(sync_mask=0)):
+        assert "receiving lane" in refused(lambda: s.set_lane(0, **dict(eth.ALIGN_LANE, **bad)))
+    for bad in (dict(poly=0x80050000), dict(init=0), dict(crc_width=32), dict(len_pos=1)):
+        assert "CRC-32 only" in refused(lambda: s.set_lane(0, **dict(eth.ALIGN_LANE, **bad)))
+    (a0, n0), (a1, n1) = eth.REGIONS[0], eth.REGIONS[1]
+    assert a0 >= 64 * 16 and a0 + n0 <= a1 and a1 + n1 <= 4096 and min(n0, n1) >= eth.MAX_FRAME + 4
+    b.close()
+
+
 def test_capture_to_spec():
     d = tempfile.mkdtemp()
     b, s = new()
@@ -513,7 +577,7 @@ def test_setup_table_matches_the_test_settings():
     test holds it to them); the table must say the same, line for line."""
     lines = [line.strip() for line in reference_text().splitlines()]
     printed = dict(line.split(": ", 1) for line in lines if line.split(": ", 1)[0] in spex_setup.SETUP and ": " in line)
-    assert len(printed) == 11
+    assert len(printed) == 12
     for name, want in printed.items():
         got = spex_setup.describe(name).split(": ", 1)[1]
         assert sorted(got.split()) == sorted(want.split()), name
@@ -762,6 +826,15 @@ def test_two_pins_fall_through_the_right_register(monkeypatch):
 
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
+    ("V4: align bit not written", " | align << 7]))", "]))"),
+    ("V4: align accepted on a sending lane", "if align and (not dir or stuff", "if align and (stuff"),
+    ("V4: align accepted with another CRC", "if align and crc_resid and (poly,", "if False and (poly,"),
+    ("V4: regions not taken in turn", "        self.next ^= 1\n", "", "spex_eth.py"),
+    ("V4: a frame of any length accepted", "if MIN_FRAME + 4 <= n <= MAX_FRAME + 4 else None", "if True else None", "spex_eth.py"),
+    ("V4: the region not given back", "        self.s.push_tx(b\"\\x00\")\n        self.waiting -= 1", "        self.waiting -= 1", "spex_eth.py"),
+    ("V4: the bad-frame count not taken as a difference", "        self.bad_seen = now\n", "", "spex_eth.py"),
+    ("V4: the regions overlap", "1: (2560, 1536)}", "1: (2048, 1536)}", "spex_eth.py"),
+    ("V4: the setup table leaves out the counter direction", "dict(cnt_updown=True, rx_wm=31, lanes={0: eth", "dict(rx_wm=31, lanes={0: eth", "spex_setup.py"),
     ("V3: match_b and the mask at each other's address", "0x2E, 0x2F, 0x3D, 0x3F", "0x2E, 0x2F, 0x3F, 0x3D"),
     ("V3: match8 off leaves the mask", "self.write_csr(MATCH_MASK, mask if on else 0xFF)", "self.write_csr(MATCH_MASK, 0x0F if not on else mask)"),
     ("V3: match8 clears the other options", "(self.read_csr(CONFIG2) & 0x7F) | (0x80", "0 | (0x80"),

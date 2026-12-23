@@ -26,7 +26,7 @@ USB_CRC16_INIT = {USB_DATA0: 0xEB6B0000, USB_DATA1: 0xEB7A0000}  # Protocols.usb
 LANE_FIELDS = ("dir", "div_int", "div_frac", "clk_pin_en", "clk_pin", "clk_edge", "code", "stuff",
                "stuff_len", "poly", "init", "crc_width", "crc_inv", "sync", "sync_mask", "data_pin",
                "lsb_first", "readback", "frame_bits", "skip", "len_en", "len_pos", "len_max", "crc_resid",
-               "ck_en", "cpol", "cpha", "samp_lane", "samp_dly")
+               "ck_en", "cpol", "cpha", "samp_lane", "samp_dly", "align")
 
 
 def can_lane(dir, div_int, **more):
@@ -73,6 +73,7 @@ SETUP = {
     "eth10_tx": dict(pin_src=3 | 4 << 3, lanes={0: dict(ETH_LANE, crc_inv=1, crc_width=32, poly=eth.POLY,
                                                         init=eth.crc_init())}, regions={0: ETH_REGION}),
     "eth10_rx": dict(lanes={0: dict(ETH_LANE, dir=1, data_pin=2, frame_bits=0xFFFF)}, regions={0: ETH_REGION}),
+    "eth10_rx_v2": dict(cnt_updown=True, rx_wm=31, lanes={0: eth.ALIGN_LANE, 1: eth.ALIGN_LANE}, regions=eth.REGIONS),
     # mode 0 at 10 MHz; spex_spi.Controller sets another mode, clock, sample delay and length
     "spi_lane": dict(pin_src=spi.PIN_SRC, pin_src_hi=spi.PIN_SRC_HI, lanes=spi.lanes(), regions=spi.REGIONS),
     # UART

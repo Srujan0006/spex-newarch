@@ -191,6 +191,20 @@ Three specs use it. The SDI-12 monitor needs 9 locations instead of 14 and ends 
 TIMEOUT there. The SDI-12 recorder ends a response at LF, not 1.66 ms later. The NEC receiver refuses a frame whose inverse bytes are wrong,
 for two more locations. RTL simulation only, not laid out, not tried on hardware.
 
+### Ethernet receive on the chip (version 2)
+
+The image `eth10_rx_v2` finds the start delimiter, aligns the bytes and checks the FCS on the chip. The packet store then holds the frame
+from destination to FCS, and `pkt_cnt` is its length. `AlignReceiver` in `host/spex_eth.py` drives it.
+
+- Two lanes take turns, each with its own 1,536-byte region, so two 1,518-byte frames can come in 9.6 us apart. A third is lost if
+  the host has not read the first by then.
+- Only frames with a good FCS are reported: one byte in the RX FIFO, and IRQ. Bad ones are counted in the bit counter (CSR 0x29, wraps at 256).
+- After reading a frame, push any byte into the TX FIFO to give its region back.
+- Up to 45 bits of the preamble may be missing. `eth10_rx` can lose a frame if even half a bit is.
+
+The setting is `align`, bit 7 of lane configuration byte 28. The lane then waits until the last 16 bits match `sync` under `sync_mask`; the next
+bit is the first data bit. With `crc_resid` as well, `crc_ok` checks a CRC-32. RTL simulation only, not laid out, not tried on hardware.
+
 ### What some protocol specs leave out
 
 Three specs written in the second held-out round check less than their whole standard. The host does the rest.

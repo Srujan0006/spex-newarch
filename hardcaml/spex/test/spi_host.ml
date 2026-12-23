@@ -16,6 +16,7 @@ type t =
   ; mutable cycle : int
   ; mutable device : out:int -> oe:int -> int
   ; mutable trace : (int -> unit) option
+  ; mutable at_fall : int option (* the pads at the next falling edge, when the device sets it (V4) *)
   }
 
 let set r v = r := Bits.of_int ~width:(Bits.width !r) v
@@ -38,7 +39,7 @@ let create ?(half = 3) ?(internal = false) () =
      reset values only in [Cyclesim.reset], so apply them here, where the clear edge did *)
   Cyclesim.reset sim;
   i.clear := Bits.gnd;
-  let t = { sim; i; o; half; cycle = 0; device = Harness.pullups; trace = None } in
+  let t = { sim; i; o; half; cycle = 0; device = Harness.pullups; trace = None; at_fall = None } in
   !on_create t;
   t
 ;;
@@ -46,7 +47,8 @@ let create ?(half = 3) ?(internal = false) () =
 let tick t =
   let pins = t.device ~out:(get t.o.pins_out) ~oe:(get t.o.pins_oe) land 0xFF in
   (* the pads at the falling edge: the previous cycle's pins (harness.ml, [half]) *)
-  set t.i.pins_hn (get t.i.pins_in);
+  set t.i.pins_hn (match t.at_fall with Some p -> p land 0xFF | None -> get t.i.pins_in);
+  t.at_fall <- None;
   set t.i.pins_in pins;
   Option.iter t.trace ~f:(fun f -> f pins);
   Cyclesim.cycle t.sim;
@@ -151,7 +153,7 @@ let lane_bytes (c : int Layout.Lane_cfg.t) =
     ; c.clk_pin lor (c.data_pin lsl 3)
     ; c.stuff lor (c.stuff_len lsl 2)
     ; c.crc_width
-    ; c.skip lor (c.len_en lsl 7)
+    ; c.skip lor (c.crc_resid lsl 6) lor (c.len_en lsl 7)
     ]
   @ le c.poly 4 @ le c.init 4 @ le c.sync 2 @ le c.sync_mask 2 @ le c.frame_bits 2
   @ [ c.len_pos; c.len_max ]
@@ -160,7 +162,7 @@ let lane_bytes (c : int Layout.Lane_cfg.t) =
 (* byte 28 (V2) has its own frame, only when it is not 0: earlier tests keep their cycle counts *)
 let set_lane t l (cfg : int Layout.Lane_cfg.t) =
   write t ~space:Space.lanes ~addr:(32 * l) (lane_bytes cfg);
-  let b = cfg.ck_en lor (cfg.cpol lsl 1) lor (cfg.cpha lsl 2) lor (cfg.samp_lane lsl 3) lor (cfg.samp_dly lsl 4) in
+  let b = cfg.ck_en lor (cfg.cpol lsl 1) lor (cfg.cpha lsl 2) lor (cfg.samp_lane lsl 3) lor (cfg.samp_dly lsl 4) lor (cfg.align lsl 7) in
   if b <> 0 then write t ~space:Space.lanes ~addr:((32 * l) + 28) [ b ]
 ;;
 

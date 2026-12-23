@@ -86,7 +86,10 @@ let pf_starved = ref 0
 let pf_reads = ref 0
 let pkt_reads = ref 0
 
-let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = false) ~seed ~cycles () =
+(** V4 runs: cycles with a lane hunting, with a found pattern, with a data bit after it. *)
+let align_seen = [| 0; 0; 0 |]
+
+let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create ~internal:trace () in
@@ -134,6 +137,18 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
       H.set l.cpha (int 2);
       H.set l.samp_lane (int 2);
       H.set l.samp_dly (int 8)));
+  (* V4 (2026-12-22): align mode with a short start pattern, on its own stream *)
+  if align
+  then (
+    let ars = Random.State.make [| seed; 29 |] in
+    let int n = Random.State.int ars n in
+    List.iter [ h.lane0; h.lane1 ] ~f:(fun l ->
+      H.set l.align (Bool.to_int (int 4 <> 0));
+      H.set l.sync_mask ((1 lsl int 5) - 1);
+      H.set l.div_int (4 + int 3);
+      if int 4 <> 0 then H.set l.clk_pin_en 0;
+      if int 4 <> 0 then H.set l.dir 1;
+      if int 2 = 0 then H.set l.code Layout.Code.manchester));
   (* V3 (2026-12-22): the byte compares, on their own stream; few mask bits, so that they are often true *)
   let vrs = Random.State.make [| seed; 23 |] in
   let vint n = Random.State.int vrs n in
@@ -164,6 +179,14 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
   H.start t ~loc:(int nlocs) ~role:(int 3) ();
   let active = ref false in
   for c = 1 to cycles do
+    if align
+    then
+      Array.iter t.model.lanes ~f:(fun l ->
+        let add k b = if b then align_seen.(k) <- align_seen.(k) + 1 in
+        let on = Lane_model.active l in
+        add 0 (on && l.hunt);
+        add 1 (on && l.sync_hit);
+        add 2 (on && l.sync_hit && l.cnt > 0));
     (* F1: on in two of three seeds, switched now and then (no extra draws) *)
     H.set h.fetch_ahead (Bool.to_int (packet || (seed + (c / 701)) % 3 <> 0));
     if packet
@@ -421,4 +444,12 @@ let%expect_test "lanes and the engine push into the RX FIFO together: RTL and mo
     !runs_with_wait !waits;
   ignore !pushed;
   [%expect {| 40 runs x 4000 cycles in lockstep; runs where a push waited 28, cycles with a push waiting 167 |}]
+;;
+
+let%expect_test "V4: random lanes in align mode: RTL and model agree" =
+  for seed = 1 to 60 do
+    ignore (run_one ~align:true ~packet:(seed % 2 = 0) ~seed ~cycles:3000 () : H.t)
+  done;
+  printf "lane cycles: hunting %d, pattern found %d, data after it %d\n" align_seen.(0) align_seen.(1) align_seen.(2);
+  [%expect {| lane cycles: hunting 272, pattern found 51, data after it 43 |}]
 ;;

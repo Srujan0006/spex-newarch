@@ -134,6 +134,7 @@ TARGETS = {
 # bank aliases the CSRs at 0x00". "TX FIFO byte pushed without its data" leaves tx_data with no
 # driver, which bin/gen.exe refuses (the mutation run's tests catch it).
 SPI_TARGETS = {
+    "V4: align read from the sample delay": "S3 (lane configuration bytes land in their register unless the lane is active)",
     'V3: match8 reads trace_wrap': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
     'V3: match_b written at 0x3F': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
     'V3: match_mask resets to 0': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
@@ -165,6 +166,19 @@ SPI_TARGETS = {
 }
 # bit-lane mutants (src/lane.ml) -> property
 LANE_TARGETS = {
+    "V4: a hunting lane stores bytes": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
+    "V4: a hunting lane goes Done": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
+    "V4: the pattern compared a bit late": "L5 (RX skip and length field match the reference)",
+    "V4: the pattern's mask ignored": "L5 (RX skip and length field match the reference)",
+    "V4: hunting never ends": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
+    "V4: hunting never ends in residual mode": "L6 (CRC residual: crc_ok after each byte)",
+    "V4: GO does not start hunting": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
+    "V4: the half-bit correction also inside a frame": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
+    "V4: the matching bit can arm the correction": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
+    "V4: only half of the CRC-32 residual compared": "L6 (CRC residual: crc_ok after each byte)",
+    "V4: the residual still compared with the pattern": "L6 (CRC residual: crc_ok after each byte)",
+    "V4: END pushes the idle bits": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
+    "V4: GO lets the old frame's byte into the next": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
     "V2: the clock stays active after the last bit (cpha 0)": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
     "V2: a clock pulse without a bit": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
     "V2: cpha ignored at the sampling edge": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
@@ -199,6 +213,7 @@ LANE_TARGETS = {
 }
 
 # lane mutants searched for in one simple configuration (prove_lanes.sh, NARROW)
+NARROW2 = ("V4: only half of the CRC-32 residual compared", "V4: the residual still compared with the pattern")  # in align mode
 NARROW = ("RX MSB-first shift takes the wrong end", "residual crc_ok sticky (only ever set)")
 
 
@@ -264,6 +279,7 @@ def main():
             bmc = "" if group == "L1" else "BMC=40 "
             # these two need a whole byte or two to pass: no answer in 900 s with every configuration free (2026-12-20)
             if name in NARROW: bmc = "NARROW=1 BMC=50 "
+            if name in NARROW2: bmc = "NARROW=2 BMC=50 "
             p = subprocess.run(f"PROPS={group} {bmc}formal/prove_lanes.sh {out.resolve()}/spex_lane.v", shell=True, capture_output=True, text=True)
             rows.append((name, LANE_TARGETS[name], p.stdout.strip().replace("\n", "; ")))
         for name, old, new in SPI_MUTANTS:

@@ -21,6 +21,11 @@ table below is from the V1 run; every group in it was proved again.
 (flags 7, 13 and 15 equal their formulas with `match8` on and off, and `prev_rx` is the last pushed byte; PDR, 0.13 s). S1 covers the new registers.
 17 planted V3 bugs each break their property; the one that needs a full RX FIFO is found by a bounded search (frame 43), as for P5 and P27.
 
+**With V4, the Ethernet align mode** [Measured] 2026-12-23: all 34 core groups, the 8 lane groups and the 5 host SPI groups are proved. New: L9 (align
+mode; k-induction, k = 4). L5 and L6 also cover align mode, with a reference that searches for the pattern itself, L6 the full 32-bit residual, L7 the phase
+with `align` free, S3 the new setting bit. 14 planted V4 bugs each break their property. Two L6 bugs need a chosen CRC register value; their counterexamples
+come from a narrow configuration (`NARROW=2`), where the unmutated lane has none to depth 30.
+
 | Group | Proved by |
 |---|---|
 | P1 | PDR, 0.08 s |
@@ -115,6 +120,7 @@ means a proof for all time (PDR, or k-induction with the base case and the induc
 | L6 | RX CRC residual mode: after each pushed byte crc_ok is the residual check | k-induction, k = 12 | proved | |
 | L7 | the Manchester receive phase tracker never runs away | k-induction, k = 4 | proved | |
 | L8 | (V2, branch `v2`) a sending lane's clock: every half at least div_int >> 1 cycles, one pulse for each bit sent, idle level outside Run, MOSI stable as long on both sides of the sampling edge | k-induction, k = 3 | proved | |
+| L9 | (V4, branch `v2`) align mode: while hunting nothing is stored and the counters hold; hunting ends exactly at the pattern, and only a GO starts it again; the half-bit correction happens only while hunting; END stores no partial byte; GO drops the old frame's last byte | k-induction, k = 4 | proved | |
 
 ## Non-vacuity
 

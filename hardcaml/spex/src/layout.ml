@@ -204,9 +204,15 @@ module Lane_cfg = struct
     ; cpha : 'a (** TX: 0 data sampled at a bit's first clock edge, 1 at the second *)
     ; samp_lane : 'a (** RX: sample points from the other lane's clock *)
     ; samp_dly : 'a [@bits 3] (** RX: sample 1 + samp_dly cycles after the strobe *)
+    ; align : 'a
+      (** RX: wait for [sync], then start the bytes and the CRC; with [crc_resid] the residual is
+          CRC-32's (V4; ENGINE.md, Ethernet align mode) *)
     }
   [@@deriving hardcaml]
 end
+
+(** What a CRC-32 register holds after a frame and its own FCS (V4). *)
+let crc32_residual = 0xC704DD7B
 
 module Code = struct
   let nrz = 0

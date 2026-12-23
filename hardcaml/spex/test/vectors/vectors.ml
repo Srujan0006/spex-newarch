@@ -58,6 +58,10 @@ let () =
    let f = E.arp_request ~sha:T.mac_a ~spa:T.ip_a ~tpa:T.ip_b in
    T.send (T.chip ()) (E.preamble @ f);
    ignore (T.receive ~j:4 ~seed:1 (T.rx_chip ()) (E.preamble @ f @ E.fcs f) : int * E.deframed));
+  (* V4: one frame through eth10_rx_v2, its first 5 half bits lost *)
+  (let module T = Test_align in
+   let c = T.chip 1 in
+   T.send c (T.lost 5 (T.wire (T.random_frame c.rs 64))));
   for seed = 1 to 40 do
     ignore (Test_lockstep.run_one ~seed ~cycles:2000 () : H.t)
   done;

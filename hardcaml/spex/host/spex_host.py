@@ -62,7 +62,7 @@ KINDS = ("AMBIGUOUS", "UNEXPECTED", "TIMEOUT", "UNEXPECTED+TIMEOUT")
 CRC_OFF, CRC8, CRC16_MODBUS, SUM8 = 0, 1, 2, 3
 CRC_SRC_RX, CRC_SRC_TX = 0, 1
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3  # the frozen chip has 2; 3 since the end of version 2's group 1
 HEADER_LEN = 16
 
 
@@ -92,7 +92,7 @@ def _of_le(b):
 
 
 class Image:
-    """A spec image file (format version 2): 16-byte header, then the spec region."""
+    """A spec image file (format version 3): 16-byte header, then the spec region."""
 
     def __init__(self, data):
         data = bytes(data)
@@ -411,8 +411,13 @@ class Spex:
     def set_lane(self, lane, div_int=0, div_frac=0, dir=0, clk_pin_en=0, clk_edge=0, code=0, lsb_first=0,
                  readback=0, crc_inv=0, clk_pin=0, data_pin=0, stuff=0, stuff_len=0, crc_width=0, skip=0,
                  len_en=0, crc_resid=0, poly=0, init=0, sync=0, sync_mask=0, frame_bits=0, len_pos=0, len_max=0,
-                 ck_en=0, cpol=0, cpha=0, samp_lane=0, samp_dly=0):
-        """Lane configuration bytes 0-23 and, in version 2, 28 (host_spi.ml, space 6)."""
+                 ck_en=0, cpol=0, cpha=0, samp_lane=0, samp_dly=0, align=0):
+        """Lane configuration bytes 0-23 and, in version 2, 28 (host_spi.ml, space 6). [align]: a receiving
+        lane waits for [sync] first; with crc_resid it checks CRC-32 (docs/ENGINE.md, Ethernet align mode)."""
+        if align and (not dir or stuff or not sync_mask):
+            raise SpexError("align: a receiving lane, no bit stuffing, and a sync_mask that is not 0")
+        if align and crc_resid and (poly, init, crc_width, len_pos) != (0x04C11DB7, 0xFFFFFFFF, 0, 0):
+            raise SpexError("align with crc_resid checks CRC-32 only: poly 0x04C11DB7, init all ones, crc_width and len_pos 0")
         b = (_le(div_int, 2)
              + bytes([div_frac,
                       dir | clk_pin_en << 1 | clk_edge << 2 | code << 3 | lsb_first << 5 | readback << 6 | crc_inv << 7,
@@ -421,7 +426,7 @@ class Spex:
              + _le(poly, 4) + _le(init, 4) + _le(sync, 2) + _le(sync_mask, 2) + _le(frame_bits, 2)
              + bytes([len_pos, len_max]))
         self.write(LANES, 32 * lane, b)
-        self.write(LANES, 32 * lane + 28, bytes([ck_en | cpol << 1 | cpha << 2 | samp_lane << 3 | samp_dly << 4]))
+        self.write(LANES, 32 * lane + 28, bytes([ck_en | cpol << 1 | cpha << 2 | samp_lane << 3 | samp_dly << 4 | align << 7]))
 
     def lane_status(self, lane):
         s = self.read_csr(LANE0_STATUS + lane)

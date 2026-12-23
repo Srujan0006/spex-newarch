@@ -333,6 +333,27 @@ MUTANTS += [  # V1, trace mode (test_trace.ml, test_lockstep.ml, test_learn.ml)
     ("V1: a host write redirects the last entry", "mux2 tw_v.value tw_addr.value (", "mux2 (tw_v.value &: ~:(h.cov_we)) tw_addr.value ("),
 ]
 LANE_MUTANTS = [
+    # V4 (2026-12-22): Ethernet align mode (test_align.ml, test_lockstep.ml)
+    ("V4: a hunting lane stores bytes", "rx_data &: ~:(hunt.value) &: data_avail in", "rx_data &: data_avail in"),
+    ("V4: a hunting lane takes CRC bits", "rx_data &: ~:(hunt.value) &: ~:data_avail", "rx_data &: ~:data_avail"),
+    ("V4: a hunting lane goes Done", "let rx_finish = rx_step &: ~:(hunt.value) &:", "let rx_finish = rx_step &:"),
+    ("V4: the pattern compared a bit late", "let sync_match = (sr_next ^: c.sync)", "let sync_match = (sr.value ^: c.sync)"),
+    ("V4: the pattern's mask ignored", "let sync_match = (sr_next ^: c.sync) &: c.sync_mask ==:. 0 in", "let sync_match = (sr_next ^: c.sync) ==:. 0 in"),
+    ("V4: hunting never ends", "[ sync_hit <--. 1; hunt <--. 0 ]", "[ sync_hit <--. 1 ]"),
+    ("V4: hunting never ends in residual mode", "((~:(c.crc_resid) |: hunt.value) &: sync_match)", "(~:(c.crc_resid) &: sync_match)"),
+    ("V4: GO does not start hunting", "; hunt <-- (is_rx &: c.align)", "; hunt <--. 0"),
+    ("V4: no half-bit correction", "slip <-- (hunt.value &: ~:sync_match &: no_mid)", "slip <-- (hunt.value &: ~:sync_match &: no_mid &: gnd)"),
+    ("V4: the half-bit correction also inside a frame", "slip <-- (hunt.value &: ~:sync_match &: no_mid)", "slip <-- (c.align &: ~:sync_match &: no_mid)"),
+    ("V4: the matching bit can arm the correction", "slip <-- (hunt.value &: ~:sync_match &: no_mid)", "slip <-- (hunt.value &: no_mid)"),
+    ("V4: a change in the sample cycle not seen", "~:(mbit_v.value) &: ~:at_mid in", "~:(mbit_v.value) in"),
+    ("V4: GO keeps the correction armed", "        ; slip <--. 0\n", ""),
+    ("V4: the corrected change taken as a bit start", "mux2 slip_edge mid (mux2 resync", "mux2 slip_edge (zero 16) (mux2 resync"),
+    ("V4: the corrected change gives no bit", "[ when_ (at_mid |: slip_edge) [", "[ when_ at_mid ["),
+    ("V4: the half cycle wrong after a correction", "when_ slip_edge [ hoff <-- early;", "when_ slip_edge [ hoff <-- ~:early;"),
+    ("V4: only half of the CRC-32 residual compared", "(crc.value ==: of_int ~width:32 crc32_residual)", "(select crc.value 31 16 ==: of_int ~width:16 (crc32_residual lsr 16))"),
+    ("V4: the residual still compared with the pattern", "          <-- mux2\n                c.align\n", "          <-- mux2\n                gnd\n"),
+    ("V4: END pushes the idle bits", "is_rx &: ~:(c.align) &: (bitpos_after", "is_rx &: (bitpos_after"),
+    ("V4: GO lets the old frame's byte into the next", "reg spec (push &: ~:(i.go &: c.align)) in", "reg spec push in"),
     # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
     ('V2: the clock stays active after the last bit (cpha 0)', 'when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot', 'when_ (tx_step &: has_clock) [ when_ (has_slot |: c.cpha) [ act <-- (has_slot &: c.cpha) ]; ck_slot'),
     ('V2: a clock pulse without a bit', 'when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot <-- has_slot ]', 'when_ (tx_step &: has_clock) [ act <-- (has_slot &: c.cpha); ck_slot <--. 1 ]'),
@@ -353,9 +374,9 @@ LANE_MUTANTS = [
     ("staged push takes the shift input, not the held byte", "  ; push_data = byte.value",
      "  ; push_data = byte_rx"),
     # WO-1.2 round 3 byte push stage (test_drops.ml "lane byte push stage")
-    ("staged byte push dropped by a lane reset (stop) in the next cycle", "  let push_r = reg spec push in",
-     "  let push_r = reg spec push &: ~:(i.reset) in"),
-    ("byte push dropped by GO in its own cycle", "  let push_r = reg spec push in",
+    ("staged byte push dropped by a lane reset (stop) in the next cycle", "  let push_r = reg spec (push &: ~:(i.go &: c.align)) in",
+     "  let push_r = reg spec (push &: ~:(i.go &: c.align)) &: ~:(i.reset) in"),
+    ("byte push dropped by GO in its own cycle", "  let push_r = reg spec (push &: ~:(i.go &: c.align)) in",
      "  let push_r = reg spec (push &: ~:(i.go)) in"),
     ("byte pushed in its own cycle (stage bypassed)", "  ; push = push_r |: end_push_r",
      "  ; push = push |: (push_r &: gnd) |: end_push_r"),
@@ -392,13 +413,13 @@ LANE_MUTANTS = [
     ("residual mode: CRC start (len_pos) ignored",
      "    ~:(c.crc_resid) |: (select cnt.value 15 6 <>:. 0) |: (select cnt.value 5 0 >=: c.len_pos)", "    vdd"),
     ("residual compared in the push cycle (byte's last bit not in)",
-     "        resid_chk.value\n        [ crc_ok <--", "        (push &: c.crc_resid)\n        [ crc_ok <--"),
+     "        resid_chk.value\n        [ crc_ok\n", "        (push &: c.crc_resid)\n        [ crc_ok\n"),
     ("residual crc_ok sticky (only ever set)",
-     "[ crc_ok <-- ((select crc.value 31 16 ^: c.sync) &: c.sync_mask ==:. 0) ]",
-     "[ when_ ((select crc.value 31 16 ^: c.sync) &: c.sync_mask ==:. 0) [ crc_ok <--. 1 ] ]"),
+     "                ((select crc.value 31 16 ^: c.sync) &: c.sync_mask ==:. 0)\n",
+     "                (crc_ok.value |: ((select crc.value 31 16 ^: c.sync) &: c.sync_mask ==:. 0))\n"),
     ("residual compares the CRC's low half", "(select crc.value 31 16 ^: c.sync)", "(select crc.value 15 0 ^: c.sync)"),
-    ("sync_hit not suppressed in residual mode", "(~:(c.crc_resid) &: ((sr_next ^: c.sync) &: c.sync_mask ==:. 0))",
-     "(((sr_next ^: c.sync) &: c.sync_mask ==:. 0))"),
+    ("sync_hit not suppressed in residual mode", "((~:(c.crc_resid) |: hunt.value) &: sync_match)",
+     "(sync_match)"),
     ("residual mode: len_en not ignored", "(c.len_en &: ~:(c.crc_resid) &: (select", "(c.len_en &: (select"),
     # Manchester RX phase tracker (WO-3.3; test_lane.ml jittered loopback, formal L7)
     ("tracker: advance without its threshold (phase runs away)", "  let inc = at_mid &: advance &: hoff.value in",
@@ -463,6 +484,9 @@ SPI_MUTANTS_B4 = [
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
+    # V4 (2026-12-22): the align bit (formal S3, host/test_host.py)
+    ("V4: align read from the sample delay", "align = (b 28).:(7)", "align = (b 28).:(6)"),
+    ("V4: align always 0", "align = (b 28).:(7)", "align = gnd"),
     ("reset: SPI CONFIG register not cleared by reset",
      "  let config = rv 8 in", "  let config = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:8 in"),
     ("M1: CONFIG2 write ignored", "[ config2 <-- byte ]", "[ config2 <-- config2.value ]"),
@@ -503,6 +527,14 @@ SPI_MUTANTS = [
 # compiler: TX FIFO collision check (test_tx_collision.ml)
 # phase 5 reworked specs (test_modbus.ml, ...)
 PROTO_MUTANTS = [
+    # V4 (2026-12-22): eth10_rx_v2 (test_align.ml)
+    ("V4: a bad frame reported as good", "(always |> after 8 |> flag (Flag.lane_crc_ok l))", "(always |> after 8 |> flag (Flag.lane_sync_hit l))"),
+    ("V4: a bad frame not counted", "(nop |> lane (Lane_cmd.go l) |> cnt Cnt_op.inc |> reset 0)", "(nop |> lane (Lane_cmd.go l) |> reset 0)"),
+    ("V4: the lane not armed again after a bad frame", "(nop |> lane (Lane_cmd.go l) |> cnt Cnt_op.inc |> reset 0)", "(nop |> cnt Cnt_op.inc |> reset 0)"),
+    ("V4: no notice for a good frame", "(nop |> lane (Lane_cmd.end_ l) |> rx Rx_op.push)", "(nop |> lane (Lane_cmd.end_ l))"),
+    ("V4: a frame used again without the host's byte", "(always |> after 8 |> not_flag Flag.tx_empty)", "(always |> after 8)"),
+    ("V4: the lane armed in the middle of a frame", "(always |> after 8 |> not_flag Flag.tx_empty)", "(always |> not_flag Flag.tx_empty)"),
+    ("V4: the same lane for every frame", '~goto:(Printf.sprintf "wait%d" (1 - l))', '~goto:(Printf.sprintf "wait%d" l)'),
     # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
     ('V3: nec_rx_v2 does not check the address inverse', '| Some `All -> k = 1 || k = 3', '| Some `All -> k = 3'),
     ('V3: nec_rx_v2 never commits', '(if Option.is_some inverse then rx_push_commit ~partial:true nop else nop)', 'nop'),

@@ -18,6 +18,8 @@
 //       changes at no other time; sync_hit stays 0
 //   L7  (lane_manch_props) Manchester RX: the phase stays inside the bit
 //   L8  (lane_clock_props) the clock output of a TX lane (V2): halves, pulses, idle level, MOSI
+//   L9  (lane_align_props) align mode (V4): what a hunting lane may do, when hunting ends, END and GO.
+//       L5, L6 and L7 also run with align free: their references look for the start pattern themselves
 
 // The configuration a test drives into one lane.
 `define LANE_CFG_PORTS \
@@ -27,7 +29,7 @@
     input readback, input [1:0] stuff, input [2:0] stuff_len, input [15:0] sync, \
     input [15:0] sync_mask, input [5:0] skip, input len_en, input [5:0] len_pos, \
     input [3:0] len_max, input crc_resid, \
-    input ck_en, input cpol, input cpha, input samp_lane, input [2:0] samp_dly
+    input ck_en, input cpol, input cpha, input samp_lane, input [2:0] samp_dly, input align
 
 // rxf_v = 1: the skip and length-field inputs reach the lane; 0: tied off
 `define LANE_CFG_CONNECT(dir_v, edge_v, rb_v, rxf_v) \
@@ -39,11 +41,11 @@
     .cfg_skip(rxf_v ? skip : 6'd0), .cfg_len_en(rxf_v ? len_en : 1'b0), \
     .cfg_len_pos(rxf_v ? len_pos : 6'd0), .cfg_len_max(rxf_v ? len_max : 4'd0), \
     .cfg_crc_resid(rxf_v ? crc_resid : 1'b0), \
-    .cfg_ck_en(ck_en), .cfg_cpol(cpol), .cfg_cpha(cpha), .cfg_samp_lane(samp_lane), .cfg_samp_dly(samp_dly)
+    .cfg_ck_en(ck_en), .cfg_cpol(cpol), .cfg_cpha(cpha), .cfg_samp_lane(samp_lane), .cfg_samp_dly(samp_dly), .cfg_align(rxf_v ? align : 1'b0)
 
 `define CFG_BUS {clk_edge, clk_pin, clk_pin_en, code, crc_inv, crc_width, data_pin, div_frac, \
     div_int, frame_bits, init, lsb_first, poly, readback, stuff, stuff_len, sync, sync_mask, \
-    skip, len_en, len_pos, len_max, crc_resid, ck_en, cpol, cpha, samp_lane, samp_dly}
+    skip, len_en, len_pos, len_max, crc_resid, ck_en, cpol, cpha, samp_lane, samp_dly, align}
 
 // ---------------------------------------------------------------------------------------
 // One TX lane: L1, L3
@@ -155,7 +157,7 @@ module lane_loop_props (
     // lane registers, for the helper lemmas only
     wire [15:0] t_cnt, r_cnt; wire [31:0] t_crc, r_crc; wire [2:0] t_run, r_run, t_bitpos, r_bitpos;
     wire [7:0] t_byte, r_byte; wire [5:0] t_cleft, r_cleft; wire [1:0] t_mode, r_mode;
-    wire t_last, r_last, t_crc_bad, r_crc_bad, t_prev, r_prev; wire [1:0] t_len, r_len;
+    wire r_hunt, t_last, r_last, t_crc_bad, r_crc_bad, t_prev, r_prev; wire [1:0] t_len, r_len;
     // RX data pin = TX out; clock pin = sck; other pins free
     wire [7:0] sync1 = (pins_free & ~(8'd1 << data_pin) & ~(8'd1 << clk_pin))
                       | ({7'd0, t_out} << data_pin) | ({7'd0, sck} << clk_pin);
@@ -176,7 +178,7 @@ module lane_loop_props (
         .push_data(r_pd), .done_(r_done), .crc_ok(r_crc_ok), .sync_hit(r_sync), .error(r_err),
         .err_kind(r_kind), .active(r_active), .lost(r_lost), .g_tx_bit(r_g), .g_data_left(r_left), .g_rx_push(r_gpush),
         .g_cnt(r_cnt), .g_crc(r_crc), .g_run(r_run), .g_last(r_last), .g_bitpos(r_bitpos),
-        .g_byte(r_byte), .g_left(r_cleft), .g_crc_bad(r_crc_bad), .g_prev(r_prev), .g_mode(r_mode),
+        .g_byte(r_byte), .g_left(r_cleft), .g_crc_bad(r_crc_bad), .g_hunt(r_hunt), .g_prev(r_prev), .g_mode(r_mode),
         .g_len_cap(r_len[1]), .g_len_known(r_len[0]));
 
     // One configuration for the whole run; clocked, not Manchester (whose mid-bit
@@ -266,7 +268,7 @@ module lane_loop_props (
         assert (r_cnt == T_cnt && r_crc == T_crc);
         // (an empty frame's one RX sample moves RX's stuffing count; both are Done then)
         if (!(t_mode == 2'd3 && r_mode == 2'd3)) assert (r_run == T_run && r_last == T_last);
-        assert (r_bitpos == T_bitpos && r_cleft == T_cleft && !r_crc_bad);
+        assert (r_bitpos == T_bitpos && r_cleft == T_cleft && !r_crc_bad && !r_hunt);
         if (code == 2'd1 && (t_mode == 2'd2 || pend)) assert (r_prev == T_line);
         if (r_mode == 2'd2 && !pend && r_cnt == frame_bits && r_cleft == 6'd0 && !(stuff != 2'd0 && r_run == stuff_len))
             assert (frame_bits == 16'd0 && r_prev && r_run == 3'd0 && r_last);  // only an empty frame
@@ -350,7 +352,7 @@ module lane_len_props (
     wire out, pop, push, done_, crc_ok, sync_hit, error, active, lost, g_tx_bit, g_data_left;
     wire [7:0] push_data; wire [2:0] err_kind;
     wire [15:0] g_cnt; wire [2:0] g_bitpos; wire [7:0] g_byte, g_lim; wire [15:0] g_sr; wire [1:0] g_mode, g_len;
-    wire [31:0] g_crc; wire g_resid_chk; wire [5:0] g_left; wire [2:0] g_run; wire g_last, g_prev;
+    wire [31:0] g_crc; wire g_resid_chk; wire [5:0] g_left; wire [2:0] g_run; wire g_last, g_prev, g_hunt;
     spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, readback, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0), .samp(samp),
         .go(go), .end_(1'b0), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1),
         .tx_head(8'hFF), .tx_empty(1'b1), .out(out), .pop(pop), .push(push),
@@ -360,7 +362,7 @@ module lane_len_props (
         .g_mode(g_mode), .g_len_cap(g_len[1]), .g_len_known(g_len[0]), .g_lim(g_lim), .g_sr(g_sr),
         .g_crc(g_crc), .g_left(g_left)
 `ifndef NO_LEMMAS
-        , .g_resid_chk(g_resid_chk), .g_run(g_run), .g_last(g_last), .g_prev(g_prev)  // lemma only (a mutant may leave the flop unread)
+        , .g_resid_chk(g_resid_chk), .g_run(g_run), .g_last(g_last), .g_prev(g_prev), .g_hunt(g_hunt)  // lemma only (a mutant may leave the flop unread)
 `endif
         );
 
@@ -369,7 +371,10 @@ module lane_len_props (
     // polynomial, clocked every second cycle. As in lane_loop_props, a counterexample here is one of the full property
     always @* begin
         assume (code == 2'd0 && stuff == 2'd0 && crc_resid && !len_en && skip == 6'd0 && len_pos == 6'd0);
-        assume (frame_bits == 16'd16 && poly == 32'h04C11DB7 && init == 32'hFFFFFFFF);
+        // NARROW=2: align mode with polynomial 0, where the CRC register only shifts and [init] is free, so a search
+        // finds a register value that a wrong compare accepts (2026-12-23)
+        if (`NARROW == 2) assume (align && frame_bits == 16'd8 && poly == 32'd0 && sync_mask == 16'd1);
+        else assume (!align && frame_bits == 16'd16 && poly == 32'h04C11DB7 && init == 32'hFFFFFFFF);
         assume (!clk_edge && clk_pin == 3'd1 && data_pin == 3'd0 && !reset && !crc_cmd && !samp_lane);
         if (!init0 && active) assume (sync1[1] != pins_s[1]);
     end
@@ -418,7 +423,6 @@ module lane_len_props (
     // reference
     reg run_r = 1'b0;               // between GO and reset (or a stuff error)
     reg [15:0] k = 16'd0;           // data bits received
-    reg [3:0] fsr = 4'd0;           // the last 4 data bits, first received in bit 3
     reg [3:0] field = 4'd0; reg known = 1'b0;
     reg [2:0] nb = 3'd0; reg [7:0] rbyte = 8'd0;
     wire [3:0] n = field > len_max ? len_max : field;
@@ -429,18 +433,26 @@ module lane_len_props (
     reg seen_stuff = 1'b0;
     always @(posedge clock) if (go) seen_stuff <= 1'b0; else if (bit_r && s_due && !s_bad) seen_stuff <= 1'b1;
 `endif  // a bit read by the lane (stuff bits included)
-    wire take = bit_r && !s_due && k < limit;
+    // V4 (ENGINE.md, Ethernet align mode): with align the bits are only looked at until the last 16 of
+    // them match the pattern; the next one is data bit 0
+    reg rh = 1'b0; reg [15:0] rsr = 16'd0;
+    wire look = bit_r && !s_due;
+    wire found = (({rsr[14:0], d} ^ sync) & sync_mask) == 16'd0;
+    always @(posedge clock)
+        if (go) begin rh <= align; rsr <= 16'd0; end
+        else if (look) begin rsr <= {rsr[14:0], d}; if (found) rh <= 1'b0; end
+    wire take = look && !rh && k < limit;
     wire in_bytes = k >= {10'd0, skip};
     wire [7:0] byte_n = lsb_first ? {d, rbyte[7:1]} : {rbyte[6:0], d};
     wire ref_push = take && in_bytes && nb == 3'd7;
     // the lane pushes the byte one cycle later (ENGINE.md, lane byte push stage), even
-    // after a GO or reset in that cycle
+    // after a GO or reset in that cycle (V4: not after a GO with align)
     reg ref_push_q = 1'b0; reg [7:0] byte_q = 8'd0;
-    always @(posedge clock) begin ref_push_q <= ref_push && !init0; byte_q <= byte_n; end
+    always @(posedge clock) begin ref_push_q <= ref_push && !init0 && !(go && align); byte_q <= byte_n; end
     always @(posedge clock)
         if (reset) run_r <= 1'b0;  // reset (stop) after the cycle's command, as ENGINE.md
         else if (go) begin
-            run_r <= 1'b1; k <= 16'd0; fsr <= 4'd0; known <= 1'b0; nb <= 3'd0; rbyte <= 8'd0;
+            run_r <= 1'b1; k <= 16'd0; known <= 1'b0; nb <= 3'd0; rbyte <= 8'd0;
             rrun <= 3'd0; rlast <= 1'b1; rprev <= 1'b1;
         end else if (bit_r && s_bad) run_r <= 1'b0;
         else begin
@@ -450,8 +462,8 @@ module lane_len_props (
           end
           if (take) begin
             k <= k + 16'd1;
-            fsr <= {fsr[2:0], d};
-            if (len_on && k == {10'd0, len_pos}) begin field <= {fsr[2:0], d}; known <= 1'b1; end
+            // the length field may reach back into the pattern (len_pos below 3): rsr has both
+            if (len_on && k == {10'd0, len_pos}) begin field <= {rsr[2:0], d}; known <= 1'b1; end
             if (in_bytes) begin nb <= nb + 3'd1; rbyte <= byte_n; end
           end
         end
@@ -475,7 +487,8 @@ module lane_len_props (
         if (g_len[1]) assert (len_on && known && k == {10'd0, len_pos} + 16'd1 && !g_len[0]);
         if (g_len[0]) assert (g_lim == L[7:0]);
         // during the data bits the lane's shift register holds the reference's last bits
-        if (g_len[1] || k < limit) assert (g_sr[3:0] == fsr);
+        assert (g_sr == rsr && g_hunt == rh);
+        if (rh) assert (align && k == 16'd0 && nb == 3'd0 && !done_ && !g_len[1]);
         assert (!error);
         // line decoding and stuffing state
         if (code == 2'd1) assert (g_prev == rprev);
@@ -505,7 +518,7 @@ module lane_len_props (
     always @(posedge clock)
         if (go) ref_crc <= init;
         else if (crc_take) ref_crc <= (ref_crc << 1) ^ ((d ^ ref_crc[31]) ? poly : 32'd0);
-    wire match = ((ref_crc[31:16] ^ sync) & sync_mask) == 16'd0;
+    wire match = align ? ref_crc == 32'hC704DD7B : ((ref_crc[31:16] ^ sync) & sync_mask) == 16'd0;
     // chk: the cycle after a pushed byte (residual mode, no GO or reset with the push);
     // the lane's crc_ok shows that cycle's compare from the next cycle, unless GO or reset
     reg chk = 1'b0, chk_q = 1'b0, m_q = 1'b0, ok_q = 1'b0, clr_q = 1'b0;
@@ -527,7 +540,7 @@ module lane_len_props (
     always @* if (!init0 && !init1) begin
         if (chk_q) assert (crc_ok == m_q);                                   // A: the compare
         if (run_r && crc_resid && !chk_q && !clr_q) assert (crc_ok == ok_q);  // B: only then
-        if (run_r && crc_resid) assert (!sync_hit);                          // C
+        if (run_r && crc_resid) assert (sync_hit == (align && !rh));         // C
     end
 `endif
 endmodule
@@ -662,5 +675,82 @@ module lane_clock_props (
         end
     end
 `endif
+`endif
+endmodule
+
+// ---------------------------------------------------------------------------------------
+// L9: align mode (V4; ENGINE.md, Ethernet align mode). One RX lane, any line code, stuffing and timing, any
+// commands, pins free. (That the bits before the pattern are skipped and the bytes and the CRC start with the
+// next one is in L5 and L6, against a reference that looks for the pattern itself.)
+//   A  while hunting: nothing is pushed for a new byte, cnt, bitpos, byte and crc hold, the lane is not Done
+//   B  hunting starts only with a GO, and ends only when the last 16 bits match the pattern; sync_hit says so
+//   C  the half-bit correction is only ever armed while hunting; with align 0 both bits stay 0
+//   D  END pushes no partial byte, and a GO drops the byte that completes in its own cycle
+//   E  crc_ok changes only in the cycle after a byte is pushed, or by GO or reset (residual mode)
+module lane_align_props (
+    input clock, `LANE_CFG_PORTS,
+    input go, input end_, input crc_cmd, input reset, input samp,
+    input [7:0] sync1, input [7:0] hsync
+);
+    reg init0 = 1'b1, init1 = 1'b1;
+    always @(posedge clock) begin init0 <= 1'b0; init1 <= init0; end
+    wire out, pop, push, done_, crc_ok, sync_hit, error, active, lost, g_tx_bit, g_data_left, g_rx_push, g_hunt, g_slip, g_resid_chk;
+    wire [7:0] push_data, g_byte; wire [2:0] err_kind, g_bitpos; wire [15:0] g_cnt, g_sr; wire [31:0] g_crc; wire [1:0] g_mode; wire [5:0] g_left;
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(1'b1, clk_edge, 1'b0, 1'b1), .pkt_tx(1'b0), .pkt_ready(1'b0), .samp(samp),
+        .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(hsync),
+        .tx_head(8'hFF), .tx_empty(1'b1), .out(out), .pop(pop), .push(push),
+        .push_data(push_data), .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit),
+        .error(error), .err_kind(err_kind), .active(active), .lost(lost), .g_tx_bit(g_tx_bit),
+        .g_data_left(g_data_left), .g_rx_push(g_rx_push), .g_hunt(g_hunt), .g_slip(g_slip), .g_byte(g_byte),
+        .g_bitpos(g_bitpos), .g_cnt(g_cnt), .g_sr(g_sr), .g_crc(g_crc), .g_mode(g_mode), .g_left(g_left)
+`ifndef NO_LEMMAS
+        , .g_resid_chk(g_resid_chk)  // lemma only
+`endif
+        );
+
+    wire idle = !active && !done_;
+    reg [$bits(`CFG_BUS)-1:0] cfg_q;
+    always @(posedge clock) cfg_q <= `CFG_BUS;
+    always @* if (!init0 && !(idle && !go)) assume (`CFG_BUS == cfg_q);
+    always @* begin
+        assume (clk_pin_en || samp_lane || div_int >= 16'd4);
+        if (crc_resid) assume (crc_width == 6'd0);
+        assume ($onehot0({go, end_, crc_cmd}));
+        if (init0 || init1) assume (!go && !end_ && !crc_cmd && !reset);
+    end
+    reg go_q = 1'b0, end_q = 1'b0, rst_q = 1'b0, hunt_q = 1'b0, byte_q = 1'b0, on_q = 1'b0, ok_q = 1'b0, chk_q = 1'b0;
+    reg [15:0] cnt_q; reg [2:0] bitpos_q; reg [7:0] b_q; reg [31:0] crc_q;
+    always @(posedge clock) begin
+        go_q <= go && !init0; end_q <= end_ && !init0; rst_q <= reset && !init0; hunt_q <= g_hunt; byte_q <= g_rx_push;
+        on_q <= active || done_; ok_q <= crc_ok; chk_q <= push && !go && !reset;
+        cnt_q <= g_cnt; bitpos_q <= g_bitpos; b_q <= g_byte; crc_q <= g_crc;
+    end
+    wire on = active || done_;
+    wire matched = ((g_sr ^ sync) & sync_mask) == 16'd0;
+`ifdef L9
+`ifndef NO_LEMMAS
+    always @* if (!init0 && on) begin
+        assert (g_resid_chk == (byte_q && crc_resid && !go_q && !rst_q));
+        if (g_resid_chk) assert (push);
+        assert (!crc_resid || g_left == 6'd0);
+    end
+`endif
+    always @* if (!init0 && !init1) begin
+        if (on && g_hunt) assert (align && !g_rx_push && !done_);                                    // A
+        if (on && on_q && hunt_q && !go_q && !rst_q)
+            assert (g_cnt == cnt_q && g_bitpos == bitpos_q && g_byte == b_q && g_crc == crc_q);
+        if (on && go_q) assert (g_hunt == align);                                                    // B
+        if (on && on_q && !go_q) begin
+            if (!hunt_q) assert (!g_hunt);
+            if (hunt_q && !g_hunt) assert (matched && sync_hit);
+        end
+        if (on && align && crc_resid) assert (sync_hit == !g_hunt);
+        if (on && g_slip) assert (g_hunt && align && code == 2'd2);                                  // C
+        if (align && cfg_q[0]) begin                                                                 // D
+            if (go_q) assert (!push);
+            if (end_q) assert (push == byte_q);
+        end
+        if (on && crc_resid && !go_q && !rst_q && !chk_q) assert (crc_ok == ok_q);                    // E
+    end
 `endif
 endmodule

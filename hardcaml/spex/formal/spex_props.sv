@@ -18,8 +18,8 @@ module spex_props (
     input [2:0] host_crc_cfg, input [4:0] host_rx_group, input [39:0] host_rx_map, input host_keep_chg, input host_fetch_ahead,
     input host_rx_inv, input host_par_run, input host_pre_entry,
     input host_trace_en, input host_trace_wrap, input [7:0] host_trace_mask,  // V1
-    input host_lane0_ck_en, input host_lane0_cpol, input host_lane0_cpha, input host_lane0_samp_lane, input [2:0] host_lane0_samp_dly,  // V2
-    input host_lane1_ck_en, input host_lane1_cpol, input host_lane1_cpha, input host_lane1_samp_lane, input [2:0] host_lane1_samp_dly, input [7:0] host_pin_src_hi,
+    input host_lane0_ck_en, input host_lane0_cpol, input host_lane0_cpha, input host_lane0_samp_lane, input [2:0] host_lane0_samp_dly, input host_lane0_align,  // V2, V4
+    input host_lane1_ck_en, input host_lane1_cpol, input host_lane1_cpha, input host_lane1_samp_lane, input [2:0] host_lane1_samp_dly, input host_lane1_align, input [7:0] host_pin_src_hi,
     input [5:0] host_lane0_skip, input host_lane0_len_en, input [5:0] host_lane0_len_pos, input [3:0] host_lane0_len_max, input host_lane0_crc_resid,
     input [5:0] host_lane1_skip, input host_lane1_len_en, input [5:0] host_lane1_len_pos, input [3:0] host_lane1_len_max, input host_lane1_crc_resid,
     // bit lanes (new-arch): lane configurations and pin source select, all free

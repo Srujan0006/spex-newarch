@@ -36,9 +36,9 @@ let until ?(limit = 10_000) (d : H.t) what cond =
 let create () = H.create ()
 
 (* write the spec's records, set spec_locs, check the image over the spec region only *)
-let load (d : H.t) ~spec_locs spec =
+let load ?rx_lanes (d : H.t) ~spec_locs spec =
   let h = d.i.host in
-  let records = Spec.compile ~warn:ignore spec in
+  let records = Spec.compile ~warn:ignore ?rx_lanes spec in
   Array.iteri records ~f:(fun loc record ->
     List.iteri (Spec.beats_of record) ~f:(fun b word ->
       H.set h.rec_waddr ((loc lsl 2) lor b);
@@ -46,7 +46,7 @@ let load (d : H.t) ~spec_locs spec =
       H.pulse d h.rec_we 1));
   H.set h.spec_locs spec_locs;
   H.pulse d h.spec_locs_we 1;
-  H.set h.crc_expect (M.store_crc32 ~words:(4 * spec_locs) (Spec.store_image spec));
+  H.set h.crc_expect (M.store_crc32 ~words:(4 * spec_locs) (Spec.store_image ?rx_lanes spec));
   H.pulse d h.crc_expect_we 1;
   H.pulse d h.verify 1;
   ignore (until d "the sweep" (fun () -> not d.model.sweeping) : int);
@@ -146,7 +146,7 @@ let lane_cfg ~dir ~clk : int Lane_cfg.t =
   ; code = Code.nrz; stuff = 0; stuff_len = 5; poly = 0; init = 0; crc_width = 0; crc_inv = 0
   ; sync = 0; sync_mask = 0; data_pin = 0; lsb_first = 1; readback = 0; frame_bits = 32
   ; skip = 0; len_en = 0; len_pos = 0; len_max = 0; crc_resid = 0
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0 }
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0 }
 ;;
 
 (* lane 0 GO, then wait for its done flag; with [busy] the engine instead bounces between

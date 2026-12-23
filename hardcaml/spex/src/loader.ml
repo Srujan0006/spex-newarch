@@ -6,7 +6,7 @@
     after the sweep (which covers the spec region only), and [start] follows it. The
     store above the spec region is the packet area: the loader leaves it alone.
 
-    Image file, format version 2 (all little-endian):
+    Image file, format version 3 (since the end of version 2's group 1; the frozen chip has 2) (all little-endian):
     - bytes 0..3 "SPEX"; 4 format version; 5 the chip's locations; 6 caps required
       {lanes 7:4, edges per location 3:0}; 7 record bits / 16; 8..11 CRC-32 of the spec
       region; 12 spec_locs (1..locations); 13 bit 0: tested with

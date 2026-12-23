@@ -41,6 +41,7 @@ let%expect_test "named images: compile with their host settings, read back, cove
     cec_monitor   17 locations,  1104 bytes, read back ok, errors 0, warnings 0; host: rx_commit
     eth10_tx       5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
     eth10_rx       3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
+    eth10_rx_v2    4 locations,   272 bytes, read back ok, errors 0, warnings 0; host: cnt_updown
     spi_lane       5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
     capture        1 locations,    80 bytes, read back ok, errors 0, warnings 0; host: -
     uart_tx_115200  3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
@@ -115,6 +116,10 @@ let test_settings name =
     let tx, rx = Protocols.spi_lane_cfgs ~cpol:0 ~cpha:0 ~div:4 ~d:3 ~mosi:2 ~miso:3 ~bits:8 () in
     let lo, hi = Pin_src.pack [ 1, Pin_src.lane0_clock; 2, Pin_src.lane0 ] in
     [ Printf.sprintf "pin_src=%d pin_src_hi=%d" lo hi; lane0 tx; lane1 rx; "region0=320+1888"; "region1=2208+1888" ]
+  (* test_align.ml *)
+  | "eth10_rx_v2" ->
+    [ "cnt_updown=1 rx_wm=31"; lane0 Test_align.cfg; lane1 Test_align.cfg ]
+    @ List.map Protocols.eth10_rx_v2_regions ~f:(fun (l, s, n) -> Printf.sprintf "region%d=%d+%d" l s n)
   | _ -> []
 ;;
 
@@ -122,7 +127,7 @@ let%expect_test "settings of the main protocol images, from the protocol tests" 
   List.iter
     [ "i2c_write_100k"; "i2c_write_400k"; "i2c_read_100k"; "i2c_read_400k"; "i2c_target"; "can_tx_500k"; "can_rx_500k"
     ; "can_uart"; "usb_ls_tx"; "usb_ls_rx"; "spi_lane"
-    ]
+    ; "eth10_rx_v2" ]
     ~f:(fun n -> printf "%s: %s\n" n (String.concat ~sep:" " (test_settings n)));
   printf "usb crc init DATA0 %d, DATA1 %d; sync %d\n" (Protocols.usb_crc16_init ~pid:Test_usb.data0)
     (Protocols.usb_crc16_init ~pid:Test_usb.data1) Protocols.usb_sync;
@@ -141,6 +146,7 @@ let%expect_test "settings of the main protocol images, from the protocol tests" 
     usb_ls_tx: pin_src=35 lane0{div_int=26,div_frac=171,code=1,stuff=2,stuff_len=6,poly=2147811328,init=3949658112,crc_width=16,crc_inv=1,lsb_first=1,frame_bits=16}
     usb_ls_rx: role=check lane0{dir=1,div_int=26,div_frac=171,code=1,stuff=2,stuff_len=6,poly=2147811328,init=4294901760,sync=32781,sync_mask=65535,lsb_first=1,frame_bits=96,skip=8,len_pos=16,crc_resid=1}
     spi_lane: pin_src=64 pin_src_hi=2 lane0{div_int=4,data_pin=2,frame_bits=8,ck_en=1} lane1{dir=1,div_int=4,data_pin=3,frame_bits=8,samp_lane=1,samp_dly=2} region0=320+1888 region1=2208+1888
+    eth10_rx_v2: cnt_updown=1 rx_wm=31 lane0{dir=1,div_int=4,code=2,poly=79764919,init=4294967295,sync=43691,sync_mask=65535,data_pin=2,lsb_first=1,frame_bits=65535,crc_resid=1,align=1} lane1{dir=1,div_int=4,code=2,poly=79764919,init=4294967295,sync=43691,sync_mask=65535,data_pin=2,lsb_first=1,frame_bits=65535,crc_resid=1,align=1} region0=1024+1536 region1=2560+1536
     usb crc init DATA0 3949658112, DATA1 3950641152; sync 128
     CAN id 123 data deadbeef: 51 bits, FIFO 12 30 9b d5 b7 dd e0
     |}]

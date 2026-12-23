@@ -1024,6 +1024,60 @@ let eth10_rx ~rd () =
   }
 ;;
 
+(** V4 (2026-12-22): 10BASE-T receiver with lanes 0 and 1 in align mode (ENGINE.md, Ethernet align
+    mode), both on [rd], each with its own packet region: a region holds destination to FCS. Only
+    frames with a good FCS reach the host: one byte in the RX FIFO (and IRQ) each, regions in turn 0,
+    1, 0, ... The host gives a region back with one byte into the TX FIFO, and gives both at the
+    start. [cnt] counts the frames with a start delimiter and a bad FCS ([eth10_rx_v2_host]).
+    A frame may start while a location is fetched; the lane has it, so AMBIGUOUS is logged and
+    ignored. *)
+let eth10_rx_v2 ~rd () =
+  let half l =
+    let wait = Printf.sprintf "wait%d" l
+    and recv = Printf.sprintf "rx%d" l in
+    [ loc
+        wait
+        ~accepting:true
+        ~irq:true
+        ~policy:Policy.continue
+        [ edge ~goto:wait (always |> changes rd) (nop |> reset 0)
+        ; edge
+            ~goto:recv
+            (always |> after 8 |> not_flag Flag.tx_empty)
+            (nop |> tx Tx_op.load |> lane (Lane_cmd.go l) |> reset 0)
+        ]
+    ; loc
+        recv
+        ~policy:Policy.continue
+        [ edge ~goto:recv (always |> changes rd) (nop |> reset 0)
+        ; edge
+            ~goto:(Printf.sprintf "wait%d" (1 - l))
+            (always |> after 8 |> flag (Flag.lane_crc_ok l))
+            (nop |> lane (Lane_cmd.end_ l) |> rx Rx_op.push)
+        ; edge
+            ~goto:recv
+            (always |> after 8 |> flag (Flag.lane_sync_hit l))
+            (nop |> lane (Lane_cmd.go l) |> cnt Cnt_op.inc |> reset 0)
+        ]
+    ]
+  in
+  { name = "eth10_rx_v2"; locs = half 0 @ half 1 }
+;;
+
+let eth10_rx_v2_host = { Spec.Host.default with cnt_updown = true }
+
+(** Both lanes' settings for [eth10_rx_v2] at 40 MHz. *)
+let eth10_rx_v2_lane ~rd : int Lane_cfg.t =
+  { dir = 1; div_int = 4; div_frac = 0; clk_pin_en = 0; clk_pin = 0; clk_edge = 0; code = Code.manchester; stuff = 0
+  ; stuff_len = 0; poly = eth10_poly; init = 0xFFFF_FFFF; crc_width = 0; crc_inv = 0; sync = 0xAAAB; sync_mask = 0xFFFF
+  ; data_pin = rd; lsb_first = 1; readback = 0; frame_bits = 0xFFFF; skip = 0; len_en = 0; len_pos = 0; len_max = 0
+  ; crc_resid = 1; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 1
+  }
+;;
+
+(** (lane, start, length): each holds the longest frame, 1518 bytes; 16 locations stay for the spec. *)
+let eth10_rx_v2_regions = [ 0, 1024, 1536; 1, 2560, 1536 ]
+
 (* ---- JTAG (IEEE 1149.1) ---- *)
 
 (** JTAG host (Drive): drives [tck], [tms], [tdi] (push-pull) and samples [tdo] on each
@@ -2613,7 +2667,7 @@ let hdlc_lane_cfg ~dir ~clk ~data ~frame_bits : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = dir
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0
   }
 ;;
 
@@ -3065,7 +3119,7 @@ let dshot_lane_cfg ~pin ~period : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = 1
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0
   }
 ;;
 
@@ -3747,7 +3801,7 @@ let sd_cmd_lane_cfg ~dir ~clk ~cmd : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = dir
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0
   }
 ;;
 
@@ -4013,7 +4067,7 @@ let rmii_lane_cfg ~pin ~frame_bits : int Layout.Lane_cfg.t =
   { dir = 0; div_int = 8; div_frac = 0; clk_pin_en = 0; clk_pin = 0; clk_edge = 0; code = Layout.Code.nrz; stuff = 0; stuff_len = 0; poly = 0; init = 0
   ; crc_width = 0; crc_inv = 0; sync = 0; sync_mask = 0; data_pin = pin; lsb_first = 1; readback = 0; frame_bits; skip = 0; len_en = 0; len_pos = 0; len_max = 0
   ; crc_resid = 0
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0 }
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0 }
 ;;
 
 (** RMII MAC transmitter at 10 Mb/s (Drive; WO-4.2 batch 2, 2026-12-07). TXD0 from lane 0,
@@ -5889,7 +5943,7 @@ let uart_rx_lane_cfg ~pin ~n : int Layout.Lane_cfg.t =
   ; len_pos = 0
   ; len_max = 0
   ; crc_resid = 0
-  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0
+  ; ck_en = 0; cpol = 0; cpha = 0; samp_lane = 0; samp_dly = 0; align = 0
   }
 ;;
 

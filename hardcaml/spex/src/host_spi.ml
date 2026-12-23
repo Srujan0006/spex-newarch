@@ -32,7 +32,7 @@
       12-15 init, 16-17 sync, 18-19 sync_mask, 20-21 frame_bits (all little-endian),
       22 len_pos, 23 len_max; packet mode (ENGINE.md, Packet mode): 24-25 pkt_start (12
       bits), 26-27 pkt_len (bits 11:0), byte 27 bit 7 pkt_en;
-      28 {samp_dly 3, samp_lane, cpha, cpol, ck_en} (V2: ENGINE.md, Lane clock output).
+      28 {align, samp_dly 3, samp_lane, cpha, cpol, ck_en} (V2: ENGINE.md, Lane clock output; V4: Ethernet align mode).
     - 7 packet bytes, read/write, address = 12-bit store byte address. Each data byte
       written is one byte write (refused inside the spec region: host_err cause 7). A read
       returns a dummy 0 first, then the bytes from the address on: each byte is read from
@@ -114,7 +114,7 @@ let lane_bytes = 29
 
 (** Record and CSR format of this chip; the host loader refuses an image built for
     another version (CSR 0x14). *)
-let format_version = 2
+let format_version = 3
 
 (** The lane configuration from its CSR bytes (layout in the module comment). *)
 let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
@@ -149,6 +149,7 @@ let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
   ; cpha = (b 28).:(2)
   ; samp_lane = (b 28).:(3)
   ; samp_dly = select (b 28) 6 4
+  ; align = (b 28).:(7)
   }
 ;;
 

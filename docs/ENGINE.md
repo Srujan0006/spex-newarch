@@ -563,7 +563,7 @@ before the frame starts.
 The host validates format and compatibility; the chip permits execution only of bytes
 whose read-back CRC matches the approved digest.
 
-- Read-only CSRs: `format_version` (2 since 2026-12-02) and `caps` (lanes, edges per location, record
+- Read-only CSRs: `format_version` (2 since 2026-12-02 and on the frozen chip; 3 on branch `v2` since V4) and `caps` (lanes, edges per location, record
   bits / 16, locations). The host loader checks the image header (magic, format version,
   location count, caps required, CRC-32) against them and the CRC over the file **before
   writing anything**, and writes unused locations as zero records, so the image always
@@ -1291,7 +1291,7 @@ has 11.36 ns, so C does not set the clock.
 **Limits.** Three compares, not a table: a table needs bits in each edge to pick a value, and an edge that shifts has none free. Only received bytes are compared,
 not sent ones (CEC's broadcast bit stays a limit).
 
-## Ethernet align mode (version 2, V4; PROPOSED 2026-12-22, not approved, nothing built)
+## Ethernet align mode (version 2, V4; approved by the owner 2026-12-22)
 
 Today the lane stores a raw 10BASE-T frame from its first edge, and the host finds the start delimiter (SFD), aligns the bytes and checks the FCS. With this mode the lane does all three:
 the packet region holds the frame from destination to FCS, `pkt_cnt` is its length and the lane's `crc_ok` says whether the FCS was good.
@@ -1325,6 +1325,10 @@ After the pattern the tracker works as today.
 
 **END** on a lane with `align` 1 pushes no partial byte. The line reads 1 after the frame, and the lane stores 1 or 2 such bits before the END [Measured: 1,000 frames]; 802.3 also
 tells a receiver to drop bits after the last whole octet [Not checked against the text]. These bits are not counted as lost.
+
+**GO on a running lane** with `align` 1 drops a byte that completes in the GO's own cycle. Without this rule the byte stage would push it one cycle later, as the first byte of the
+**next** frame, with a good `crc_ok` [found by the noise test, 4 of 24,000 bursts, before the rule]. A byte that completed a cycle earlier is pushed in the GO cycle and still belongs
+to the old frame. With `align` 0 the old rule stays: a spec sends END before it sends GO again.
 
 **What `crc_ok` means.** As in residual mode: each byte boundary sets or clears it, so after the END it speaks for all whole bytes. GO and reset clear it. While a frame is coming in it can
 be 1 for a moment, so read it only after the END.
@@ -1369,22 +1373,53 @@ to be a good frame would be reported as a good 64-byte frame. With the rule abov
 | 12.5 ns of jitter, clock 0 / -500 / +500 ppm | 300 / 281 / 276 | 300 / 281 / 276 |
 | 64 lengths from 64 to 1,518 bytes, ±100 ppm | not run | all good |
 | each of the 512 one-bit errors in a 64-byte frame | not run | all refused, count 64 |
-| random noise before the frame, 5 gaps, 500 frames each | not run | 500 each, no false start |
+| random noise before the frame, 5 gaps, 500 frames each | not run | 500 each |
 
 With an 8-bit pattern (`sync_mask` 0x00FF) the noise test had 130 to 140 false starts in 500, and lost 30 or 31 frames when the noise ended less than 2 bits before the preamble. So the
-rule is 16 bits. The receiver on the frozen chip has the limit in the "Today" column: it needs the preamble from its first edge, or 2 whole bits later.
+rule is 16 bits. Noise can still contain the 16-bit pattern by chance: a longer run found that in 0.2 to 0.6 % of bursts of 21 to 220 random half bits. The spec then arms the lane again at the
+next quiet time, so only a frame that follows with no quiet time is lost: 2 or 3 of 3,000 [Measured: lane RTL and model]. The receiver on the frozen chip has the limit in the "Today" column: it needs the preamble from its first edge, or 2 whole bits later.
 
-**The new receive spec, `eth10_rx_v2`** (beside `eth10_rx`, which stays):
-- **Bad frames never reach the host.** After the END the spec tests `crc_ok`. If it is 0 (noise, a collision fragment, a bad FCS), it arms the same lane again.
-- **Two frames in a row.** Frames can be 9.6 us apart, 384 cycles, and the host cannot read one that fast. So lane 0 and lane 1 listen to the same pin in turn, each with its own region of
-  1,536 bytes; that leaves 1,024 bytes, 16 locations, for the spec. A good frame pushes one byte into the RX FIFO as a notice. The host takes the regions in turn, 0, 1, 0, ..., and
-  sends one doorbell byte per frame it has read. A third frame is lost if the first has not been read by then.
-- Not compiled yet; location count and timing are [Estimate].
+**Idle bits after the frame, exactly.** The lane has no Manchester error check: it does not reject idle bits and does not stop by itself.
+- The 1 or 2 idle bits do go into `sr`, `byte`, `cnt` and the CRC register. They cannot change `crc_ok`, because `crc_ok` is written only in the cycle after a **whole byte** completes
+  (and by GO and reset). `pkt_cnt` counts whole bytes only.
+- What stops the lane is the spec's END after 8 quiet cycles (2 bit times). The spec sits in one location with no fetch during a frame, so nothing can delay that END. Eight stray bits need
+  more than 29 quiet cycles.
+- If a spec sent no END, the line's idle bits would fill a byte, and that fails safe: a 0xFF byte is stored, `pkt_cnt` is one too high and `crc_ok` goes to 0. A good frame is then refused; a bad one is never accepted.
 
-**Host library.** `Receiver.read` gets `pkt_cnt` bytes, checks 64 to 1,518 bytes and drops the last 4. The length check stays with the host for two reasons: four 0x00 bytes also have a
+**The half-bit correction is for hunting only.** `slip` can be set only with `hunt` 1, and the pattern match clears both in the same cycle. From the first data bit on the tracker is today's,
+bit for bit, so a wrong edge inside a frame cannot move the grid by half a bit. L7 (the phase stays inside the bit) is proved again with `align` free, and L9 proves that `slip` implies `hunt`.
+
+**The new receive spec, `eth10_rx_v2`** (beside `eth10_rx`, which stays): four locations.
+- `wait0`: until RD has been quiet for 8 cycles and the host has given region 0 back (a doorbell byte in the TX FIFO). Pops it, GO lane 0, to `rx0`.
+- `rx0`: a change on RD restarts the quiet clock. After 8 quiet cycles: with `crc_ok`, END, one byte into the RX FIFO as a notice, to `wait1`; else with `sync_hit`, a bad frame: `cnt` + 1
+  and GO lane 0 again, in the same location. With neither, nothing: the lane goes on hunting.
+- `wait1` and `rx1`: the same for lane 1 and region 1, then back to `wait0`.
+
+`sync_hit` replaces `eth10_rx`'s "frame in progress" counter. So noise and link pulses never end a frame, and the counter is free.
+
+**Bad frames are counted, with no new hardware.** The lane stores a bad frame and says `crc_ok` 0; it drops nothing itself. The spec re-arms the lane, which overwrites that frame, and
+increments `cnt` (CONFIG `cnt_updown`, `cnt_op` 2); the host reads it at CSR 0x29. It is `cnt`, not `cnt_a`: `cnt_a` is a reload value that only the host writes. 8 bits, wraps at 256. It counts frames with
+an SFD and a bad FCS, collision fragments too. A preamble that just stops counts as well: the idle line reads 1 1, which completes the pattern. Noise without the pattern is not counted. `cnt` is not cleared by `start`, so the host uses differences.
+
+**Two frames in a row.** Frames can be 9.6 us apart, 384 cycles; the host cannot read one that fast. Lane 0 and lane 1 listen to the same pin in turn, each with its own region. The host
+takes the regions in turn, 0, 1, 0, ... A third frame is lost if the first has not been read by then.
+
+**Store budget** (4,096 bytes):
+
+| Part | Bytes | Size |
+|---|---|---|
+| spec, 4 locations | 0 to 255 | 256 |
+| free, for a spec of up to 16 locations | 256 to 1023 | 768 |
+| region 0, lane 0 | 1024 to 2559 | 1,536 |
+| region 1, lane 1 | 2560 to 4095 | 1,536 |
+
+Both regions hold the longest frame, 1,518 bytes with its FCS. A lane cannot write outside its own region: the packet unit checks every address against that lane's `pkt_start` and `pkt_len`
+(P14), and the loader (`Loader.packet_regions`) refuses regions that overlap each other or the spec. A frame longer than its region loses its end, is counted in the RX drop counter, and the host's length check refuses it.
+
+**Host library.** `AlignReceiver.read` in `host/spex_eth.py` gets `pkt_cnt` bytes, checks 64 to 1,518 bytes and drops the last 4. The length check stays with the host for two reasons: four 0x00 bytes also have a
 good FCS, and a frame longer than its region loses bytes while `crc_ok` still covers all of them. `deframe` stays for the old spec.
 
-**Checks before loading** (compiler or host library). `align` 1 is refused with `dir` 0, with bit stuffing, or with `sync_mask` 0 (the first bit would match). `align` with
+**Checks before loading** (`set_lane` in `host/spex_host.py`). `align` 1 is refused with `dir` 0, with bit stuffing, or with `sync_mask` 0 (the first bit would match). `align` with
 `crc_resid` is refused unless `poly` is 0x04C11DB7, `init` all ones, `crc_width` 0 and `len_pos` 0. The chip checks none of this.
 
 **Without `crc_resid`** the mode is a plain "wait for a sync word, then receive a counted frame", for NRZ too, with the ordinary counted CRC and length field. This costs nothing extra. It gets
@@ -1392,20 +1427,22 @@ lockstep and one directed test, and no protocol claim.
 
 **Unchanged.** With `align` 0 the lane does exactly what it does now.
 
-**Format version.** V4 ends group 1, so the image format version goes from 2 to 3 here, once for V1 to V4, with `caps`, `loader.ml`, `spex_host.py` and `spex_eth.py` together.
+**Format version.** V4 ends group 1, so the image format version goes from 2 to 3 here, once for V1 to V4, in the chip, `loader.ml` and `spex_host.py` together. `caps` keeps its values (2 lanes, 4 edges, 64 locations): the record has not changed. The old
+branch `limits` also used the number 3 for its 127-location format; it was never merged, and its images fail the location check.
 
 **Properties to prove** (lane group L9). (1) While hunting nothing is pushed and `cnt`, `bitpos`, `byte` and `crc` hold. (2) `hunt` ends exactly when a reference shift register of
 the sampled bits matches, and only GO sets it. (3) With `align` and `crc_resid`, `crc_ok` after a byte boundary equals "the 32-bit CRC was the constant". (4) An END with `align` pushes nothing.
-(5) With `align` 0, `hunt` and `slip` stay 0.
+(5) With `align` 0, `hunt` and `slip` stay 0, and `slip` is never 1 without `hunt`.
 
 **Tests.** The plan's list, on model and RTL in lockstep, with the 802.3 encoder that does not use the lane: 0 to 7.5 preamble bits lost in half bits, 64 to 1,518 bytes, extra
-idle bits, every one-bit error in a short frame, noise before the preamble, two frames at the minimum gap and a third that must be dropped cleanly. Also a good frame as the start of a
+idle bits, every one-bit error in a short frame, noise before the preamble, two frames at the minimum gap and a third that must be dropped cleanly, with noise right before a good frame (no quiet time between them), and a late END. Also a good frame as the start of a
 damaged one, no SFD at all, a pattern inside the data, GO during a frame, and random lane settings with `align` on and off. At least two planted bugs per rule.
 
-**Cost** [Estimate]: 6 flops (two state bits and one setting bit per lane) and about 100 to 200 cells, mostly the two 32-bit compares. The pattern compare exists already, and its result goes only into
+**Cost** [Measured, synthesis before placement, 2026-12-23]: 6 flops (two state bits per lane in the core; one setting bit per lane in the host port [by count]) and, in the core, 105 cells and +0.3 % area
+over V3 (26,675 cells, 383,448 um2 after buffering). Worst slack 7.50 ns at the slow corner against 7.63 ns, within the noise of resynthesis. The estimate was 100 to 200 cells, mostly the two 32-bit compares. The pattern compare exists already, and its result goes only into
 flops, not into the same cycle's counters.
 
-**Limits.** Receive only, 10 Mbit/s, one direction at a time. No collision detection. The host is not told how many bad frames were dropped. Noise that runs into a frame with no quiet
+**Limits.** Receive only, 10 Mbit/s, one direction at a time. No collision detection. The bad-frame count wraps at 256. Noise that runs into a frame with no quiet
 time and happens to contain the 16-bit pattern loses that frame. Simulation only.
 
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
