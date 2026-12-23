@@ -49,20 +49,14 @@ def macro(name):
 
 
 # second synchroniser flop of protocol pins 0..7 (Yosys names in this netlist; harden/pin_cells.py finds them)
-PIN_SYNC = ["_40802_", "_40803_", "_40804_", "_40805_", "_40806_", "_40807_", "_40808_", "_40809_"]
+# V4 on branch v2 (2026-12-23): found in gds run 51261995960. The old names still exist there, on other flops, so that run
+# moved the wrong cells without an error: after every RTL change, run pin_cells.py on a new global placement
+PIN_SYNC = ["_42732_", "_42733_", "_42734_", "_42735_", "_42736_", "_42737_", "_42738_", "_42739_"]
 
-# buffered pin, buf_4 position (free space with 0.48 um clear each side in the step 45 layout)
-ECO_BUFFERS = [
-    ("u_cov/A_DOUT[7]", 241.92, 128.52),
-    # nets that global routing sent on an 850-3700 um detour between pins 150-250 um apart
-    ("_35202_/Y", 946.08, 230.58), ("wire3018/X", 942.72, 514.08), ("wire12107/X", 895.68, 510.30),
-    ("_19323_/Y", 1021.92, 257.04), ("max_length11933/X", 927.84, 192.78), ("_35198_/Y", 940.80, 230.58),
-    ("u_rec0/A_DOUT[30]", 838.56, 128.52), ("wire3656/X", 1079.52, 355.32),
-    # SRAM outputs at their capacitance limit: run 50277567098 ended with u_rec1/A_DOUT[44] 0.0705 pF against 0.064
-    ("u_rec0/A_DOUT[41]", 1013.28, 143.64), ("u_rec0/A_DOUT[55]", 1176.00, 128.52), ("u_rec1/A_DOUT[44]", 1044.00, 532.98),
-    # the three SRAM inputs of pd/f1-hold25-eco, at places free in this layout
-    ("u_rec0/A_DIN[61]", 1237.92, 143.64), ("u_rec0/A_DIN[62]", 1289.28, 132.30), ("u_rec0/A_DIN[63]", 1296.00, 117.18),
-]
+# buffered pin, buf_4 position (free space with 0.48 um clear each side in this layout). Empty on branch v2 (2026-12-23): the
+# frozen chip's list (6bd1895) names cells and gaps of its own layout, and run 51261995960 stopped at the first missing
+# name. Fill it from the sign-off report of the first complete v2 layout, if that needs any
+ECO_BUFFERS = []
 
 
 def main():
@@ -131,7 +125,10 @@ def main():
     # repair step: one load instead of three, and only its two nets are rerouted. No cell moves. The nearest free
     # space is beside the loads (nothing wider than 1.44 um near the pin; buf_4 is 3.84). If the RTL or an earlier
     # setting changes, this pin may no longer be the one that needs it: check the sign-off report again.
-    d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
+    if ECO_BUFFERS:
+        d["meta"]["substituting_steps"]["+OpenROAD.ResizerTimingPostGRT"] = "Odb.InsertECOBuffers"
+    else:
+        d["meta"]["substituting_steps"].pop("+OpenROAD.ResizerTimingPostGRT", None)
     # (f1-hold05-eco's three SRAM-pin buffers were placed for that layout's gaps, so they are not used here)
     # pd/f1-hold25-eco (2026-12-18): f1-hold25 (run 50112218511) missed the slow-corner slew limit (0.60 ns) at
     # u_rec0/A_DIN[61] 0.68, [62] 0.67, [63] 0.64: each pin (x 1245.26, 1256.50, 1267.74, y 122.43, from the macro LEF) is
@@ -140,7 +137,8 @@ def main():
     # pd/rtl-batch4-pins (2026-12-18): new list for this layout (ECO_BUFFERS above). Global routing relieves congestion by
     # sending a few nets across the chip, and no later step shortens them: the local rehearsal's first version ended with
     # three nets 2-3 mm long and slews of 11 ns. A buffer at the driver makes the router redo just that net
-    d["INSERT_ECO_BUFFERS"] = [{"target": t, "buffer": "sg13cmos5l_buf_4", "placement": [x, y]} for t, x, y in ECO_BUFFERS]
+    if ECO_BUFFERS:
+        d["INSERT_ECO_BUFFERS"] = [{"target": t, "buffer": "sg13cmos5l_buf_4", "placement": [x, y]} for t, x, y in ECO_BUFFERS]
     # f1-hold25 left one antenna violation after the single detailed-routing repair pass (hold10150/A, Metal2
     # cumulative ratio 262.92 vs 200); c1c, c1b and a2 had the same kind. Three passes instead of one
     # batch 4 (run 50277567098) still had one after three passes (hold10260/A, 226.65 vs 200): six

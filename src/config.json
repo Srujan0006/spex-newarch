@@ -4,7 +4,6 @@
     "flow": "Classic",
     "substituting_steps": {
       "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
-      "+OpenROAD.ResizerTimingPostGRT": "Odb.InsertECOBuffers",
       "+OpenROAD.GlobalPlacement": "Odb.ManualGlobalPlacement"
     }
   },
@@ -188,179 +187,57 @@
   "SIGNOFF_SDC_FILE": "dir::signoff.sdc",
   "RT_CLOCK_MIN_LAYER": "Metal3",
   "GRT_OVERFLOW_ITERS": 150,
-  "INSERT_ECO_BUFFERS": [
-    {
-      "target": "u_cov/A_DOUT[7]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        241.92,
-        128.52
-      ]
-    },
-    {
-      "target": "_35202_/Y",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        946.08,
-        230.58
-      ]
-    },
-    {
-      "target": "wire3018/X",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        942.72,
-        514.08
-      ]
-    },
-    {
-      "target": "wire12107/X",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        895.68,
-        510.3
-      ]
-    },
-    {
-      "target": "_19323_/Y",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1021.92,
-        257.04
-      ]
-    },
-    {
-      "target": "max_length11933/X",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        927.84,
-        192.78
-      ]
-    },
-    {
-      "target": "_35198_/Y",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        940.8,
-        230.58
-      ]
-    },
-    {
-      "target": "u_rec0/A_DOUT[30]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        838.56,
-        128.52
-      ]
-    },
-    {
-      "target": "wire3656/X",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1079.52,
-        355.32
-      ]
-    },
-    {
-      "target": "u_rec0/A_DOUT[41]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1013.28,
-        143.64
-      ]
-    },
-    {
-      "target": "u_rec0/A_DOUT[55]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1176.0,
-        128.52
-      ]
-    },
-    {
-      "target": "u_rec1/A_DOUT[44]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1044.0,
-        532.98
-      ]
-    },
-    {
-      "target": "u_rec0/A_DIN[61]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1237.92,
-        143.64
-      ]
-    },
-    {
-      "target": "u_rec0/A_DIN[62]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1289.28,
-        132.3
-      ]
-    },
-    {
-      "target": "u_rec0/A_DIN[63]",
-      "buffer": "sg13cmos5l_buf_4",
-      "placement": [
-        1296.0,
-        117.18
-      ]
-    }
-  ],
   "MANUAL_GLOBAL_PLACEMENTS": {
-    "_40802_": {
+    "_42732_": {
       "location": [
         850.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_40803_": {
+    "_42733_": {
       "location": [
         866.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_40804_": {
+    "_42734_": {
       "location": [
         882.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_40805_": {
+    "_42735_": {
       "location": [
         898.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_40806_": {
+    "_42736_": {
       "location": [
         850.0,
         198.0
       ],
       "orientation": "N"
     },
-    "_40807_": {
+    "_42737_": {
       "location": [
         866.0,
         198.0
       ],
       "orientation": "N"
     },
-    "_40808_": {
+    "_42738_": {
       "location": [
         882.0,
         198.0
       ],
       "orientation": "N"
     },
-    "_40809_": {
+    "_42739_": {
       "location": [
         898.0,
         198.0

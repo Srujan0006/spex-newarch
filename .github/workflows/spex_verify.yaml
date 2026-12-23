@@ -138,7 +138,7 @@ jobs:
       - name: host library and bring-up script against the simulation
         run: |
           eval $(opam env --switch=spex)
-          dune build host/bridge/bridge.exe bin/gen.exe bin/learn.exe test/vectors/vectors.exe
+          dune build host/bridge/bridge.exe bin/gen.exe bin/learn.exe bin/image.exe test/vectors/vectors.exe
           python3 -B -m pytest -q host/test_host.py
           python3 -B host/test_host.py --mutants
       - name: FPGA build
