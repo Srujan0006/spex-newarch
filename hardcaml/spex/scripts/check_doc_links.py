@@ -20,7 +20,11 @@ import fnmatch, json, pathlib, posixpath, re, subprocess, sys
 
 # name -> why a document may name it although it is not tracked
 V1 = "version 1, archived, not published (said at the top of CLAIMS' History and of BUGS.md)"
+G2 = "group 2 experiments, parked on the local branch v2-g2-probe (docs/notes/GROUP2_PROBES.md there)"
 ALLOW = {
+    "docs/notes/GROUP2_PROBES.md": G2,
+    "experiments/group2/core_timing.sh": G2,
+    "test/test_entry_risk.ml": G2,
     "experiments/macro_floorplan/README.md": V1,
     "experiments/macro_floorplan/gen_variants.py": V1,
     "experiments/rtl_spike/README.md": V1,
