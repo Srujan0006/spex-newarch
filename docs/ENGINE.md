@@ -1445,6 +1445,68 @@ flops, not into the same cycle's counters.
 **Limits.** Receive only, 10 Mbit/s, one direction at a time. No collision detection. The bad-frame count wraps at 256. Noise that runs into a frame with no quiet
 time and happens to contain the 16-bit pattern loses that frame. Simulation only.
 
+## 256-bit records with late overflow (version 2, V6; PROPOSED 2026-12-23, not approved, not built)
+
+Replaces the 512-bit record and fetch-ahead. Measured on a prototype (local branch `v2-g2-probe`, `docs/notes/GROUP2_PROBES.md` there): core cells -12.7 %
+against V4, no timing gain; the spec store shrinks by 43 % over 232 specs [calculated from the compiled specs, not built].
+
+**Record.** 256 bits, two words: a header (56 bits) and two edges (100 bits each). A location with 3 or 4 edges sets the header's
+`ovf` bit and has a second, *overflow* record with edges 2 and 3 at the same bit positions. Changes against today's fields:
+
+| Field | Now | V6 |
+|---|---|---|
+| pin action | mask, value, enable: 3 bits per pin | 2 bits per pin: keep, drive 0, drive 1, release. A released pin's stored value becomes 0 |
+| `lo`, `hi` | 16 bits | 15 bits and a x2 scale bit per edge. Above 32,766 the window is rounded outwards by at most 1 cycle; `hi` all ones = no upper bound |
+| `inv_en`, `inv_clk` | 1 + 2 bits | 2 bits, 3 = no invariant |
+| `target`, `valid` | 6 + 1 bits | 6 bits, inverted; 0 = no edge, so location 63 cannot be a target |
+| `stress` | 2 bits per edge | 2 bits per run, CSR 0x02 bits 7:6. Edges with no upper bound are never stressed |
+
+**Store.** Records are 32 bytes apart; the store holds 128. Location `l` is record `l`; its overflow record is record `R - 1 - l`, where `R`
+is the number of records in the spec. The compiler numbers the locations with overflow first, so there are no gaps. `R` takes the place of `spec_locs` in CSR 0x1E
+(1..128, 0 or above 128 acts as 128, reset 128): the spec region is bytes 0 .. 32 x `R` - 1. The hardware no longer knows
+where the locations end, so a `start_loc` that names an overflow record is not refused; the compiler and the loader refuse it.
+
+**Entry.** For an edge that fires in cycle t:
+
+| Cycle | What happens |
+|---|---|
+| t + 1, t + 2 | FETCH, words 0 and 1 are read |
+| t + 3 | FETCH, entry action; with `ovf`, overflow word 0 is read |
+| t + 4 | first EVAL; edges 0 and 1 count. With `ovf`, overflow word 1 is read |
+| t + 6 | edges 2 and 3 count (with `ovf`) |
+
+Today the entry action is in t + 5 and the first EVAL in t + 6, so no edge counts later than now. A clock reset in t reads 3 in t + 4 and 5 in t + 6.
+
+**Late cycles** (t + 4 and t + 5 of a location with `ovf`):
+1. Pin changes stay latched and age as in FETCH. A second change on a latched pin is a double change, as in FETCH.
+2. Nothing is judged a violation. TIMEOUT, UNEXPECTED and AMBIGUOUS wait for t + 6; a change is still logged with the cycle it was seen.
+3. Edge 0 or 1 does not fire while a latched change from an earlier cycle on a watched pin is waiting that this edge does not use, nor
+   while a watched pin, or one that edge 0 or 1 waits on, has a double change. So a fast edge cannot hide a violation on a watched pin.
+4. A self-loop edge that waits on a change does not fire before t + 6. Other self-loops may; the load goes on.
+5. If an edge leaves the location, the load is dropped. Edges 2 and 3 were never on offer.
+
+**Edge order now matters for speed**, not only for priority: the edges needed first go in places 0 and 1.
+
+**Compiler.** It refuses an edge whose window closes before the edge can count: `hi` below 3 (edges 0, 1) or 5 (edges 2, 3) if every way
+into the location resets the edge's clock, below 0 or 2 if the entry action resets it. Edges that wait on a pin change are exempt (a change is judged with the clock as it
+was when seen). With a prescaler it only warns. A scan of all compiled specs with this rule finds `ppm_tx` and the JTAG, SWD and UART RX rates that also fail in simulation.
+
+**Removed.** The shadow, the prediction, CONFIG2 bit 1 (reads 0), `fetch_ahead.ml`, proof P24, image header byte 13 bit 0.
+Image format 4; the loader refuses older images. Lanes, packet mode, trace and coverage keep their rules.
+
+**Specs to change:** `eth10_tx`, `ppm_tx` (constants, by their written timing rules) and `swd_host` (edge order).
+
+**Checks planned.** Lockstep with a count of late cycles, held edges and deferred violations; whole-range speed table; P17 and P18 for
+the new entry; a new property that a change on a watched pin is never lost in the late cycles, with a planted bug that breaks it; at least two mutants per
+rule above; then the group's layout.
+
+**Choices to approve:**
+1. Late overflow (3 cycles for everyone, edges 2 and 3 two cycles later) instead of 5 cycles for 3 and 4 edges.
+2. Violations wait and fast edges hold back in the late cycles (rules 2 to 4).
+3. Overflow records from the end backwards, one count register, and no hardware check of `start_loc` against them.
+4. Stress mode per run instead of per edge.
+5. JTAG and SWD at half period 4 instead of 3 with fetch-ahead (6 without).
+
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
 
 The location store doubles as a packet buffer: a lane in packet mode takes its TX bytes
