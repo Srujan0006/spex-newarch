@@ -213,11 +213,28 @@ module spi_props (
     // S6: a start is its own SPI command (3 header bytes and the data byte: 32 rising SCK edges, each 2 cycles or more), so at least 63 cycles pass
     // from a request to the packet port to the next start, and at least 48 from a start to the next request (a read asks after its header).
     // Both are exact: 64 and 49 have counterexamples. So no host request waits when a start comes (P34: granted within 21 cycles).
-    reg [6:0] since_req = 7'd127, since_start = 7'd127;  // cycles since, 127 = 127 or more
+    reg [8:0] since_req = 9'd511, since_start = 9'd511;  // cycles since, 511 = 511 or more
+    // S6_HALF: SCK's shortest half period in cycles (1 in the default run: any SCK the pins can carry; 4 = the allowed clk / 8)
+    reg [2:0] held = 3'd7; reg ps6 = 1'b0;
+    always @(posedge clock) begin ps6 <= sck; held <= init ? 3'd7 : sck != ps6 ? 3'd1 : held == 3'd7 ? 3'd7 : held + 3'd1; end
+    always @* if (held < `S6_HALF) assume (sck == ps6);
     always @(posedge clock) begin
-        since_req <= init ? 7'd127 : host_pkt_req ? 7'd1 : since_req == 7'd127 ? 7'd127 : since_req + 7'd1;
-        since_start <= init ? 7'd127 : host_start ? 7'd1 : since_start == 7'd127 ? 7'd127 : since_start + 7'd1;
+        since_req <= init ? 9'd511 : host_pkt_req ? 9'd1 : since_req == 9'd511 ? 9'd511 : since_req + 9'd1;
+        since_start <= init ? 9'd511 : host_start ? 9'd1 : since_start == 9'd511 ? 9'd511 : since_start + 9'd1;
     end
+`ifdef S6_SLOW
+    // the counting argument for S6_HALF = 4: n rises of a command take 8 (n - 1) cycles or more, and no request or start of an earlier command is newer.
+    // lr = cycles since the decoder's last rise; n = rises of this command so far (the 24 header bits, then the bit in the data byte)
+    reg [3:0] lr = 4'd15;
+    always @(posedge clock) lr <= init ? 4'd15 : rrise ? 4'd1 : lr == 4'd15 ? 4'd15 : lr + 4'd1;
+    wire [5:0] n6 = ridx == 2'd3 ? 6'd24 + rbit : {1'b0, ridx, rbit};
+    wire [8:0] least = n6 == 0 ? 9'd0 : ({3'd0, n6} - 9'd1) * 9'd8 + lr[3:0] - (lr > 4'd8 ? lr - 4'd8 : 4'd0);
+    always @* if (settled && !init) begin
+        if (ridx != 2'd3 || (rcmd[2:0] != 3'd7 && !(rbit == 0 && lr < 4'd3))) if (!host_pkt_req) assert (since_req >= least);
+        if (ridx != 2'd3 || !(rcmd[2:0] == 3'd0 && !rcmd[7])) if (!host_start) assert (since_start >= least);
+        if (rrise && n6 != 0) assert (lr >= 4'd8);
+    end
+`endif
     always @* if (settled) begin
         if (host_start) assert (!host_pkt_req && since_req >= `S6_MIN);
         if (host_pkt_req) assert (since_start >= `S6_MIN_REQ);
