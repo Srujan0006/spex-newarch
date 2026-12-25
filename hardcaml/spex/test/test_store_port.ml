@@ -48,10 +48,10 @@ let%expect_test "a start in each FETCH cycle: reads in a row, and the wait of a 
     |}]
 ;;
 
-(* both lanes on one clock pin (1) and data pin (0): their bytes complete together, so lane 1 always waits for lane 0 *)
-let two_lanes (d : H.t) ~div ~clk ~bits =
+(* both lanes on one clock pin (1): their bytes complete together, so lane 1 always waits for lane 0. Data on pin 0, lane 1's on [data1] *)
+let two_lanes ?(data1 = 0) (d : H.t) ~div ~clk ~bits =
   List.iter [ 0; 1 ] ~f:(fun l ->
-    Test_can.set_lane d l { (P.lane_cfg ~dir:1 ~clk) with frame_bits = bits; div_int = div };
+    Test_can.set_lane d l { (P.lane_cfg ~dir:1 ~clk) with frame_bits = bits; div_int = div; data_pin = l * data1 };
     P.set_pkt d l ~start:(0x100 + (0x400 * l)) ~len:0x400)
 ;;
 
@@ -72,10 +72,10 @@ let%expect_test "the longest waits with restarts stay inside the limits, and no 
   List.iter [ false; true ] ~f:(fun restarts ->
     let d = P.create () in
     P.load d ~spec_locs:4 spec;
-    two_lanes d ~div:4 ~clk:1 ~bits:60_000;
+    two_lanes d ~data1:2 ~div:4 ~clk:1 ~bits:60_000;  (* lane 1 gets lane 0's bits inverted *)
     let rs = Random.State.make [| 34 |] in
     let c0 = ref Int.max_value in
-    d.device <- (fun ~out:_ ~oe:_ -> if d.cycle < !c0 then 0xFD else 0xFC lor ((d.cycle land 1) lsl 1) lor ((d.cycle / 6) land 1));
+    d.device <- (fun ~out:_ ~oe:_ -> if d.cycle < !c0 then 0xFD else (let b = (d.cycle / 6) land 1 in 0xF8 lor ((d.cycle land 1) lsl 1) lor b lor ((1 - b) lsl 2)));
     P.start d;
     ignore (P.until d "both lanes" (fun () ->
       Array.for_all d.model.lanes ~f:(fun l -> Lane_model.equal_mode l.mode Run)) : int);
@@ -101,11 +101,17 @@ let%expect_test "the longest waits with restarts stay inside the limits, and no 
         if not (b && still) then up.(k) <- 0)
     done;
     H.set h.start 0; H.set h.pkt_req 0;
+    ignore (P.until d "the last write" (fun () -> not (M.pkt_busy d.model)) : int);
     printf "restarts %b: latest grant, lane 0 %d, lane 1 %d, host %d; dropped %d and %d\n" restarts most.(0) most.(1) most.(2)
-      d.model.drops.(0) d.model.drops.(1));
+      d.model.drops.(0) d.model.drops.(1);
+    let l0, l1 = List.unzip (List.init 32 ~f:(fun k -> Test_port_corners.read_back d (0x100 + k), Test_port_corners.read_back d (0x500 + k))) in
+    printf "lane 1's first 32 bytes are lane 0's inverted %b, different bytes %d\n"
+      (List.for_all2_exn l0 l1 ~f:(fun a b -> a lxor b = 0xFF)) (Set.length (Set.of_list (module Int) l0)));
   [%expect {|
     restarts false: latest grant, lane 0 5, lane 1 6, host 11; dropped 0 and 0
+    lane 1's first 32 bytes are lane 0's inverted true, different bytes 3
     restarts true: latest grant, lane 0 8, lane 1 10, host 15; dropped 0 and 0
+    lane 1's first 32 bytes are lane 0's inverted true, different bytes 3
     |}]
 ;;
 
