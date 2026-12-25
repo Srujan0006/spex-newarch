@@ -135,3 +135,24 @@ The log per harden and the decisions S54-S65 are local and not published.
 
 The audit measured a 30 mV VGND drop [Measured by the auditor: `ng2/spex_audit_e313e65.md`]; the flow's own
 IR report gives 0.6 mV worst. Neither is near a timing-relevant level.
+
+### Trial layouts B and C (2026-12-25, local, not for submission)
+
+B = one context, C = two contexts (the prototype on `v3-dual-throwaway`, 51432df). Both have clock gates and a log of 4; C also has the 16 byte-mask buffers. [Measured, LibreLane
+3.1.0.dev3 at 48 MHz, timing repeated at 25 ns on the finished wires; hold figures already include the 0.25 ns target]
+
+| | Group 1 | B | C |
+|---|---|---|---|
+| Setup at 25 ns, slow / typical / fast (ns) | - | 5.499 / 7.638 / 7.522 | 3.392 / 7.722 / 7.577 |
+| Setup at 20.8 ns, slow (ns) | 1.367 | 1.299 | -0.808 (12 paths) |
+| Hold, slow / typical / fast (ns) | 0.607 / 0.287 / 0.108 | 0.612 / 0.290 / 0.108 | 0.570 / 0.263 / 0.085 |
+| Slew / capacitance violations | 0 / 0 | 4 / 0 | 0 / 0 |
+| Routing DRC, LVS, antenna, foundry deck | 0 | 0 | 0 |
+| Skew, slow, setup / hold (ns) | 0.565 / 0.583 | 1.036 / 0.727 | 1.138 / 0.767 |
+| Hold cells: number / um2 | 5,567 / 90,907 | 2,763 / 45,119 | 4,142 / 67,637 |
+| Clock tree without gates (um2) | 11,850 | 25,198 | 24,805 |
+| Clock gates: number / um2 | none | 216 / 5,879 | 194 / 5,280 |
+| Utilisation | 66.9 % | 54.1 % | 63.04 % |
+
+C's slowest path starts at the flip-flop that says whose turn it is; it is the only start of a path below 0 at 20.8 ns. C with a log of 8 instead of 4: 427,611 against 415,045 um2 after
+synthesis, +12,567 (+3.0 %), about one point of utilisation or a little more [estimated]. Not built.
