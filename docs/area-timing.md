@@ -89,6 +89,8 @@ Savings on the v3 base (T0.2, T0.3), prototypes, not in the source:
 | Clock gates and byte writes, log 4 | 333,107 | 59,336 | log above 4 |
 | Clock gates and byte writes, log 2, FIFOs 16 (154 gates) | 308,161 | 84,282 | both |
 
+- With the final script (`synth/clock_gate/gate.sh`), after the owner chose byte writes, clock gates, log 4, FIFOs 32: **332,197** (200 gates, prototype RTL);
+  the v3 base alone 356,264 (204 gates). Core of the chosen option in the recipe below: 288,742 um2, slack 13.25 ns, 116 gates.
 - Clock gates in the host port alone (lane settings and the other host registers, 72 gates) save 8,874 of that.
 - A clock gate cell (`sg13cmos5l_lgcp_1`) holds a latch, so it needs the owner's yes. Its hold slack is not measured: these numbers have no clock tree. Each gate adds a small
   clock branch of its own that the layout must balance. The flow has never been run with them, and nothing was simulated with them.

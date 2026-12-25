@@ -194,7 +194,18 @@ before.
 
 Every entry takes 5 cycles of FETCH: an edge fired in t runs the next location's entry action in t+5, and its first EVAL is t+6, whatever the
 time spent in the location before. The shadow, the prediction and their store reads (F1) are gone. CONFIG2 (CSR 0x2D) bit 1 ignores writes and
-reads 0; image header byte 13 is 0. [Measured: test_speed_table.ml]
+reads 0; image header byte 13 is 0.
+
+**Speed.** Fastest setting at which each spec works against its protocol's device, 40 MHz clock [Simulated: test_speed_table.ml; the middle column was
+measured on version 2, group 1, with fetch-ahead on]. The owner accepted the loss on 2026-12-25.
+
+| Protocol | Version 2, fetch-ahead on | Version 3 | Setting now |
+|---|---|---|---|
+| UART TX | 6.67 Mbit/s | 6.67 Mbit/s | 6 cycles per bit |
+| UART RX | 5.00 Mbit/s | 3.33 Mbit/s | 12 cycles per bit (was 8) |
+| I2C controller | 2.00 MHz | 1.67 MHz | quarter bit of 6 cycles (was 5) |
+| SPI controller | 3.33 MHz | 3.33 MHz | half period of 6 cycles |
+| JTAG host, SWD host | 6.67 MHz | 3.33 MHz | half period of 6 cycles (was 3) |
 
 ## Actions
 
@@ -1771,6 +1782,13 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
    loader always sends whole records, so images load as before.
 6. **Longest wait of a request at the head of its order.** One context: 4 reads in a row, 7 when a `start` restarts FETCH. Two contexts, taking
    turns: 8, both reading at once (14 with a restart of both). Lane 1 adds 1 for lane 0, the host adds 1 for each lane. [Estimate, to be proved in T2.4.]
+7. **Bounded wait, to be proved (P34).** A lane asks at most once in 12 cycles (its fastest byte takes 16). The engine's reads are left free except for
+   the pattern, so the proof does not need the two-context RTL:
+   (a) reads in every other cycle, without end: granted at the latest in the 2nd cycle the request is up for lane 0, the 4th for lane 1, the 6th
+   for the host. Today's two-cycle write never ends under this pattern;
+   (b) at most 8 reads in a row and at least 4 free cycles in any 12 (rule 6): the 9th, 10th and 11th cycle.
+   Planted bugs: a two-cycle write, an order that lets lane 0 win twice, a lost mask bit. During an image check sweep nothing is granted, as
+   today: a lane's byte is dropped and counted.
 
 **Worked examples** (R = a FETCH read, W = the write, . = free; the byte's request is up from cycle 0)
 
@@ -1784,3 +1802,23 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
 **Cost to the user:** none known. A host write to the packet space frees the port 2 cycles after the request instead of 3.
 **Risk:** layout only. Byte masks failed global routing in WO-3.1, and `pd/f1-bytemask` ended with hold -0.034 ns, 101 slew and 1 capacitance violation.
 **Fallback, if the layout does not close (a rule for the owner):** a byte write that has waited a fixed time goes before FETCH. Entry time then varies.
+
+## Violation log of 4 entries (version 3; size chosen by the owner 2026-12-25, not built)
+
+1. The log holds 4 entries instead of 8. Entry format, pop, timestamps, overflow flag and the drop counter do not change.
+2. Example: 5 violations in cycles 10 to 14 of one visit, no pop: the first 4 are logged, the 5th sets `vlog_overflow` in FLAGS and adds 1 to the
+   drop counter. With 8 entries all 5 were logged.
+
+## Clock gates (version 3; layout only, no rule of the engine changes)
+
+`synth/clock_gate/gate.sh` writes a second version of the chip: every enabled register of 8 bits or more becomes a plain register behind the PDK's gate
+cell `sg13cmos5l_lgcp_1` (a latch and an AND). The generated Verilog with clock enables stays the source for simulation, proofs and FPGA.
+
+- `check.sh SOURCE GATED` proves them equal. First one register: a gated register is an enabled register, for any data, enable and reset at any time
+  (unbounded; it uses a Verilog model of the cell). Then the whole chip: the gates are folded back into enables, both chips are cut at every register
+  bit and SRAM, and ABC compares the clock, reset, reset value and next value of each one and all outputs.
+- `replay.sh GATED [VECTORS]` replays chip vectors with the PDK's own model of the cell.
+- [Measured 2026-12-25, on the v3 base, 204 gates] equal; both vector sets pass (224,957 and 176,000 cycles); 6 of 6 planted bugs fail the check (wrong
+  enable, inverted enable, gate always on, register on the wrong gate, changed reset value, cell without its latch).
+- The library marks the cell `dont_use` and has one size of it. Tools do not pick it by themselves; the netlist names it. Hold, skew and the gate's own
+  setup check are unknown until a layout.
