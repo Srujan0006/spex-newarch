@@ -336,13 +336,16 @@ module Host = struct
     ; match_a : int (** CSR 0x05, written with [match8] only *)
     ; match_b : int (** CSR 0x3D (V3) *)
     ; match_mask : int (** CSR 0x3F (V3), reset 0xFF *)
+    ; pkt_rx_clock : (int * float) list
+        (** bit lanes that receive in packet mode on an external clock: lane, shortest bit time in chip cycles. No CSR:
+            the clock comes from outside, so only the user knows it. A lane on its own divider is not listed (it is 4 cycles or more). *)
     }
 
   (** The reset values: every spec written before batch 2 runs with these. *)
   let default =
     { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false
     ; rx_inv = false; par_run = false; pre_entry = false; rx_map = []
-    ; match8 = false; match_a = 0; match_b = 0; match_mask = 0xFF }
+    ; match8 = false; match_a = 0; match_b = 0; match_mask = 0xFF; pkt_rx_clock = [] }
   ;;
 end
 
@@ -385,7 +388,8 @@ let all_actions (t : t) =
     sync_hit); V3: a byte compare with match8
     off, lane 1's error or crc_ok with it on, match8 with mask 0, a value over 8 bits. Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
     with no commit, crc_init with the CRC unit off, a counter load of 0, and with keep_chg an edge waiting on a pin change and the TX
-    FIFO flag (a change from before the byte would fire it: ENGINE.md, Kept changes). *)
+    FIFO flag (a change from before the byte would fire it: ENGINE.md, Kept changes);
+    END on lane 1 with [pkt_rx_clock] below 3 cycles per bit (ENGINE.md, One-cycle byte writes, rule 10). *)
 let check_rules ?host (t : t) =
   let errors = ref [] and warns = ref [] in
   let err fmt = Printf.ksprintf (fun s -> errors := (t.name ^ ": " ^ s) :: !errors) fmt in
@@ -443,6 +447,14 @@ let check_rules ?host (t : t) =
      then warn "cnt op 2 loads cnt_a = 0: cnt_zero is true at once";
      if h.cnt_b = 0 && uses (fun a -> a.cnt_op = Cnt_op.load_b)
      then warn "cnt op 3 loads cnt_b = 0: cnt_zero is true at once";
+     (* one context loses the byte at 2 cycles; an average below 3 has bits of 2 *)
+     List.iter h.pkt_rx_clock ~f:(fun (l, c) ->
+       if l = 1 && Float.(c < 3.) && uses (fun a -> a.lane_cmd = Lane_cmd.end_ 1)
+       then
+         warn
+           "END on lane 1 with an external clock of %g cycles per bit (below 3): in packet mode the last, partial byte can be \
+            lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock"
+           c);
      if h.keep_chg
      then
        List.iter edges ~f:(fun (l, j, e) ->

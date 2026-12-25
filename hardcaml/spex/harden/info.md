@@ -101,6 +101,12 @@ which each spec works against its protocol's device, at 40 MHz, from RTL simulat
 
 Until version 3 a fetch-ahead option made JTAG and SWD twice as fast, UART RX 1.5 times and I2C 1.2 times.
 
+**A receiver on a fast external clock (packet mode).** If the spec ends a frame early (the END command), the last, partial byte can be lost
+in one case: lane 1, clocked by a pin at 2 chip cycles per bit (20 MHz at a 40 MHz chip clock). The chip then sets `rx_overflow` and counts one in the
+lane's drop counter, so the loss is never silent; whole bytes are kept. At 3 cycles per bit or more, on lane 0, and with the lane's own divider (4
+cycles or more) nothing is lost. The compiler warns below 3 cycles per bit when the clock's speed is given in the host options (`pkt_rx_clock`); it
+cannot know the speed of a clock it is not told about. Exhaustive search of the port's states, not a measurement.
+
 ### Options
 
 CONFIG2 (CSR 0x2D) holds six options, all off at reset. The host libraries set bits 2 to 4 with `set_options` and the trace

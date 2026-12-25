@@ -19,6 +19,7 @@ let () =
     (match Images.find name with
      | None -> eprintf "unknown image %s (image.exe list)\n" name; Stdlib.exit 2
      | Some i ->
+       List.iter (snd (Spec.check_rules ~host:i.host i.spec)) ~f:(eprintf "warning: %s\n");
        let b = Images.bytes i in
        Out_channel.write_all file ~data:(String.of_char_list (List.map b ~f:Char.of_int_exn));
        printf "%s: %d bytes, %d locations; host: %s\n" file (List.length b) (List.length i.spec.locs)

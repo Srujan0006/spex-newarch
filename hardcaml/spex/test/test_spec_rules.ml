@@ -136,6 +136,36 @@ let%expect_test "V3: the byte compares and lane 1's flags (host CSR 0x2D bit 7)"
     |}]
 ;;
 
+let%expect_test "END on lane 1 with a fast external clock in packet mode (one-cycle byte writes, rule 10)" =
+  let spec cmd = one "lane_end" [ edge ~goto:"b" always { nop with lane_cmd = cmd } ] in
+  let run cmd clocks =
+    printf "%s: " (String.concat ~sep:", " (List.map clocks ~f:(fun (l, c) -> Printf.sprintf "lane %d at %g" l c)));
+    show ~host:{ h with pkt_rx_clock = clocks } (spec cmd)
+  in
+  let end_ = Layout.Lane_cmd.end_ and go = Layout.Lane_cmd.go in
+  run (end_ 1) [ 1, 2. ];
+  run (end_ 1) [ 1, 2.5 ];
+  (* the bound itself, then no loss: lane 0, a lane 1 that is not ended, no external clock *)
+  run (end_ 1) [ 1, 3. ];
+  run (end_ 0) [ 0, 2. ];
+  run (end_ 0) [ 1, 2. ];
+  run (go 1) [ 1, 2. ];
+  run (end_ 1) [ 0, 2. ];
+  run (end_ 1) [];
+  ignore (Spec.compile ~warn:(printf "compile warns: %s\n") ~host:{ h with pkt_rx_clock = [ 1, 2. ] } (spec (end_ 1)) : _ array);
+  [%expect {|
+    lane 1 at 2: warning: lane_end: END on lane 1 with an external clock of 2 cycles per bit (below 3): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
+    lane 1 at 2.5: warning: lane_end: END on lane 1 with an external clock of 2.5 cycles per bit (below 3): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
+    lane 1 at 3: lane_end: clean
+    lane 0 at 2: lane_end: clean
+    lane 1 at 2: lane_end: clean
+    lane 1 at 2: lane_end: clean
+    lane 0 at 2: lane_end: clean
+    : lane_end: clean
+    compile warns: lane_end: END on lane 1 with an external clock of 2 cycles per bit (below 3): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
+    |}]
+;;
+
 let%expect_test "compile raises on an error" =
   (match Spec.compile ~warn:ignore ~host:h commit with
    | _ -> printf "compiled\n"

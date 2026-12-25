@@ -157,6 +157,7 @@ SPI_TARGETS = {
     "R3: the TX mark from address bit 0 (odd addresses)": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "SPI samples MOSI on the falling edge": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "CS_n high does not reset the bit counter": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
+    "CTRL written from the packet space too": "S6 (a start is at least 63 cycles after a packet request)",
     "CTRL start and stop bits swapped": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "drop counters cleared by CTRL bit 4": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "SPI address does not auto-increment": "S2 (store beats and coverage words)",

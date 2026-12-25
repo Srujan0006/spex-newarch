@@ -197,20 +197,25 @@ let%expect_test "quadrature decoder v2 (Check, counter on chip): same lines as v
   let w = ref fast in
   t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 0);
   H.start t ~role:Layout.Role.check ();
-  H.cycles t (List.length fast + 50);
+  (* read the log as it fills: it holds four *)
+  let violations = ref 0 in
+  for _ = 1 to List.length fast + 50 do
+    H.cycle t;
+    if not (H.getb t.o.status.vlog_empty) then violations := !violations + List.length (H.drain_vlog t)
+  done;
   let p = ref 0 and prev = ref 0 in
   List.iter (H.drain_rx t) ~f:(fun x ->
     if x <> 7 then (
       (match (idx x - idx !prev + 4) % 4 with 1 -> Int.incr p | 3 -> Int.decr p | _ -> ());
       prev := x));
-  printf "8-cycle steps: v1 position %d (host count), %d violations; %d locations\n" !p (List.length (H.drain_vlog t)) (List.length spec.locs);
+  printf "8-cycle steps: v1 position %d (host count), %d violations; %d locations\n" !p !violations (List.length spec.locs);
   [%expect {|
     chip position -6, oracle -6; no violation
     UNEXPECTED in s01; position re-homed after recovery: 0
     UNEXPECTED in s00; position re-homed after recovery: 0
     UNEXPECTED in s10; position re-homed after recovery: 0
     8-cycle steps: v2 position 12 (oracle 12), no violation; 5 locations
-    8-cycle steps: v1 position 1 (host count), 4 violations; 16 locations
+    8-cycle steps: v1 position 1 (host count), 7 violations; 16 locations
     |}]
 ;;
 

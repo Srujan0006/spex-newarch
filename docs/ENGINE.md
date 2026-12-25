@@ -1762,8 +1762,14 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
    restart. A START command takes at least 64 cycles over SPI, so there is at most one restart of each context in any wait.
 8. **Latest cycle in which a request is granted** (1 = the first cycle it is up). A lane's bytes are 16 cycles or more apart (8 bits, 2 cycles each on an
    external clock). First number: only such bytes. Second number, an upper bound: each byte may be followed by one more request 2 cycles later (END's
-   partial byte, a TX lane's second read). [Exhaustive search over all states of the port, `stop` included; proved on the RTL in P34, except the host's 41]
-   "Restart" = one `start` per context during the wait; the host's next one is a whole SPI command later, more than 41 cycles.
+   partial byte, a TX lane's second read). [Exhaustive search over all states of the port, `stop` included; proved on the RTL in P34, except the host's 41: searched, not proved]
+   "Restart" = one `start` per context during the wait.
+
+   **The host's restart numbers (15, 21, 29 and 41) cannot occur on the chip.** A `start` reaches the engine only through the SPI port, as the data byte
+   of a command of its own: 32 rising SCK edges after the last byte that asked for the packet port, so at least 63 cycles later even at an SCK far
+   above the allowed clk / 8 (there about 250). A request is granted within 21 cycles if no `start` comes, so none is waiting then. The next request comes
+   at least 48 cycles after a `start`, when its FETCHes are over. [Proved: S6 in `formal/spi_props.sv`, exact for both gaps, with P34.] **The host's
+   real limits: 11 cycles, 17 with a second request, for one context; 11 and 21 for two.** The lanes' restart numbers stay: a lane's byte can meet a `start`.
 
    | | Lane 0 | Lane 1 | Host |
    |---|---|---|---|
@@ -1774,8 +1780,7 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
    | Reads in every other cycle, without end | 2 | 4 / 6 | 6 / 10 |
 
    Not covered: a spec that gives GO to a TX lane again and again within one byte (each GO asks for a read), and the image check sweep, during which
-   nothing is granted: a lane's byte is then dropped and counted. **These limits are before the table**: phase 1 (F1) adds the data table as another
-   user of this port, and they must be worked out and proved again then.
+   nothing is granted: a lane's byte is then dropped and counted. **These limits are before the table**: with it only the host's change (Data table, rule 22).
 9. **Whole bytes that can be dropped.** A byte is dropped only if the next one is pushed before it is granted: never with one context (at most 15 cycles
    against at least 16 per byte). With two contexts that both restart: below 17 cycles per byte on lane 0 and 20 on lane 1 (19 if lane 0 has no second
    request), so only on an external clock of 2 cycles per bit (lane 1: below 2.5). The divider (at least 4: 32 cycles per byte) never drops one.
@@ -1790,7 +1795,8 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
    | One context | 2 cycles per bit (an external clock at half the chip clock); no divider setting |
    | Two contexts | up to 3 cycles per bit; up to 5 if lane 0 runs at 2 cycles per bit and ends at the same time |
 
-   A spec that needs lane 1's last bits at such speeds puts that receiver on lane 0.
+   A spec that needs lane 1's last bits at such speeds puts that receiver on lane 0. The compiler warns when an END on lane 1 meets an external clock below
+   3 cycles per bit (`Spec.Host.pkt_rx_clock`; an average between 2 and 3 has bits of 2). The chip has no register for that speed, so the user must give it.
 
 **Worked examples** (R = a FETCH read, W = the write, . = free; the byte's request is up from cycle 0)
 
@@ -1810,6 +1816,128 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
 1. The log holds 4 entries instead of 8. Entry format, pop, timestamps, overflow flag and the drop counter do not change.
 2. Example: 5 violations in cycles 10 to 14 of one visit, no pop: the first 4 are logged, the 5th sets `vlog_overflow` in FLAGS and adds 1 to the
    drop counter. With 8 entries all 5 were logged.
+
+## Data table (version 3, F1, T1.1 to T1.4; PROPOSAL, not built, waits for the owner's approval)
+
+A spec that plays a device (an EEPROM, a sensor) needs bytes to send back. Today the host must push each one in time. The table is a block of bytes in the
+location store that the spec itself reads and writes. Marks: [checked] = checked in the code or by a search, [design] = a choice that can still change.
+
+**T1.1 Where it lives**
+
+1. The table is in the location store, above the spec region (`64 x spec_locs` bytes). Coverage keeps its own store and works in the same run.
+2. Its address is `tbl_base x 16 | (tbl_ptr mod size)`. The size is a power of two, 16 to 4,096. The base is a multiple of the size, so no adder is needed.
+   The pointer wraps inside the table.
+3. The loader refuses a table that is misaligned, starts inside the spec region, passes byte 4,095 or overlaps a lane's packet region. The image CRC
+   does not cover the table, so the loader reads it back and compares.
+4. The hardware refuses a table write below `64 x spec_locs`, whatever the settings are. Table reads are not checked: a wrong base sends wrong bytes and
+   harms nothing.
+
+**T1.2 State and settings**
+
+| Item | Bits | Meaning |
+|---|---|---|
+| `tbl_ptr` | 12 | current byte |
+| `tbl_q`, `tbl_ok` | 8 + 1 | the byte at the pointer, read ahead, and whether it has arrived |
+| `tbl_rv`, `tbl_infl` | 1 + 1 | a read is wanted; a read was granted in the last cycle |
+| `tbl_w`, `tbl_wa`, `tbl_wv` | 8 + 12 + 1 | one waiting write |
+| `tbl_late`, `tbl_drops` | 1 + 4 | sticky: a load came too early or a store was dropped; dropped stores, stops at 15 |
+| CSR 0x48 `tbl_base` | 8 | start of the table / 16 |
+| CSR 0x49 `{tbl_en, tbl_ro, 0, 0, tbl_size}` | 6 | on, read only, log2 of the size. 0 to 3 act as 4, 13 to 15 as 12 |
+| CSR 0x4A, read only | - | `{tbl_late, 0, 0, 0, tbl_drops}` |
+
+That is 63 flip-flops with the settings; the area is not known before it is built. 0x40 to 0x47 stay free for the parked overflow records (`main_locs`).
+
+5. **A wider address decode.** The port decodes only bits 5:0 of a CSR address, so today a write to 0x41 also writes 0x01, and a burst that runs past 0x3F
+   writes CTRL [checked: `host_spi.ml`]. With the new registers every CSR read and write checks all 16 address bits; an address with no register reads 0 and
+   changes nothing. This is the only change a host can see with the table off. Test: write every address from 0x40 to 0xFF and check that nothing else changes.
+6. `start` sets `tbl_ptr` to 0, clears `tbl_ok`, `tbl_late` and `tbl_drops`, and asks for byte 0. A store that waits is still written. After `stop` or a halt a
+   waiting store is also written. A `spec_locs` write discards it, as for packets. The settings can be written only while Idle.
+
+**T1.3 Operations** (edges only; at most one per edge)
+
+| Operation | Effect | Encoding (with `tbl_en`) |
+|---|---|---|
+| `tbl_home` | `tbl_ptr` = 0 | `rx_op` none, no `send_bit`, `rx_pin[1:0]` = 1 |
+| `tbl_addr` | `tbl_ptr` = `{tbl_ptr[3:0], rx_sr}` | the same, 2 |
+| `tbl_load`, `tbl_load_rev` | `tx_sr` = `tbl_q` (or reversed), then `tbl_ptr` + 1. The TX FIFO is not popped | the same, 3, with `tx_op` load or load_rev |
+| `tbl_store` | `rx_sr` is written at `tbl_ptr`, then `tbl_ptr` + 1 | `rx_op` push, `rx_pin[2]` = 1 |
+
+7. **The encodings are free.** [checked] In the sources only five helpers write `rx_pin`; none sets bit 2 on a push. `tx_width` is used in five places, always
+   with a `send_bit`. A scan of 41 specs (the 38 images and 3 more) found neither combination.
+8. **With `tbl_en` = 0 they do what they do today:** a plain push; nothing, or a wider shift, for `rx_pin[1:0]`.
+9. **Shift width.** `a_tw` is `rx_pin[1:0]` on every edge with no RX op, also without a `send_bit` [checked]. So `tbl_home` with a TX shift would shift
+   by 2. The compiler refuses a TX shift on an edge with a table operation, and code 3 without a load. The hardware is not changed: that path is long.
+10. `rx_pin[2]` with no RX op stays `crc_init` and may be combined with codes 1 to 3. A lane command may too.
+11. **`tbl_store` is not a push to the host.** Nothing goes to the RX FIFO, the byte CRC, the last-byte compare or the frame commit. It clears the count of
+    shifted bits, as a push does. The compiler refuses it with the partial or commit bit; the hardware ignores those bits.
+12. With `tbl_ro` a store writes nothing and still moves the pointer. That is no error: a write-protected EEPROM does the same.
+13. **Entry actions cannot use the table** (no `rx_pin` there). [checked] None of the 41 scanned specs loads in an entry action, so this costs nothing. What does
+    cost: a table load cannot share an edge with a `send_bit` or an RX shift. The four SPI targets do that today, so an SPI device needs one more location.
+
+**T1.4 Timing**
+
+14. **A load never waits.** It takes `tbl_q` in its own cycle, so pin timing never depends on the store port.
+15. An operation in cycle t gives the new pointer, `tbl_ok` = 0 and the read request in t+1. A read granted in cycle g gives `tbl_ok` = 1 in g+2.
+16. **Never an old byte.** Every operation drops a read that is on its way, also one that arrives in the same cycle. A load with `tbl_ok` = 0 gives 0xFF, sets
+    `tbl_late` and still moves the pointer.
+17. **Order.** The waiting write always goes before the table's read. So a read of an address with a waiting write returns the new byte, without a compare.
+18. A store is taken if no write waits or the waiting one is granted in that cycle (the lanes' rule). Otherwise the new byte is dropped and counted, `tbl_late` is
+    set, and the pointer still moves, so later bytes land in their places.
+19. **Bytes the host or a lane writes into the table during a run** are seen by reads granted after that write. The byte already in `tbl_q` is not read again.
+    A host that changes a value of several bytes can be seen half done. [design] A compare to read `tbl_q` again would cost 12 bits of comparator.
+20. **Priority:** FETCH, lane 0, lane 1, table (write, then read), host.
+21. **The lanes' limits do not change:** the table is below them. [checked: same search]
+22. **New limits**, one context, 1 = the first cycle the request is up [exhaustive search over all states of the port; to be proved on the RTL]:
+
+    | Lanes in packet mode | Table read | Store: its write | Read after a store | Host, no table | Host with the table |
+    |---|---|---|---|---|---|
+    | None | 5 | 5 | 6 | 5 | 11 |
+    | One | 6 / 11 | 6 / 11 | 11 / 12 | 6 / 11 | 12 / 17 |
+    | Two | 11 / 17 | 11 / 17 | 12 / 18 | 11 / 17 | 23 / 53 |
+
+    Second number: a lane may ask again 2 cycles later (rule 8 of One-cycle byte writes). A restart does not lengthen a table wait: `start` begins a new request.
+23. **Least distance between two table operations**, checked by the compiler. "Host with the table" above holds only with it:
+
+    | Lanes in packet mode | After home, addr or load | After a store |
+    |---|---|---|
+    | None | 7 | 8 |
+    | One | 13 | 14 |
+    | Two | 25 | 25 |
+
+    None and one are the limit + 2 (rule 15). Two lanes would need 19 and 20, but then the host could wait 71 cycles, longer than the 64 between its bytes at the fastest
+    allowed SCK. 25 is the smallest distance that keeps it at 53 (24 still gives 71). The number of packet lanes is a new
+    host option of the compiler.
+24. **How the compiler counts:** over all paths from one table operation to the next, the shortest one. A change of location is 6 cycles, a stay is 1, and a window
+    with a lower limit on a clock reset on the path counts as that limit. It refuses a spec that can be too fast, and names the two edges. If the check is
+    switched off, a load that comes early gives 0xFF and `tbl_late`, and the host can wait without limit; the lanes are not affected.
+25. Two contexts: which context owns the table is a question for T2.2. If one owns it, the search gives 9 / 10 / 11 for the table read with no, one and two lanes
+    (21 with second requests, 31 after a store), without restarts. Not proposed yet.
+
+**Worked examples** (one context, no packet lanes unless named; R = a FETCH read, T = a table read, W = a table write, 0/1 = lane 0/1, . = free)
+
+| | Cycles 0, 1, 2 ... | What happens |
+|---|---|---|
+| 1. `tbl_addr` in 0, on to the next location | `. R R R R T . .` | read granted in 5, the byte arrives in 6 (first EVAL), `tbl_ok` in 7. A load in 6 gives 0xFF and `tbl_late`, in 7 the byte |
+| 2. `tbl_addr` in 0, same location | `. T . .` | granted in 1, `tbl_ok` in 3. The compiler still asks for 7 |
+| 3. `tbl_load` in 0, same location | `. T . .` | `tx_sr` has the byte in 1; the next byte is ready in 3 |
+| 4. `tbl_addr` A in 0, `tbl_addr` B in 1 | `. T T . .` | A's byte arrives in 2 and is dropped; B's is ready in 4. A load in 3 gives 0xFF, never A's byte |
+| 5. Store to P in 0, `tbl_addr` P in 1, lane 0 asks in 1 | `. 0 W T . .` | write in 2, read in 3, ready in 5: the new byte |
+| 6. Two stores, in 0 and 1, lane 0 asks in 1 | `. 0 W T . .` | the second finds the first still waiting: dropped, counted, `tbl_late`. A store in 2 would be taken |
+| 7. `stop` in 1, a store from 0 waits, lane 0 asks in 1 | `. 0 W .` | the store is written in 2 |
+| 8. Size 16, pointer 15, `tbl_load` in 0 | `. T . .` | byte 15 is sent; the read in 1 is for byte 0 of the table |
+| 9. Lanes 0 and 1 ask in 1, `tbl_addr` in 0, next location | `. R R R R 0 1 R R R R T .` | an edge in 6 leaves again: granted in 11, ready in 13. This is the limit for two lanes without second requests |
+
+**How fast a device can be** (arithmetic from the rules, not simulated). SPI flash read: the last address bit is sampled in cycle 0 (6 cycles to the next location), `tbl_addr` in 6,
+the load in 13 (7 later), the first data bit on the pin's edge in 19 or later. So half an SCK period is at least 19 cycles: about 1 MHz at 40 MHz. Real flash chips
+run far faster. I2C at 400 kHz has 52 cycles of SCL low, enough.
+
+**Planned proofs** (T1.5): a table write never lands in the spec region or outside the table; an accepted store is written exactly once; a load gives the byte at the
+pointer or 0xFF with `tbl_late`; the limits of rule 22, tight; with `tbl_en` = 0 every output equals the base design, except rule 5.
+
+**Decisions for the owner:** the reused encodings (7 to 11), rule 5 (wider decode), rule 19 (`tbl_q` is not read again after a host write), rule 23 (25 cycles with two
+packet lanes).
+
+**The finder (phase 3)** starts as a program on the host (T3.0; owner, 2026-12-25). No chip area is reserved for it.
 
 ## Clock gates (version 3; layout only, no rule of the engine changes)
 

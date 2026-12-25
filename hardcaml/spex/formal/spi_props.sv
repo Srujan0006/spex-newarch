@@ -209,6 +209,21 @@ module spi_props (
     reg settled = 1'b0;
     always @(posedge clock) settled <= !init;
 
+`ifdef S6
+    // S6: a start is its own SPI command (3 header bytes and the data byte: 32 rising SCK edges, each 2 cycles or more), so at least 63 cycles pass
+    // from a request to the packet port to the next start, and at least 48 from a start to the next request (a read asks after its header).
+    // Both are exact: 64 and 49 have counterexamples. So no host request waits when a start comes (P34: granted within 21 cycles).
+    reg [6:0] since_req = 7'd127, since_start = 7'd127;  // cycles since, 127 = 127 or more
+    always @(posedge clock) begin
+        since_req <= init ? 7'd127 : host_pkt_req ? 7'd1 : since_req == 7'd127 ? 7'd127 : since_req + 7'd1;
+        since_start <= init ? 7'd127 : host_start ? 7'd1 : since_start == 7'd127 ? 7'd127 : since_start + 7'd1;
+    end
+    always @* if (settled) begin
+        if (host_start) assert (!host_pkt_req && since_req >= `S6_MIN);
+        if (host_pkt_req) assert (since_start >= `S6_MIN_REQ);
+    end
+`endif
+
 `ifdef S1
     // S1: CTRL pulses, TX FIFO pushes and the CSR registers follow the decoded writes
     always @* if (settled) begin

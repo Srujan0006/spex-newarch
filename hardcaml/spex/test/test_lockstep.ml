@@ -287,6 +287,8 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
     if s.vlog_ovf then stats.(4) <- stats.(4) + 1;
     if Array.exists s.lanes ~f:(fun l -> l.error) then stats.(5) <- stats.(5) + 1
   done;
+  H.reached "random specs"
+    [ "a lane left Idle", !lane_active, 5; "halted on violation", stats.(2), 50; "log overflow", stats.(4), 5; "a drop counter", !runs_with_drops, 5 ];
   printf "runs where a lane left Idle %d, cycles with a push waiting %d, runs ending with a lane error %d\n"
     !lane_active !wait_used stats.(5);
   printf "image checks passed during the runs %d, runs whose first host error is a refused start %d\n"
@@ -317,6 +319,7 @@ let%expect_test "trace mode in random runs: RTL and model agree" =
     count wrapped (m.tr_n > 256);
     count lost (m.tr_n = 256 && m.drops.(4) > 0)
   done;
+  H.reached "trace" [ "traced", !traced, 40; "full", !full, 2; "wrapped", !wrapped, 2; "changes lost", !lost, 1 ];
   printf "%d specs x %d cycles in lockstep, no mismatch; last run traced %d, full %d, wrapped %d, changes lost %d\n"
     specs cycles !traced !full !wrapped !lost;
   [%expect {| 120 specs x 3000 cycles in lockstep, no mismatch; last run traced 92, full 10, wrapped 4, changes lost 4 |}]
@@ -336,6 +339,7 @@ let%expect_test "packet mode keeps the store port busy: RTL and model agree" =
   for seed = 1001 to 1000 + specs do
     ignore (run_one ~packet:true ~seed ~cycles () : H.t)
   done;
+  H.reached "packet mode" [ "host accesses", !pkt_reads, 10_000 ];
   printf "host accesses served %d\n" !pkt_reads;
   printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles;
   [%expect {|
@@ -409,6 +413,7 @@ let%expect_test "lanes and the engine push into the RX FIFO together: RTL and mo
     waits := !waits + !w;
     if !w > 0 then Int.incr runs_with_wait
   done;
+  H.reached "bridge" [ "runs where a push waited", !runs_with_wait, 10; "cycles with a push waiting", !waits, 50 ];
   printf "40 runs x 4000 cycles in lockstep; runs where a push waited %d, cycles with a push waiting %d\n"
     !runs_with_wait !waits;
   ignore !pushed;
@@ -419,6 +424,7 @@ let%expect_test "V4: random lanes in align mode: RTL and model agree" =
   for seed = 61 to 120 do  (* seeds that reach all three states *)
     ignore (run_one ~align:true ~packet:(seed % 2 = 0) ~seed ~cycles:3000 () : H.t)
   done;
+  H.reached "align mode" [ "hunting", align_seen.(0), 50; "pattern found", align_seen.(1), 50; "data after it", align_seen.(2), 50 ];
   printf "lane cycles: hunting %d, pattern found %d, data after it %d\n" align_seen.(0) align_seen.(1) align_seen.(2);
   [%expect {| lane cycles: hunting 344, pattern found 167, data after it 143 |}]
 ;;

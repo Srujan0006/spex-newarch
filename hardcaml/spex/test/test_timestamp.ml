@@ -26,6 +26,7 @@ let%expect_test "violation timestamps across 2^24 and 2^32" =
     in
     let v = part 0 4 in
     let v = v @ part 4 8 in
+    H.reached "timestamps" [ "violations", List.length v, 8 ];
     printf "base %#x: %d violations, first %#x, last %#x, wrapped %b\n" base (List.length v)
       (List.hd_exn v).ts (List.last_exn v).ts
       ((List.last_exn v).ts < start_ts)

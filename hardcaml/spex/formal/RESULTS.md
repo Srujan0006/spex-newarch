@@ -9,11 +9,12 @@ sections below describe P1 to P23 and the lane groups, P24 to P29 and S1 to S5 c
 **Version 3, branch `v3`, base without fetch-ahead.** [Measured] 2026-12-25: all 34 core groups and the 5 host SPI groups are proved. P24 now states the normal
 entry only: in the first EVAL cycle the record registers hold the store's record (k-induction, k = 12); three planted bugs in the entry break it.
 
-**Version 3 with one-cycle byte writes and the log of 4.** [Measured] 2026-12-25, on `out/spex_core.v` of that change: 51 core groups and the 5 host SPI groups
+**Version 3 with one-cycle byte writes and the log of 4.** [Measured] 2026-12-25, on `out/spex_core.v` of that change: 51 core groups and the 6 host SPI groups
 are proved; the lane RTL is unchanged. New: P34 (the longest wait at the store port, 15 groups: PDR up to 187 s, two by k-induction, k = 30 and 22), P35 (never a
 read and a write, one mask bit), P36 (the engine's read cycles). P14 is restated for the masked write, P15 also says exactly when a byte is accepted and that a
-dropped one is counted, S2 covers single record bytes. **Undecided:** P34j2, the host's 41 cycles with two contexts that both restart (1500 s, PDR and
-k-induction); bmc3 finds nothing longer in 45 cycles. Each limit fails when it is one cycle tighter. 18 planted bugs each break their property.
+dropped one is counted, S2 covers single record bytes. S6 (new, SPI port): a `start` comes at least 63 cycles after a packet request.
+**Searched, not proved:** P34j2, the host's 41 cycles with two contexts that both restart (undecided at 1500 s, PDR and
+k-induction; S6 shows it cannot occur on the chip); bmc3 finds nothing longer in 45 cycles. Each limit fails when it is one cycle tighter. 18 planted bugs each break their property.
 
 **Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
 the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;

@@ -372,7 +372,11 @@ type violation =
   ; pins : int
   }
 
-let drain_vlog t =
+(** Reads the violation log empty. Raises if the log overflowed in this run: a test that checks "every violation" would otherwise check only
+    the first four and still pass (BUGS.md 37). [~lossy:true] for a test that overflows it on purpose. *)
+let drain_vlog ?(lossy = false) t =
+  if getb t.o.status.vlog_overflow && not lossy
+  then failwith "drain_vlog: the log overflowed, so violations are missing from what this test checks";
   let out = ref [] in
   while not (getb t.o.status.vlog_empty) do
     let w = get t.o.status.vlog_data in
@@ -382,6 +386,13 @@ let drain_vlog t =
     pulse t t.i.host.vlog_pop 1
   done;
   List.rev !out
+;;
+
+(** What a random test must reach, with a floor for each count. Raises below it, so new draws that miss a case fail the test instead of
+    changing a printed number (BUGS.md 37). *)
+let reached what counts =
+  List.iter counts ~f:(fun (name, n, at_least) ->
+    if n < at_least then failwith (Printf.sprintf "%s: %s reached %d times, at least %d needed" what name n at_least))
 ;;
 
 let kind_name k =

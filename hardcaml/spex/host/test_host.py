@@ -758,6 +758,14 @@ def with_fake_board(monkeypatch, sys_hz=80_000_000):
     return board_tt, machine, calls
 
 
+def test_no_expect_test_accepts_an_exception():
+    """A guard in an expect test (H.reached, H.drain_vlog) raises; promoting that output would switch the guard off (BUGS.md 37)."""
+    import glob
+    files = glob.glob(os.path.join(SPEX_DIR, "test", "*.ml"))
+    assert len(files) > 50
+    assert [os.path.basename(f) for f in files if "expect.uncaught_exn" in open(f).read()] == []
+
+
 def test_demo_board_setup(monkeypatch):
     board_tt, machine, calls = with_fake_board(monkeypatch)
     board_tt.chip()

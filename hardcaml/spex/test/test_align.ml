@@ -266,6 +266,7 @@ let%expect_test "random settings with align on, lane RTL against model" =
     done;
     pushes := !pushes + Queue.length l.rx
   done;
+  H.reached "align" [ "patterns", !hits, 200; "bytes", !pushes, 200; "slip", !slips, 200; "crc_ok in residual mode", !oks, 20 ];
   printf "patterns found %d, bytes %d, cycles with slip %d, cycles with crc_ok in residual mode %d\n" !hits !pushes !slips !oks;
   [%expect {| patterns found 1866, bytes 1118, cycles with slip 9931, cycles with crc_ok in residual mode 136 |}]
 
