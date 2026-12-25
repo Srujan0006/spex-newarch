@@ -211,11 +211,11 @@ let%expect_test "the learned spec checks a second device: good frames pass, faul
     |}]
 ;;
 
-let%expect_test "trace mode: a bus too fast for the 8-entry log" =
+let%expect_test "trace mode: a bus too fast for the 4-entry log" =
   let fast = 40 in
   let wave, (first, l), log_lost, lost = capture_trace ~fast (bytes 1 6) ~seed:1 in
   let offs = List.map2 l wave ~f:(fun c (at, _) -> c.Learn.at - at) in
-  printf "%d changes sent, %d in the trace, %d lost; the 8-entry log lost %d; levels before them %s\n" (List.length wave)
+  printf "%d changes sent, %d in the trace, %d lost; the 4-entry log lost %d; levels before them %s\n" (List.length wave)
     (List.length l) lost log_lost (Learn.pattern first);
   printf "pins and times exact: %b\n"
     (List.for_all2_exn l wave ~f:(fun c (_, p) -> c.pins = p)
@@ -234,7 +234,7 @@ let%expect_test "trace mode: a bus too fast for the 8-entry log" =
     let log = drain t (fst (List.last_exn wave) + 500) in
     printf "%s: %d violation(s) in the log\n" what (List.length log));
   [%expect {|
-    74 changes sent, 74 in the trace, 0 lost; the 8-entry log lost 66; levels before them 11111001
+    74 changes sent, 74 in the trace, 0 lost; the 4-entry log lost 70; levels before them 11111001
     pins and times exact: true
     good device: 0 violation(s) in the log
     one clock high time 40% short: 1 violation(s) in the log

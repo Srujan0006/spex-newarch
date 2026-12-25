@@ -8,7 +8,7 @@
 
     The capture spec is one location with no edges that watches every pin: each change is an
     UNEXPECTED violation, logged as {timestamp, pins} without stopping the engine. The log holds
-    8 entries, so the host must read one per change on average; drop counter 3 (CSR 0x23) says
+    4 entries, so the host must read one per change on average; drop counter 3 (CSR 0x23) says
     whether any was lost, and a capture with a loss must not be used. On version 2 the same spec run
     with trace mode on records up to 256 entries at any speed ([of_trace]).
 

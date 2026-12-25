@@ -105,7 +105,7 @@ let%expect_test "violation log drops: a TIMEOUT every visit, nobody pops the log
   H.start t ();
   H.cycles t 200;
   printf "%s (log overflow %d)\n" (drops t) (H.get t.o.status.vlog_overflow);
-  [%expect {| rx lane0 0, rx lane1 0, rx engine 0, log 25, coverage 0 (log overflow 1) |}]
+  [%expect {| rx lane0 0, rx lane1 0, rx engine 0, log 29, coverage 0 (log overflow 1) |}]
 ;;
 
 (* WO-1.1: a violation in cycle t pulses viol in t+1 and is written into the log at the

@@ -71,10 +71,17 @@ TARGETS = {
     "lane write lets bytes into the spec region": "P14 (a lane write lands at its accepted, in-region address)",
     "RX region check ignores pkt_len": "P14 (a lane write lands at its accepted, in-region address)",
     "lane byte written one address on": "P14 (a lane write lands at its accepted, in-region address)",
-    "write-back not abandoned when the engine takes the port": "P13 (a FETCH read cycle does the engine's read)",
-    "spec_locs write keeps a pending write-back": "P14 (a lane write lands at its accepted, in-region address)",
-    "store port granted during a write-back": "P14 (a lane write lands at its accepted, in-region address)",
-    "write-back replaces the next byte": "P14 (a lane write lands at its accepted, in-region address)",
+    "lane 0 has the store port during FETCH": "P35 (the store port: never a read and a write, one mask bit)",
+    "the engine also reads in the last FETCH cycle": "P36 (the engine's read cycles)",
+    "byte write: read enable high in the write cycle": "P35 (the store port: never a read and a write, one mask bit)",
+    "byte write: the whole word is written": "P35 (the store port: never a read and a write, one mask bit)",
+    "byte write: the mask bit of the next byte": "P14 (a lane write lands at its accepted, in-region address)",
+    "byte write: lane 1's byte from lane 0's register": "P14 (a lane write lands at its accepted, in-region address)",
+    "byte write: the port rests a cycle after a grant": "P34b (longest wait at the store port, one context)",
+    "byte write: lane 1 wins over lane 0": "P34b (longest wait at the store port, one context)",
+    "byte write: the host wins over lane 1": "P34b (longest wait at the store port, one context)",
+    "lane byte dropped although its register is written in that cycle": "P15 (each accepted lane byte is written once)",
+    "dropped lane byte not counted": "P15 (each accepted lane byte is written once)",
     "spec_locs write keeps a waiting lane byte": "P8 (nothing written inside the spec region while running)",
     "lane write register overwritten while full": "P15 (each accepted lane byte is written once)",
     "flag 6: parity of rx_sr[6:0] only": "P16 (flag 6 is the parity of rx_sr)",
@@ -153,8 +160,8 @@ SPI_TARGETS = {
     "CTRL start and stop bits swapped": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "drop counters cleared by CTRL bit 4": "S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)",
     "SPI address does not auto-increment": "S2 (store beats and coverage words)",
-    "location store bytes assembled big-endian": "S2 (store beats and coverage words)",
-    "location store beat written on byte 14": "S2 (store beats and coverage words)",
+    "record byte written at the next address": "S2 (store beats and coverage words)",
+    "record write pulse on byte 15 only": "S2 (store beats and coverage words)",
     "coverage write goes to the incremented address": "S2 (store beats and coverage words)",
     "lane CSR write lands while the lane is active": "S3 (lane writes reported, refused while the lane is active)",
     "RX FIFO popped when its byte is loaded, not when sent": "S4 (FIFO pops)",
@@ -248,7 +255,7 @@ def main():
             g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
             if g.returncode != 0:
                 rows.append((name, TARGETS[name], "BUILD FAILED")); continue
-            group = re.match(r"([PL]\d+)", TARGETS[name]).group(1)
+            group = re.match(r"([PL]\d+[a-j]?)", TARGETS[name]).group(1)
             group = "CHECK_ROLE" if group == "P2" else group
             # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit

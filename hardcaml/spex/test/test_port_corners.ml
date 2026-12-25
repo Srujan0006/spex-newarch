@@ -22,36 +22,28 @@ let read_back d a =
   M.pkt_rdata d.H.model
 ;;
 
-(* Rule: the engine's FETCH is never delayed; a byte write whose write-back cycle meets a
-   FETCH is abandoned and tried again, so it is neither lost nor written into the record
-   being fetched. The engine bounces between two locations (a period of 6 cycles), and the
-   host writes one byte at each of 12 consecutive phases.
-   Planted bug: "write-back not abandoned when the engine takes the port". *)
-let%expect_test "a write-back that meets a FETCH is retried" =
+(* Rule: the engine's FETCH is never delayed; a byte write waits for a free cycle and is done in it, so it is
+   neither lost nor written into the record being fetched. The engine bounces between two locations (a period of
+   6 cycles), and the host writes one byte at each of 12 consecutive phases. It waits for as long as the engine
+   reads: 0 to 4 cycles.
+   Planted bug: "lane 0 has the store port during FETCH" for the lanes. *)
+let%expect_test "a byte write waits for the FETCH and is done in one cycle" =
   let d = P.create () in
   P.load d ~spec_locs:3 (P.lane_spec ~busy:true);
   P.start d;
   H.cycles d 20;
-  let met = ref 0 in
   let data = List.init 12 ~f:(fun k -> 0xA0 + k) in
-  List.iteri data ~f:(fun k b ->
+  let waits = List.mapi data ~f:(fun k b ->
     (* every write starts one phase later than the last *)
     while d.cycle % 6 <> k % 6 do H.cycle d done;
     P.req d ~we:true ~addr:(0x100 + (17 * k)) ~data:b;
-    let n = ref 0 in
-    while M.pkt_busy d.model && !n < 100 do
-      let pending = Option.is_some d.model.rmw in
-      H.cycle d;
-      (* a write-back was due and the request is still there: the engine had the port *)
-      if pending && M.pkt_busy d.model then Int.incr met;
-      Int.incr n
-    done);
-  printf "write-backs that met a FETCH: %b\n" (!met > 0);
+    P.until ~limit:100 d "the write" (fun () -> not (M.pkt_busy d.model)) - 1) in
+  printf "cycles waited %s\n" (String.concat ~sep:" " (List.map waits ~f:Int.to_string));
   let got = List.init 12 ~f:(fun k -> read_back d (0x100 + (17 * k))) in
   printf "read back %s: %b\n" (hex got) (List.equal Int.equal got data);
   printf "engine running %b, halted %b\n" (H.getb d.o.status.running) d.model.halted_viol;
   [%expect {|
-    write-backs that met a FETCH: true
+    cycles waited 2 1 0 0 4 3 2 1 0 0 4 3
     read back a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab: true
     engine running true, halted false
     |}]
@@ -59,11 +51,9 @@ let%expect_test "a write-back that meets a FETCH is retried" =
 
 (* Rule: an accepted spec_locs write discards a byte write that has not been written yet,
    since its address was checked against the old region. The existing test writes spec_locs
-   in the request's own cycle; here it comes [k] cycles later: 1 is the grant's cycle (the
-   write-back is pending), 2 the write-back's own cycle (the byte goes in).
-   Planted bug: "spec_locs write keeps a pending write-back". *)
-let%expect_test "a spec_locs write discards a pending write-back" =
-  List.iter [ 1; 2; 3 ] ~f:(fun k ->
+   in the request's own cycle; here it comes [k] cycles later: 1 is the grant's own cycle, in which the byte goes in. *)
+let%expect_test "a spec_locs write in or after the write's cycle comes too late" =
+  List.iter [ 1; 2 ] ~f:(fun k ->
     let d = P.create () in
     P.load d ~spec_locs:3 P.idle_spec;
     ignore (P.host d ~we:true ~addr:0x201 ~data:0x11 : int);
@@ -74,9 +64,8 @@ let%expect_test "a spec_locs write discards a pending write-back" =
     H.cycles d 5;
     printf "spec_locs written %d cycles after the request: byte %02x\n" k (read_back d 0x201));
   [%expect {|
-    spec_locs written 1 cycles after the request: byte 11
+    spec_locs written 1 cycles after the request: byte 22
     spec_locs written 2 cycles after the request: byte 22
-    spec_locs written 3 cycles after the request: byte 22
     |}]
 ;;
 
@@ -98,42 +87,42 @@ let start_rx (d : H.t) bytes =
   c0 := d.cycle + 2
 ;;
 
-(* Rule: a spec_locs write (taken only while Idle) also discards a lane's waiting byte. The
-   byte waits 2 cycles on a free port, so stop must fall in the cycle it is accepted and
-   the spec_locs write right after. [k]: cycles from the stop to the spec_locs write.
+(* the engine halts at once and lane 0 goes on receiving: only then can a byte wait while the engine is Idle *)
+let halting =
+  let open Spec in
+  { name = "halting"
+  ; locs =
+      [ loc "go" [ edge ~goto:"wait" always (nop |> lane (Lane_cmd.go 0) |> reset 0) ]
+      ; loc "wait" ~inv:(0, 40) [ edge ~goto:"done" (always |> flag 8) nop ]
+      ; loc "done" ~accepting:true []
+      ]
+  }
+;;
+
+(* Rule: a spec_locs write (taken only while Idle) also discards a lane's waiting byte. On a free port a byte waits
+   one cycle, in which it is written; it waits longer only during an image check, which the spec_locs write ends.
    Planted bug: "spec_locs write keeps a waiting lane byte". *)
 let%expect_test "a spec_locs write discards a waiting lane byte" =
-  (* the cycle after which the first byte sits in the write register, from a plain run *)
-  let setup () =
+  List.iter [ false; true ] ~f:(fun discard ->
     let d = P.create () in
-    P.load d ~spec_locs:3 (P.lane_spec ~busy:false);
-    Test_can.set_lane d 0 (P.lane_cfg ~dir:1 ~clk:1);
-    P.set_pkt d 0 ~start:0x100 ~len:4;
-    ignore (P.host d ~we:true ~addr:0x100 ~data:0x77 : int);
-    start_rx d [ 0x5A; 0xC3 ];
-    d
-  in
-  let waiting (d : H.t) = Option.is_some d.model.pkt_wreg.(0) in
-  let at =
-    let d = setup () in
-    ignore (P.until d "the first byte" (fun () -> waiting d) : int);
-    d.cycle
-  in
-  List.iter [ 1; 2; 3 ] ~f:(fun k ->
-    let d = setup () in
-    (* stop in the cycle in which the byte is accepted *)
-    H.cycles d (at - 1 - d.cycle);
-    H.pulse d d.i.host.stop 1;
-    H.cycles d (k - 1);
-    let w = waiting d in
-    H.set d.i.host.spec_locs 3;
-    H.pulse d d.i.host.spec_locs_we 1;
-    H.cycles d 12;
-    printf "spec_locs written %d cycles after stop: byte waiting %b, store byte %02x\n" k w (read_back d 0x100));
+    P.load d ~spec_locs:3 halting;
+    Test_can.set_lane d 0 { (P.lane_cfg ~dir:1 ~clk:1) with frame_bits = 64 };
+    P.set_pkt d 0 ~start:0x100 ~len:8;
+    ignore (P.host d ~we:true ~addr:0x101 ~data:0x77 : int);
+    start_rx d [ 0x5A; 0xC3; 0x99 ];
+    ignore (P.until d "the halt" (fun () -> d.model.halted_viol) : int);
+    ignore (P.until d "byte 1" (fun () -> M.pkt_cnt d.model 0 = 1) : int);
+    H.cycles d 10;
+    H.pulse d d.i.host.verify 1;
+    ignore (P.until d "byte 2 waiting" (fun () -> Option.is_some d.model.pkt_wreg.(0)) : int);
+    let sweeping = d.model.sweeping in
+    if discard then (H.set d.i.host.spec_locs 3; H.pulse d d.i.host.spec_locs_we 1);
+    ignore (P.until d "the sweep's end" (fun () -> not d.model.sweeping) : int);
+    H.cycles d 3;
+    printf "spec_locs written %b, byte waited in the image check %b: store %02x %02x\n" discard sweeping (read_back d 0x100) (read_back d 0x101));
   [%expect {|
-    spec_locs written 1 cycles after stop: byte waiting true, store byte 77
-    spec_locs written 2 cycles after stop: byte waiting true, store byte 5a
-    spec_locs written 3 cycles after stop: byte waiting false, store byte 5a
+    spec_locs written false, byte waited in the image check true: store 5a c3
+    spec_locs written true, byte waited in the image check true: store 5a 77
     |}]
 ;;
 
@@ -144,18 +133,8 @@ let%expect_test "a spec_locs write discards a waiting lane byte" =
    at 8 cycles a bit. The bytes around it must arrive intact.
    Planted bug: "lane write register overwritten while full". *)
 let%expect_test "a lane byte meets a full write register during an image check" =
-  let spec =
-    let open Spec in
-    { name = "halting"
-    ; locs =
-        [ loc "go" [ edge ~goto:"wait" always (nop |> lane (Lane_cmd.go 0) |> reset 0) ]
-        ; loc "wait" ~inv:(0, 40) [ edge ~goto:"done" (always |> flag 8) nop ]
-        ; loc "done" ~accepting:true []
-        ]
-    }
-  in
   let d = P.create () in
-  P.load d ~spec_locs:3 spec;
+  P.load d ~spec_locs:3 halting;
   Test_can.set_lane d 0 { (P.lane_cfg ~dir:1 ~clk:1) with frame_bits = 64 };
   P.set_pkt d 0 ~start:0x100 ~len:8;
   let bytes = [ 0x11; 0x22; 0x33; 0x44; 0x55; 0x66; 0x77; 0x88 ] in

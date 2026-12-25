@@ -7,8 +7,8 @@
    engine's FETCH. RTL planted bugs (mutation/mutate.py, packet mode) killed here or in
    test_spi_host.ml: lane 0 wins the port during FETCH, the spec-region check dropped (the
    0xBE case), pkt_len ignored, the byte written one address on (the read back), the
-   write-back replacing the wrong byte or not abandoned for the engine, TX start before the head fills, host writes into the spec region; the
-   write register overwritten while full, the write-back meeting a FETCH and the spec_locs
+   byte written in the wrong place of its word or the whole word written, TX start before the head fills, host writes into the spec region; the
+   write register overwritten while full, a write meeting a FETCH and the spec_locs
    corners are in test_port_corners.ml. Not covered here: two lanes competing, the host
    competing with a lane (formal P14 / P15 leave the requests free). *)
 
@@ -40,10 +40,7 @@ let load ?rx_lanes (d : H.t) ~spec_locs spec =
   let h = d.i.host in
   let records = Spec.compile ~warn:ignore ?rx_lanes spec in
   Array.iteri records ~f:(fun loc record ->
-    List.iteri (Spec.beats_of record) ~f:(fun b word ->
-      H.set h.rec_waddr ((loc lsl 2) lor b);
-      h.rec_wdata := word;
-      H.pulse d h.rec_we 1));
+    List.iteri (Spec.beats_of record) ~f:(fun b word -> H.write_word d ((loc lsl 2) lor b) word));
   H.set h.spec_locs spec_locs;
   H.pulse d h.spec_locs_we 1;
   H.set h.crc_expect (M.store_crc32 ~words:(4 * spec_locs) (Spec.store_image ?rx_lanes spec));
@@ -129,7 +126,7 @@ let%expect_test "host packet access: timing, the spec region, image_valid" =
   printf "spec_locs write: spec_locs %d, image_valid %b\n" (M.spec_locs d.model) d.model.image_valid;
   [%expect {|
     spec_locs 2, image_valid true
-    write cycles 3 3 3 3; reads de@3 ad@3 be@3 ef@3 00@3
+    write cycles 2 2 2 2; reads de@3 ad@3 be@3 ef@3 00@3
     after packet writes: image_valid true, host_err false cause 0
     write 0x7f: host_err true cause 7, image_valid true
     store byte 0x7f 00 (record data, unchanged)

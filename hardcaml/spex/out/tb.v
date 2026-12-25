@@ -13,8 +13,8 @@ module tb;
   reg [7:0] host_match_addr;
   reg [0:0] host_irq_ack;
   reg [0:0] host_rec_we;
-  reg [7:0] host_rec_waddr;
-  reg [127:0] host_rec_wdata;
+  reg [11:0] host_rec_waddr;
+  reg [7:0] host_rec_wdata;
   reg [0:0] host_tx_push;
   reg [7:0] host_tx_data;
   reg [0:0] host_tx_mark;
@@ -221,8 +221,23 @@ module tb;
       r = $fscanf(fd, "%h", flag);
       if (r == 1) begin
         if (flag == 1) begin
-          for (k = 0; k < 256; k = k + 1) dut._3447[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6802[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._3481[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6841[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6833[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6825[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6817[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6809[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6801[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6793[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6785[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6777[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6769[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6761[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6753[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6745[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6737[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6729[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._6715[k] = 0;
           clear = 1; tick; clear = 0;
         end
         r = $fscanf(fd, "%h", pins_in);

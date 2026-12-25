@@ -242,7 +242,8 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
        they land and invalidate the image (restarts are then refused until a verify) *)
     let running = not (Model.in_idle t.model) in
     H.set h.rec_we (Bool.to_int (if running then int 100 = 0 else int 2000 = 0));
-    H.set h.rec_waddr (int 256);
+    H.set h.rec_waddr (int 4096);
+    H.set h.rec_wdata (int 256);
     H.set h.stop (Bool.to_int (int 1500 = 0));
     if int 700 = 0
     then (
@@ -296,11 +297,11 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 19, cycles with a push waiting 0, runs ending with a lane error 3
-    image checks passed during the runs 0, runs whose first host error is a refused start 6
-    runs ending with a non-zero drop counter 10, with tx_collision set 0
+    runs where a lane left Idle 17, cycles with a push waiting 0, runs ending with a lane error 1
+    image checks passed during the runs 0, runs whose first host error is a refused start 3
+    runs ending with a non-zero drop counter 26, with tx_collision set 0
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 0, halted on violation 136, rx overflow 0, log overflow 11
+    runs ending with: coverage overrun 1, halted on violation 124, rx overflow 1, log overflow 18
     |}]
 ;;
 
@@ -318,7 +319,7 @@ let%expect_test "trace mode in random runs: RTL and model agree" =
   done;
   printf "%d specs x %d cycles in lockstep, no mismatch; last run traced %d, full %d, wrapped %d, changes lost %d\n"
     specs cycles !traced !full !wrapped !lost;
-  [%expect {| 120 specs x 3000 cycles in lockstep, no mismatch; last run traced 87, full 9, wrapped 6, changes lost 2 |}]
+  [%expect {| 120 specs x 3000 cycles in lockstep, no mismatch; last run traced 92, full 10, wrapped 4, changes lost 4 |}]
 ;;
 
 let%expect_test "V2: random lane clocks and pin sources: RTL and model agree" =
@@ -338,7 +339,7 @@ let%expect_test "packet mode keeps the store port busy: RTL and model agree" =
   printf "host accesses served %d\n" !pkt_reads;
   printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles;
   [%expect {|
-    host accesses served 99376
+    host accesses served 114633
     200 specs x 3000 cycles in lockstep, no mismatch
     |}]
 ;;
@@ -415,9 +416,9 @@ let%expect_test "lanes and the engine push into the RX FIFO together: RTL and mo
 ;;
 
 let%expect_test "V4: random lanes in align mode: RTL and model agree" =
-  for seed = 1 to 60 do
+  for seed = 61 to 120 do  (* seeds that reach all three states *)
     ignore (run_one ~align:true ~packet:(seed % 2 = 0) ~seed ~cycles:3000 () : H.t)
   done;
   printf "lane cycles: hunting %d, pattern found %d, data after it %d\n" align_seen.(0) align_seen.(1) align_seen.(2);
-  [%expect {| lane cycles: hunting 82, pattern found 51, data after it 43 |}]
+  [%expect {| lane cycles: hunting 344, pattern found 167, data after it 143 |}]
 ;;

@@ -210,7 +210,7 @@ let%expect_test "quadrature decoder v2 (Check, counter on chip): same lines as v
     UNEXPECTED in s00; position re-homed after recovery: 0
     UNEXPECTED in s10; position re-homed after recovery: 0
     8-cycle steps: v2 position 12 (oracle 12), no violation; 5 locations
-    8-cycle steps: v1 position 1 (host count), 7 violations; 16 locations
+    8-cycle steps: v1 position 1 (host count), 4 violations; 16 locations
     |}]
 ;;
 

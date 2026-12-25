@@ -3,6 +3,7 @@
 #  1. the chip vectors (out/vectors_chip.txt, recorded from the Hardcaml simulation through the chip's
 #     pins) replay on harden/src/project.v + out/spex_chip.v with fpga/sram_fpga.v in place of the IHP
 #     SRAM models: the block-RAM stand-ins behave like the macros, cycle for cycle;
+#     and fpga/tb_store.v: a read followed directly by a byte write, on both memories, with two planted faults;
 #  2. yosys synthesises fpga/spex_fpga_top.v for the common FPGA families and must map the three
 #     memories to block RAM; prints the logic and RAM use of each (pick a board with room to spare).
 # FAMILIES (default "xilinx ecp5 gowin ice40") picks the synth targets; SYNTH=0 skips step 2.
@@ -15,6 +16,17 @@ SRC="harden/src/project.v out/spex_chip.v fpga/sram_fpga.v"
 iverilog -g2012 -o "$W/simv_fpga" out/tb_chip.v $SRC
 (cd out && vvp -n "$W/simv_fpga") | tee "$W/replay.log" | grep -E '^(PASS|FAIL)'
 grep -q '^PASS' "$W/replay.log" || { echo "fpga/check.sh: replay FAILED ($W/replay.log)"; exit 1; }
+# a read, a byte write in the next cycle and a read in the one after, on the IHP model and on the FPGA memory; then the two planted
+# faults (read enable high in the write, whole word written), which both memories must show
+M=../../test
+for m in "ihp $M/RM_IHPSG13_1P_256x64_c2_bm_bist.v $M/RM_IHPSG13_1P_core_behavioral_bm_bist.v" "fpga fpga/sram_fpga.v"; do
+  set -- $m; n=$1; shift
+  iverilog -g2012 -DFUNCTIONAL -s tb_store -o "$W/store_$n" fpga/tb_store.v "$@"
+  for f in "" +ren=1 +mask=1; do
+    r=$(vvp -n "$W/store_$n" $f | grep -E '^(PASS|FAIL)'); echo "$n ${f:-as built}: $r"
+    case "$f$r" in PASS*|+*FAIL*) ;; *) echo "fpga/check.sh: store port bench: unexpected result"; exit 1 ;; esac
+  done
+done
 [ "${SYNTH:-1}" = 0 ] && exit 0
 for f in ${FAMILIES:-xilinx ecp5 gowin ice40}; do
   yosys -q -l "$W/synth_$f.log" -p "read_verilog $SRC fpga/spex_fpga_top.v; synth_$f -top spex_fpga_top; tee -o $W/stat_$f.txt stat" >/dev/null 2>&1 || { echo "$f: synthesis FAILED ($W/synth_$f.log)"; exit 1; }

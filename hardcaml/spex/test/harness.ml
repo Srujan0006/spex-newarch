@@ -134,7 +134,7 @@ let model_inputs (t : t) : Model.inputs =
   ; irq_ack = getb h.irq_ack
   ; rec_we = getb h.rec_we
   ; rec_waddr = get h.rec_waddr
-  ; rec_wdata = !(h.rec_wdata)
+  ; rec_wdata = get h.rec_wdata
   ; tx_push = getb h.tx_push
   ; tx_data = get h.tx_data
   ; tx_mark = getb h.tx_mark
@@ -291,6 +291,16 @@ let pulse t r v =
   set r 0
 ;;
 
+(** Write one 128-bit word of the location store, byte by byte. *)
+let write_word t a word =
+  let h = t.i.host in
+  for k = 0 to 15 do
+    set h.rec_waddr ((a lsl 4) lor k);
+    set h.rec_wdata (Bits.to_int (Bits.select word ((8 * k) + 7) (8 * k)));
+    pulse t h.rec_we 1
+  done
+;;
+
 let load ?lane_check ?rx_lanes t (spec : Spec.t) =
   !on_load spec;
   let shape = Array.of_list (List.map spec.locs ~f:(fun l -> List.length l.edges)) in
@@ -300,11 +310,8 @@ let load ?lane_check ?rx_lanes t (spec : Spec.t) =
   let records = Spec.compile ~warn:ignore ?lane_check ?rx_lanes spec in
   let h = t.i.host in
   Array.iteri records ~f:(fun loc record ->
-    List.iteri (Spec.beats_of record) ~f:(fun b word ->
-      set h.rec_waddr ((loc lsl 2) lor b);
-      h.rec_wdata := word;
-      pulse t h.rec_we 1));
-  h.rec_wdata := Bits.zero 128;
+    List.iteri (Spec.beats_of record) ~f:(fun b word -> write_word t ((loc lsl 2) lor b) word));
+  set h.rec_wdata 0;
   (* image check: the simulated store starts at zero, so the spec's records plus zeros
      are the whole store; a loader on silicon writes every word *)
   set h.crc_expect (Model.store_crc32 (Spec.store_image ?lane_check ?rx_lanes spec));

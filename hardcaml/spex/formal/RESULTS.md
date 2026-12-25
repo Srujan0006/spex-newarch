@@ -9,6 +9,12 @@ sections below describe P1 to P23 and the lane groups, P24 to P29 and S1 to S5 c
 **Version 3, branch `v3`, base without fetch-ahead.** [Measured] 2026-12-25: all 34 core groups and the 5 host SPI groups are proved. P24 now states the normal
 entry only: in the first EVAL cycle the record registers hold the store's record (k-induction, k = 12); three planted bugs in the entry break it.
 
+**Version 3 with one-cycle byte writes and the log of 4.** [Measured] 2026-12-25, on `out/spex_core.v` of that change: 51 core groups and the 5 host SPI groups
+are proved; the lane RTL is unchanged. New: P34 (the longest wait at the store port, 15 groups: PDR up to 187 s, two by k-induction, k = 30 and 22), P35 (never a
+read and a write, one mask bit), P36 (the engine's read cycles). P14 is restated for the masked write, P15 also says exactly when a byte is accepted and that a
+dropped one is counted, S2 covers single record bytes. **Undecided:** P34j2, the host's 41 cycles with two contexts that both restart (1500 s, PDR and
+k-induction); bmc3 finds nothing longer in 45 cycles. Each limit fails when it is one cycle tighter. 18 planted bugs each break their property.
+
 **Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
 the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;
 k-induction, k = 4) and P31 (`trace_cone.sh`: with coverage off, no output but the trace's own is reached by the trace settings in the netlist).
@@ -99,7 +105,7 @@ means a proof for all time (PDR, or k-induction with the base case and the induc
 | P11 | image_valid rises only when a complete sweep ends with a CRC match | PDR | proved | 0.2 s |
 | P12 | with the CAN-to-UART bridge on, lane RX bytes never reach the RX FIFO | PDR | proved | 0.05 s |
 | P13 | packet mode: in a FETCH read cycle the store port does the engine's read | PDR | proved | 0.04 s |
-| P14 | packet mode: an accepted lane byte is written to its address inside the region configured when it was accepted (read-modify-write keeps the other bytes) | k-induction, k = 12 | proved | (in total) |
+| P14 | packet mode: an accepted lane byte is written to its address inside the region configured when it was accepted (version 3: one-cycle write, the byte mask keeps the other bytes) | k-induction, k = 12 | proved | (in total) |
 | P15 | packet mode: accepted minus written bytes equals the write register's valid bit (each byte written once or dropped and counted, in order) | PDR | proved | 0.05 s |
 | P16 | data flag 6 is the parity of rx_sr | PDR | proved | 0.01 s |
 | P17 | (R1) a latched pin change's tick age is the clock-0 increments since it was seen | PDR | proved | 217 s |

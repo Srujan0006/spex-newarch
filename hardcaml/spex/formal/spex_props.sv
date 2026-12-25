@@ -4,7 +4,7 @@
 module spex_props (
     input clock,
     input [31:0] host_cov_wdata, input host_cov_we, input [7:0] host_cov_addr,
-    input [127:0] host_rec_wdata, input host_rec_we, input [7:0] host_rec_waddr,
+    input [7:0] host_rec_wdata, input host_rec_we, input [11:0] host_rec_waddr,
     input host_cover_en, input host_irq_ack, input [31:0] ram_cov_rdata,
     input host_vlog_pop, input [7:0] host_open_drain, input [127:0] ram_rec_rdata,
     input [5:0] host_start_loc, input [5:0] host_recover_loc, input [1:0] host_role,
@@ -42,7 +42,7 @@ module spex_props (
     wire [5:0] st_cur_loc; wire [1:0] st_taken_edge, st_viol_kind; wire [31:0] st_timestamp;
     wire [7:0] st_rx_data; wire [47:0] st_vlog_data; wire [31:0] st_cov_rdata;
     wire [7:0] ram_rec_addr, ram_cov_addr; wire ram_rec_re, ram_rec_we, ram_cov_re, ram_cov_we;
-    wire [127:0] ram_rec_wdata; wire [31:0] ram_cov_wdata;
+    wire [127:0] ram_rec_wdata; wire [15:0] ram_rec_bm; wire [31:0] ram_cov_wdata;
     wire [15:0] st_lane_status;
     wire st_tx_collision; wire [39:0] st_drops; wire st_tx_underrun; wire [31:0] st_digest; wire [3:0] st_trip;
     wire [7:0] st_trace_ptr; wire st_trace_full, st_trace_wrapped, f_tw_v, f_tr_on, f_tr_first; wire [23:0] f_tr_gap;  // V1
@@ -54,10 +54,11 @@ module spex_props (
     wire f_fetch_rd, f_spec_we; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
     wire f_pkt_g0, f_pkt_g1, f_pkt_gh;   // store port grants: lane 0, lane 1, host
     wire f_pkt_tx_req0, f_pkt_tx_req1, f_pkt_wv0, f_pkt_wv1; wire [11:0] f_pkt_wa0, f_pkt_wa1;
-    wire f_pkt_wr0, f_pkt_wr1, f_rmw_go;  // a lane's write-back; any write-back
+    wire f_pkt_wr0, f_pkt_wr1, f_pkt_host_v;  // a lane's byte write; a waiting host request
     wire f_pkt_acc0, f_pkt_acc1, f_pkt_push0, f_pkt_push1, f_pkt_drop0, f_pkt_drop1;
     wire [7:0] f_pkt_pd0, f_pkt_pd1, f_pkt_wd0, f_pkt_wd1;
-    // the old values of the signals prove.sh cuts in P14/P15
+    // the old values of the signals prove.sh cuts in P14/P15 (and P34: the engine's read)
+    wire \f_fetch_rd.i ;
     wire \f_pkt_push0.i , \f_pkt_push1.i , \f_pkt_tx_req0.i , \f_pkt_tx_req1.i ; wire [7:0] \f_pkt_pd0.i , \f_pkt_pd1.i ; wire [12:0] f_pkt_addr0, f_pkt_addr1;
     wire f_viol_now, f_host_cov_we; wire [1:0] f_policy;
     wire st_image_valid, st_verify_busy, f_image_valid, f_sweeping, f_sw_last, f_sw_match, f_store_we;
@@ -479,7 +480,7 @@ module spex_props (
         // arbitrary constants, taken from free inputs in the first cycle (a register that only
         // holds itself is turned into x by yosys and made this proof vacuous)
         if (init) {gl, gb, gi, gd} <= p24_free;
-        else if (ram_rec_we && ram_rec_addr == {gl, gb}) gd <= ram_rec_wdata[gi];
+        else if (ram_rec_we && ram_rec_addr == {gl, gb} && ram_rec_bm[gi[6:3]]) gd <= ram_rec_wdata[gi];
         g_rd <= ram_rec_re && !ram_rec_we && ram_rec_addr == {gl, gb};
         g_was_fetch <= !clear && f_in_fetch;
     end
@@ -502,10 +503,8 @@ module spex_props (
     // P14 / P15 (packet mode (b), (c)), per RX lane. The props snapshot, at the cycle a lane
     // byte is accepted into its write register, the byte, its address and the region
     // configuration then in force (spec_locs, pkt_start, pkt_len, all free inputs that may
-    // change at any time). Byte writes are read-modify-writes: at the lane's write-back the
-    // store writes the word at that address, the previous cycle read that same word and wrote
-    // nothing (so the macro output holds it: the pair is atomic), and the word written is the
-    // word read with only that byte replaced by the accepted byte. The address lies at or
+    // change at any time). In the cycle of the lane's write the store writes the word at that
+    // address, with the mask bit of that byte alone and the accepted byte in its place. The address lies at or
     // above the spec region and inside [pkt_start, pkt_start + pkt_len) as at acceptance.
     // P15: accepted bytes minus written bytes equals the write register's valid bit: each
     // pushed byte is written once or counted as a drop, never duplicated, in push order.
@@ -538,17 +537,11 @@ module spex_props (
             s_addr <= addr; s_d <= pd; s_end <= {st_spec_locs, 6'd0}; s_start <= start; s_len <= len;
         end
  `ifdef P14
-        wire [127:0] exp_w;  // the word read, with the accepted byte in its place
-        genvar j;
-        for (j = 0; j < 16; j = j + 1) begin : mg
-            assign exp_w[8*j +: 8] = (s_addr[3:0] == j) ? s_d : ram_rec_rdata[8*j +: 8];
-        end
         always @* if (!init && wr) begin
-            assert (ram_rec_we && ram_rec_addr == s_addr[11:4] && ram_rec_wdata == exp_w);
+            assert (ram_rec_we && ram_rec_addr == s_addr[11:4] && ram_rec_bm == (16'd1 << s_addr[3:0]));
+            assert (ram_rec_wdata[8 * s_addr[3:0] +: 8] == s_d);
             assert (!s_addr[12] && s_addr >= s_end && s_addr >= s_start && s_addr - s_start < s_len);
         end
-        always @(posedge clock) if (!init && !$past(init) && wr)
-            assert ($past(ram_rec_re && !ram_rec_we) && $past(ram_rec_addr) == ram_rec_addr);
         // lemmas (inductive strengthening): a full write register holds the snapshot
         always @* if (!init && wr) assert (wv);
         always @* if (!init && wv) begin
@@ -566,9 +559,99 @@ module spex_props (
             assert (d == {1'b0, wv});
             assert (!(push && !acc && !drop));   // a pushed byte is accepted or dropped
             assert (!(acc && drop));
+            // rule 10: taken exactly if it is in the region and the register is empty or written in this cycle
+            assert (acc == (push && (!wv || wr) && st_pkt_cnt[12*q +: 12] < len && !addr[12] && addr >= {st_spec_locs, 6'd0}));
+        end
+        // a dropped byte sets rx_overflow and raises the lane's drop counter by one (it saturates at 255; the host may clear it)
+        always @(posedge clock) if (!init && !$past(init) && $past(drop)) begin
+            if (!$past(host_drop_clear)) assert (st_drops[8*q +: 8] == ($past(st_drops[8*q +: 8]) == 8'd255 ? 8'd255 : $past(st_drops[8*q +: 8]) + 8'd1));
+            if (!$past(host_start)) assert (st_rx_overflow);
         end
  `endif
     end
+`endif
+    // P35 (version 3; ENGINE.md, One-cycle byte writes, rules 1 and 6): the read enable is low in every write cycle and the
+    // write enable in every read cycle; a write sets one mask bit and has its byte on all 16 places.
+`ifdef P35
+    always @* if (!init) begin
+        assert (!(ram_rec_re && ram_rec_we));
+        if (ram_rec_we) assert (ram_rec_bm != 16'd0 && (ram_rec_bm & (ram_rec_bm - 16'd1)) == 16'd0);
+        if (ram_rec_we) assert (ram_rec_wdata == {16{ram_rec_wdata[7:0]}});
+    end
+`endif
+    // P36 (version 3): the engine reads as P34's contexts do. In FETCH beat k (0 to 3) it reads, in beat 4 it does not; beat k is
+    // followed by k + 1, beat 4 by EVAL, a cycle without a read; only a start or stop breaks that. So: at most 4 reads in a row, 8 with one
+    // start, and two cycles without a read before the next FETCH that no start began.
+`ifdef P36
+    always @* if (!init) begin
+        assert (f_fetch_rd == (f_in_fetch && f_beat < 3'd4));
+        if (f_in_fetch) assert (f_beat <= 3'd4);
+    end
+    always @(posedge clock) if (!init && !$past(init) && !$past(host_start) && !$past(host_stop)) begin
+        if ($past(f_in_fetch) && $past(f_beat) < 3'd4) assert (f_in_fetch && f_beat == $past(f_beat) + 3'd1);
+        if ($past(f_in_fetch) && $past(f_beat) == 3'd4) assert (!f_in_fetch);
+        if (!$past(f_in_fetch) && f_in_fetch) assert ($past(f_in_eval) && f_beat == 3'd0);
+    end
+`endif
+    // P34 (version 3; rules 7 and 8): the longest wait at the store port. The engine's read is cut to a free input that follows
+    // P34_CTX contexts taking turns, each with at most P34_RST restarts (P34_CTX = 0: reads in every other cycle at most, without end). The lanes'
+    // pushes and TX read requests are free, but a lane asks at most once in 16 cycles, or (P34_TWO) also once more, 2 cycles or
+    // more after that. No image check, record write or spec_locs write (Idle only); the lane configuration stands still.
+    // P34_SEL: 0 lane 0, 1 lane 1, 2 and 3 all (2 by k-induction, prove.sh).
+    // Every waiting request is granted at the latest in its cycle P34_L0 (lane 0), P34_L1 (lane 1), P34_LH (host).
+`ifdef P34
+    reg [2:0] ph0, ph1; reg [1:0] bud; reg turn, was_rd;
+    wire [2:0] pn = turn ? ph1 : ph0;   // 0..3 read, 4 last FETCH cycle, 5 first EVAL, 6 later EVAL, 7 idle
+    wire rs = p24_free[0] && bud[turn], go = p24_free[1], halt = p24_free[2];
+    wire [2:0] px = rs ? 3'd0 : halt ? 3'd7 : pn < 3'd5 ? pn + 3'd1 : pn == 3'd7 ? 3'd7 : go ? 3'd0 : 3'd6;
+    wire rd = (`P34_CTX == 0) ? p24_free[3] && !was_rd : pn < 3'd4;
+    always @* assume (f_fetch_rd== rd);
+    always @(posedge clock) begin
+        was_rd <= !init && rd;
+        if (init) begin ph0 <= p24_free[6:4]; ph1 <= p24_free[9:7]; turn <= p24_free[10] && `P34_CTX == 2; bud <= {2{`P34_RST == 1}}; end
+        else begin
+            if (turn) ph1 <= px; else ph0 <= px;
+            if (rs) bud[turn] <= 1'b0;
+            turn <= (`P34_CTX == 2) && !turn;
+        end
+    end
+    always @* assume (!host_verify && !host_rec_we && !host_spec_locs_we && !f_sweeping);
+    always @* if (!init && `P34_RST == 0) assert (bud == 2'd0);  // lemma
+    wire [3:0] cfg = {host_pkt0_en, host_pkt1_en, host_lane0_dir, host_lane1_dir};
+    reg [3:0] cfg_q; always @(posedge clock) cfg_q <= cfg;
+    always @* if (!init) assume (cfg == cfg_q);
+    genvar w;
+    for (w = 0; w < 2; w = w + 1) begin : wt
+        wire txr = w ? f_pkt_tx_req1: f_pkt_tx_req0;
+        wire psh = w ? f_pkt_push1: f_pkt_push0;
+        wire wv = w ? f_pkt_wv1 : f_pkt_wv0;
+        wire gnt = w ? f_pkt_g1 : f_pkt_g0;
+        wire en = w ? host_pkt1_en : host_pkt0_en;
+        wire dir = w ? host_lane1_dir : host_lane0_dir;
+        reg txw; always @(posedge clock) txw <= !init && txr && !gnt;      // a TX read still waiting
+        wire ask = (en && dir) ? psh : (txr && !txw);                      // a new request
+        reg [4:0] c; reg two;                                              // cycles until a new byte; one more request left
+        always @* begin
+            assume (!txr || (en && !dir));
+            assume (!psh || (en && dir));   // a TX lane pushes no byte (lane.ml, is_rx)
+            if (txw) assume (txr);
+            if (ask) assume (!init && (c == 5'd0 || (`P34_TWO && two && c <= 5'd14)));
+        end
+        always @(posedge clock)
+            if (init) begin c <= 5'd0; two <= 1'b0; end
+            else if (ask) begin c <= 5'd15; two <= c == 5'd0; end
+            else if (c != 5'd0) c <= c - 5'd1;
+        wire up = (en && dir && wv) || txr;
+        reg [5:0] n; always @(posedge clock) n <= (init || !up || gnt) ? 6'd0 : n + 6'd1;
+        // lemmas for the k-induction: a waiting byte is an RX lane's; the counter to the next byte runs from the request on
+        always @* if (!init && wv) assert (en && dir);
+        always @* if (!init && up && !(txr && !txw)) assert ({2'd0, c} + {1'b0, n} >= 7'd15);
+        // a wait above the limit without restarts has used one
+        always @* if (!init && up && !gnt && `P34_CTX == 2 && bud == 2'b11) assert (n < (w ? (`P34_TWO ? 6'd10 : 6'd9) : 6'd8));
+        always @* if (!init && up && !gnt && (`P34_SEL >= 2 || `P34_SEL == w)) assert (n < (w ? 6'd`P34_L1 : 6'd`P34_L0) - 6'd1);
+    end
+    reg [5:0] nh; always @(posedge clock) nh <= (init || !f_pkt_host_v || f_pkt_gh) ? 6'd0 : nh + 6'd1;
+    always @* if (!init && f_pkt_host_v && !f_pkt_gh && `P34_SEL >= 2) assert (nh < 6'd`P34_LH - 6'd1);
 `endif
     // P25 (F-12, 2026-12-18; ENGINE.md, Coverage): coverage accounting. A fire with cover_en
     // starts an update; one in the next cycle (S1 busy) with the same edge is merged into it, with a

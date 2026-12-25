@@ -369,7 +369,7 @@ let%expect_test "JTAG monitor (Check): IDCODE scan, then a TCK period below tmin
     RX [05 79 56 34 12]
     engine drove the pins: false
     RX [05 39 2b 1a 09]
-    UNEXPECTED at cycle 4789 (bus cycle 625) in sh_dr
+    UNEXPECTED at cycle 5749 (bus cycle 625) in sh_dr
     engine drove the pins: false
     the short period's rising edge: bus cycle 623, + 2 synchroniser = 625
     |}]

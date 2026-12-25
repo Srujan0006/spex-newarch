@@ -8,11 +8,11 @@ set -e
 cd "$(dirname "$0")"
 FAILED=
 # the f_ names prove.sh cuts on purpose: free inputs
-CUTS='^f_(sw_cnt|lane[01]_(out|ck)|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
+CUTS='^f_(sw_cnt|fetch_rd|lane[01]_(out|ck)|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
 V=${1:-../out/spex_core.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_core.v || exit 2
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 P34a P34b P34c P34d P34e0 P34e1 P34e2 P34f P34g P34h P34i0 P34i1 P34i2 P34j0 P34j1 P35 P36 L4 CHECK_ROLE}; do
   # P31 (V1): a check of the netlist's wiring, not a model: trace mode reaches no output but its own
   if [ $g = P31 ]; then
     if r=$(./trace_cone.sh "$V" 2>&1); then echo "P31         Property proved (wiring).  $r"; else echo "P31         asserted: $r"; FAILED="$FAILED $g"; fi
@@ -27,6 +27,16 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # P14/P15: the lanes' RX pushes and bytes and the TX read requests become free inputs
   # (the props assume a TX request only on a packet TX lane, as tx_req is built)
   case $g in P14|P15) CUT="$CUT expose -cut spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;; esac
+  # P34 (version 3), the longest wait at the store port: contexts, restarts, a second request after 2 cycles or not, then the limits of
+  # ENGINE.md's table (One-cycle byte writes, rule 8). The engine's read is cut too
+  D="-D$g"
+  case $g in
+    P34a) w="0 0 0 2 4 6" ;;  P34b) w="1 0 0 5 6 11" ;;  P34c) w="1 1 0 9 10 15" ;;  P34d) w="2 0 0 9 10 11" ;;  P34e?) w="2 1 0 17 19 29" ;;
+    P34f) w="0 0 1 2 6 10" ;; P34g) w="1 0 1 5 11 17" ;; P34h) w="1 1 1 9 15 21" ;;  P34i?) w="2 0 1 9 11 21" ;;  P34j?) w="2 1 1 17 20 41" ;;
+  esac
+  case $g in P34??) SEL=${g#P34?} ;; *) SEL=${P34_ONLY:-3} ;; esac
+  case $g in P34*) set -- $w; D="-DP34 -DP34_SEL=$SEL -DP34_CTX=$1 -DP34_RST=$2 -DP34_TWO=$3 -DP34_L0=$(($4 - ${TIGHT:-0})) -DP34_L1=$(($5 - ${TIGHT:-0})) -DP34_LH=$(($6 - ${TIGHT:-0}))"
+    CUT="$CUT expose -cut spex_core/f_fetch_rd spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;; esac
   # P20: the TX FIFO's empty flag and head mark become free inputs. The property reads only them, so a proof covers
   # more than the real FIFO does, and a wrong mark after a load from an empty FIFO shows at once, not after the
   # 32-entry FIFO has wrapped (that mutant was undecided at 2400 s until 2026-12-20)
@@ -37,13 +47,16 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # P18 (R1b) likewise, with its EVAL lemma, at K = 8 (PDR: undecided at 3000 s)
   # P24 likewise, with lemmas on the beat counter
   # P30 (V1) likewise at K = 4: its 32-bit sums are arithmetic, which PDR on gates handles badly
+  # P34e2, i2 (the host, two contexts) likewise, one step deeper than the limit: PDR undecided at 1500 s
+  # P34j2 (two contexts, both restart, second requests; host 41) is undecided both ways at 1500 s, so it is not in the default list:
+  # run it with PROPS=P34j2. bmc3 finds no longer wait in 45 cycles, and one at 41 with TIGHT=1
   # a stale model from an earlier group must never be proved in place of this one
   rm -f model.aig model_$g.smt2
-  if [ $g = P14 ] || [ $g = P18 ] || [ $g = P24 ] || [ $g = P30 ]; then
-    yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2> yosys_$g.err || true
+  if [ $g = P14 ] || [ $g = P18 ] || [ $g = P24 ] || [ $g = P30 ] || [ $g = P34e2 ] || [ $g = P34i2 ] || [ $g = P34j2 ]; then
+    yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal $D spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2> yosys_$g.err || true
     und=$(grep -o 'spex_props\.\\f_[A-Za-z0-9_]*' yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CG" | tr '\n' ' ')
     if grep -q "ERROR" yosys_$g.err || [ ! -s model_$g.smt2 ]; then printf "%-11s YOSYS ERROR: %s\n" "$g" "$(grep -m1 'ERROR' yosys_$g.err)"; FAILED="$FAILED $g"; continue; fi
-    if [ $g = P18 ]; then KG=${K:-8}; elif [ $g = P30 ]; then KG=${K:-4}; else KG=${K:-12}; fi
+    if [ $g = P18 ]; then KG=${K:-8}; elif [ $g = P30 ]; then KG=${K:-4}; elif [ $SEL = 2 ]; then KG=${K:-$(($6 + 1))}; else KG=${K:-12}; fi
     base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     printf "%-11s " "$g"
@@ -55,7 +68,7 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
       *) echo "UNDECIDED: base [$base] step [$step]"; FAILED="$FAILED $g" ;; esac
     continue
   fi
-  yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal -D$g spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig" 2> yosys_$g.err || true
+  yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal $D spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model.aig" 2> yosys_$g.err || true
   # an f_ name the core does not drive becomes a free input and proves nothing (P16 and
   # P20 both hit this, 2026-12-06): fail unless it is one of the intentional cuts
   und=$(grep -o 'spex_props\.\\f_[A-Za-z0-9_]*' yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CG" | tr '\n' ' ')

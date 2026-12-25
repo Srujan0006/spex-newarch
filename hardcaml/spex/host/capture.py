@@ -2,7 +2,7 @@
 """Record an unknown bus with the chip and write a capture file (2026-12-18).
 
 The image "capture" is one location that watches all 8 pins and takes no edge: in the Check role
-every pin change becomes a violation-log entry with its cycle. [record] drains the log (8 entries
+every pin change becomes a violation-log entry with its cycle. [record] drains the log (4 entries
 deep) until [done]() is true. Then, on a PC:
 
     dune exec bin/learn.exe -- check CAPTURE IDLE checker.img    (what this bus may do)

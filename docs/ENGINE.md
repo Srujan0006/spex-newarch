@@ -23,7 +23,7 @@ test harness stops with the cycle number and both output sets.
 | `tx_sr`, `rx_sr`, `cnt` | 8 each | data path |
 | LFSR | 16 | reset value 0xACE1, taps 16, 14, 13, 11 |
 | TX FIFO, RX FIFO | 32 x 8 | 8 deep before review F2 (2026-11-14) |
-| violation log | 8 x 48 | `{timestamp 32, loc 6, kind 2, pins 8}`; kind 0 AMBIGUOUS, 1 UNEXPECTED, 2 TIMEOUT, 3 both |
+| violation log | 4 x 48 | `{timestamp 32, loc 6, kind 2, pins 8}`; kind 0 AMBIGUOUS, 1 UNEXPECTED, 2 TIMEOUT, 3 both |
 | coverage | 256 x 32 SRAM | `{count 8, min 12, max 12}` per `{loc, edge}` |
 
 ## Reset
@@ -412,7 +412,7 @@ is incomplete: counts and min/max are lower bounds.
 
 ## Trace (version 2, V1; approved by the owner 2026-12-22)
 
-The violation log holds 8 entries, so recording an unknown bus depends on how fast the host reads. Trace mode writes
+The violation log holds 4 entries, so recording an unknown bus depends on how fast the host reads. Trace mode writes
 pin changes into the coverage SRAM instead: 256 entries with exact times, and no host traffic while it runs. It works
 beside any spec in any role and changes nothing the engine does.
 
@@ -574,8 +574,8 @@ not empty, or halted on violation, or an entry with `irq_on_entry` since the las
 
 ## Limits and loss accounting
 
-The TX and RX FIFOs are 32 bytes deep, the violation log 8 entries (review F2,
-2026-11-14: TX / RX were 8; a log entry is 48 bits, so the log stays at 8 and its overflow
+The TX and RX FIFOs are 32 bytes deep, the violation log 4 entries (8 until version 3; review F2,
+2026-11-14: TX / RX were 8; a log entry is 48 bits, so the log stays small and its overflow
 is counted). The host SPI clock is at most
 clk/8 (5 MHz at 40 MHz; clk/6 has no MISO margin in the worst phase, audit 2026-12-13). The host must drain RX at the protocol's byte rate; bytes it
 does not take in time are dropped and counted.
@@ -1558,14 +1558,13 @@ register, so the lane's byte never comes straight from the macro output.
 **RX lane with `pkt_en`.** GO sets `p = 0`. Each byte the lane pushes (a full byte, or
 END's partial byte) goes, instead of the RX FIFO arbitration, into the lane's one-byte
 write register together with its address `pkt_start + p`, and `p += 1`; from the next
-cycle the register requests a write, and when it is granted the byte is written (a
-read-modify-write, below). A push is taken if the register is empty or is written in the
+cycle the register requests a write, and in the cycle it is granted the byte is written. A push is taken if the register is empty or is written in the
 same cycle; otherwise, or if
 the address is outside the region (`p == pkt_len`, past the store, or inside the spec
 region), the byte is dropped, counted in that lane's RX drop counter, and sets
 `rx_overflow`. A push in a GO cycle takes the pointer from before the GO (GO's `p = 0`
 comes after). GO, END, the reset command and `stop` leave the write register alone: a
-byte taken is always written. The RX FIFO takes no byte from this lane (the bridge bit
+byte taken is always written, except that a `spec_locs` write (Idle only) discards it. The RX FIFO takes no byte from this lane (the bridge bit
 does not apply to it either). `pkt_cnt` is `p`: bytes taken since GO for RX, bytes read
 into the head since GO for TX (one more than sent while the head holds the next byte).
 
@@ -1575,7 +1574,7 @@ increment). Allowed Idle and Running. Core port: a request (`pkt_req` with `pkt_
 cycle and competes for the store from the next cycle; `pkt_busy` is high while a request
 waits or its read is in flight; a read's byte is in `pkt_rdata` (held until the next
 read) at the end of the cycle after its grant. So with a free store port a write frees
-the port 3 cycles after the request (a read-modify-write) and a read 3 cycles after
+the port 2 cycles after the request and a read 3 cycles after
 [Measured: test_packet.ml].
 Refused, setting `host_err`: any request during the image check sweep (cause 5); a
 request while `pkt_busy`, or a write to a byte inside the spec region (cause 7). A refused
@@ -1585,21 +1584,11 @@ byte is a dummy 0, then come the bytes from the address on: the first read is re
 when the address is complete, and each next one once MISO has loaded the byte before
 it, so each read has a whole SPI byte (at least 48 cycles) to be served (below), and a
 new read never overwrites `pkt_rdata` before MISO has taken it [Measured: test_spi_host
-"packet mode through SPI only": 00 5a a5 3c 42 for 4 bytes written]. The records space (1) keeps its rules: whole words, Idle only, and any
-accepted write clears `image_valid`.
+"packet mode through SPI only": 00 5a a5 3c 42 for 4 bytes written]. The records space (1) is Idle only; each byte is written by itself, and each
+clears `image_valid`.
 
-**Byte mask (2026-12-15, branch pd/f1-bytemask, not on the submitted chip):** the write-back below drives its byte on all 16 places and
-a one-hot byte mask (`rec_bm`, to the macros' `A_BM`) instead of the word read with one byte replaced. The read cycle and all timing stay.
-
-**Byte writes are read-modify-writes** (2026-12-02; the macros' bit mask is tied to all
-ones, so no byte-enable wiring reaches the macro pins: WO-3.1's first harden failed global
-routing with byte enables). A granted write (lane or host) reads its word in the grant
-cycle; in the next cycle, if the engine does not take the port, the word is written back
-with the one byte replaced (from the macro's output register, which holds the word read)
-and the write register or host request is freed; nobody else is granted in that cycle,
-so the pair is atomic. If the engine takes the port in that cycle (a FETCH starting, a
-record write) the write is abandoned and the request stays, to be granted again. A
-`spec_locs` write also abandons a pending write-back (with the waiting byte, above).
+**Byte writes take one cycle** (version 3; up to version 2 they were read-modify-writes in two cycles). A granted write (lane or host) drives its byte on
+all 16 places with a one-hot byte mask and is done in its grant cycle. Rules and limits: One-cycle byte writes, at the end.
 
 **Arbitration of the store port**, one access per cycle, in this order:
 1. the engine: FETCH reads and the image check sweep (never delayed);
@@ -1610,33 +1599,20 @@ is granted. The sweep reads the store in every cycle, so a lane still running wh
 engine is Idle (after a halt) gets no access during a sweep and its RX bytes are dropped
 and counted; `stop` first. FETCH reads at most 4 cycles in a row
 and is followed by at least 2 cycles without an engine read (the last FETCH cycle and the
-first EVAL cycle). A read-modify-write fits in such a gap; a lane can lose the gap to the
-other lane's write and then waits for the next one: at most 4 + 2 + 4 = 10 cycles until
-its write is granted, 13 when a host `start` restarts FETCH at beat 0 (up to 3 + 4 = 7
-reads in a row, at most once per SPI command) [Estimate]. A lane
-moves at most one byte per 8 bits; with the divider (`div_int ≥ 4`) that is at least 32
-cycles, so its one-byte register never waits for a grant when the next byte arrives
-[Estimate, checked by formal (b), (c) only for correctness, not for this bound]. With
-`clk_pin_en` the bit rate is set by the external clock; a byte every 16 cycles or slower
-still leaves a margin over the 14 cycles (wait and write-back) above. A host
-byte takes at least 64 cycles over SPI (8 bits at SCK ≤ clk / 8), far longer than the
-longest wait [Estimate].
+first EVAL cycle). A host `start` in the fourth read cycle restarts FETCH: 8 reads in a row (corrected 2026-12-25; this section said 7).
+How long a request waits, and when a byte can be dropped: rules 7 to 10 of One-cycle byte writes.
 
-**Formal (formal/spex_props.sv, 2026-12-01).** P13 = (a): in a FETCH read cycle the
-store port reads, does not write, and its address is `{cur_loc, beat}` (ABC PDR). P14 = (b):
-at a lane's write-back the store writes the word at the address computed at acceptance,
-the cycle before read that word and wrote nothing (atomic), and the word written is the
-word read with only the accepted byte replaced; that address is below 4096,
-at or above `spec_locs · 64` and inside `[pkt_start, pkt_start + pkt_len)` as all three
-stood **at acceptance** (the props snapshot them: the region inputs may change at any
-time) (k-induction, yosys-smtbmc + yices, K = 12; ABC PDR does not converge in 900 s).
-P15 = (c): accepted bytes minus written bytes equals the write register's valid bit, and a
-pushed byte is accepted or dropped, never both (ABC PDR). In P14/P15 the lanes' RX pushes,
-their bytes and the TX read requests are cut to free inputs (a TX request is assumed only on
-a packet TX lane, as `tx_req` is built). Planted bugs: `formal/vacuity.py` (P14: spec-region check, `pkt_len` check, address one on, port
-granted during a write-back, the next byte replaced; P15: write register overwritten while
-full; P13 also: write-back not abandoned when the engine takes the port). P1-P12 leave the store data free
-and hold unchanged.
+**Formal (formal/spex_props.sv; for version 3, 2026-12-25).** P13 = (a): in a FETCH read cycle the store port reads, does not write, and its address is
+`{cur_loc, beat}` (PDR). P14 = (b): in the cycle of a lane's write the store writes the word at the address computed at acceptance, with the mask bit of that
+byte alone and the accepted byte in its place; that address is below 4096, at or above `spec_locs · 64` and inside `[pkt_start, pkt_start + pkt_len)` as
+all three stood **at acceptance** (the props snapshot them) (k-induction, K = 12). P15 = (c): accepted bytes minus written bytes equals the write register's
+valid bit, a pushed byte is accepted exactly when it is in the region and the register is empty or written in that cycle, else dropped, and a dropped byte sets `rx_overflow` and raises its lane's drop counter by one (PDR). P35: never a
+read and a write in one cycle, and a write sets exactly one mask bit. P36: the engine reads in FETCH beats 0 to 3 and in no other cycle, in that order unless a
+start or stop comes. P34: every limit of rule 8 below except the host's 41, on this RTL, with the engine's read replaced by one or two contexts that read as P36 says, each with at
+most one restart. The two-context rows are proofs about the port alone: this version has one context. In P14, P15 and P34 the lanes' RX pushes, their bytes and the TX
+read requests are free inputs. Each limit made one cycle tighter gives a counterexample, so none is vacuous or larger than needed. The host's 41 (two contexts, both
+restart, second requests) is not proved: undecided at 1500 s, no longer wait in 45 cycles from reset, and the exhaustive search gives 41. Planted bugs:
+`formal/vacuity.py`. P1 to P12 leave the store data free.
 
 **A byte in flight across a configuration change.** A `spec_locs` write (Idle only)
 discards a byte waiting in either lane's write register and a waiting host request (their
@@ -1763,7 +1739,7 @@ starts.
 - The host writes the next frame while the engine is in idle. A doorbell during a frame
   waits in the TX FIFO.
 
-## One-cycle byte writes (version 3, T0.3; PROPOSED 2026-12-25, not approved, not built)
+## One-cycle byte writes (version 3, T0.3; rules approved by the owner 2026-12-25 with corrections, built on branch v3)
 
 **Why.** A byte write takes two back-to-back port cycles today (Packet mode: read the word, write it back). With two contexts (F2) taking turns,
 each context's FETCH reads for 4 of its own cycles and then leaves at least 2. At 2 of the 6 possible offsets between two such
@@ -1780,15 +1756,41 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
 5. **Records space (SPI space 1).** Each byte is written by itself as it arrives, with the same Idle rule and `image_valid` cleared by each one. The
    128-bit collection register is gone. Before, the bytes of a beat were lost unless byte 15 followed; now each byte sent is written. The
    loader always sends whole records, so images load as before.
-6. **Longest wait of a request at the head of its order.** One context: 4 reads in a row, 7 when a `start` restarts FETCH. Two contexts, taking
-   turns: 8, both reading at once (14 with a restart of both). Lane 1 adds 1 for lane 0, the host adds 1 for each lane. [Estimate, to be proved in T2.4.]
-7. **Bounded wait, to be proved (P34).** A lane asks at most once in 12 cycles (its fastest byte takes 16). The engine's reads are left free except for
-   the pattern, so the proof does not need the two-context RTL:
-   (a) reads in every other cycle, without end: granted at the latest in the 2nd cycle the request is up for lane 0, the 4th for lane 1, the 6th
-   for the host. Today's two-cycle write never ends under this pattern;
-   (b) at most 8 reads in a row and at least 4 free cycles in any 12 (rule 6): the 9th, 10th and 11th cycle.
-   Planted bugs: a two-cycle write, an order that lets lane 0 win twice, a lost mask bit. During an image check sweep nothing is granted, as
-   today: a lane's byte is dropped and counted.
+6. **The read enable is low in every write cycle** (`rec_re` = 0 when `rec_we` = 1), and the write enable is low in every read cycle. A read in cycle t
+   followed by a write in t+1 still delivers its word at the end of t. [Assertion P35; tests on the macro's own model and the FPGA memory.]
+7. **Reads in a row.** One context: 4. A `start` in the fourth read cycle restarts FETCH: 8 (`.RRRRRRRR`). Two contexts, taking turns: 8, and 16 if both
+   restart. A START command takes at least 64 cycles over SPI, so there is at most one restart of each context in any wait.
+8. **Latest cycle in which a request is granted** (1 = the first cycle it is up). A lane's bytes are 16 cycles or more apart (8 bits, 2 cycles each on an
+   external clock). First number: only such bytes. Second number, an upper bound: each byte may be followed by one more request 2 cycles later (END's
+   partial byte, a TX lane's second read). [Exhaustive search over all states of the port, `stop` included; proved on the RTL in P34, except the host's 41]
+   "Restart" = one `start` per context during the wait; the host's next one is a whole SPI command later, more than 41 cycles.
+
+   | | Lane 0 | Lane 1 | Host |
+   |---|---|---|---|
+   | One context | 5 | 6 / 11 | 11 / 17 |
+   | One context, a restart | 9 | 10 / 15 | 15 / 21 |
+   | Two contexts | 9 | 10 / 11 | 11 / 21 |
+   | Two contexts, both restart | 17 | 19 / 20 | 29 / 41 |
+   | Reads in every other cycle, without end | 2 | 4 / 6 | 6 / 10 |
+
+   Not covered: a spec that gives GO to a TX lane again and again within one byte (each GO asks for a read), and the image check sweep, during which
+   nothing is granted: a lane's byte is then dropped and counted. **These limits are before the table**: phase 1 (F1) adds the data table as another
+   user of this port, and they must be worked out and proved again then.
+9. **Whole bytes that can be dropped.** A byte is dropped only if the next one is pushed before it is granted: never with one context (at most 15 cycles
+   against at least 16 per byte). With two contexts that both restart: below 17 cycles per byte on lane 0 and 20 on lane 1 (19 if lane 0 has no second
+   request), so only on an external clock of 2 cycles per bit (lane 1: below 2.5). The divider (at least 4: 32 cycles per byte) never drops one.
+   The host's bytes are at least 64 cycles apart.
+10. **END's partial byte** is pushed in the cycle after the END; a whole byte completed one bit time before may still wait in the register. The partial
+   byte is taken if the register is empty or is written in that cycle. Otherwise it is dropped, sets `rx_overflow` and counts one in the lane's drop
+   counter; the whole byte is kept. A lane command comes only from an edge, so in an EVAL cycle, in which the port is free: lane 0 gets its grant there
+   and never loses a partial byte. Lane 1 loses it only if lane 0 takes that cycle [exhaustive search, bit times 2 to 29; with and without restarts]:
+
+   | | Lane 1 can lose its partial byte at |
+   |---|---|
+   | One context | 2 cycles per bit (an external clock at half the chip clock); no divider setting |
+   | Two contexts | up to 3 cycles per bit; up to 5 if lane 0 runs at 2 cycles per bit and ends at the same time |
+
+   A spec that needs lane 1's last bits at such speeds puts that receiver on lane 0.
 
 **Worked examples** (R = a FETCH read, W = the write, . = free; the byte's request is up from cycle 0)
 
@@ -1803,7 +1805,7 @@ contexts no two free cycles are adjacent [calculated]: the second cycle is alway
 **Risk:** layout only. Byte masks failed global routing in WO-3.1, and `pd/f1-bytemask` ended with hold -0.034 ns, 101 slew and 1 capacitance violation.
 **Fallback, if the layout does not close (a rule for the owner):** a byte write that has waited a fixed time goes before FETCH. Entry time then varies.
 
-## Violation log of 4 entries (version 3; size chosen by the owner 2026-12-25, not built)
+## Violation log of 4 entries (version 3; approved by the owner 2026-12-25)
 
 1. The log holds 4 entries instead of 8. Entry format, pop, timestamps, overflow flag and the drop counter do not change.
 2. Example: 5 violations in cycles 10 to 14 of one visit, no pop: the first 4 are logged, the 5th sets `vlog_overflow` in FLAGS and adds 1 to the

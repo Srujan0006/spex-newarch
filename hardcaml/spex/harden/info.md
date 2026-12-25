@@ -31,7 +31,7 @@ Blocks:
 - Two bit lanes for serial framing: fractional divider or clock pin, NRZ / NRZI / Manchester, CAN or USB bit
   stuffing, CRC up to 32 bits, a sync matcher, header skip and length field, TX readback (bit error, lost
   arbitration).
-- 32-byte TX and RX FIFOs, an 8-entry violation log and a coverage store (an IHP 256x32 SRAM macro). With frame
+- 32-byte TX and RX FIFOs, a 4-entry violation log and a coverage store (an IHP 256x32 SRAM macro). With frame
   commit on, the host sees received bytes only once the spec commits the frame, and a violation drops a half
   frame. A byte CRC unit (CRC-8 as in SMBus PEC, CRC-16/Modbus, or an 8-bit sum) checks the bytes the engine
   frames.

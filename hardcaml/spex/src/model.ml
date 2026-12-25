@@ -30,8 +30,8 @@ type inputs =
   ; match_addr : int
   ; irq_ack : bool
   ; rec_we : bool
-  ; rec_waddr : int
-  ; rec_wdata : Hardcaml.Bits.t
+  ; rec_waddr : int (** byte address *)
+  ; rec_wdata : int
   ; tx_push : bool
   ; tx_data : int
   ; tx_mark : bool (** R3: the pushed byte is its frame's last *)
@@ -98,7 +98,7 @@ let idle_inputs =
   ; irq_ack = false
   ; rec_we = false
   ; rec_waddr = 0
-  ; rec_wdata = Hardcaml.Bits.zero beat_bits
+  ; rec_wdata = 0
   ; tx_push = false
   ; tx_data = 0
   ; tx_mark = false
@@ -298,16 +298,13 @@ type t =
   ; pkt_inflight : int option array (** TX: byte index of a read granted last cycle *)
   ; pkt_wreg : (int * int) option array (** RX write register: address, byte *)
   ; mutable host_req : (bool * int * int) option (** we, address, data *)
-  ; mutable rmw : int option
-        (** a byte write's word read was granted last cycle: its owner (lane 0 / 1, 2 the
-            host); this cycle it writes the word back unless the engine takes the port *)
   ; mutable host_inflight : int option (** byte index of a host read granted last cycle *)
   ; mutable pkt_rdata : int
   }
 
 (* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
 let fifo_depth = 32
-let vlog_depth = 8
+let vlog_depth = 4
 
 (** Bit lanes in the chip; must match [Engine.num_lanes]. *)
 let num_lanes = 2
@@ -407,7 +404,6 @@ let create () =
     ; pkt_inflight = Array.create ~len:num_lanes None
     ; pkt_wreg = Array.create ~len:num_lanes None
     ; host_req = None
-    ; rmw = None
     ; host_inflight = None
     ; pkt_rdata = 0
     }
@@ -859,10 +855,9 @@ let step t (i : inputs) =
       && Option.is_none t.pkt_inflight.(l)
       && pkt_room l)
   in
-  let mine o = Option.equal Int.equal t.rmw (Some o) in
   let lane_req =
     Array.init num_lanes ~f:(fun l ->
-      tx_req.(l) || (pkt_rx l && Option.is_some t.pkt_wreg.(l) && not (mine l)))
+      tx_req.(l) || (pkt_rx l && Option.is_some t.pkt_wreg.(l)))
   in
   let lane_steps =
     Array.mapi t.lanes ~f:(fun l lane ->
@@ -922,28 +917,16 @@ let step t (i : inputs) =
   (* this cycle's sweep state: t.sweeping changes below, in the sweep's first and last cycle *)
   let sweeping_now = t.sweeping in
   let store_we = i.rec_we && in_idle t && not t.sweeping in
-  if Option.is_none fetch_rd && store_we then t.rec_mem.(i.rec_waddr) <- i.rec_wdata;
+  let write_byte a b = t.rec_mem.(a lsr 4) <- set_byte t.rec_mem.(a lsr 4) (a land 15) b in
+  if store_we then write_byte i.rec_waddr i.rec_wdata;
   (* the store port: the engine (FETCH, the sweep, a record write), then lane 0, lane 1,
      then the host; one access per cycle *)
   let engine_port = Option.is_some fetch_rd || t.sweeping || store_we in
-  (* a byte write is a read-modify-write: the word read in the grant cycle comes back in
-     the macro's output register and is written back with the byte replaced in the next
-     cycle, which nobody else gets; the engine taking that cycle abandons the write *)
-  let write_byte a b = t.rec_mem.(a lsr 4) <- set_byte t.rec_rdata (a land 15) b in
+  (* a byte write is done in its grant cycle and leaves the word last read alone *)
   let wreg_written = Array.create ~len:num_lanes false in
   let host_written = ref false in
-  (match t.rmw with
-   | Some o when not engine_port ->
-     if o < num_lanes
-     then (
-       Option.iter t.pkt_wreg.(o) ~f:(fun (a, b) -> write_byte a b);
-       wreg_written.(o) <- true)
-     else (
-       Option.iter t.host_req ~f:(fun (_, a, b) -> write_byte a b);
-       host_written := true)
-   | _ -> ());
   let grant =
-    if engine_port || Option.is_some t.rmw
+    if engine_port
     then `None
     else if lane_req.(0)
     then `Lane 0
@@ -955,7 +938,6 @@ let step t (i : inputs) =
   in
   let n_inflight = Array.create ~len:num_lanes None in
   let n_host_inflight = ref None in
-  let n_rmw = ref None in
   (match grant with
    | `Lane l when tx_req.(l) ->
      let a = pkt_addr l in
@@ -963,13 +945,13 @@ let step t (i : inputs) =
      n_inflight.(l) <- Some (a land 15);
      t.pkt_p.(l) <- t.pkt_p.(l) + 1
    | `Lane l ->
-     Option.iter t.pkt_wreg.(l) ~f:(fun (a, _) -> n_rec_rdata := t.rec_mem.(a lsr 4));
-     n_rmw := Some l
+     Option.iter t.pkt_wreg.(l) ~f:(fun (a, b) -> write_byte a b);
+     wreg_written.(l) <- true
    | `Host ->
      (match t.host_req with
-      | Some (true, a, _) ->
-        n_rec_rdata := t.rec_mem.(a lsr 4);
-        n_rmw := Some 2
+      | Some (true, a, b) ->
+        write_byte a b;
+        host_written := true
       | Some (false, a, _) ->
         n_rec_rdata := t.rec_mem.(a lsr 4);
         n_host_inflight := Some (a land 15);
@@ -1382,7 +1364,6 @@ let step t (i : inputs) =
   Option.iter t.host_inflight ~f:(fun k -> t.pkt_rdata <- byte_of t.rec_rdata k);
   t.host_inflight <- !n_host_inflight;
   if !host_written then t.host_req <- None;
-  t.rmw <- !n_rmw;
   if i.pkt_req && (not pkt_refused) && not sweeping_now
   then t.host_req <- Some (i.pkt_we, i.pkt_addr land 0xFFF, i.pkt_wdata land 0xFF);
   (* a spec_locs write discards a byte waiting in a lane's write register or the host's
@@ -1391,8 +1372,7 @@ let step t (i : inputs) =
   then (
     t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
     Array.fill t.pkt_wreg ~pos:0 ~len:num_lanes None;
-    t.host_req <- None;
-    t.rmw <- None);
+    t.host_req <- None);
   t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;
   t.pins_q <- t.pins_s;

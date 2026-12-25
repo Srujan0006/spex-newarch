@@ -68,8 +68,8 @@ module spi_props (
   wire [7:0] host_match_addr, host_match_b, host_match_mask; wire host_match8;  // V3
   wire host_irq_ack;
   wire host_rec_we;
-  wire [7:0] host_rec_waddr;
-  wire [127:0] host_rec_wdata;
+  wire [11:0] host_rec_waddr;
+  wire [7:0] host_rec_wdata;
   wire host_tx_push;
   wire [7:0] host_tx_data;
   wire host_tx_mark;
@@ -256,16 +256,16 @@ module spi_props (
 `endif
 
 `ifdef S2
-    // S2: location store beats and coverage words: the bytes of the space, little-endian,
-    // written at byte 15 (store) or byte 3 (coverage) to the address that byte carried
-    reg [127:0] rbeat = 0; reg [31:0] rcov = 0;
+    // S2: a location store byte is written at its own address as it arrives (version 3); a coverage word, little-endian, at byte 3
+    // to the address that byte carried
+    reg [7:0] rlast = 0; reg [31:0] rcov = 0;
     always @(posedge clock) begin
-        if (ev && ev_wr && ev_sp == 3'd1) rbeat <= {rbyte, rbeat[127:8]};
+        if (ev && ev_wr && ev_sp == 3'd1) rlast <= rbyte;
         if (ev && ev_wr && ev_sp == 3'd2) rcov <= {rbyte, rcov[31:8]};
     end
     always @* if (settled) begin
-        assert (host_rec_we == (wr3 && s3 == 3'd1 && a3[3:0] == 4'd15));
-        if (host_rec_we) assert (host_rec_waddr == a3[11:4] && host_rec_wdata == rbeat);
+        assert (host_rec_we == (wr3 && s3 == 3'd1));
+        if (host_rec_we) assert (host_rec_waddr == a3[11:0] && host_rec_wdata == rlast);
         assert (host_cov_we == (wr3 && s3 == 3'd2 && a3[1:0] == 2'd3));
         if (host_cov_we) assert (host_cov_addr == a3[9:2] && host_cov_wdata == rcov);
     end

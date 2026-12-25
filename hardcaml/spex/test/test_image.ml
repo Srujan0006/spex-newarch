@@ -27,11 +27,7 @@ let clear t = H.pulse t t.H.i.host.err_clear 1
 
 (** Write the whole store image without verifying. *)
 let write_store t (image : Hardcaml.Bits.t array) =
-  let h = t.H.i.host in
-  Array.iteri image ~f:(fun a w ->
-    H.set h.rec_waddr a;
-    h.rec_wdata := w;
-    H.pulse t h.rec_we 1)
+  Array.iteri image ~f:(fun a w -> H.write_word t a w)
 ;;
 
 let verify t crc =

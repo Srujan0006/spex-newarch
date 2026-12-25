@@ -17,7 +17,7 @@
       (read/write; R6: what cnt_op 2 / 3 load). Read only: 0x06 FLAGS, 0x07 CUR_LOC,
       0x08..0x0B TIMESTAMP (reading 0x08 latches bits 31:8 for 0x09..0x0B).
     - 1 location store, write only: address {loc 6, beat 2, byte 4}. Bytes are
-      little-endian within a 128-bit beat; byte 15 writes the beat. Ignored while
+      little-endian within a 128-bit beat; each byte is written by itself. Ignored while
       running (ENGINE.md), so stop the engine first.
     - 2 coverage: address {loc 6, edge 2, byte 2}, little-endian; writing byte 3 writes
       the word. Engine must be idle.
@@ -240,8 +240,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let err_clear_p = rv 1 in
   let lane_we_p = rv 2 in
   let rec_we_p = rv 1 in
-  let rec_waddr = rv 8 in
-  let rec_w = rv 128 in
+  let rec_waddr = rv 12 in
+  let rec_w = rv 8 in
   let cov_we_p = rv 1 in
   let cov_waddr = rv 8 in
   let cov_w = rv 32 in
@@ -452,11 +452,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ]
     ; when_
         (wr_data &: sp Space.records)
-        [ rec_w <-- concat_msb [ byte; select rec_w.value 127 8 ]
-        ; when_
-            (select a 3 0 ==:. 15)
-            [ rec_we_p <--. 1; rec_waddr <-- select a 11 4 ]
-        ]
+        [ rec_w <-- byte; rec_we_p <--. 1; rec_waddr <-- select a 11 0 ]
     ; when_
         (wr_data &: sp Space.coverage)
         [ cov_w <-- concat_msb [ byte; select cov_w.value 31 8 ]
