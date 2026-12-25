@@ -16,6 +16,45 @@ LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    "table: a store commits the frame's bits as a push (rule 11)": "P16 (flag 6: parity of rx_sr, or of every bit since the last clear)",
+    "table: tbl_en ignored (rule 1, 8)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: a store with tbl_en = 0 (rule 1, 8)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: the pointer is not cut to the size (rule 2)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: size codes below 4 act as they are (rule 2)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: size 2,048 acts as 1,024 (rule 2)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: base one bit low (rule 2)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: a store into the spec region is taken (rule 4)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: the first byte above the spec region refused (rule 4)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: a refused store is silent (rule 4)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: tbl_drops wraps past 15 (rule 4)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: a lost store does not set tbl_late (rule 4, 18)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: start keeps the pointer (rule 6)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: start keeps the byte read ahead (rule 6)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: start asks for no byte (rule 6)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: start keeps tbl_late (rule 6)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: a stop does not cancel the read (rule 6)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: a halt does not cancel the read (rule 6)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: a stop drops the waiting store (rule 6)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: a send_bit edge's rx_pin taken for an operation (rule 7)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: home and addr swapped (rule 7)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: code 3 without a TX load moves the pointer (rule 7)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: addr does not shift the old low bits up (rule 7)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: a read-only table takes stores (rule 12)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: a store into a read-only table counts as lost (rule 12)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: a load does not take the table's byte (rule 14)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: an operation does not ask for the next byte (rule 15)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: the byte on its way arrives after an operation (rule 16)": "P39 (the data table: a load gives the byte stored last)",
+    "table: an operation keeps the old byte (rule 16)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: an early load gives the old byte, not 0xFF (rule 16)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: an early load is silent (rule 16)": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "table: the read goes before the waiting write (rule 17)": "P39 (the data table: a load gives the byte stored last)",
+    "table: a store overwrites the waiting one (rule 18)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: a store lost although the waiting one is written in that cycle (rule 18)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: a store at the pointer after it (rule 19)": "P39 (the data table: a load gives the byte stored last)",
+    "table: a waiting store is never written (rule 19)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: the host wins over the table's read (rule 20)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: the table wins over lane 1 (rule 20, 21)": "P38 (the data table: a store is taken, written once, or counted)",
+    "table: the table rests in the first EVAL cycle (rule 22)": "P40_00_0 (the data table: longest wait of its read)",
     'V3: A leaves out bit 0': 'P33 (V3: the byte compares and prev_rx)',
     'V3: A compared one bit off, as the old compare': 'P33 (V3: the byte compares and prev_rx)',
     'V3: the old compare looks at bit 0': 'P33 (V3: the byte compares and prev_rx)',
@@ -139,6 +178,11 @@ TARGETS = {
 # bank aliases the CSRs at 0x00". "TX FIFO byte pushed without its data" leaves tx_data with no
 # driver, which bin/gen.exe refuses (the mutation run's tests catch it).
 SPI_TARGETS = {
+    "table CSR: writes decode address bits 5:0 only (rule 5)": "S7 (the table registers; no other address reaches a register)",
+    "table CSR: the base changes while running (rule 5)": "S7 (the table registers; no other address reaches a register)",
+    "table CSR: tbl_ctl changes while running (rule 5)": "S7 (the table registers; no other address reaches a register)",
+    "table CSR: a write to the base is not reported (rule 5)": "S7 (the table registers; no other address reaches a register)",
+    "table CSR: tbl_en and tbl_ro swapped": "S7 (the table registers; no other address reaches a register)",
     "V4: align read from the sample delay": "S3 (lane configuration bytes land in their register unless the lane is active)",
     'V3: match8 reads trace_wrap': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
     'V3: match_b written at 0x3F': 'S1 (CTRL pulses, TX pushes and CSR registers follow the decoded writes)',
@@ -256,7 +300,7 @@ def main():
             g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
             if g.returncode != 0:
                 rows.append((name, TARGETS[name], "BUILD FAILED")); continue
-            group = re.match(r"([PL]\d+[a-j]?)", TARGETS[name]).group(1)
+            group = re.match(r"(P40_\d\d_\d|[PL]\d+[a-j]?)", TARGETS[name]).group(1)
             group = "CHECK_ROLE" if group == "P2" else group
             # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit

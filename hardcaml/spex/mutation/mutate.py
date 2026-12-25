@@ -19,8 +19,94 @@ PROTO = pathlib.Path("src/protocols.ml")
 TOOLS = pathlib.Path("src/images.ml")
 TCK = pathlib.Path("src/tchecker.ml")
 CHIP = pathlib.Path("src/chip.ml")
+LOADER = pathlib.Path("src/loader.ml")
 
 MUTANTS = [
+    # version 3, the data table (2026-12-25; ENGINE.md, Data table; test_table.ml, test_table_devices.ml, test_lockstep.ml)
+    ("table: tbl_en ignored (rule 1, 8)", "let tb_plain = h.tbl_en &: any_fire",
+     "let tb_plain = any_fire"),
+    ("table: a store with tbl_en = 0 (rule 1, 8)", "let tb_push = h.tbl_en &: we.rx_pin.:(2)",
+     "let tb_push = we.rx_pin.:(2)"),
+    ("table: the pointer is not cut to the size (rule 2)", "(tb_ptr.value &: mask)",
+     "(tb_ptr.value &: (mask |: ones 11))"),
+    ("table: size codes below 4 act as they are (rule 2)", "if k < 4 then vdd else h.tbl_size",
+     "if k < 3 then vdd else h.tbl_size"),
+    ("table: size 2,048 acts as 1,024 (rule 2)", "h.tbl_size >=:. k + 1 in",
+     "h.tbl_size >=:. k + 2 in"),
+    ("table: base one bit low (rule 2)", "concat_msb [ h.tbl_base; zero 4 ] |:",
+     "concat_msb [ gnd; h.tbl_base; zero 3 ] |:"),
+    ("table: a store into the spec region is taken (rule 4)", "let tb_room = uresize tb_addr_now 13 >=: spec_end in",
+     "let tb_room = vdd in"),
+    ("table: the first byte above the spec region refused (rule 4)", "let tb_room = uresize tb_addr_now 13 >=: spec_end in",
+     "let tb_room = uresize tb_addr_now 13 >: spec_end in"),
+    ("table: a refused store is silent (rule 4)", "let tb_lost = (tb_st &: ~:tb_acc)",
+     "let tb_lost = (tb_st &: tb_room &: ~:tb_acc)"),
+    ("table: tbl_drops wraps past 15 (rule 4)", "(tb_lost &: (tb_drops.value <>:. 15))",
+     "tb_lost"),
+    ("table: a lost store does not set tbl_late (rule 4, 18)", "~:(tb_ok.value) |: tb_lost) [ tb_late",
+     "~:(tb_ok.value)) [ tb_late"),
+    ("table: a settings write while running not reported (rule 5)", "(h.rec_we |: h.spec_locs_we |: h.tbl_we) &: ~:in_idle",
+     "(h.rec_we |: h.spec_locs_we) &: ~:in_idle"),
+    ("table: start keeps the pointer (rule 6)", "[ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;",
+     "[ tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;"),
+    ("table: start keeps the byte read ahead (rule 6)", "[ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;",
+     "[ tb_ptr <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;"),
+    ("table: start asks for no byte (rule 6)", "tb_rv <-- h.tbl_en; tb_late",
+     "tb_late"),
+    ("table: start keeps tbl_late (rule 6)", "tb_rv <-- h.tbl_en; tb_late <--. 0; tb_drops <--. 0 ]",
+     "tb_rv <-- h.tbl_en; tb_drops <--. 0 ]"),
+    ("table: a stop does not cancel the read (rule 6)", "when_ (h.stop |: halt_now) [ tb_rv <--. 0; tb_infl <--. 0 ]",
+     "when_ halt_now [ tb_rv <--. 0; tb_infl <--. 0 ]"),
+    ("table: a halt does not cancel the read (rule 6)", "when_ (h.stop |: halt_now) [ tb_rv <--. 0; tb_infl <--. 0 ]",
+     "when_ (h.stop |: (halt_now &: gnd)) [ tb_rv <--. 0; tb_infl <--. 0 ]"),
+    ("table: a stop drops the waiting store (rule 6)", "when_ (h.stop |: halt_now) [ tb_rv <--. 0; tb_infl <--. 0 ]",
+     "when_ (h.stop |: halt_now) [ tb_rv <--. 0; tb_infl <--. 0; tb_wv <--. 0 ]"),
+    ("table: a send_bit edge's rx_pin taken for an operation (rule 7)", "&: ~:(we.tx_pin_en) in\n  let tb_code",
+     "in\n  let tb_code"),
+    ("table: home and addr swapped (rule 7)", "tb_code Tbl_op.home -- \"f_tb_home\"",
+     "tb_code Tbl_op.addr -- \"f_tb_home\""),
+    ("table: code 3 without a TX load moves the pointer (rule 7)", "(tb_code Tbl_op.load &: ((we.tx_op ==:. Tx_op.load) |: (we.tx_op ==:. Tx_op.load_rev)))",
+     "(tb_code Tbl_op.load)"),
+    ("table: addr does not shift the old low bits up (rule 7)", "concat_msb [ select tb_ptr.value 2 0; rx_sr.value ]",
+     "concat_msb [ zero 3; rx_sr.value ]"),
+    ("table: a store is pushed to the host too (rule 11)", "(a_rx_op ==:. Rx_op.push) &: ~:tb_store in",
+     "(a_rx_op ==:. Rx_op.push) in"),
+    ("table: a store commits the frame's bits as a push (rule 11)", "we.rx_pin.:(1) &: ~:tb_push)",
+     "we.rx_pin.:(1))"),
+    ("table: a read-only table takes stores (rule 12)", "let tb_st = tb_store &: ~:(h.tbl_ro) in",
+     "let tb_st = tb_store in"),
+    ("table: a store into a read-only table counts as lost (rule 12)", "let tb_lost = (tb_st &: ~:tb_acc)",
+     "let tb_lost = (tb_store &: ~:tb_acc)"),
+    ("table: a load does not take the table's byte (rule 14)", "mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value) 8)",
+     "mux2 gnd (tb_q.value |: repeat ~:(tb_ok.value) 8)"),
+    ("table: a load takes a byte of the TX FIFO too (rule 14)", "let fifo_load = act_en &: is_load &: ~:tb_load in",
+     "let fifo_load = act_en &: is_load in"),
+    ("table: an operation does not ask for the next byte (rule 15)", "; tb_infl <--. 0\n          ; tb_rv <--. 1\n",
+     "; tb_infl <--. 0\n"),
+    ("table: the byte on its way arrives after an operation (rule 16)", "; tb_infl <--. 0\n          ; tb_rv <--. 1\n",
+     "; tb_rv <--. 1\n"),
+    ("table: an operation keeps the old byte (rule 16)", "ptr_inc)\n          ; tb_ok <--. 0\n",
+     "ptr_inc)\n"),
+    ("table: an early load gives the old byte, not 0xFF (rule 16)", "(tb_q.value |: repeat ~:(tb_ok.value) 8)",
+     "tb_q.value"),
+    ("table: an early load is silent (rule 16)", "when_ (tb_load &: ~:(tb_ok.value) |: tb_lost)",
+     "when_ tb_lost"),
+    ("table: the read goes before the waiting write (rule 17)", "let g_tw = (gt &: tb_wv.value) -- \"f_tb_wr\" in\n  let g_tr = (gt &: ~:(tb_wv.value) &: tb_rv.value) -- \"f_tb_rd\" in",
+     "let g_tw = (gt &: ~:(tb_rv.value) &: tb_wv.value) -- \"f_tb_wr\" in\n  let g_tr = (gt &: tb_rv.value) -- \"f_tb_rd\" in"),
+    ("table: a store overwrites the waiting one (rule 18)", "(~:(tb_wv.value) |: g_tw)) -- \"f_tb_acc\"",
+     "vdd) -- \"f_tb_acc\""),
+    ("table: a store lost although the waiting one is written in that cycle (rule 18)", "(~:(tb_wv.value) |: g_tw)) -- \"f_tb_acc\"",
+     "~:(tb_wv.value)) -- \"f_tb_acc\""),
+    ("table: a store at the pointer after it (rule 19)", "tb_wa <-- tb_addr_now;",
+     "tb_wa <-- tb_addr_now +:. 1;"),
+    ("table: a waiting store is never written (rule 19)", "|: g_tw |: (gh &: host_we.value) in",
+     "|: (gh &: host_we.value) in"),
+    ("table: the host wins over the table's read (rule 20)", "let g_tr = (gt &: ~:(tb_wv.value) &: tb_rv.value) -- \"f_tb_rd\" in\n  let gh = gt &: ~:(tb_wv.value) &: ~:(tb_rv.value) &: host_v.value in",
+     "let g_tr = (gt &: ~:(tb_wv.value) &: ~:(host_v.value) &: tb_rv.value) -- \"f_tb_rd\" in\n  let gh = gt &: ~:(tb_wv.value) &: host_v.value in"),
+    ("table: the table wins over lane 1 (rule 20, 21)", "let gt = free &: ~:(req u0) &: ~:(req u1) in",
+     "let gt = free &: ~:(req u0) in"),
+    ("table: the table rests in the first EVAL cycle (rule 22)", "let gt = free &: ~:(req u0) &: ~:(req u1) in",
+     "let gt = free &: ~:(req u0) &: ~:(req u1) &: reg spec free in"),
     # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
     ('V3: A leaves out bit 0', '(mux2 h.match8 h.match_mask (of_int ~width:8 0xFE))', '(mux2 h.match8 (h.match_mask &: of_int ~width:8 0xFE) (of_int ~width:8 0xFE))'),
     ('V3: A compared one bit off, as the old compare', '(mux2 h.match8 h.match_addr (concat_msb [ select h.match_addr 6 0; gnd ]))', '(concat_msb [ select h.match_addr 6 0; gnd ])'),
@@ -168,7 +254,7 @@ MUTANTS += [
     ("R3: a bit-reversed load does not take the mark",
      "(act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))\n        [ tx_last",
      "(act_en &: (a_tx_op ==:. Tx_op.load))\n        [ tx_last"),
-    ("R3: an empty-FIFO load keeps the old mark", "[ tx_last <-- (~:tx_empty &: tx_head_mark) ]", "[ tx_last <-- tx_head_mark ]"),
+    ("R3: an empty-FIFO load keeps the old mark", "[ tx_last <-- (~:tb_load &: ~:tx_empty &: tx_head_mark) ]", "[ tx_last <-- (~:tb_load &: tx_head_mark) ]"),
     ("R3: the mark is not stored (FIFO bit 8 from tx_data)", "(concat_msb [ h.tx_mark; h.tx_data ])", "(concat_msb [ h.tx_data.:(0); h.tx_data ])"),
     ("R3: flag 0 inverted reads never (the old meaning)", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value))", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value &: gnd))"),
     ("R3: always (flag 0) reads the mark", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value))", "(~:((e.flag ==:. 0) &: tx_last.value))"),
@@ -209,18 +295,18 @@ MUTANTS += [
     ("lane byte written one address on", "; u.wa <-- select u.addr 11 0", "; u.wa <-- select (u.addr +:. 1) 11 0"),
     # version 3, one-cycle byte writes (test_store_port.ml, test_packet.ml, lockstep; formal P14, P34, P35)
     ("the engine also reads in the last FETCH cycle", "let fetch_rd = in_fetch &: (beat.value <:. beats) in", "let fetch_rd = in_fetch in"),
-    ("byte write: read enable high in the write cycle", "let pkt_re = (g0 |: g1 |: gh) &: ~:wgrant in", "let pkt_re = g0 |: g1 |: gh in"),
+    ("byte write: read enable high in the write cycle", "let pkt_re = (g0 |: g1 |: g_tr |: gh) &: ~:wgrant in", "let pkt_re = g0 |: g1 |: g_tr |: gh in"),
     ("byte write: the mask bit of the next byte", "(select h.rec_waddr 3 0) (select pkt_a 3 0))\n", "(select h.rec_waddr 3 0) (select pkt_a 3 0 +:. 1))\n"),
     ("byte write: the whole word is written", "rec_bm = binary_to_onehot (mux2 store_we (select h.rec_waddr 3 0) (select pkt_a 3 0))",
      "rec_bm = mux2 store_we (binary_to_onehot (select h.rec_waddr 3 0)) (ones 16)"),
-    ("byte write: lane 1's byte from lane 0's register", "(mux2 g1 u1.wd.value host_d.value)", "(mux2 g1 u0.wd.value host_d.value)"),
+    ("byte write: lane 1's byte from lane 0's register", "(mux2 g1 u1.wd.value (mux2 tb_wv", "(mux2 g1 u0.wd.value (mux2 tb_wv"),
     ("byte write: the port rests a cycle after a grant", "let free = ~:engine_port in",
      "let rest = wire 1 in\n  rest <== reg spec ((u0.rx_req |: u1.rx_req |: host_v.value) &: ~:engine_port &: ~:rest);\n  let free = ~:engine_port &: ~:rest in"),
     ("byte write: lane 1 wins over lane 0",
      "let g0 = free &: req u0 in\n  let g1 = free &: ~:(req u0) &: req u1 in", "let g1 = free &: req u1 in\n  let g0 = free &: ~:(req u1) &: req u0 in"),
     ("byte write: the host wins over lane 1",
-     "let g1 = free &: ~:(req u0) &: req u1 in\n  let gh = free &: ~:(req u0) &: ~:(req u1) &: host_v.value in",
-     "let g1 = free &: ~:(req u0) &: ~:(host_v.value) &: req u1 in\n  let gh = free &: ~:(req u0) &: host_v.value in"),
+     "let g1 = free &: ~:(req u0) &: req u1 in\n",
+     "let g1 = free &: ~:(req u0) &: ~:(host_v.value) &: req u1 in\n"),
     ("lane byte dropped although its register is written in that cycle", "let accept = push &: (~:(u.wv.value) |: written) &:", "let accept = push &: ~:(u.wv.value) &:"),
     ("dropped lane byte not counted", "|: lane_lost 1 |: List.nth_exn pkt_drop 1", "|: lane_lost 1"),
     ("TX lane starts before its head is full", "List.nth_exn pkt_ready l <== (hv.value |: ~:room);",
@@ -442,7 +528,7 @@ MUTANTS += [
     ("B4: pre_entry restarts clocks the entry did not reset", "      @@ elif (pre_fix &: ent_rst.value.:(k))", "      @@ elif pre_fix"),
     ("B4: pre_entry leaves the tick ages", "mux2 (pre_fix &: (chg_now.:(p)", "mux2 (gnd &: (chg_now.:(p)"),
     ("B4: pre_entry drops the first tick", "[ c <-- uresize (pre_fix &: tick) clock_bits ]", "[ c <--. 0 ]"),
-    ("B4: engine TX underrun not flagged", "act_en &: is_load &: tx_empty |: reduce", "gnd |: reduce"),
+    ("B4: engine TX underrun not flagged", "fifo_load &: tx_empty |: reduce", "gnd |: reduce"),
     ("B4: lane TX underrun not flagged", "(List.map lanes ~f:(fun o -> o.Lane.O.under))", "(List.map lanes ~f:(fun _ -> gnd))"),
     ("B4: err_clear does not clear tx_underrun", "if_ h.err_clear [ tx_underrun <--. 0 ]", "if_ h.err_clear []"),
     ("B4: trip 3, the RX FIFO takes a byte when full", "  let do_push = push &: ~:full in\n  let do_pop = pop &: ~:hempty in", "  let do_push = push in\n  let do_pop = pop &: ~:hempty in"),
@@ -473,6 +559,21 @@ SPI_MUTANTS_B4 = [
 
 # host SPI port (test/test_spi_host.ml drives it through its pins only)
 SPI_MUTANTS = [
+    # version 3, the data table's registers and the 16-bit address decode (test_csr_decode.ml, test_table.ml)
+    ("table CSR: writes decode address bits 5:0 only (rule 5)", "let wr_low = wr_csr &: a_low in",
+     "let wr_low = wr_csr in"),
+    ("table CSR: reads decode address bits 5:0 only (rule 5)", "mux2 a_low csr_rd\n",
+     "mux2 vdd csr_rd\n"),
+    ("table CSR: the base changes while running (rule 5)", "a_is 0x48 &: ~:(st.running)",
+     "a_is 0x48"),
+    ("table CSR: tbl_ctl changes while running (rule 5)", "a_is 0x49 &: ~:(st.running)",
+     "a_is 0x49"),
+    ("table CSR: a write to the base is not reported (rule 5)", "(a_is 0x48 |: a_is 0x49)) [ tbl_we_p",
+     "(a_is 0x49)) [ tbl_we_p"),
+    ("table CSR: tbl_en and tbl_ro swapped", "    ; tbl_en = tbl_ctl.value.:(5)\n    ; tbl_ro = tbl_ctl.value.:(4)",
+     "    ; tbl_en = tbl_ctl.value.:(4)\n    ; tbl_ro = tbl_ctl.value.:(5)"),
+    ("table CSR: tbl_late missing from 0x4A", "concat_msb [ st.tbl_late; zero 3;",
+     "concat_msb [ gnd; zero 3;"),
     # V4 (2026-12-22): the align bit (formal S3, host/test_host.py)
     ("V4: align read from the sample delay", "align = (b 28).:(7)", "align = (b 28).:(6)"),
     ("V4: align always 0", "align = (b 28).:(7)", "align = gnd"),
@@ -500,7 +601,7 @@ SPI_MUTANTS = [
     ("coverage write goes to the incremented address", "cov_addr = mux2 cov_we_p.value cov_waddr.value (select a 9 2)",
      "cov_addr = select a 9 2"),
     ("CS_n high does not reset the bit counter", "[ bitn <--. 0; byte_idx <--. 0;", "[ byte_idx <--. 0;"),
-    ("CTRL written from the packet space too", "(wr_data &: sp Space.csr &: ~:(a.:(5)) &: ~:(a.:(4)))\n        [ switch", "(wr_data &: (sp Space.csr |: sp Space.pkt) &: ~:(a.:(5)) &: ~:(a.:(4)))\n        [ switch"),
+    ("CTRL written from the packet space too", "(wr_low &: ~:(a.:(5)) &: ~:(a.:(4)))\n        [ switch", "(wr_data &: (sp Space.csr |: sp Space.pkt) &: a_low &: ~:(a.:(5)) &: ~:(a.:(4)))\n        [ switch"),
     ("CTRL start and stop bits swapped", "[ start_p <-- byte.:(0)\n                ; stop_p <-- byte.:(1)",
      "[ start_p <-- byte.:(1)\n                ; stop_p <-- byte.:(0)"),
     ("vlog byte 5 does not wrap the address", "(concat_msb [ select a 15 3; zero 3 ])", "(a +:. 1)"),
@@ -572,6 +673,36 @@ PROTO_MUTANTS = [
 ]
 
 SPEC_MUTANTS = [
+    # version 3, the data table's compiler rules (test_table.ml)
+    ("table rules: two operations' distance one short, no lanes (rule 23)", "| 0, false -> 7",
+     "| 0, false -> 6"),
+    ("table rules: a store's distance one short, no lanes (rule 23)", "| 0, true -> 8",
+     "| 0, true -> 7"),
+    ("table rules: the distance one short, one lane (rule 23)", "| 1, false -> 13",
+     "| 1, false -> 12"),
+    ("table rules: a store's distance one short, one lane (rule 23)", "| 1, true -> 14",
+     "| 1, true -> 13"),
+    ("table rules: two lanes' distance one short (rule 23)", "| _ -> 25\n",
+     "| _ -> 24\n"),
+    ("table rules: a start with two lanes counted as a store (rule 23)", "if lanes >= 2 then 31 else", "if lanes >= 2 then 25 else"),
+    ("table rules: the change's age not counted (rule 24)", "let max_change_age = 5",
+     "let max_change_age = 0"),
+    ("table rules: a start is no operation (rule 24)", "~need:(table_start_distance ~lanes)\n        ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1))));",
+     "~need:0\n        ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1))));"),
+    ("table rules: the recover jump goes to its own location only (rule 24)", "Array.iteri locs ~f:(fun r _ -> enter r t off)",
+     "enter k t off"),
+    ("table rules: the recover jump forgotten (rule 24)", "      if locs.(k).policy = Policy.recover then Array.iteri",
+     "      if false then Array.iteri"),
+    ("table rules: a change of location costs 7 (rule 24)", "let enter k t off = add k (t + 6)",
+     "let enter k t off = add k (t + 7)"),
+    ("table rules: a table operation with the table off accepted (rule 8)", "if a.tbl <> Tbl_op.none && not h.tbl then",
+     "if false then"),
+    ("table rules: a TX shift on a table edge accepted (rule 9)", "if a.tbl <> Tbl_op.store && a.tx_op = Tx_op.shift",
+     "if false"),
+    ("table rules: an entry action may use the table (rule 13)", "|| l.entry.lane_cmd <> 0 || l.entry.tbl <> 0",
+     "|| l.entry.lane_cmd <> 0"),
+    ("table rules: byte 14 one lane too many", "| Some lanes -> lanes + 1\n",
+     "| Some lanes -> min 3 (lanes + 2)\n"),
     # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
     ('V3 rules: a compare with match8 off accepted', '&& not h.match8\n', '&& false\n'),
     ("V3 rules: lane 1's error accepted with match8 on", 'if (f = Flag.lane_error 1 || f = Flag.lane_crc_ok 1) && h.match8', 'if f = Flag.lane_crc_ok 1 && h.match8'),
@@ -598,6 +729,24 @@ SPEC_MUTANTS = [
 ]
 
 # the named images (test_images.ml) and the TChecker export (test_tchecker.ml)
+# the loader (test_loader.ml)
+LOADER_MUTANTS = [
+    ("table loader: a misaligned base accepted (rule 3)", "  else if base < 0 || base % size <> 0",
+     "  else if base < 0"),
+    ("table loader: a table in the spec region accepted (rule 3)", "  else if base < spec_end\n",
+     "  else if false\n"),
+    ("table loader: a table past the store accepted (rule 3)", "  else if base + size > top\n  then Error (Printf.sprintf \"table:",
+     "  else if false\n  then Error (Printf.sprintf \"table:"),
+    ("table loader: an overlap with a packet region accepted (rule 3)", "base < s + n && s < base + size",
+     "base < s + n && s < base + size && false"),
+    ("table loader: the bytes are not read back", "if not (List.equal Int.equal back bytes)",
+     "if false && not (List.equal Int.equal back bytes)"),
+    ("table loader: byte 14 with an unknown rule accepted", "h.(14) land lnot 0x13 <> 0",
+     "false"),
+    ("table loader: a start with too many packet lanes accepted (rule 24)", "if packet_lanes > max_packet_lanes i\n",
+     "if false\n"),
+]
+
 TOOLS_MUTANTS = [
     ("images: smbus image without its host settings", "      ~host:Protocols.smbus_v2_host (Protocols.smbus_monitor_v2", "      ~host:Spec.Host.default (Protocols.smbus_monitor_v2"),
     ("images: qspi_read image renamed", 'IO0-3 4-7" "qspi_read"', 'IO0-3 4-7" "qspi_rd"'),
@@ -678,13 +827,14 @@ TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER)}
     mutants = (
         [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
         + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
         + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
         + [(LEARN, m) for m in LEARN_MUTANTS]
         + [(CHIP, m) for m in CHIP_MUTANTS]
+        + [(LOADER, m) for m in LOADER_MUTANTS]
     )
     allow_f = pathlib.Path("mutation/allow_skip.txt")
     allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""} if allow_f.exists() else set()
