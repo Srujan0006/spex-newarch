@@ -151,6 +151,28 @@ full and wrapped flags (CSR 0x3C, bits 7 and 6; its bits 3:0 are the tripwires) 
 counted in CSR 0x24. Trace and coverage share the store, so a `start` with both on is refused. `host/capture.py` does all this
 in `record_trace`.
 
+### Data table: devices that answer without a host (version 3)
+
+Up to 2,048 bytes of the store, above the spec, can hold a table that the spec reads and writes itself. So an I2C EEPROM, an I2C sensor, an SPI flash or a
+1-Wire temperature sensor answers from the chip alone after `start`.
+
+| CSR | Access | Content |
+|---|---|---|
+| 0x48 | read/write | `tbl_base`: the first byte / 16, a multiple of the size |
+| 0x49 | read/write | bit 7 `tbl_en`, bit 6 `tbl_ro` (the spec's writes change nothing), bits 3:0 the size as a power of two (4 to 11) |
+| 0x4A | read | bit 7 `tbl_late` (a read came too early, or a write was dropped or refused), bits 3:0 how many writes were lost (stops at 15) |
+
+- Set 0x48 and 0x49 only while the engine is stopped. While it runs a write changes nothing and sets `host_err`, cause 1.
+- The host may change table bytes during a run through space 7. The byte the spec has already read ahead is not read again, so **the old byte may be sent
+  once** after the write. A value of two or more bytes is changed one byte at a time, so a device may send **half of the old value and half of the new
+  one**. A spec that must not do this needs its own protection, for example two copies and an index byte.
+- Since version 3 the CSR space checks all 16 address bits: an address from 0x40 up without a register reads 0 and ignores writes. Before, only the low six
+  bits counted.
+- Image files have format version 4. Older chips and loaders refuse them. The host library refuses a start with more packet lanes than the spec's
+  table reads allow.
+
+Speeds in simulation at 40 MHz: SPI flash read 2.00 MHz, fast read 4.00 MHz, I2C 400 kHz.
+
 ### SPI controller with a clock from a lane (version 2)
 
 A sending lane can make the clock next to its data, and the other lane can take its sample points from it. The engine then only

@@ -156,3 +156,19 @@ B = one context, C = two contexts (the prototype on `v3-dual-throwaway`, 51432df
 
 C's slowest path starts at the flip-flop that says whose turn it is; it is the only start of a path below 0 at 20.8 ns. C with a log of 8 instead of 4: 427,611 against 415,045 um2 after
 synthesis, +12,567 (+3.0 %), about one point of utilisation or a little more [estimated]. Not built.
+
+### Version 3, phase 1: the data table (2026-12-25, no layout)
+
+Same recipe as for layout C: clock gates by `gate.sh`, Yosys and ABC with the PDK's typical library for the area, the slow library and OpenROAD without wires for the slack at 20.8 ns.
+Both columns were made in the same session. [Measured, synthesis]
+
+| | Before (3a52968) | With the table | Change |
+|---|---|---|---|
+| Gated chip, cell area without the memories (um2) | 333,035 | 339,783 | **+6,748 (+2.0 %)** |
+| Clock gates | 216 | 221 | +5 |
+| Core, flip-flops | 2,766 | 2,814 | +48 |
+| Core, slack at 20.8 ns, slow corner, no wires (ns) | 13.408 | 13.143 | **-0.265** |
+
+The 332,658 um2 given earlier for the gated chip is from before the 16 buffers on the byte-mask nets (377 um2). The chip with two contexts and a log of 4 was 415,045 um2; with one table
+unit per context it would be about 422,000 to 429,000 [estimated], below the 439,981 of version 2. The slack says nothing about a layout: C's own critical path is elsewhere.
+

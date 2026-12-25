@@ -93,6 +93,11 @@ let one_ms_pulse =
   }
 ```
 
+**Table reads need a gap (version 3).** `tbl_home`, `tbl_addr`, `tbl_load`, `tbl_load_rev` and `tbl_store` use the data table (ENGINE.md, Data table). The next
+byte is read ahead after each of them and after `start`, so two of them must be some cycles apart: 7 without packet lanes, 13 with one, 25 with two. After a
+store or a `start` it is one more without and with one lane (8 and 14); with two lanes it is 25 after a store and 31 after a `start`. The compiler counts every path and refuses a spec that can be faster; it assumes two lanes unless `Spec.Host.pkt_lanes` says less. Put a window (`after n`) on
+the edge that loads. A clock that was reset by an edge waiting on a pin change can start at 5, so allow 5 more there. `src/devices.ml` has four examples.
+
 ## 4. Compile, load, run, read a violation
 
 A spec that only watches is where violations come from. This one says: after REQ rises, ACK must rise 10 to 50 cycles later, and

@@ -179,7 +179,7 @@ its 6-bit `target` become one 7-bit `target`, and **target 127 means no edge** (
 compiler refuses an edge to it; a spec of 128 locations is possible only with location
 127 unreached by edges, so the compiler limit is 127). The record holds the target's
 complement (target t is stored as t xor 127), so an all-zero edge word is still no edge and a
-zeroed store holds no edges, as before; images are format version 3 (targets moved).
+zeroed store holds no edges, as before; images are format version 3 (targets moved; 4 since version 3 of the chip, see Data table).
 
 Byte addresses are 13 bits (byte `a[3:0]` of word `a[12:4]`); the records space is
 {loc 7, beat 2, byte 4}; packet `pkt_start`, `pkt_len`, `pkt_cnt` and the host's packet
@@ -540,7 +540,7 @@ before the frame starts.
 The host validates format and compatibility; the chip permits execution only of bytes
 whose read-back CRC matches the approved digest.
 
-- Read-only CSRs: `format_version` (2 since 2026-12-02 and on the frozen chip; 3 on branch `v2` since V4) and `caps` (lanes, edges per location, record
+- Read-only CSRs: `format_version` (2 since 2026-12-02 and on the frozen chip; 3 on branch `v2` since V4; 4 on branch `v3` since the data table) and `caps` (lanes, edges per location, record
   bits / 16, locations). The host loader checks the image header (magic, format version,
   location count, caps required, CRC-32) against them and the CRC over the file **before
   writing anything**, and writes unused locations as zero records, so the image always
@@ -1782,7 +1782,7 @@ of a command of its own: 32 rising SCK edges after the last byte that asked for 
    | Reads in every other cycle, without end | 2 | 4 / 6 | 6 / 10 |
 
    Not covered: a spec that gives GO to a TX lane again and again within one byte (each GO asks for a read), and the image check sweep, during which
-   nothing is granted: a lane's byte is then dropped and counted. **These limits are before the table**: with it only the host's change (DATA_TABLE.md, rule 22).
+   nothing is granted: a lane's byte is then dropped and counted. **These limits are before the table**: with it only the host's change (Data table, rule 22).
 9. **Whole bytes that can be dropped.** A byte is dropped only if the next one is pushed before it is granted: never with one context (at most 15 cycles
    against at least 16 per byte). With two contexts that both restart: below 17 cycles per byte on lane 0 and 20 on lane 1 (19 if lane 0 has no second
    request), so only on an external clock of 2 cycles per bit (lane 1: below 2.5). The divider (at least 4: 32 cycles per byte) never drops one.
@@ -1819,9 +1819,249 @@ of a command of its own: 32 rising SCK edges after the last byte that asked for 
 2. Example: 5 violations in cycles 10 to 14 of one visit, no pop: the first 4 are logged, the 5th sets `vlog_overflow` in FLAGS and adds 1 to the
    drop counter. With 8 entries all 5 were logged.
 
-## Data table (version 3, F1)
+## Data table (version 3, F1; rules approved by the owner 2026-12-25 with corrections, phase 1 built on branch v3)
 
-Proposed, not built: see [DATA_TABLE.md](DATA_TABLE.md). The text moves here when the owner approves it.
+A spec that plays a device (an EEPROM, a sensor) needs bytes to send back. Today the host must push each one in time. The table is a block of bytes in the
+location store that the spec itself reads and writes. Marks: [checked] = checked in the code or by a search, [design] = a choice that can still change.
+
+**T1.1 Where it lives**
+
+1. The table is in the location store, above the spec region (`64 x spec_locs` bytes). Coverage keeps its own store and works in the same run.
+2. Its address is `tbl_base x 16 | (tbl_ptr mod size)`. The size is a power of two, 16 to 2,048. The base is a multiple of the size, so no adder is needed.
+   The pointer wraps inside the table. The spec region is at least 64 bytes, so a table of 4,096 could never be aligned above it.
+
+   | Spec locations | up to 32 | 33 to 48 | 49 to 56 | 57 to 60 | 61 or 62 | 63 | 64 |
+   |---|---|---|---|---|---|---|---|
+   | Largest table, no packet region | 2,048 | 1,024 | 512 | 256 | 128 | 64 | none |
+
+   A packet region must fit beside the table, so with one the largest table can be smaller.
+3. The loader refuses a table that is misaligned, starts inside the spec region, passes byte 4,095 or overlaps a lane's packet region. The image CRC
+   does not cover the table, so the loader reads it back and compares.
+4. The hardware refuses a table write below `64 x spec_locs`, whatever the settings are. **A refused write changes no byte, adds 1 to `tbl_drops` and sets
+   `tbl_late`**, so it is never silent; the pointer still moves. The check is made in the cycle of the store. Table reads are not checked: a wrong base sends wrong bytes and harms nothing.
+
+**T1.2 State and settings**
+
+| Item | Bits | Meaning |
+|---|---|---|
+| `tbl_ptr` | 11 | current byte (2,048 needs no more; it was 12 in the proposal) |
+| `tbl_q`, `tbl_ok` | 8 + 1 | the byte at the pointer, read ahead, and whether it has arrived |
+| `tbl_rv`, `tbl_infl` | 1 + 1 | a read is wanted; a read was granted in the last cycle |
+| `tbl_w`, `tbl_wa`, `tbl_wv` | 8 + 12 + 1 | one waiting write |
+| `tbl_late`, `tbl_drops` | 1 + 4 | sticky: a load came too early, or a store was dropped (rule 18) or refused (rule 4); how many stores, stops at 15 |
+| CSR 0x48 `tbl_base` | 8 | start of the table / 16 |
+| CSR 0x49 `{tbl_en, tbl_ro, 0, 0, tbl_size}` | 6 | on, read only, log2 of the size. 0 to 3 act as 4, 12 to 15 as 11 |
+| CSR 0x4A, read only | - | `{tbl_late, 0, 0, 0, tbl_drops}` |
+
+That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked overflow records (`main_locs`).
+
+5. **A full address decode** (approved). The port decodes only bits 5:0 of a CSR address today, so a write to 0x41 also writes 0x01, and a burst that runs past
+   0x3F writes CTRL [checked: `host_spi.ml`]. From phase 1 every CSR read and write checks all 16 address bits. An address with no register reads 0 and ignores
+   writes, also the unused ones below 0x40. This is the only change a host can see with the table off. Tests: write and read back every address from 0x0000 to 0xFFFF
+   in simulation, and a proof that a write changes no register but the one at its address.
+6. `start` sets `tbl_ptr` to 0, clears `tbl_ok`, `tbl_late` and `tbl_drops`, and asks for byte 0. A store that waits is still written.
+   **`stop` and a halt cancel the table read that waits or is on its way** (example 7); a waiting store is still written. A `spec_locs` write discards it, as for packets.
+   The settings can be written only while Idle; a write while running is ignored and sets `host_err`, cause 1.
+
+**T1.3 Operations** (edges only; at most one per edge)
+
+| Operation | Effect | Encoding (with `tbl_en`) |
+|---|---|---|
+| `tbl_home` | `tbl_ptr` = 0 | `rx_op` none, no `send_bit`, `rx_pin[1:0]` = 1 |
+| `tbl_addr` | `tbl_ptr` = `{tbl_ptr[2:0], rx_sr}` | the same, 2 |
+| `tbl_load`, `tbl_load_rev` | `tx_sr` = `tbl_q` (or reversed), then `tbl_ptr` + 1. The TX FIFO is not popped, `tx_underrun` not set, `tx_last` cleared; the byte CRC unit counts it as a TX load | the same, 3, with `tx_op` load or load_rev |
+| `tbl_store` | `rx_sr` is written at `tbl_ptr`, then `tbl_ptr` + 1 | `rx_op` push, `rx_pin[2]` = 1 |
+
+7. **The encodings are free** (approved, subject to this scan). [checked] A recorder in the compiler noted every spec that these programs compile: the whole test suite
+   (418 tests, held-out rounds 2 and 3 included), the 37 host tests with their learned specs, the named images that the examples load, the reachability check, the WS2812 figure
+   and the test vector generators. **817 different named specs under 231 names: none uses either combination.** The 870 random specs of the lockstep tests
+   are apart: they are compiled with the checks off and use both on purpose (846 and 582 of them). With `tbl_en` = 0 they must behave as today, and phase 1 must
+   run them with it on as well. In the sources only five helpers write `rx_pin`; none sets bit 2 on a push, and `tx_width` is always used with a `send_bit`.
+8. **With `tbl_en` = 0 they do what they do today:** a plain push; nothing, or a wider shift, for `rx_pin[1:0]`.
+9. **Shift width.** `a_tw` is `rx_pin[1:0]` on every edge with no RX op, also without a `send_bit` [checked]. So `tbl_home` with a TX shift would shift
+   by 2. The compiler refuses a TX shift on an edge with a table operation, and code 3 without a load (in the hardware that is no table operation). The hardware is not changed: that path is long.
+   With the table on it also refuses a `tx_width` without a `send_bit`, which would be a table operation, and with the table off any table operation.
+10. `rx_pin[2]` with no RX op stays `crc_init` and may be combined with codes 1 to 3. A lane command may too.
+11. **`tbl_store` is not a push to the host.** Nothing goes to the RX FIFO, the byte CRC, the last-byte compare or the frame commit. It clears the count of
+    shifted bits, as a push does. The compiler refuses it with the partial or commit bit; the hardware ignores those bits.
+12. With `tbl_ro` a store writes nothing and still moves the pointer. That is no error: a write-protected EEPROM does the same.
+13. **Entry actions cannot use the table** (no `rx_pin` there). [checked] None of the 817 named specs loads in an entry action,
+    so this costs nothing. What does cost: a table load cannot share an edge with a `send_bit` or an RX shift. The four SPI targets do that today, so an SPI device needs one more location.
+
+**T1.4 Timing**
+
+14. **A load never waits.** It takes `tbl_q` in its own cycle, so pin timing never depends on the store port.
+15. An operation in cycle t gives the new pointer, `tbl_ok` = 0 and the read request in t+1. A read granted in cycle g gives `tbl_ok` = 1 in g+2.
+16. **Never an old byte.** Every operation drops a read that is on its way, also one that arrives in the same cycle. A load with `tbl_ok` = 0 gives 0xFF, sets
+    `tbl_late` and still moves the pointer.
+17. **Order.** The waiting write always goes before the table's read. So a read of an address with a waiting write returns the new byte, without a compare.
+18. A store is taken if no write waits or the waiting one is granted in that cycle (the lanes' rule). Otherwise the new byte is dropped and counted, `tbl_late` is
+    set, and the pointer still moves, so later bytes land in their places.
+19. **Bytes the host or a lane writes into the table during a run** (approved) are seen by reads granted after that write. The byte already in `tbl_q` is not read again, so
+    **the old byte may be sent once**. A value of several bytes **can be read half-updated**: some bytes old, some new. A host that needs a whole value
+    changes it while the device is idle, or keeps two copies and switches `tbl_base` at the next `start`. The datasheet must say both.
+    **A byte the spec itself stores always reads back as the new value:** the store moves the pointer on and drops the byte read ahead, and the waiting write goes before any
+    later read (rules 16 and 17). Proved on the RTL (P39): after an accepted store to P, every later load from P that has a byte gives that byte until P is written again. Exceptions, both
+    visible: a store dropped by rule 18 (`tbl_late`, `tbl_drops`), and a table with `tbl_ro`. A write refused by rule 4 is a dropped one.
+20. **Priority:** FETCH, lane 0, lane 1, table (write, then read), host.
+21. **The lanes' limits do not change:** the table is below them. [checked: same search]
+22. **New limits**, one context, 1 = the first cycle the request is up [exhaustive search over all states of the port; proofs below]:
+
+    | Lanes in packet mode | Table read | Store: its write | Read after a store | Host, no table | Host with the table |
+    |---|---|---|---|---|---|
+    | None | 5 | 5 | 6 | 5 | 11 |
+    | One | 6 / 11 | 6 / 11 | 11 / 12 | 6 / 11 | 12 / 17 |
+    | Two | 11 / 17 | 11 / 17 | 12 / 18 | 11 / 17 | 23 / 53 |
+
+    Second number: a lane may ask again 2 cycles later (rule 8 of One-cycle byte writes). A `start` during the wait does not lengthen a read's: it
+    begins a new request. **It makes a store that already waits wait 4 cycles more** (a second FETCH): 9, 10 / 15 and 15 / 21. The byte is still written, and the read that the `start` asked for
+    comes after it: within 6, 11 / 12 and 12 / **29** cycles. [Correction 2026-12-25: the text first said that no wait gets longer.]
+23. **Least distance between two table operations** (approved), in the spec's own cycles. "Host with the table" above holds only with it:
+
+    | Lanes in packet mode | After home, addr or load | After a store | After a `start` |
+    |---|---|---|---|
+    | None | 7 | 8 | 8 |
+    | One | 13 | 14 | 14 |
+    | Two | 25 | 25 | **31** |
+
+    None and one are the limit + 2 (rule 15). Two lanes would need 19 and 20, but then the host could wait 71 cycles, longer than the 64 between its bytes at the fastest
+    allowed SCK. 25 is the smallest distance that keeps it at 53 (24 still gives 71). **`start` counts as a store** (byte 0 is asked for, and a store of the run before may still wait).
+    **With two lanes it needs 31, not the 25 approved at first** [found by a proof, then by exhaustive search, 2026-12-25]: the waiting store and the read are both served late
+    because the lanes ask again before them, 29 cycles and 2 more. Only a `start` during a run, within 21 cycles of a store, can cause it. The chip does not change, only the compiler.
+24. **How the compiler counts:** over all paths from one table operation to the next, the shortest one, in cycles. An edge that stays takes 1, a change of location 6.
+    - **Clock windows.** An edge with a lower limit `lo` on a clock that was reset on the path cannot fire before that clock reads `lo`. The clock starts at 0, **or at up to 5 if the
+      edge that reset it waits on a pin change** (R1b: it starts at the change's age), so 5 are taken off such a window. A clock not reset on the path gives nothing.
+      Upper limits and pins give nothing. With a prescaler a tick is counted as 1 cycle, which is on the safe side.
+    - **`start` is a table operation** that resets all clocks, at any location (`start_loc` is a host setting). So the first load too needs the full distance.
+    - **Recovery.** From a location with the recover policy the path also goes to every location that can be `recover_loc`; that is a host setting, so to every
+      location of the spec, in 6 cycles, with no clock reset.
+    - A window on the load's own edge, on a clock that the operation before it resets, satisfies all of this.
+    - **It assumes two packet lanes** unless the spec's host options say none or one. It refuses a spec that can be too fast and names the two edges.
+    - **The image carries the result.** The format version goes from 3 to 4, so older chips and loaders refuse the image and this chip refuses older images. Header byte 14: bits 1:0 what the spec is
+      safe for (0 no table operation, 1 no packet lane, 2 one, 3 two); **bit 4 the distance rule: 0 one context (rule 23), 1 two contexts (rule 26)**; the other bits 0. A loader refuses
+      an image with another bit set. This chip takes both rules: rule 26's distances are nowhere shorter.
+    - **The loader refuses** to start a spec when the host has switched on more packet lanes than that, and refuses to switch on a lane that would. It checks at both
+      moments, because lanes can be set before or after the image. A host program that goes round the library gets 0xFF and `tbl_late`, never an old byte; its own port
+      requests can then wait without limit. The lanes are not affected.
+
+**Two contexts** (T2.2 decides which context owns the table; here one context owns it. Not part of phase 1)
+
+25. The contexts take turns, so one slot is 2 clocks while both run, and a change of location costs 6 slots = 12 clocks. If one is idle, the other gets every clock (plan T2.1).
+    The other context may stop at any time, and may be started once during a wait; the owner's own `start` begins a new request. A host request never meets a `start` (S6).
+    [Exhaustive search over both contexts, both modes and the change between them; not proved on RTL, which does not exist yet]
+
+    | Lanes in packet mode | Table read, clocks: no `start` | one `start` of the other context | Read after a store: no `start` | one `start` | Host, no table | Host with the table |
+    |---|---|---|---|---|---|---|
+    | None | 9 | 13 | 10 | 14 | 9 | 15 |
+    | One | 10 / 15 | 14 / 19 | 15 / 16 | 20 / 26 | 10 / 11 | 16 / 21 |
+    | Two | 15 / 21 | 25 / 35 | 16 / 34 | 26 / 44 | 11 / 21 | 27 / 39 |
+
+    Second number: a lane may ask again 2 cycles later. "Host, no table" is for two contexts that both keep their turns. The limits to design for are those with a `start`.
+
+    **Against the owner's independent search** (host 21 / 25 with one packet lane at 13 / 20; table read 10 and read after a store 12 with no lanes; the other context may stop, no `start`):
+    - *Table read:* a `start` of the other context explains 4 clocks (13 and 14 against 9 and 10). The last 1 and 2 clocks are not explained. By hand: without a `start` each
+      context reads at most 4 times in a row and then leaves 2 of its slots free, so the port is busy for at most 8 clocks in a row; the read comes in 9 at the latest, and in 10 with a write before it.
+    - *Host:* 16 / 21 was found again by a second program, written from the rules in another language. A stop in any clock, also outside the context's own turn, changes nothing. 21 appears if a lane's bytes
+      may come 15 clocks apart; the rule is 16 (8 bits of at least 2 cycles). No assumption tried gives 25 with it. So 16 / 21 stays until the two programs are compared state by state.
+      Phase 1 does not depend on it, and all these numbers are below the 64 cycles of a host byte.
+
+26. **Least distance with two contexts** (second requests included; after home, addr or load / after a store):
+
+    | Lanes in packet mode | Both always run: clocks | Both always run: slots | Rule: slots, also when the other context starts or stops |
+    |---|---|---|---|
+    | None | 12 / 14 | 6 / 7 | **7 / 8** |
+    | One | 19 / 24 | 10 / 12 | **13 / 20** |
+    | Two | 36 / 38 | 18 / 19 | **27 / 38** |
+
+    The last column is larger because a context that runs alone uses a slot every clock. The compiler can only count the spec's own cycles, so that column is the rule for a chip
+    with two contexts. For lanes it is stricter than rule 23; bit 4 of header byte 14 says which rule was used.
+    **Open before phase 2:** this search did not include a store that still waits when its own context gets a `start` (rule 23's 31 comes from that). The distance after a `start`
+    with two contexts must be searched again.
+
+**A host read still arrives in time after 53 cycles** (SCK at its limit, clk / 8: 64 cycles per byte)
+
+| Cycle | What happens |
+|---|---|
+| 0 | the port sees SCK fall after a byte's last bit: it loads byte n and asks for byte n + 1 |
+| 1 | the request strobe |
+| 2 | the request waits in the port: waiting cycle 1 |
+| 54 | waiting cycle 53: granted, the store reads |
+| 55 | the store's word is out; its byte is picked |
+| 56 | `pkt_rdata` holds byte n + 1, the port is free again |
+| 64 | the port loads byte n + 1 |
+
+So 8 cycles are left, 7 if the samples of an unsynchronised SCK move by one. The first byte has more: it is asked for at the end of the address and loaded after a dummy byte, 68 cycles
+later. A write asked for in cycle 1 is done by cycle 54, and the next one comes in 65. [Rows 1 to 56 from the RTL's registers; the last row simulated on the real port
+(`spex_host_spi.v`, 20 bytes): a byte that is ready in cycle 64 is read correctly, one in 65 is wrong.] With two contexts and the distances of rule 26 the longest host wait is 39 cycles, so there is more room.
+
+**Worked examples** (one context, no packet lanes unless named; R = a FETCH read, T = a table read, W = a table write, 0/1 = lane 0/1, . = free)
+
+| | Cycles 0, 1, 2 ... | What happens |
+|---|---|---|
+| 1. `tbl_addr` in 0, on to the next location | `. R R R R T . .` | read granted in 5, the byte arrives in 6 (first EVAL), `tbl_ok` in 7. A load in 6 gives 0xFF and `tbl_late`, in 7 the byte |
+| 2. `tbl_addr` in 0, same location | `. T . .` | granted in 1, `tbl_ok` in 3. The compiler still asks for 7 |
+| 3. `tbl_load` in 0, same location | `. T . .` | `tx_sr` has the byte in 1; the next byte is ready in 3 |
+| 4. `tbl_addr` A in 0, `tbl_addr` B in 1 | `. T T . .` | A's byte arrives in 2 and is dropped; B's is ready in 4. A load in 3 gives 0xFF, never A's byte |
+| 5. Store to P in 0, `tbl_addr` P in 1, lane 0 asks in 1 | `. 0 W T . .` | write in 2, read in 3, ready in 5: the new byte |
+| 6. Two stores, in 0 and 1, lane 0 asks in 1 | `. 0 W T . .` | the second finds the first still waiting: dropped, counted, `tbl_late`. A store in 2 would be taken |
+| 7. `stop` in 1, a store from 0 waits, lane 0 asks in 1 | `. 0 W .` | the store is written in 2 |
+| 8. Size 16, pointer 15, `tbl_load` in 0 | `. T . .` | byte 15 is sent; the read in 1 is for byte 0 of the table |
+| 9. Lanes 0 and 1 ask in 1, `tbl_addr` in 0, next location | `. R R R R 0 1 R R R R T .` | an edge in 6 leaves again: granted in 11, ready in 13. This is the limit for two lanes without second requests |
+| 10. `start` in 0 | `. R R R R T . .` | byte 0 is read in 5, ready in 7. The first EVAL is 6: a load there gives 0xFF. The compiler asks for 8 |
+| 11. A pin changes in 2, on the way into location L; L's edge waits on it and fires in its first EVAL, 6, with `tbl_addr` and a clock reset | `. T . .` after 6 | the clock reads 4 in 7, not 0. A load at "clock >= 6" comes in 9, 3 cycles after `tbl_addr`, not 7; the largest age, 5, is a change in 1. The window must be 11 |
+| 12. A store in 0 to a byte below `64 x spec_locs` | `. T .` | nothing is written; `tbl_drops` + 1, `tbl_late`; the next byte is read in 1 |
+
+### How fast an SPI flash device can be
+
+**Correction:** the first version of this section said "about 1 MHz" for a read. That counted a change of location for the address and for the load. Neither needs one.
+
+Plain read (03h), mode 0, no packet lanes, as first planned, with a half period of 9 cycles:
+
+| Cycle | Location | What happens |
+|---|---|---|
+| 0 | address byte 3 | the last address bit is sampled (SCK's rise reached the pin 1 cycle before) |
+| 1 | address byte 3 | the bit counter is 0: `tbl_addr`, on to the data location |
+| 2 to 5 | FETCH | four reads of the store |
+| 6 | FETCH, entry action | port free: the table read is granted |
+| 7 | data, first EVAL | the byte arrives |
+| 8 | data | `tbl_ok`; 7 cycles after `tbl_addr` the rule allows the load: `tbl_load_rev` |
+| 9 | data | SCK's fall (it reached the pin 1 cycle before): the first data bit is driven |
+| 10 | data | MISO holds it; the controller samples it at the next rise, 8 cycles later |
+
+So the time from the last address bit's rise to the next fall must be 9 cycles: 1 for the edge after the bit, 7 for the rule, 1 for the load before the bit can be sent.
+
+**Measured on the real device** (`Devices.spi_flash`, test_table_devices.ml) [simulated: RTL and model in lockstep, half periods 2 to 24 cycles, 4 phases each]:
+
+| | Half period | SCK at 40 MHz |
+|---|---|---|
+| Read (03h) and read ID (9Fh), no packet lanes | 10 cycles | **2.00 MHz** |
+| **Fast read (0Bh)**, no packet lanes | 5 | **4.00 MHz** |
+
+**Second correction:** this section predicted 9 cycles (2.22 MHz) for a read, as in the table above. The device needs 10: its data location can also be the start location, and a
+load after a `start` needs 8 cycles, not 7 (rule 24). So the window in that location is 8 for every load.
+
+A read that is too fast is never silent: in all 76 runs below the limits the device logged a violation (it watches SCK and checks its level), and none gave wrong bytes without one.
+
+With packet lanes there is no measurement on the device. A stand-in on the old RTL (the TX FIFO in place of the table, the distance as a window) needed 15 cycles (1.33 MHz) with
+one packet lane and 27 (0.74 MHz) with two. The device should need one more, 16 and 28 [estimated].
+
+**Fast read** has 8 dummy clocks between the address and the first data bit, so the table never limits it. Its limit is the command decode (two changes of location before the second
+address bit) and the time MISO needs. Real flash chips run far faster than both. I2C at 400 kHz has 52 cycles of SCL low, more than the 25 that two packet lanes need.
+
+### What is proved, and what is only simulated
+
+[Proved, unbounded, unless a line says otherwise; `hardcaml/spex/formal/RESULTS.md`]
+
+- Rules 6 to 16 (which edge does what, the pointer, the byte a load takes): P37. Rules 2, 4, 12, 18, 20 and 21 (a store is taken and written once, or counted): P38.
+- Rule 19, never an old byte: P39. A load that has a byte gives the last one written to that address; only a write by the host or a lane after the read ahead can be missed.
+- Rules 22 and 23: P40, with a `start` at any time. Each limit fails one cycle tighter.
+- Rule 5, no other CSR address reaches a register: S7, and every address tried in simulation (`test_csr_decode.ml`).
+- Rules 1 and 8, table off: all outputs of the core equal those of the core before the table (`formal/off_equiv.sh`; registers start at 0). The replay vectors of group 1 are the same, byte for byte.
+- Rules 3, 9, 13 and 24 are the compiler's and the loader's: tests only. That the compiler's paths cover every run of a spec is argued, not proved.
+- The four devices of `src/devices.ml` ran in lockstep with the model, the host port idle for the whole run and coverage on: right bytes, `tbl_late` 0, no store lost.
+  Sigrok's decoders read the same waveforms. On the flash the coverage counters overran (edges closer than their update), so its counts can be low.
+
+**The finder (phase 3)** starts as a program on the host (T3.0; owner, 2026-12-25). No chip area is reserved for it.
 
 ## Clock gates (version 3; layout only, no rule of the engine changes)
 
