@@ -63,6 +63,58 @@ its viewer job failed, because it found no page to show, which says nothing abou
 Delay replay of the routed netlist (`synth/sdf_replay.sh`, 244,978 cycles, 48 MHz) [Measured, this computer]: slow, typical and fast corner pass;
 the control, the slow corner at 100 MHz, fails as it must (32,279 mismatches).
 
+## Version 3, phase 0 (branch `v3`; before layout, nothing below has been laid out)
+
+Whole chip, cells only, typical library, one plain Yosys recipe (`synth -flatten; dfflibmap; abc`). It compares versions; it does not predict a layout.
+[Measured, this computer, 2026-12-25]
+
+| Version | Area um2 | Change | Flops |
+|---|---|---|---|
+| Frozen chip | 424,331 | | 4,293 |
+| Version 2, group 1 (laid out, so this is the budget) | 439,981 | | 4,437 |
+| **v3 base: fetch-ahead removed (T0.1)** | **392,443** | -47,538 | 3,909 |
+
+Savings on the v3 base (T0.2, T0.3), prototypes, not in the source:
+
+| Change | Area um2 | Saves | What the user loses |
+|---|---|---|---|
+| Violation log 8 to 4 entries | 376,448 | 15,995 | a burst of more than 4 violations is counted but not all logged |
+| Violation log 8 to 2 entries | 368,751 | 23,692 | the same above 2 |
+| Both FIFOs 32 to 16 bytes | 369,402 | 23,042 | bursts and committed frames of 17 to 32 bytes, see below |
+| One-cycle byte writes for packets (T0.3) | 389,442 | 3,001 | nothing known |
+| The same, and the host writes records by byte, without its 128-bit buffer | 379,319 | 13,124 | nothing known |
+| Byte writes, log 2, FIFOs 16 | 332,491 | 59,952 | both losses above |
+| Clock gates instead of hold multiplexers on every enabled register of 8 bits or more (192 gates) | 356,380 | 36,064 | nothing in function; clock tree and hold risk |
+| **Clock gates and byte writes; FIFOs 32, log 8** | **346,287** | 46,156 | the same risk only |
+| Clock gates and byte writes, log 4 | 333,107 | 59,336 | log above 4 |
+| Clock gates and byte writes, log 2, FIFOs 16 (154 gates) | 308,161 | 84,282 | both |
+
+- Clock gates in the host port alone (lane settings and the other host registers, 72 gates) save 8,874 of that.
+- A clock gate cell (`sg13cmos5l_lgcp_1`) holds a latch, so it needs the owner's yes. Its hold slack is not measured: these numbers have no clock tree. Each gate adds a small
+  clock branch of its own that the layout must balance. The flow has never been run with them, and nothing was simulated with them.
+- The execution digest and the tripwires stay.
+
+Core only, layout-based recipe (LibreLane's AREA 0 script, buffering and timing repair; slow corner, 20.8 ns, no wires):
+
+| Core | Area um2 | Slack ns |
+|---|---|---|
+| Version 2, group 1 | 378,555 | 13.40 |
+| v3 base | 331,451 | 13.60 |
+| v3 base, byte writes for packets | 326,697 | 13.13 |
+| v3 base, byte writes for packets and records | 325,674 | 13.63 |
+
+**What needs more than 16 FIFO bytes or 2 log entries.** The peak fill of each FIFO and of the log, per spec, while every protocol test ran once (lockstep and speed table
+left out) [Measured 2026-12-25]. A test may push more at once than its spec needs, so this is an upper bound for a patient host.
+
+| Fill | Specs |
+|---|---|
+| TX above 16 | `spacewire_tx`, `usb_pd_tx` 32; `rmii10_tx` 25; `j1850_vpw_tx` 23; `sd_host` 20; `knx_tx`, `midi_tx` 18 |
+| RX above 16 | `i2c_target` 32; `sdi12_monitor_v2` 31; `sd_host` 22; `swd_monitor` 18; `quad_monitor` 17 |
+| Log above 2 | `uart_rx` 8, `quad_monitor` 7, `onewire_ctrl` 3 |
+
+Test-only specs that fill a FIFO or the log on purpose are left out. With 16 bytes each of these needs a host that refills or empties the FIFO while the frame runs.
+With frame commit (`rx_commit`) a frame longer than the RX FIFO can never be committed; no spec in the library that uses it held more than 16 bytes in its tests.
+
 ## How it got here
 
 | Harden | Commit | Slow corner | What changed |

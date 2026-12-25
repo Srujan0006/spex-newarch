@@ -41,5 +41,4 @@ PASS request on the wire 60, reply received True
 
 - Never connect the chip's pins to a cable directly.
 - One direction at a time.
-- Run with fetch-ahead off.
 - No ARP logic in the chip: the host builds the frames.

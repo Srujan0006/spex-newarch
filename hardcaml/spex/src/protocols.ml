@@ -1082,9 +1082,7 @@ let eth10_rx_v2_regions = [ 0, 1024, 1536; 1, 2560, 1536 ]
 
 (** JTAG host (Drive): drives [tck], [tms], [tdi] (push-pull) and samples [tdo] on each
     rising TCK edge. [hp] = cycles per TCK half period, at least 6 (at 5 the rising edge
-    after a location change misses its window: test_jtag.ml), or at least 3 with
-    fetch_ahead (F1; then each scan's bytes must be in the TX FIFO before they are needed
-    by a whole TCK period). One scan per call: the
+    after a location change misses its window: test_jtag.ml). One scan per call: the
     first TX FIFO byte is shifted into IR (8 bits; a shorter IR keeps the last bits
     shifted, so put the instruction in the high bits), the remaining bytes into DR,
     LSB first, until a byte the host marked as its frame's last (R3) or until the TX
@@ -1169,7 +1167,7 @@ let jtag_host ~tck ~tms ~tdi ~tdo ~hp =
           "dr_bit"
           [ rise ~extra:(fun a -> a |> sample |> cnt Cnt_op.dec) "dr_bit"
           ; (* the next byte is loaded as bit 7 goes out, so what follows this byte (dr_bit or
-               drl_bit) is known a whole period ahead: fetch-ahead reads the right one *)
+               drl_bit) is known a whole period ahead *)
             fall ~goto:"dr_b7" ~g:(flag Flag.cnt_zero) (nop |> set tms false |> send_bit tdi |> tx Tx_op.load)
           ; fall ~goto:"dr_bit" (nop |> set tms false |> send_bit tdi |> tx Tx_op.shift)
           ]
@@ -1581,9 +1579,7 @@ let lin_monitor ~pin ~n ~idle_end =
 (* ---- SWD (Arm Serial Wire Debug, ADIv5) ---- *)
 
 (** SWD host (Drive): drives [clk] (SWCLK, push-pull) and [dio] (SWDIO, released during
-    the target's turn); [hp] = cycles per SWCLK half period (>= 6, or >= 3 with
-    fetch_ahead: every location inside a command lasts a whole period, and the ones reached
-    by an edge the prediction does not take (a bad ACK) wait longer). Both sides sample on
+    the target's turn); [hp] = cycles per SWCLK half period (>= 6). Both sides sample on
     the rising edge; the host changes SWDIO on the fall, the target after a rise. The
     host pushes whole commands into the TX FIFO:
     - raw: 0x00, then one byte clocked out LSB first with the host driving (line reset
@@ -1617,9 +1613,7 @@ let swd_host ~clk ~dio ~hp =
       (nop |> set clk true |> reset 0 |> tx Tx_op.load |> cnt Cnt_op.load8)
   in
   let sample a = a |> rx ~pin:dio Rx_op.shift_lsb in
-  (* a location entered without a prediction (its first EVAL is 6 cycles after the edge):
-     the fall at 5 at the earliest, and the next rise no earlier than 10 cycles after the
-     entry, so its own successor is ready (ENGINE.md, Fetch-ahead) *)
+  (* a location's first EVAL is 6 cycles after the edge: the fall at 5 at the earliest *)
   let late_fall = max (hp - 1) 5 in
   let late_rise = max (late_fall + hp) 9 in
   let slow_fall ?goto name a =

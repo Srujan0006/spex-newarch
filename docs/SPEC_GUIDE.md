@@ -71,8 +71,7 @@ let my_uart_tx ~pin ~n =
 
 **Entering another location takes 5 cycles.** The engine has to read the new record, and no edge fires meanwhile. Pin changes
 are kept and judged against the clock as it was when they arrived. So an interval that ends in another location needs at least
-6 cycles; put anything faster in one location as a self-loop. (Fetch-ahead can cut entry to 1 cycle, but only for specs tested
-with it, listed by `hardcaml/spex/test/test_fetch_ahead_ok.ml`.)
+6 cycles; put anything faster in one location as a self-loop.
 
 **Edge order is priority.** The first true edge wins. Put the special case, such as "last bit", above the general one.
 

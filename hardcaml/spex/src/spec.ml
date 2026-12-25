@@ -305,7 +305,7 @@ let warnings (t : t) =
             (Printf.sprintf
                "%s: location %s edge %d waits on a pin change with a %d-cycle window \
                 [%d, %d] on clock %d; a change during the 5-cycle entry fires up to 5 \
-                cycles late (fetch-ahead can only make an entry shorter, never longer)"
+                cycles late"
                t.name
                l.name
                j
@@ -336,13 +336,12 @@ module Host = struct
     ; match_a : int (** CSR 0x05, written with [match8] only *)
     ; match_b : int (** CSR 0x3D (V3) *)
     ; match_mask : int (** CSR 0x3F (V3), reset 0xFF *)
-    ; fetch_ahead : bool (** CSR 0x2D bit 1 (F1); only for specs in [Fetch_ahead.tested] *)
     }
 
   (** The reset values: every spec written before batch 2 runs with these. *)
   let default =
     { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false
-    ; rx_inv = false; par_run = false; pre_entry = false; rx_map = []; fetch_ahead = false
+    ; rx_inv = false; par_run = false; pre_entry = false; rx_map = []
     ; match8 = false; match_a = 0; match_b = 0; match_mask = 0xFF }
   ;;
 end
@@ -363,15 +362,16 @@ let records (t : t) =
   |> Array.of_list
 ;;
 
-(** CRC-32 of the spec's records, byte 0 = bits 7:0: its image's header CRC, and its key in
-    [Fetch_ahead.tested]. *)
-let records_crc32 (t : t) =
-  Array.to_list (records t)
-  |> List.concat_map ~f:(fun r -> List.init (record_bits / 8) ~f:(fun k -> Bits.to_int (Bits.select r ((8 * k) + 7) (8 * k))))
-  |> Fetch_ahead.crc32
+(** CRC-32 as zlib's crc32: reflected, poly 0xEDB88320, init and final XOR all ones. *)
+let crc32 bytes =
+  List.fold bytes ~init:0xFFFF_FFFF ~f:(fun c b ->
+    let c = ref (c lxor b) in
+    for _ = 1 to 8 do
+      c := if !c land 1 = 1 then (!c lsr 1) lxor 0xEDB8_8320 else !c lsr 1
+    done;
+    !c)
+  lxor 0xFFFF_FFFF
 ;;
-
-let fetch_ahead_tested t = Fetch_ahead.is_tested (records_crc32 t)
 
 let all_actions (t : t) =
   List.concat_map t.locs ~f:(fun l ->
@@ -382,7 +382,7 @@ let all_actions (t : t) =
     running past pin 7 (R8); with [~host], an RX group that is not 1, 2, 4 or 8 pins or
     runs past pin 7, a commit push with [rx_commit] off (it would be a plain push), flag 14
     read as crc_good with the CRC unit off and lane 1 unused (it would read lane 1's
-    sync_hit), fetch_ahead on for a spec not in [Fetch_ahead.tested]; V3: a byte compare with match8
+    sync_hit); V3: a byte compare with match8
     off, lane 1's error or crc_ok with it on, match8 with mask 0, a value over 8 bits. Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
     with no commit, crc_init with the CRC unit off, a counter load of 0, and with keep_chg an edge waiting on a pin change and the TX
     FIFO flag (a change from before the byte would fire it: ENGINE.md, Kept changes). *)
@@ -400,12 +400,6 @@ let check_rules ?host (t : t) =
   (match host with
    | None -> ()
    | Some (h : Host.t) ->
-     if h.fetch_ahead && not (fetch_ahead_tested t)
-     then
-       err
-         "fetch_ahead on, but this spec (records CRC %08x) was not tested with it: its timing may rely on the \
-          5-cycle entry. Leave it off, or add a case to test/test_fetch_ahead_ok.ml"
-         (records_crc32 t);
      let uses f = List.exists acts ~f:(fun (_, _, a) -> f a) in
      let edges = List.concat_map t.locs ~f:(fun l -> List.mapi l.edges ~f:(fun j e -> l, j, e)) in
      (match h.rx_group with

@@ -63,7 +63,6 @@ type inputs =
   ; rx_group : int (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
   ; rx_map : int list (** G2: CSRs 0x30..0x37 {width code 4:3, base 2:0}, reset {0, r} *)
   ; keep_chg : bool (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
-  ; fetch_ahead : bool (** F1: CSR 0x2D bit 1, read the predicted next record in EVAL *)
   ; rx_inv : bool (** CSR 0x2D bit 2: RX shifts take the inverted pin levels *)
   ; par_run : bool (** CSR 0x2D bit 3: flag 6 reads the running parity *)
   ; pre_entry : bool (** CSR 0x2D bit 4: clocks reset on the way into a /N location *)
@@ -131,7 +130,6 @@ let idle_inputs =
   ; rx_group = 0
   ; rx_map = List.init 8 ~f:Fn.id
   ; keep_chg = false
-  ; fetch_ahead = false
   ; rx_inv = false
   ; par_run = false
   ; pre_entry = false
@@ -305,14 +303,6 @@ type t =
             host); this cycle it writes the word back unless the engine takes the port *)
   ; mutable host_inflight : int option (** byte index of a host read granted last cycle *)
   ; mutable pkt_rdata : int
-  ; (* F1 (ENGINE.md, Fetch-ahead) *)
-    shadow : Hardcaml.Bits.t array
-  ; mutable pf_on : bool
-  ; mutable pf_loc : int
-  ; mutable pf_n : int (** beats requested *)
-  ; mutable pf_got : int (** beats in the shadow *)
-  ; mutable pf_flight : int option (** the beat arriving this cycle *)
-  ; mutable pf_cont : bool (** a hit started and not ready: it finishes without [fetch_ahead] *)
   }
 
 (* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
@@ -420,13 +410,6 @@ let create () =
     ; rmw = None
     ; host_inflight = None
     ; pkt_rdata = 0
-    ; shadow = Array.init beats ~f:(fun _ -> Hardcaml.Bits.zero beat_bits)
-    ; pf_on = false
-    ; pf_cont = false
-    ; pf_loc = 0
-    ; pf_n = 0
-    ; pf_got = 0
-    ; pf_flight = None
     }
   in
   decode_now t;
@@ -584,22 +567,12 @@ let trace_gap_max = (1 lsl 24) - 1
 (** Advance one clock cycle with inputs [i]. *)
 let step t (i : inputs) =
   let chg_now = t.pins_s lxor t.pins_q in
-  let pre_phase = t.phase in
   let in_eval = match t.phase with Eval -> true | _ -> false in
   (* M1: kept changes count only in EVAL (ENGINE.md, Kept changes) *)
   let changed_all = t.changed lor chg_now lor (if in_eval then t.kept else 0) in
-  (* F1: a FETCH of the location the shadow holds (or is still reading) *)
-  let pf_hit =
-    match t.phase with
-    | Fetch 0 -> (i.fetch_ahead || t.pf_cont) && t.pf_on && t.pf_loc = t.cur_loc
-    | _ -> false
-  in
-  let pf_ready = t.pf_got = beats || (t.pf_got = beats - 1 && Option.is_some t.pf_flight) in
-  let pf_entry = pf_hit && pf_ready in
-  let entry_now = (match t.phase with Fetch 4 -> true | _ -> false) || pf_entry in
+  let entry_now = match t.phase with Fetch 4 -> true | _ -> false in
   let tx_empty = Queue.is_empty t.tx_fifo in
   let rx_full = Queue.length t.rx_fifo = fifo_depth in
-  (* this cycle's lane flags: the lanes step below, before the fetch-ahead prediction reads them *)
   let lane_flags_now = Array.map t.lanes ~f:Lane_model.flags in
   (* V3 (ENGINE.md, Byte compares): the masked bits of rx_sr equal those of [v] *)
   let same_as v = List.for_all (List.init 8 ~f:Fn.id) ~f:(fun k -> (not (bit i.match_mask k)) || Bool.equal (bit t.rx_sr k) (bit v k)) in
@@ -674,8 +647,6 @@ let step t (i : inputs) =
   let w = Option.value winner ~default:3 in
   let we = t.edges.(w) in
   let h = t.hdr in
-  (* the header whose entry action runs: from the shadow on a hit *)
-  let eh = if pf_entry then fst (Spec.decode (Hardcaml.Bits.concat_lsb (Array.to_list t.shadow))) else h in
   let timeout_now =
     in_eval
     && (not any_fire)
@@ -692,7 +663,7 @@ let step t (i : inputs) =
   let drive = t.role = Role.drive || stress in
   let a_mask, a_val, a_oe, a_rst, a_tx_op, a_cnt_op, a_rx_op, a_tx_pin =
     if entry_now
-    then eh.drive_mask, eh.out_val, eh.out_oe, eh.clk_reset, eh.tx_op, eh.cnt_op, 0, None
+    then h.drive_mask, h.out_val, h.out_oe, h.clk_reset, h.tx_op, h.cnt_op, 0, None
     else
       ( we.drive_mask
       , we.out_val
@@ -806,18 +777,17 @@ let step t (i : inputs) =
      an entry action) *)
   let rst_val = if any_fire then tick_age we else 0 in
   (* ENGINE.md, Prescaler, pre_entry: the new header reaches the record registers at the
-     end of FETCH beat 1 (or with a fetch-ahead entry). If it has a prescaler, the clocks
+     end of FETCH beat 1. If it has a prescaler, the clocks
      reset on the way in forget what they counted at the old rate *)
   let pre_entry_now =
     i.pre_entry
     &&
-    if pf_entry then eh.prescale <> 0
-    else match t.phase with Fetch 2 -> h.prescale <> 0 | _ -> false
+    match t.phase with Fetch 2 -> h.prescale <> 0 | _ -> false
   in
   let n_clocks =
     Array.mapi t.clocks ~f:(fun k c ->
       if act_en && bit a_rst k then rst_val
-      else if bit t.ent_rst k && pre_entry_now then (if pf_entry then 0 else b2i tick)
+      else if bit t.ent_rst k && pre_entry_now then b2i tick
       else if c = 0xFFFF || not tick then c else c + 1)
   in
   (* ENGINE.md, Host access rules: a refused access sets host_err, first cause kept *)
@@ -936,7 +906,6 @@ let step t (i : inputs) =
   (* SRAM accesses this cycle (single port each) *)
   let fetch_rd =
     match t.phase with
-    | Fetch 0 when pf_hit -> if t.pf_n < beats then Some t.pf_n else None
     | Fetch b when b < beats -> Some b
     | _ -> None
   in
@@ -982,8 +951,6 @@ let step t (i : inputs) =
     then `Lane 1
     else if Option.is_some t.host_req
     then `Host
-    else if in_eval && i.fetch_ahead && t.pf_on && t.pf_n < beats
-    then `Ahead
     else `None
   in
   let n_inflight = Array.create ~len:num_lanes None in
@@ -1008,24 +975,7 @@ let step t (i : inputs) =
         n_host_inflight := Some (a land 15);
         t.host_req <- None
       | None -> ())
-   | `Ahead -> n_rec_rdata := t.rec_mem.((t.pf_loc lsl 2) lor t.pf_n)
    | `None -> ());
-  (* F1: the prediction, from this cycle's data flags *)
-  let pf_target =
-    let leaves (e : int Edge.t) = e.valid = 1 && e.target <> t.cur_loc in
-    let flag_ok (e : int Edge.t) =
-      if e.flag = 0 && e.flag_inv = 1 then t.tx_last else Bool.( <> ) (flag e.flag) (e.flag_inv = 1)
-    in
-    let first f = Array.find t.edges ~f:(fun e -> leaves e && f e) in
-    Option.first_some (first flag_ok) (first (fun _ -> true))
-    |> Option.map ~f:(fun (e : int Edge.t) -> e.target)
-  in
-  let pf_restart =
-    match pf_target with
-    | Some l when in_eval && i.fetch_ahead && ((not t.pf_on) || l <> t.pf_loc) -> Some l
-    | _ -> None
-  in
-  let pf_read = (match grant with `Ahead -> true | _ -> false) || (pf_hit && Option.is_some fetch_rd) in
   (* ENGINE.md, Image validation: a sweep over the whole store (256 words, 16 bytes
      each, little-endian) computes CRC-32; only a match sets image_valid *)
   let verify_go = i.verify && in_idle t && not t.sweeping in
@@ -1306,7 +1256,7 @@ let step t (i : inputs) =
   t.rx_n <- n_rx_n;
   t.rx_msb <- n_rx_msb;
   t.cnt <- n_cnt;
-  if entry_now && eh.irq_on_entry = 1 then t.irq_flag <- true;
+  if entry_now && h.irq_on_entry = 1 then t.irq_flag <- true;
   if i.irq_ack then t.irq_flag <- false;
   t.s1 <- n_s1;
   t.s2 <- n_s2;
@@ -1315,10 +1265,6 @@ let step t (i : inputs) =
    | Fetch b ->
      t.kept <- 0;
      if b >= 1 then t.beats.(b - 1) <- t.rec_rdata;
-     if pf_entry
-     then (
-       Array.blit ~src:t.shadow ~src_pos:0 ~dst:t.beats ~dst_pos:0 ~len:beats;
-       Option.iter t.pf_flight ~f:(fun k -> t.beats.(k) <- t.rec_rdata));
      for p = 0 to 7 do
        if bit chg_now p && not (bit t.changed p)
        then t.ages.(p) <- 1
@@ -1333,7 +1279,7 @@ let step t (i : inputs) =
        then t.tages.(p) <- t.tages.(p) + 1;
        (* pre_entry: at the switch to the new rate, every latched change starts over *)
        if pre_entry_now && (bit chg_now p || bit t.changed p)
-       then t.tages.(p) <- (if tick && not pf_entry then 1 else 0)
+       then t.tages.(p) <- (if tick then 1 else 0)
      done;
      for p = 0 to 7 do
        if bit chg_now p && bit t.changed p && not (bit t.multi p)
@@ -1343,8 +1289,8 @@ let step t (i : inputs) =
      done;
      t.multi <- t.multi lor (t.changed land chg_now);
      t.changed <- changed_all;
-     t.phase <- (if b = beats || pf_entry then Eval else if pf_hit then Fetch 0 else Fetch (b + 1));
-     if b >= 1 || pf_entry then decode_now t
+     t.phase <- (if b = beats then Eval else Fetch (b + 1));
+     if b >= 1 then decode_now t
    | Eval ->
      (* M1: every change visible this cycle (latched in FETCH, new or kept) that the
         taken edge did not use *)
@@ -1447,27 +1393,6 @@ let step t (i : inputs) =
     Array.fill t.pkt_wreg ~pos:0 ~len:num_lanes None;
     t.host_req <- None;
     t.rmw <- None);
-  (* F1, end of cycle: the beat in flight lands; a new prediction, the end of the entry or a
-     start empties the shadow *)
-  Option.iter t.pf_flight ~f:(fun k ->
-    t.shadow.(k) <- t.rec_rdata;
-    t.pf_got <- t.pf_got + 1);
-  t.pf_flight <- (if pf_read then Some t.pf_n else None);
-  if pf_read then t.pf_n <- t.pf_n + 1;
-  let pf_clear () =
-    t.pf_n <- 0;
-    t.pf_got <- 0;
-    t.pf_flight <- None
-  in
-  t.pf_cont <- pf_hit && not pf_entry;
-  Option.iter pf_restart ~f:(fun l ->
-    t.pf_loc <- l;
-    t.pf_on <- true;
-    pf_clear ());
-  if start_ok || pf_entry || ((not in_eval) && not (pf_hit || Poly.( = ) pre_phase Idle))
-  then (
-    t.pf_on <- false;
-    pf_clear ());
   t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;
   t.pins_q <- t.pins_s;

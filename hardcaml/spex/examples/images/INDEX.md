@@ -6,7 +6,7 @@ Tested in simulation only.
 
 | Image | Locations | Clock | Pins (`uio`) | SHA-256 |
 |---|---|---|---|---|
-| `uart_tx.img` | 3 | 40 MHz | TX 0 | `233c013e53e6c064b76fbc4fba17ee81b4e9662e10945ed9d4142a613b2d240e` |
+| `uart_tx.img` | 3 | 40 MHz | TX 0 | `4a8b4251ce932f7af149efab02d19fc9d250317eae482706a3b5e861fdf8fcca` |
 | `timeout.img` | 2 | 40 MHz | in 3 | `af0cc843ece23a41585f4b19fd9216cf8152fc8e73c0c6a83fcdf0883d005680` |
 | `keep.img` | 2 | 40 MHz | in 1, 3 | `3b112def39735b0d51d53cd1857074b09b788a686453203f21f96dfd3749fbac` |
 | `quadrature.img` | 5 | 40 MHz | A 0, B 1, Z 2 | `5e383056830cbb6e3624fafc22fa50e17cc2d8b6e5184c5f3284610129fa0284` |
@@ -34,13 +34,13 @@ Tested in simulation only.
 | `spi_target_m3.img` | 3 | 40 MHz | CS 0, SCK 1, MOSI 2, MISO 3 | `0dd2024a62698cff811f77426a937ffad1de20052060d9beed7cdade94f5cee9` |
 | `i2c_write_100k.img` | 13 | 40 MHz | SCL 0, SDA 1 | `5ec7241557872fe06b8d75cd6f7915f9f2f7b17c2329c83d7ebca4d4110d5b62` |
 | `i2c_read_100k.img` | 22 | 40 MHz | SCL 0, SDA 1 | `9fd49abf85b88548cc1d4c699d444830843f1a4ef0296afe3b7b7cda6f4d03cb` |
-| `i2c_write_400k.img` | 13 | 40 MHz | SCL 0, SDA 1 | `250c251d7c98c6e32a07848080ee89ad41f3836f47c798753714d0c29f9f9a09` |
-| `i2c_read_400k.img` | 22 | 40 MHz | SCL 0, SDA 1 | `b56823049904c4b0ff27e8cc665660722409667629047640375943bd64abbd66` |
+| `i2c_write_400k.img` | 13 | 40 MHz | SCL 0, SDA 1 | `143c7c32fff0e15d69d49d0224ff0fdcf92796dba5b52b09a928d66e0efb4f05` |
+| `i2c_read_400k.img` | 22 | 40 MHz | SCL 0, SDA 1 | `f0a29f0b80ccc97f6f04a0d47df03d126217f9b6d60bcb1e3ecc6d3a63df32cd` |
 | `i2c_target.img` | 17 | 40 MHz | SCL 0, SDA 1 | `1ba93262313244c4b8e74e25556326ce3c91a44a429e981c80910f2f6954c41c` |
 | `can_tx_500k.img` | 7 | 40 MHz | CAN 0 | `e73dc0042042e6dd5da62599230010e37ab6f37c4cc817dcb83e999e88c594c2` |
 | `can_rx_500k.img` | 8 | 40 MHz | CAN 0 | `4ee38cc6f104191d40e45dea057df36aad627f9f01f3959ab68563d876f2ea71` |
 | `can_uart.img` | 12 | 40 MHz | CAN 0, UART TX 1 | `bc5c1b6c358c59da27c36c3abce43810c3494b3e0dc918951d7758f85d061935` |
 | `usb_ls_tx.img` | 5 | 40 MHz | D- 0, D+ 1 | `10b74b97d8a358efef23642d244d554ccbf1f16b7b9bcb1ee4dc8ed54ae0f268` |
 | `usb_ls_rx.img` | 5 | 40 MHz | D- 0, D+ 1 | `0e54f00fb024eee17c70560b240ae598269fcbe8bbdc414053f45a2f8b635ae4` |
-| `jtag_host.img` | 19 | 40 MHz | TCK 0, TMS 1, TDI 2, TDO 3 | `e9f0bfee25ce8e37baaaa267c56d3586b049758a7c9d2dd2fe13ff9ba251c781` |
-| `swd_host.img` | 49 | 40 MHz | SWCLK 0, SWDIO 1 | `cdaa1aa8d3d9453966a4d1af1a9562ce3f045198bcf71a5b6e0092b546c34cd0` |
+| `jtag_host.img` | 19 | 40 MHz | TCK 0, TMS 1, TDI 2, TDO 3 | `df9c1fedc5f85f751b6dafbe8b7ae1cce6d5ebf1b0e9675a3e2653614cbe2a7b` |
+| `swd_host.img` | 49 | 40 MHz | SWCLK 0, SWDIO 1 | `26dda4043dddb800cfd5db72bb9b0bd9136085a800e01f015f9414e198d77c01` |

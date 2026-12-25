@@ -91,9 +91,9 @@ let all () =
   ; mk ~pins:"A 0, B 1" "a429_monitor" "ARINC 429 monitor v2, 100 kb/s on pins 0 (A) / 1 (B): good words only" ~host:Protocols.commit_host
       (Protocols.a429_monitor_v2 ~a:0 ~b:1 ~h:200 ~tol:8)
   ; mk ~pins:"CEC 0" "cec_monitor" "HDMI-CEC monitor v2 on pin 0: whole frames only" ~host:Protocols.commit_host (Protocols.cec_monitor_v2 ~d:0 ~u)
-  ; mk ~pins:"TD+ 0, TD- 1" "eth10_tx" "10BASE-T transmitter, TD+ 0, TD- 1: lane 0 in packet mode, frames up to 1518 bytes (host/spex_eth.py); fetch-ahead off"
+  ; mk ~pins:"TD+ 0, TD- 1" "eth10_tx" "10BASE-T transmitter, TD+ 0, TD- 1: lane 0 in packet mode, frames up to 1518 bytes (host/spex_eth.py)"
       (Protocols.eth10_tx ~tdp:0 ~tdn:1 ())
-  ; mk ~pins:"RD 2" "eth10_rx" "10BASE-T receiver, RD 2: lane 0 in packet mode (host/spex_eth.py); fetch-ahead off" (Protocols.eth10_rx ~rd:2 ())
+  ; mk ~pins:"RD 2" "eth10_rx" "10BASE-T receiver, RD 2: lane 0 in packet mode (host/spex_eth.py)" (Protocols.eth10_rx ~rd:2 ())
   ; mk ~pins:"RD 2" ~rx_lanes:[ 0; 1 ] ~host:Protocols.eth10_rx_v2_host "eth10_rx_v2"
       "10BASE-T receiver, RD 2: the chip finds the SFD and checks the FCS, two frames in a row (version 2; host/spex_eth.py)"
       (Protocols.eth10_rx_v2 ~rd:2 ())
@@ -119,7 +119,6 @@ let host_settings (i : t) =
     ; Option.some_if (h.crc_mode <> 0) (Printf.sprintf "crc_mode %d" h.crc_mode)
     ; Option.map h.rx_group ~f:(fun (w, b) -> Printf.sprintf "rx_group %d pins from %d" w b)
     ; Option.some_if h.keep_chg "keep_chg"
-    ; Option.some_if h.fetch_ahead "fetch_ahead"
     ; Option.some_if h.match8 (Printf.sprintf "match8 a 0x%02x b 0x%02x mask 0x%02x" h.match_a h.match_b h.match_mask)
     ]
 ;;

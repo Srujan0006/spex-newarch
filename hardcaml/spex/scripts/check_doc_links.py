@@ -20,8 +20,11 @@ import fnmatch, json, pathlib, posixpath, re, subprocess, sys
 
 # name -> why a document may name it although it is not tracked
 V1 = "version 1, archived, not published (said at the top of CLAIMS' History and of BUGS.md)"
+FA = "fetch-ahead, removed in version 3 (branch v3); the file is in the history up to 90ae2b6"
 G2 = "group 2 experiments, parked on the local branch v2-g2-probe (docs/notes/GROUP2_PROBES.md there)"
 ALLOW = {
+    "test_fetch_ahead.ml": FA,
+    "fetch_ahead.ml": FA,
     "docs/notes/GROUP2_PROBES.md": G2,
     "experiments/group2/core_timing.sh": G2,
     "test/test_entry_risk.ml": G2,

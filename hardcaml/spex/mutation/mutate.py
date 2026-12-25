@@ -18,8 +18,6 @@ SPEC = pathlib.Path("src/spec.ml")
 PROTO = pathlib.Path("src/protocols.ml")
 TOOLS = pathlib.Path("src/images.ml")
 TCK = pathlib.Path("src/tchecker.ml")
-LOADER = pathlib.Path("src/loader.ml")
-AHEAD = pathlib.Path("src/fetch_ahead.ml")
 CHIP = pathlib.Path("src/chip.ml")
 
 MUTANTS = [
@@ -255,25 +253,10 @@ MUTANTS += [
     ("R7: source select swapped", "let crc_v = mux2 h.crc_cfg.:(2) tx_ld eng_push in\n  let crc_b = mux2 h.crc_cfg.:(2) tx_ld_d eng_d in",
      "let crc_v = mux2 h.crc_cfg.:(2) eng_push tx_ld in\n  let crc_b = mux2 h.crc_cfg.:(2) eng_d tx_ld_d in"),
     ("R7: flag 14 ignores the CRC unit", "then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f", "then mux2 gnd crc_good.value f"),
-    # F1 fetch-ahead (test_fetch_ahead.ml, test_lockstep.ml; P24)
-    ("F1: fetch_ahead ignored (always on)", "    &: (h.fetch_ahead |: pf_cont.value)\n    &: pf_on.value\n",
-     "    &: (h.fetch_ahead |: pf_cont.value |: vdd)\n    &: pf_on.value\n"),
-    # F1 fix (2026-12-12, P17): a started hit finishes without fetch_ahead
-    ("F1: a waiting hit is dropped when fetch_ahead is cleared", "    &: (h.fetch_ahead |: pf_cont.value)\n", "    &: (h.fetch_ahead |: gnd)\n"),
-    ("F1: hit without comparing the location", "    &: pf_on.value\n    &: (pf_loc.value ==: cur_loc.value)\n", "    &: pf_on.value\n    &: ((pf_loc.value ==: cur_loc.value) |: vdd)\n"),
-    ("F1: entry one beat early", "let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) in",
-     "let pf_ready = pf_got.value.:(2) |: ((pf_got.value ==:. beats - 1) &: pf_infl.value) |: (pf_got.value ==:. beats - 1) |: ((pf_got.value ==:. beats - 2) &: pf_infl.value) in"),
-    ("F1: the beat arriving in the entry cycle is lost", "if k = beats - 1 then mux2 pf_infl.value i.ram.rec_rdata s.value else s.value", "if k = beats - 1 then s.value else s.value"),
-    ("F1: the entry action from the old record", "~f:(fun s r -> mux2 pf_hit s r)", "~f:(fun s r -> mux2 (pf_hit &: gnd) s r)"),
-    ("F1: a new prediction keeps the beats read", "when_ pf_restart [ pf_on <--. 1; pf_loc <-- pf_target; proc pf_clear ]", "when_ pf_restart [ pf_on <--. 1; pf_loc <-- pf_target ]"),
-    ("F1: start keeps the shadow", "when_ (start_ok |: pf_entry |: (in_fetch &: ~:pf_hit))", "when_ (pf_entry |: (in_fetch &: ~:pf_hit))"),
-    ("F1: the prediction ignores the data flags", "mux2 (any pf_flagged) (first pf_flagged) (first pf_leaves)", "mux2 (any pf_flagged &: gnd) (first pf_flagged) (first pf_leaves)"),
-    ("F1: no prediction when no flag holds", "&: any pf_leaves\n", "&: any pf_flagged\n"),
-    ("F1: the prediction may be a self loop", "e.valid &: (e.target <>: cur_loc.value)", "e.valid &: ((e.target <>: cur_loc.value) |: vdd)"),
-    ("F1: a fetch-ahead read ignores the packet lanes' and the host's requests", "    free\n    &: ~:(req u0)\n    &: ~:(req u1)\n    &: ~:(host_v.value)\n    &: in_eval",
-     "    free\n    &: in_eval"),
-    ("F1: a waiting entry does not read with the engine's priority", "in_fetch &: mux2 pf_hit ~:(pf_n.value.:(2)) (beat.value <:. beats)", "in_fetch &: mux2 pf_hit gnd (beat.value <:. beats)"),
-    ("F1: the old header not held while waiting", "                                ; mux2\n                                    pf_entry\n", "                                ; mux2\n                                    (pf_entry |: vdd)\n"),
+    # version 3: the entry without fetch-ahead (test_speed_table.ml, test_lockstep.ml; P24)
+    ("V3 entry: the entry runs one beat early", "let entry_now = in_fetch &: (beat.value ==:. beats) in", "let entry_now = in_fetch &: (beat.value ==:. beats - 1) in"),
+    ("V3 entry: the last beat's word is not taken", "when_ (beat.value ==:. k + 1) [ b <-- i.ram.rec_rdata ]", "when_ (beat.value ==:. k + 1 &: (beat.value <>:. beats)) [ b <-- i.ram.rec_rdata ]"),
+    ("V3 entry: beats 2 and 3 are read swapped", "(concat_msb [ cur_loc.value; select beat.value 1 0 ])", "(concat_msb [ cur_loc.value; beat.value.:(1); beat.value.:(0) ^: beat.value.:(1) ])"),
     # packet mode and the image check sweep (test_lockstep.ml, the packet runs, 2026-12-15)
     ("host packet request taken during the sweep", "let take = h.pkt_req &: ~:pkt_refused &: ~:(sweeping.value) in", "let take = h.pkt_req &: ~:pkt_refused in"),
     # M1 kept changes (test_keep_chg.ml; P23)
@@ -449,9 +432,9 @@ MUTANTS += [
     ("B4: running parity not restarted by crc_init", "&: ((we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) |: (", "&: ((we.rx_op ==:. Rx_op.none) &: gnd |: ("),
     ("B4: running parity not restarted by a start", "          (start_ok |: par_clr)\n", "          par_clr\n"),
     ("B4: running parity of the shifted-in group's first pin only", "par_g <-- mux2 rx_shift_now a_rg (zero 8)", "par_g <-- mux2 rx_shift_now (uresize (lsb a_rg) 8) (zero 8)"),
-    ("B4: pre_entry ignored", "      @@ elif (pre_any &: ent_rst.value.:(k))", "      @@ elif (gnd &: ent_rst.value.:(k))"),
-    ("B4: pre_entry restarts clocks the entry did not reset", "      @@ elif (pre_any &: ent_rst.value.:(k))", "      @@ elif pre_any"),
-    ("B4: pre_entry leaves the tick ages", "mux2 (pre_any &: (chg_now.:(p)", "mux2 (gnd &: (chg_now.:(p)"),
+    ("B4: pre_entry ignored", "      @@ elif (pre_fix &: ent_rst.value.:(k))", "      @@ elif (gnd &: ent_rst.value.:(k))"),
+    ("B4: pre_entry restarts clocks the entry did not reset", "      @@ elif (pre_fix &: ent_rst.value.:(k))", "      @@ elif pre_fix"),
+    ("B4: pre_entry leaves the tick ages", "mux2 (pre_fix &: (chg_now.:(p)", "mux2 (gnd &: (chg_now.:(p)"),
     ("B4: pre_entry drops the first tick", "[ c <-- uresize (pre_fix &: tick) clock_bits ]", "[ c <--. 0 ]"),
     ("B4: engine TX underrun not flagged", "act_en &: is_load &: tx_empty |: reduce", "gnd |: reduce"),
     ("B4: lane TX underrun not flagged", "(List.map lanes ~f:(fun o -> o.Lane.O.under))", "(List.map lanes ~f:(fun _ -> gnd))"),
@@ -489,7 +472,9 @@ SPI_MUTANTS = [
     ("V4: align always 0", "align = (b 28).:(7)", "align = gnd"),
     ("reset: SPI CONFIG register not cleared by reset",
      "  let config = rv 8 in", "  let config = Variable.reg (Reg_spec.create ~clock:i.clock ()) ~width:8 in"),
-    ("M1: CONFIG2 write ignored", "[ config2 <-- byte ]", "[ config2 <-- config2.value ]"),
+    ("M1: CONFIG2 write ignored", "[ config2 <-- (byte &: of_int ~width:8 0xFD) ]", "[ config2 <-- config2.value ]"),
+    ("V3 entry: CONFIG2 bit 1 can be written", "[ config2 <-- (byte &: of_int ~width:8 0xFD) ]", "[ config2 <-- byte ]"),
+    ("V3 entry: CONFIG2 bit 2 lost instead of bit 1", "(byte &: of_int ~width:8 0xFD)", "(byte &: of_int ~width:8 0xFB)"),
     ("M1: CONFIG2 reads 0", "            ; config2.value\n", "            ; zero 8\n"),
     # R6: cnt_b is a host CSR (reset 8) since 2026-12-08
     ("counter load8 loads 7", "Reg_spec.override spec ~reset_to:(of_int ~width:8 8)) ~width:8 in",
@@ -588,9 +573,6 @@ SPEC_MUTANTS = [
     ("V3 rules: lane 1's crc_ok accepted with match8 on", 'if (f = Flag.lane_error 1 || f = Flag.lane_crc_ok 1) && h.match8', 'if f = Flag.lane_error 1 && h.match8'),
     ('V3 rules: mask 0 accepted', 'if h.match8 && h.match_mask = 0', 'if false && h.match_mask = 0'),
     ('V3 rules: a value over 8 bits accepted', 'if v < 0 || v > 0xFF then', 'if v < 0 then'),
-    # test_fetch_ahead_ok.ml
-    ("fetch-ahead list: the compiler does not check it", "     if h.fetch_ahead && not (fetch_ahead_tested t)", "     if false && not (fetch_ahead_tested t)"),
-    ("fetch-ahead list: the key skips the last record byte", "List.init (record_bits / 8) ~f:(fun k -> Bits.to_int (Bits.select r", "List.init ((record_bits / 8) - 1) ~f:(fun k -> Bits.to_int (Bits.select r"),
     # compiler rules (test_spec_rules.ml)
     ("rules: TX group bound off by one", "p + width (a.rx_pin land 3) > 8 ->", "p + width (a.rx_pin land 3) > 9 ->"),
     ("rules: rx after tx_width accepted", "  if a.rx_op = Rx_op.none && a.rx_pin <> 0\n  then raise_s", "  if false\n  then raise_s"),
@@ -612,12 +594,6 @@ TOOLS_MUTANTS = [
     ("images: smbus image without its host settings", "      ~host:Protocols.smbus_v2_host (Protocols.smbus_monitor_v2", "      ~host:Spec.Host.default (Protocols.smbus_monitor_v2"),
     ("images: qspi_read image renamed", 'IO0-3 4-7" "qspi_read"', 'IO0-3 4-7" "qspi_rd"'),
 ]
-# test_fetch_ahead_ok.ml
-LOADER_MUTANTS = [
-    ("fetch-ahead list: a load leaves it on", "    if c land fetch_ahead_bit <> 0 then write_config2", "    if false then write_config2"),
-    ("fetch-ahead list: the loader does not check the flag", "  else if not (fetch_ahead_tested i || untested)", "  else if false && not (fetch_ahead_tested i || untested)"),
-    ("fetch-ahead list: every image carries the flag", "Bool.to_int (Spec.fetch_ahead_tested t)", "1"),
-]
 # test_learn.ml
 LEARN_MUTANTS = [
     ("learn: windows not widened", "((e.dmin * (100 - tol) / 100) - 2)", "((e.dmin * (100 + tol) / 100) - 2)"),
@@ -625,9 +601,6 @@ LEARN_MUTANTS = [
     ("learn: changes nobody saw are not watched", "Spec.loc lname ~watch:used", "Spec.loc lname ~watch:0"),
     ("learn: player one cycle late per change", "after ((d / m) - 1)", "after (d / m)"),
     ("learn: the capture stops at the first change", "~policy:Layout.Policy.continue []", "~policy:Layout.Policy.halt []"),
-]
-AHEAD_MUTANTS = [
-    ("fetch-ahead list: JTAG at half period 2 listed", '  ; 0x398782d6, "jtag', '  ; 0xf2de7480, "x"\n  ; 0x398782d6, "jtag'),
 ]
 PROTO_MUTANTS += [  # test_usb.ml
     ("usb: 40 MHz lane divider loses its fraction", "q / 256, q % 256,", "q / 256, 0,"),
@@ -697,12 +670,12 @@ TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LOADER, AHEAD, LEARN, CHIP)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP)}
     mutants = (
         [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
         + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
         + [(TOOLS, m) for m in TOOLS_MUTANTS] + [(TCK, m) for m in TCK_MUTANTS]
-        + [(LEARN, m) for m in LEARN_MUTANTS] + [(LOADER, m) for m in LOADER_MUTANTS] + [(AHEAD, m) for m in AHEAD_MUTANTS]
+        + [(LEARN, m) for m in LEARN_MUTANTS]
         + [(CHIP, m) for m in CHIP_MUTANTS]
     )
     allow_f = pathlib.Path("mutation/allow_skip.txt")

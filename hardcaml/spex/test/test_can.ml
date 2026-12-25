@@ -84,9 +84,8 @@ let lane_status t l =
 ;;
 
 (** Run the chip's CAN transmitter with frame [f]; the node may send [other] too. *)
-let chip_tx ?(n = n) ?(ahead = false) ?(lane = 0) ?other (f : C.frame) =
+let chip_tx ?(n = n) ?(lane = 0) ?other (f : C.frame) =
   let t = H.create () in
-  H.set t.i.host.fetch_ahead (Bool.to_int ahead);
   let spec = Protocols.can_tx ~lane ~pin:0 ~n () in
   H.load t spec;
   let bits = frame_bits f in
@@ -170,9 +169,8 @@ let decode bits : C.frame =
   { id = v 1 11; data = List.init (min dlc 8) ~f:(fun j -> v (19 + (8 * j)) 8) }
 ;;
 
-let chip_rx ?(n = n) ?(ahead = false) ?(corrupt = false) frames =
+let chip_rx ?(n = n) ?(corrupt = false) frames =
   let t = H.create () in
-  H.set t.i.host.fetch_ahead (Bool.to_int ahead);
   let spec = Protocols.can_rx ~pin:0 ~n in
   H.load t spec;
   let dlc = List.length (List.hd_exn frames).C.data in

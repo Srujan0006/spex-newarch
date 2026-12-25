@@ -25,7 +25,7 @@ the location, so an edge can wait on a change and a flag that turns true later (
 Blocks:
 
 - A location store (64 x 512 bits in two IHP 256x64 SRAM macros). Entering a location takes 5 cycles (FETCH; see
-  Fetch-ahead below),
+  Speed below),
   then all 4 guards are checked in parallel every cycle and the lowest true edge fires. An edge back to the same
   location costs no cycles.
 - Two bit lanes for serial framing: fractional divider or clock pin, NRZ / NRZI / Manchester, CAN or USB bit
@@ -69,7 +69,7 @@ reported.
 ### 10BASE-T Ethernet
 
 SPEX sends and receives 10BASE-T frames with no extra digital logic; a cable needs analog parts (External hardware). It has been simulated only, not measured on a chip or
-connected to a network. It needs a 40 MHz clock, and fetch-ahead must be off (below).
+connected to a network. It needs a 40 MHz clock.
 
 - **Transmit** (`eth10_tx`): preamble, start delimiter, frame, FCS and end-of-frame pulse on a bit lane, then link
   pulses every 16 ms. Frames come from the packet store, so a full 1518-byte frame goes out without the host
@@ -85,40 +85,31 @@ The pins are logic level: a line driver and a transformer are needed for a cable
 10BASE-T receiver must accept 0.6 to 2.0 bit times (IEEE 802.3 14.3.1.3.2 and Figure 14-12, as tested by the UNH-IOL
 10BASE-T MAU test suite, test 14.2.4). The pulse shape at the connector depends on the board's transmit network.
 
-### Fetch-ahead
+### Speed
 
-CONFIG2 (CSR 0x2D) bit 1 turns on fetch-ahead; it is off at reset. While the spec waits in a location, the chip reads the
-predicted next location in advance, and entering it then takes 1 cycle instead of 5. The fastest clean rates at 40 MHz, from RTL
-simulation:
+Entering a location always takes 5 cycles, so a spec that needs a new location per clock edge is limited by it. The fastest setting at
+which each spec works against its protocol's device, at 40 MHz, from RTL simulation (`test/test_speed_table.ml`):
 
-| Protocol | Off | On | Entries in 1 cycle, at the fastest rate |
-|---|---|---|---|
-| JTAG host | 3.33 MHz | 6.67 MHz | 95 % |
-| SWD host | 3.33 MHz | 6.67 MHz | 54 % |
-| UART RX | 3.33 Mbit/s | 5.00 Mbit/s | 40 % (low) |
-| I2C controller | 1.67 MHz | 2.00 MHz | 34 % (low) |
-| UART TX | 6.67 Mbit/s | 6.67 Mbit/s | 91 % |
-| SPI controller | 3.33 MHz | 3.33 MHz | 0 % |
-| HD44780 writer | address setup 6 cycles | 2 cycles, same E cycle | 77 % |
-| HD44780 monitor | setup 2 cycles | 2 cycles | 31 % (low) |
+| Protocol | Fastest setting | Rate |
+|---|---|---|
+| UART TX | 6 cycles per bit | 6.67 Mbit/s |
+| UART RX | 12 cycles per bit | 3.33 Mbit/s |
+| I2C controller | quarter bit of 6 cycles | 1.67 MHz |
+| SPI controller | half period of 6 cycles | 3.33 MHz |
+| JTAG host | half period of 6 cycles | 3.33 MHz |
+| SWD host | half period of 6 cycles | 3.33 MHz |
 
-CAN at 2 Mbit/s and USB low speed at 1.5 Mbit/s pass with it on; faster rates were not tried.
-
-Specs tuned to the 5-cycle entry break without an error: with it on, the LPC host reads wrong data, the 10BASE-T transmitter sends no
-valid frame and PPM channels are 1 to 5 us short. So the compiler and both host libraries refuse it unless that exact spec, pins and
-timing included, is in `hardcaml/spex/src/fetch_ahead.ml`. That list holds 18 UART, I2C, SPI, JTAG, SWD and CAN specs, and
-`test/test_fetch_ahead_ok.ml` runs each one with fetch-ahead on. The libraries also turn it off at every load. The chip itself does not
-check: a host that writes CONFIG2 directly must follow the same rule.
+Until version 3 a fetch-ahead option made JTAG and SWD twice as fast, UART RX 1.5 times and I2C 1.2 times.
 
 ### Options
 
-CONFIG2 (CSR 0x2D) holds seven options, all off at reset. The host libraries set bits 2 to 4 with `set_options` and the trace
+CONFIG2 (CSR 0x2D) holds six options, all off at reset. The host libraries set bits 2 to 4 with `set_options` and the trace
 with `set_trace`.
 
 | Bit | Name | What it does |
 |---|---|---|
 | 0 | `keep_chg` | an unused pin change stays visible until an edge uses it |
-| 1 | `fetch_ahead` | see above |
+| 1 | - | reads 0 (was `fetch_ahead` until version 3) |
 | 2 | `rx_inv` | inverts the bits the engine shifts in |
 | 3 | `par_run` | the parity flag covers every bit since the last `crc_init` or frame commit, not only the 8 in the shift register |
 | 4 | `pre_entry` | clocks reset on entry start at the new location's clock rate. Without it they can be up to 2 counts ahead |
@@ -249,8 +240,8 @@ target that changes MISO on whole cycles; pad and board delays come out of the s
 | 20 | 1.00 MHz | 17 cycles, 425 ns |
 
 Between bytes SCK pauses: 32 cycles from the last edge of a byte to the first of the next at `hp` 20, and 20 cycles at
-`hp` 8, with the next byte already in the TX FIFO. A stuck SCK is not detected. The older `spi_controller` (mode 0 only,
-one location per SCK edge) is still what fetch-ahead knows.
+`hp` 8, with the next byte already in the TX FIFO. A stuck SCK is not detected. The older `spi_controller` (mode 0 only) uses
+one location per SCK edge.
 
 ### Ready-made images
 

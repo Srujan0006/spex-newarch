@@ -166,7 +166,6 @@ let model_inputs (t : t) : Model.inputs =
   ; rx_group = get h.rx_group
   ; rx_map = List.init 8 ~f:(fun r -> (get h.rx_map lsr (5 * r)) land 31)
   ; keep_chg = getb h.keep_chg
-  ; fetch_ahead = getb h.fetch_ahead
   ; rx_inv = getb h.rx_inv
   ; par_run = getb h.par_run
   ; pre_entry = getb h.pre_entry
@@ -449,7 +448,6 @@ let apply_host t (h : Spec.Host.t) =
           match List.find h.rx_map ~f:(fun (p, _, _) -> p = r) with
           | Some (_, w, b) -> (Int.ceil_log2 w lsl 3) lor b
           | None -> r));
-  if h.fetch_ahead then set t.i.host.fetch_ahead 1; (* else as [on_create] left it *)
   match h.rx_group with
   | None -> set t.i.host.rx_group 0
   | Some (w, base) -> set t.i.host.rx_group ((Int.ceil_log2 w lsl 3) lor base)

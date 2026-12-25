@@ -13,7 +13,7 @@ module S = Spi_host
 (* ---- prescaler entry (CSR 0x2D bit 4) ---- *)
 
 (** Cycles from the edge into a /N location (which resets clock 0) to its [after k] edge. *)
-let entry_delay ~ahead ~fix ~from_ ~into ~k ~wait =
+let entry_delay ~fix ~from_ ~into ~k ~wait =
   let open Spec in
   let spec =
     { name = "entry_rate"
@@ -26,7 +26,6 @@ let entry_delay ~ahead ~fix ~from_ ~into ~k ~wait =
   in
   let t = H.create () in
   H.set t.i.host.pre_entry (Bool.to_int fix);
-  H.set t.i.host.fetch_ahead (Bool.to_int ahead);
   H.load t spec;
   let pin = ref 0 in
   t.device <- (fun ~out:_ ~oe:_ -> !pin);
@@ -45,30 +44,27 @@ let entry_delay ~ahead ~fix ~from_ ~into ~k ~wait =
 
 let%expect_test "prescaler entry: a window into a /N location lasts its ticks" =
   List.iter [ 1, 8; 2, 64; 3, 512 ] ~f:(fun (into, n) ->
-    List.iter [ false, false; true, false; true, true ] ~f:(fun (fix, ahead) ->
+    List.iter [ false; true ] ~f:(fun fix ->
       let k = 4 in
       (* every phase of the free-running prescaler (twelve of them at /64 and /512) *)
       let d =
         List.map (List.range 0 n ~stride:(max 1 (n / 12))) ~f:(fun wait ->
-          entry_delay ~ahead ~fix ~from_:0 ~into ~k ~wait)
+          entry_delay ~fix ~from_:0 ~into ~k ~wait)
       in
       let lo = List.reduce_exn d ~f:min
       and hi = List.reduce_exn d ~f:max in
       (* [after k] means k ticks: more than k - 1 and at most k ticks after the reset, plus the
          up to 3 cycles (2 of FETCH, 1 of decision) in which a tick can be missed *)
-      printf "/1 into /%d, after %d, fix %b, fetch-ahead %b: %d to %d cycles (%d ticks = %d): %s\n" n k fix ahead lo hi
+      printf "/1 into /%d, after %d, fix %b: %d to %d cycles (%d ticks = %d): %s\n" n k fix lo hi
         k (k * n)
         (if lo > (k - 1) * n && hi <= (k * n) + 3 then "right" else "WRONG")));
   [%expect {|
-    /1 into /8, after 4, fix false, fetch-ahead false: 12 to 19 cycles (4 ticks = 32): WRONG
-    /1 into /8, after 4, fix true, fetch-ahead false: 28 to 35 cycles (4 ticks = 32): right
-    /1 into /8, after 4, fix true, fetch-ahead true: 27 to 34 cycles (4 ticks = 32): right
-    /1 into /64, after 4, fix false, fetch-ahead false: 71 to 130 cycles (4 ticks = 256): WRONG
-    /1 into /64, after 4, fix true, fetch-ahead false: 199 to 258 cycles (4 ticks = 256): right
-    /1 into /64, after 4, fix true, fetch-ahead true: 199 to 258 cycles (4 ticks = 256): right
-    /1 into /512, after 4, fix false, fetch-ahead false: 540 to 1010 cycles (4 ticks = 2048): WRONG
-    /1 into /512, after 4, fix true, fetch-ahead false: 1564 to 2034 cycles (4 ticks = 2048): right
-    /1 into /512, after 4, fix true, fetch-ahead true: 1564 to 2034 cycles (4 ticks = 2048): right
+    /1 into /8, after 4, fix false: 12 to 19 cycles (4 ticks = 32): WRONG
+    /1 into /8, after 4, fix true: 28 to 35 cycles (4 ticks = 32): right
+    /1 into /64, after 4, fix false: 71 to 130 cycles (4 ticks = 256): WRONG
+    /1 into /64, after 4, fix true: 199 to 258 cycles (4 ticks = 256): right
+    /1 into /512, after 4, fix false: 540 to 1010 cycles (4 ticks = 2048): WRONG
+    /1 into /512, after 4, fix true: 1564 to 2034 cycles (4 ticks = 2048): right
     |}]
 ;;
 

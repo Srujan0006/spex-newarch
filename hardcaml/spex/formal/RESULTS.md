@@ -6,13 +6,16 @@ in a comment, and `spex_chip.v` is identical. The properties are in `spex_props.
 sections below describe P1 to P23 and the lane groups, P24 to P29 and S1 to S5 came later. The planted-bug check
 (116 of 116) is spex_verify run 50582234034.
 
+**Version 3, branch `v3`, base without fetch-ahead.** [Measured] 2026-12-25: all 34 core groups and the 5 host SPI groups are proved. P24 now states the normal
+entry only: in the first EVAL cycle the record registers hold the store's record (k-induction, k = 12); three planted bugs in the entry break it.
+
 **Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
 the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;
 k-induction, k = 4) and P31 (`trace_cone.sh`: with coverage off, no output but the trace's own is reached by the trace settings in the netlist).
 P25 also covers changes lost to a full trace. Some P30 planted bugs fail only the induction step, because the state they need
 is thousands of cycles away; `test/test_trace.ml` shows the same bugs on a running chip.
 
-**With V2, the lane clock output** [Measured] 2026-12-22: all 33 core groups, the 7 lane groups and the 5 host SPI groups are proved. New: P32 (a
+**With V2, the lane clock output** [Measured] 2026-12-22: all 34 core groups, the 7 lane groups and the 5 host SPI groups are proved. New: P32 (a
 sample pulse comes D cycles after each strobe that was not dropped, and at no other time; PDR, 0.25 s) and L8 (the clock output). L4 covers the
 two clocks and the reserved sources, L5 and L6 also a receiver sampled by strobes. 21 planted V2 bugs each break their property. The
 table below is from the V1 run; every group in it was proved again.

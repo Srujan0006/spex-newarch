@@ -228,9 +228,8 @@ let target_device (d : target) ~out ~oe =
   lines land lnot ((1 lsl dio) lor (1 lsl clk)) lor (line lsl dio) lor (c lsl clk)
 ;;
 
-let host ?(hp = 8) ?(ahead = false) () =
+let host ?(hp = 8) () =
   let t = H.create () in
-  H.set t.i.host.fetch_ahead (Bool.to_int ahead);
   H.load t (Protocols.swd_host ~clk ~dio ~hp);
   let d = create_target () in
   t.device <- target_device d;

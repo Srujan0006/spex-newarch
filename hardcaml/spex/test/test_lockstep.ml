@@ -76,14 +76,7 @@ let runs_start_refused = ref 0
 let runs_with_drops = ref 0
 let runs_with_collision = ref 0
 
-(* F1: entries with fetch-ahead on: from the shadow at once, after waiting, or refetched *)
-let short_entries = ref 0
-let waits = ref 0
-let misses = ref 0
-
 (* the order's section 4 (2026-12-15): runs with the store port kept busy by packet mode *)
-let pf_starved = ref 0
-let pf_reads = ref 0
 let pkt_reads = ref 0
 
 (** V4 runs: cycles with a lane hunting, with a found pattern, with a data bit after it. *)
@@ -187,8 +180,6 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
         add 0 (on && l.hunt);
         add 1 (on && l.sync_hit);
         add 2 (on && l.sync_hit && l.cnt > 0));
-    (* F1: on in two of three seeds, switched now and then (no extra draws) *)
-    H.set h.fetch_ahead (Bool.to_int (packet || (seed + (c / 701)) % 3 <> 0));
     if packet
     then (
       (* a host byte access whenever the port takes one, with pauses in some stretches *)
@@ -267,22 +258,9 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
     if trace && t.model.tr_on && tint 400 = 0 then H.preload_trace_gap t (Model.trace_gap_max - tint 6);
     let was_valid = t.model.image_valid in
     let m = t.model in
-    let eval_before = (match m.phase with Eval -> true | _ -> false) in
-    let pf_before = if packet && eval_before && m.pf_on && m.pf_n < 4 then Some (m.pf_loc, m.pf_n) else None in
     let host_before = Option.is_some m.host_req in
-    let beat0 = H.getb h.fetch_ahead && (match t.model.phase with Fetch 0 -> true | _ -> false) in
     H.cycle t;
-    Option.iter pf_before ~f:(fun (loc, n) ->
-      if m.pf_on && m.pf_loc = loc
-      then if m.pf_n > n then Int.incr pf_reads else if m.pf_n = n then Int.incr pf_starved);
     if packet && host_before && Option.is_none m.host_req then Int.incr pkt_reads;
-    (if beat0 && not (H.getb h.stop || H.getb h.start)
-     then
-       match t.model.phase with
-       | Eval -> Int.incr short_entries
-       | Fetch 0 -> Int.incr waits
-       | Fetch _ -> Int.incr misses
-       | Idle -> ());
     if t.model.image_valid && not was_valid then Int.incr sweeps_matched;
     if Array.exists t.model.lanes ~f:(fun l -> not (Lane_model.equal_mode l.mode Idle)) then active := true;
     if Array.exists t.model.rx_wait ~f:Option.is_some then Int.incr wait_used
@@ -314,18 +292,15 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
     !sweeps_matched !runs_start_refused;
   printf "runs ending with a non-zero drop counter %d, with tx_collision set %d\n"
     !runs_with_drops !runs_with_collision;
-  printf "fetch-ahead: entries from the shadow %d, cycles waiting for it %d, refetched %d\n"
-    !short_entries !waits !misses;
   printf "%d specs x %d cycles = %d cycles in lockstep, no mismatch\n" specs cycles (specs * cycles);
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 20, cycles with a push waiting 0, runs ending with a lane error 3
+    runs where a lane left Idle 19, cycles with a push waiting 0, runs ending with a lane error 3
     image checks passed during the runs 0, runs whose first host error is a refused start 6
-    runs ending with a non-zero drop counter 11, with tx_collision set 0
-    fetch-ahead: entries from the shadow 289, cycles waiting for it 650, refetched 1652
+    runs ending with a non-zero drop counter 10, with tx_collision set 0
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 0, halted on violation 135, rx overflow 0, log overflow 11
+    runs ending with: coverage overrun 0, halted on violation 136, rx overflow 0, log overflow 11
     |}]
 ;;
 
@@ -354,23 +329,16 @@ let%expect_test "V2: random lane clocks and pin sources: RTL and model agree" =
   [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
-let%expect_test "fetch-ahead while packet mode keeps the store port busy: RTL and model agree" =
-  let e0 = !short_entries
-  and w0 = !waits
-  and m0 = !misses in
+let%expect_test "packet mode keeps the store port busy: RTL and model agree" =
   let specs = 200
   and cycles = 3000 in
   for seed = 1001 to 1000 + specs do
     ignore (run_one ~packet:true ~seed ~cycles () : H.t)
   done;
-  printf "host accesses served %d; fetch-ahead beats read %d, cycles it found the port taken %d\n"
-    !pkt_reads !pf_reads !pf_starved;
-  printf "entries from the shadow %d, cycles waiting for it %d, refetched %d\n" (!short_entries - e0)
-    (!waits - w0) (!misses - m0);
+  printf "host accesses served %d\n" !pkt_reads;
   printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles;
   [%expect {|
-    host accesses served 100129; fetch-ahead beats read 2987, cycles it found the port taken 1825
-    entries from the shadow 458, cycles waiting for it 1043, refetched 2995
+    host accesses served 99376
     200 specs x 3000 cycles in lockstep, no mismatch
     |}]
 ;;
@@ -451,5 +419,5 @@ let%expect_test "V4: random lanes in align mode: RTL and model agree" =
     ignore (run_one ~align:true ~packet:(seed % 2 = 0) ~seed ~cycles:3000 () : H.t)
   done;
   printf "lane cycles: hunting %d, pattern found %d, data after it %d\n" align_seen.(0) align_seen.(1) align_seen.(2);
-  [%expect {| lane cycles: hunting 272, pattern found 51, data after it 43 |}]
+  [%expect {| lane cycles: hunting 82, pattern found 51, data after it 43 |}]
 ;;

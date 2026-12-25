@@ -200,42 +200,6 @@ def refused(f):
     return None
 
 
-def test_fetch_ahead_only_for_the_loaded_tested_image():
-    b, s = new()
-    uart, timeout = b.image("uart_tx"), b.image("timeout")  # 16 cycles per bit: in Fetch_ahead.tested; timeout is not
-    assert uart.fetch_ahead_tested and not timeout.fetch_ahead_tested
-    s.set_keep_chg(True)
-    s.load(uart, polls=10000)
-    assert "loaded" in refused(lambda: s.set_fetch_ahead(True))
-    assert "loaded" in refused(lambda: s.set_fetch_ahead(True, timeout))
-    assert s.read_csr(sh.CONFIG2) == 1
-    s.set_fetch_ahead(True, uart)
-    assert s.read_csr(sh.CONFIG2) == 3
-    s.set_keep_chg(False)  # leaves fetch-ahead alone
-    assert s.read_csr(sh.CONFIG2) == 2
-    # the next spec does not inherit it
-    s.load(timeout, polls=10000)
-    assert s.read_csr(sh.CONFIG2) == 0
-    assert "not tested" in refused(lambda: s.set_fetch_ahead(True, timeout))
-    assert s.read_csr(sh.CONFIG2) == 0
-    s.set_fetch_ahead(True, timeout, untested=True)
-    assert s.read_csr(sh.CONFIG2) == 2
-    s.set_fetch_ahead(False)
-    assert s.read_csr(sh.CONFIG2) == 0
-    b.close()
-
-
-def test_fetch_ahead_on_a_chip_without_it():
-    b, s = new()
-    uart = b.image("uart_tx")
-    s.load(uart, polls=10000)
-    xfer = b.xfer
-    # such a chip ignores CONFIG2 bit 1
-    b.xfer = lambda d: xfer(bytes(d[:3]) + bytes([d[3] & ~2]) if bytes(d[:3]) == bytes([sh.CSR, 0, sh.CONFIG2]) else d)
-    assert "no fetch-ahead" in refused(lambda: s.set_fetch_ahead(True, uart))
-    b.close()
-
-
 # ---- 10BASE-T through the packet store (host/spex_eth.py) ----
 def decode_10baset(pins):
     """An 802.3 receiver for the two transmit pads, from the standard: 4 cycles per bit at 40 MHz, a bit's
@@ -293,7 +257,6 @@ def test_10baset_arp_and_a_1518_byte_frame_out_and_in():
     b2.ticks(len(pins) + 200)
     assert rx.ready() and rx.read() is None
     assert "maximum" in refused(lambda: tx.send(bytes(1515)))
-    assert "not tested" in refused(lambda: s.set_fetch_ahead(True, b.image("eth10_tx")))
     b.close()
     b2.close()
 
@@ -860,11 +823,6 @@ MUTANTS = [
     ("load skips verify", "        self.ctrl(CTRL_VERIFY)\n", ""),
     ("log kind field shifted", '"kind": KINDS[(w >> 8) & 3]', '"kind": KINDS[(w >> 9) & 3]'),
     ("coverage count field shifted", '{"count": w >> 24', '{"count": w >> 23'),
-    ("fetch-ahead kept across a load", "        self.set_fetch_ahead(False)  # an earlier spec's setting must not reach this one\n", ""),
-    ("fetch-ahead allowed for an untested image", "        if not (img.fetch_ahead_tested or untested):", "        if False:"),
-    ("fetch-ahead image not compared with the chip's", "        if img is None or self.read_csr(CRC_EXPECT, 4) != img.header[8:12]:", "        if img is None:"),
-    ("keep_chg clears fetch-ahead", "self.write_csr(CONFIG2, (c & ~1) | (1 if on else 0))", "self.write_csr(CONFIG2, 1 if on else 0)"),
-    ("fetch-ahead not read back", "        if not self.read_csr(CONFIG2) & 2:", "        if False:"),
     ("rx map entry's base and width swapped", "self.write_csr(RX_MAP + rx_pin, codes[width] << 3 | base)", "self.write_csr(RX_MAP + rx_pin, base << 3 | codes[width])"),
     ("options clear keep_chg", "                c = (c & ~bit) | (bit if v else 0)", "                c = (c & ~(bit | 1)) | (bit if v else 0)"),
     ("digest read big-endian", "return _of_le(self.read_csr(DIGEST, 4))", "return _of_le(self.read_csr(DIGEST, 4)[::-1])"),

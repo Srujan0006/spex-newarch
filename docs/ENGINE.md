@@ -172,8 +172,7 @@ deferred by AMBIGUOUS). For AMBIGUOUS it is the cycle of the second change.
 
 The store holds 128 records (two 512 x 64 macros: 512 words of 128 bits, 8,192 bytes)
 and coverage 512 entries (one 512 x 32 macro, address {loc 7, edge 2}). Location numbers
-are 7 bits everywhere: `cur_loc`, `start_loc`, `recover_loc`, CSR 0x07 CUR_LOC, the
-fetch-ahead prediction; `spec_locs` is 1..128 (reset 128; a write of 0 or above 128 reads
+are 7 bits everywhere: `cur_loc`, `start_loc`, `recover_loc`, CSR 0x07 CUR_LOC; `spec_locs` is 1..128 (reset 128; a write of 0 or above 128 reads
 as 128). The record keeps its 512 bits and the edge its 112: the edge's `valid` bit and
 its 6-bit `target` become one 7-bit `target`, and **target 127 means no edge** (`valid` =
 `target` != 127). So location 127 can be entered only by `start` or `recover` (the
@@ -191,43 +190,11 @@ A violation log entry is 56 bits: {7 zeros, loc[6], timestamp 32, loc[5:0], kind
 8} (loc[6] is byte 6 bit 0); the host reads 7 bytes, and reading byte 6 pops (it was byte 5). Bytes 0-5 are as
 before.
 
-### Fetch-ahead (F1, 2026-12-11; CSR 0x2D CONFIG2 bit 1 `fetch_ahead`, default 0; branches fetch-ahead and limits, not in harden 20)
+### Entry time (version 3, 2026-12-25: fetch-ahead removed)
 
-With `fetch_ahead` = 0 nothing changes. With it, the engine reads the next location's record
-into a 512-bit **shadow** while it waits in EVAL; a transition to that location then enters in
-1 cycle instead of 5. State: `pf_loc` (7 since X1), `pf_on`, `pf_cont`, `pf_n` (beats requested, 0..4), `pf_got`
-(beats in the shadow, 0..4), one beat in flight.
-
-- **Prediction.** In each EVAL cycle the predicted location is the target of the
-  lowest-index valid edge whose target is not the current location and whose data flag term
-  holds now (pins, changes, windows and the Stress rule are not looked at); if there is none,
-  the target of the lowest-index valid edge that leaves the location; if there is none either,
-  no prediction. If the prediction differs from `pf_loc`, or `pf_on` is 0: `pf_loc` takes it,
-  `pf_on` = 1, `pf_n` = `pf_got` = 0, and a beat in flight is dropped. This holds in the cycle
-  an edge fires too.
-- **Reading.** In EVAL, with `pf_on` and `pf_n` < 4, beat `pf_n` of `pf_loc` is read if nobody
-  else (lane 0, lane 1, the host, a write-back) uses the store port this cycle. The word arrives
-  in the next cycle and is in the shadow from the cycle after.
-- **Entry.** In FETCH beat 0 with `pf_on` and `pf_loc` = `cur_loc` (a **hit**) the normal read
-  is not made. *Ready* means all 4 beats are in the shadow, or 3 are and the last arrives this
-  cycle. Ready: this cycle runs the entry action (header from the shadow), the record registers
-  take the shadow, and EVAL follows. Not ready: the remaining beats are read with the engine's
-  priority, one a cycle, and FETCH beat 0 repeats until ready; this never takes longer than the
-  5 cycles of a normal entry. No hit: the normal 5-cycle entry. Either way `pf_on` = 0 after it.
-  `fetch_ahead` is read in a hit's first cycle only: a hit that has started finishes if the host
-  clears it (register `pf_cont`, set by a hit cycle that is not ready). [Found 2026-12-12 by P17:
-  clearing it mid-hit dropped the hit and restarted a normal entry, an 8-cycle FETCH in which
-  tick ages saturated at 7.]
-- Changes, ages, AMBIGUOUS and the prescaler behave in the short FETCH as in the long one; the
-  new record's prescaler applies from the first EVAL cycle.
-- `start` clears `pf_on`, so a record changed while Idle is never taken from the shadow.
-- The chip accepts `fetch_ahead` with any spec. The software does not (2026-12-17): `Spec.compile ~host`, `Loader.set_fetch_ahead` and
-  `spex_host.py` refuse it unless the CRC-32 of the spec's records is in `Fetch_ahead.tested` (image header byte 13 bit 0), and a load
-  turns it off. [Measured: test_fetch_ahead_ok.ml, host/test_host.py]
-
-Edge fired in t, hit and ready: entry action in t+1 (its pin change visible in t+2), first EVAL
-in t+2 with a clock the edge reset reading 1. A location entered in t+1 has its successor ready
-for an edge in t+6 or later: the shortest sustained dwell is 6 cycles from edge to edge.
+Every entry takes 5 cycles of FETCH: an edge fired in t runs the next location's entry action in t+5, and its first EVAL is t+6, whatever the
+time spent in the location before. The shadow, the prediction and their store reads (F1) are gone. CONFIG2 (CSR 0x2D) bit 1 ignores writes and
+reads 0; image header byte 13 is 0. [Measured: test_speed_table.ml]
 
 ## Actions
 
@@ -315,8 +282,7 @@ is still the old record's in beats 0 and 1 and the new record's from beat 2 on (
 arrives in beat 1 and is registered at its end), like every other header field.
 
 **Entry at the new rate (batch 4, 2026-12-18; CONFIG2 bit 4 `pre_entry`, default 0; in the frozen chip, 6bd1895).**
-With the bit set, in the first cycle the new record's prescaler applies (FETCH beat 2, or the one entry cycle of a
-fetch-ahead hit) and only if that prescaler is not ÷1: every clock that the entering edge (or `start`) reset restarts at 0,
+With the bit set, in the first cycle the new record's prescaler applies (FETCH beat 2) and only if that prescaler is not ÷1: every clock that the entering edge (or `start`) reset restarts at 0,
 or 1 if that cycle ticks, and so does the tick age of every change latched by then. Clocks the edge did not reset keep
 counting. A window after a ÷1 into ÷N entry is then right to within one tick and the third consequence below
 does not apply [Measured: test_batch4.ml at 12 phases of `pre`, into ÷8, ÷64 and ÷512; formal P28].
@@ -634,7 +600,7 @@ limit only when three or more protocols hit the same one; the count is in the la
 | No adder (checksums) | LIN (checksum: inverted sum with end-around carry) | the host computes and checks it | 1 |
 | One data flag per guard | JTAG host (last bit of the last byte: `cnt == 0` and TX empty); SWD host (header bit and TX empty; `cnt == 0` and TX empty at a byte load) | branch into separate locations first (JTAG: on TX empty at the byte load; SWD: header decoded before the wait for the request byte), or rely on edge order (SWD: a rise on `cnt != 0` first, then a rise that waits for TX not empty) | 2 |
 | RX pushes whole bytes only | JTAG monitor (a scan not a multiple of 8 bits leaves its last bits in `rx_sr`); SWD (the 3-bit ACK and the parity bit each take a byte); Wiegand receiver (26-bit frames) | **lifted by the partial push (R2, 2026-12-06)**: the JTAG monitor pushes a scan's last bits when it ends (not at a pause), SWD's ACK and parity bits arrive right-aligned, Wiegand ends a frame with its last bits left-aligned and no repeated byte [Measured: test_jtag.ml, test_swd.ml, test_wiegand.ml] | 3: done (R2) |
-| An engine-made clock edge after a location change needs 6 cycles | JTAG host, SWD host (half period >= 6: 3.3 MHz at 40 MHz; 5 fails) | one location per clock period, the other edge a self-loop. **Fetch-ahead tried after the freeze (2026-12-11, branch `fetch-ahead`, not in harden 20):** model, RTL, tests, 13 mutants and proof P24 pass and bring the half period to 3 (6.7 MHz) [Measured: test_fetch_ahead.ml], but the layout did not close in four local runs (hold buffers, then Metal3 congestion; docs/notes/FETCH_AHEAD_LAYOUT.md), so the limit stays on the chip. **Merged into branch `limits` (2026-12-12)** with a fix found by P17 (a hit dropped when the host clears `fetch_ahead`; Entry above) | 2 |
+| An engine-made clock edge after a location change needs 6 cycles | JTAG host, SWD host (half period >= 6: 3.3 MHz at 40 MHz; 5 fails) | one location per clock period, the other edge a self-loop. Fetch-ahead (versions 1 and 2) brought it to 3; removed in version 3 (Entry time) | 2 |
 | No TX FIFO level flag or end marker (a frame's end is known only from TX empty); **lifted by the frame-end mark (R3, 2026-12-06)**: JTAG, DMX512, SENT and I2S end a frame on a marked byte, so frames can be pushed back to back [Measured: test_tx_mark.ml, test_jtag.ml, test_dmx.ml, test_sent.ml, test_i2s.ml]; the old workarounds remain for unmarked hosts | JTAG host (the last-byte decision reads TX empty, so a host that falls behind ends the scan early); SWD host; DMX512 transmitter (a packet ends when the TX FIFO stays empty); SENT transmitter (two frames pushed together run as one, no sync between); I2S transmitter (SCK stops when the FIFO is empty at a frame end) | SWD: a rise that needs a byte waits for it (SWCLK stretches) [Measured: test_swd.ml]; JTAG: the host must push the whole scan before the engine reaches its last byte; DMX: marks between slots are legal, so the spec waits up to `mtbs` for the next byte and the host ends a packet by pausing longer [Measured: test_dmx.ml]; SENT: the host pushes the next frame after the previous one has started its pause [Measured: test_sent.ml]; I2S: the host keeps the FIFO fed | **5: above the plan's threshold (owner decision; R3)** |
 | 64 locations | SWD host (51), SWD monitor (42) | none needed yet. **Built on branch `limits` (X1, 2026-12-12, not hardened):** 127 locations (7-bit targets, 127 = no edge), two 1P_512x64 + one 1P_512x32 in a new floorplan (gen_config.py); directed tests, 10 mutants, all proofs [Measured]. Harden 20 keeps 64 | 1 |
 | One automaton and two lanes | protocols needing two independent state machines at once (full-duplex with unrelated timing) | the lanes cover the receive side (`with_uart_rx`, `test_lane_plus_engine.ml`); a second engine needs new semantics, model and proofs. **Dropped (owner, 2026-12-12)** | 0 |
@@ -1785,3 +1751,36 @@ starts.
   `spec_locs` <= 40.
 - The host writes the next frame while the engine is in idle. A doorbell during a frame
   waits in the TX FIFO.
+
+## One-cycle byte writes (version 3, T0.3; PROPOSED 2026-12-25, not approved, not built)
+
+**Why.** A byte write takes two back-to-back port cycles today (Packet mode: read the word, write it back). With two contexts (F2) taking turns,
+each context's FETCH reads for 4 of its own cycles and then leaves at least 2. At 2 of the 6 possible offsets between two such
+contexts no two free cycles are adjacent [calculated]: the second cycle is always taken and the write is retried for ever (example 4).
+
+**Rules.** They replace "Byte writes are read-modify-writes" and the first two words of "whole words, Idle only" for the records space.
+
+1. The store's write port has a mask bit per byte. Every write drives one byte on all 16 places and sets exactly one mask bit.
+2. A granted byte write (lane 0, lane 1, host) is done in its grant cycle: byte `a[3:0]` of word `a[11:4]` changes at the end of that cycle and
+   the write register or host request is free from the next cycle. There is no write-back cycle, nothing is abandoned and the port can be granted
+   again in the next cycle.
+3. Order of grants, region checks, drop counts and the discard of a waiting byte by a `spec_locs` write do not change.
+4. A write leaves the store's read register alone, so a read granted the cycle before still returns its word.
+5. **Records space (SPI space 1).** Each byte is written by itself as it arrives, with the same Idle rule and `image_valid` cleared by each one. The
+   128-bit collection register is gone. Before, the bytes of a beat were lost unless byte 15 followed; now each byte sent is written. The
+   loader always sends whole records, so images load as before.
+6. **Longest wait of a request at the head of its order.** One context: 4 reads in a row, 7 when a `start` restarts FETCH. Two contexts, taking
+   turns: 8, both reading at once (14 with a restart of both). Lane 1 adds 1 for lane 0, the host adds 1 for each lane. [Estimate, to be proved in T2.4.]
+
+**Worked examples** (R = a FETCH read, W = the write, . = free; the byte's request is up from cycle 0)
+
+| | Cycles 0, 1, 2 ... | Today | Proposed |
+|---|---|---|---|
+| 1. Port free | `. . .` | read in 0, write in 1, register free in 2 | write in 0, free in 1 |
+| 2. FETCH starts in cycle 1 | `. R R R R . .` | read in 0, abandoned in 1; read in 5, write in 6 | write in 0 |
+| 3. Lane 0 and lane 1 both waiting | `. . . .` | lane 0 in 0-1, lane 1 in 2-3 | lane 0 in 0, lane 1 in 1 |
+| 4. Two contexts in locations of 6 turns, B 3 turns after A | A reads in 0 2 4 6 12 14 16 18, B in 1 7 9 11 13 19 21 23 | free cycles 3 5 8 10 15 17 20 22: no two are adjacent, so the write never ends | write in 3 |
+
+**Cost to the user:** none known. A host write to the packet space frees the port 2 cycles after the request instead of 3.
+**Risk:** layout only. Byte masks failed global routing in WO-3.1, and `pd/f1-bytemask` ended with hold -0.034 ns, 101 slew and 1 capacitance violation.
+**Fallback, if the layout does not close (a rule for the owner):** a byte write that has waited a fixed time goes before FETCH. Entry time then varies.

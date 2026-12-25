@@ -51,7 +51,7 @@
     lane 1, RX engine, violation log, coverage (saturating at 255). CTRL bit 5 clears them;
     CTRL bit 3 also clears tx_collision, tx_underrun and the tripwires. CSRs 0x25-0x26 / 0x27-0x28 (read) pkt_cnt of lane
     0 / 1, little-endian 12 bits. 0x29 (read) the bit counter (R6); 0x2A-0x2B (read) the byte
-    CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {match8 7, trace_wrap 6, trace_en 5, pre_entry 4, par_run 3, rx_inv 2, fetch_ahead 1, keep_chg 0} (M1: keep unused
+    CRC unit's register, little-endian (R7); 0x2D (read/write) CONFIG2 {match8 7, trace_wrap 6, trace_en 5, pre_entry 4, par_run 3, rx_inv 2, 1 reads 0 (was fetch_ahead), keep_chg 0} (M1: keep unused
     unwatched pin changes in EVAL); 0x2C (read/write) RX_GROUP {width 4:3 (1, 2, 4, 8
     pins), base 2:0} (R8: an RX shift of pin base takes the group); 0x30..0x37 (read/write)
     RX_MAP[r] {width 4:3, base 2:0}, reset {0, r} (G2: an RX shift of an edge with rx_pin r
@@ -411,7 +411,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ proc (List.mapi rx_map ~f:(fun k r -> when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ])) ]
     ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
-        [ config2 <-- byte ]
+        [ config2 <-- (byte &: of_int ~width:8 0xFD) ]
     ; when_
         (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 14))
         [ trace_mask <-- byte ]
@@ -545,7 +545,6 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; rx_group = rx_group.value
     ; rx_map = concat_lsb (List.map rx_map ~f:(fun r -> r.value))
     ; keep_chg = config2.value.:(0)
-    ; fetch_ahead = config2.value.:(1)
     ; rx_inv = config2.value.:(2)
     ; par_run = config2.value.:(3)
     ; pre_entry = config2.value.:(4)

@@ -7,8 +7,7 @@ store, so a full 1518-byte frame needs no host traffic while it is on the wire. 
 Manchester, the FCS, the link pulses (every 16 ms) and TP_IDL; on receive it stores the raw octets
 from the first edge on, and [deframe] here finds the SFD and checks the FCS.
 
-Run it with fetch-ahead off (the library refuses it for these two specs: their enable timing relies
-on the 5-cycle entry). Tested in RTL simulation only; nothing has been measured on a wire.
+Tested in RTL simulation only; nothing has been measured on a wire.
 
 Pins: transmit uio[0] = TD+, uio[1] = TD- ; receive uio[2] = RD (1 for a positive differential,
 idle 1). The board needs a transformer and a line driver / receiver.

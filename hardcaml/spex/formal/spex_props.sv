@@ -15,7 +15,7 @@ module spex_props (
     input [4:0] host_rx_wm, input [4:0] host_tx_wm, input host_tx_wm_en, input host_drop_clear,
     input host_rx_to_tx,
     input host_rx_commit, input host_cnt_updown, input [7:0] host_cnt_a, input [7:0] host_cnt_b,
-    input [2:0] host_crc_cfg, input [4:0] host_rx_group, input [39:0] host_rx_map, input host_keep_chg, input host_fetch_ahead,
+    input [2:0] host_crc_cfg, input [4:0] host_rx_group, input [39:0] host_rx_map, input host_keep_chg,
     input host_rx_inv, input host_par_run, input host_pre_entry,
     input host_trace_en, input host_trace_wrap, input [7:0] host_trace_mask,  // V1
     input host_lane0_ck_en, input host_lane0_cpol, input host_lane0_cpha, input host_lane0_samp_lane, input [2:0] host_lane0_samp_dly, input host_lane0_align,  // V2, V4
@@ -50,11 +50,8 @@ module spex_props (
     wire f_pre_fix; wire [2:0] f_ent_rst; wire [3:0] f_trip_now;
     wire st_host_err; wire [2:0] st_host_err_cause; wire [1:0] st_lane_active;
     wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [6:0] st_spec_locs;
-    wire f_fetch_rd, f_spec_we; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
     wire [511:0] f_rec;  // the active record (P24)
-    wire [127:0] f_shadow0, f_shadow1, f_shadow2, f_shadow3;  // the fetch-ahead shadow
-    wire [511:0] f_shadow = {f_shadow3, f_shadow2, f_shadow1, f_shadow0};
-    wire f_pf_on, f_pf_infl; wire [5:0] f_pf_loc; wire [2:0] f_pf_n, f_pf_got, f_beat_r;
+    wire f_fetch_rd, f_spec_we; wire [2:0] f_beat;  // a FETCH read cycle and its beat (P13)
     wire f_pkt_g0, f_pkt_g1, f_pkt_gh;   // store port grants: lane 0, lane 1, host
     wire f_pkt_tx_req0, f_pkt_tx_req1, f_pkt_wv0, f_pkt_wv1; wire [11:0] f_pkt_wa0, f_pkt_wa1;
     wire f_pkt_wr0, f_pkt_wr1, f_rmw_go;  // a lane's write-back; any write-back
@@ -471,11 +468,11 @@ module spex_props (
         assert (ram_rec_addr == {st_cur_loc, f_beat[1:0]});
     end
 `endif
-    // P24 (F1, 2026-12-11): the record the engine evaluates is the store's. One store bit, at
+    // P24 (2026-12-11; without fetch-ahead since version 3): the record the engine evaluates is the store's. One store bit, at
     // any location, beat and position, is modelled (a ghost that follows writes); the read
     // data returns it in the cycle after a read of its word and is free otherwise. In the
     // first EVAL cycle of a visit to that location (inside the spec region) the record
-    // registers hold that bit: a normal fetch, a shadow hit and a hit that waited alike.
+    // registers hold that bit.
 `ifdef P24
     reg [5:0] gl; reg [1:0] gb; reg [6:0] gi; reg gd; reg g_rd, g_was_fetch;
     always @(posedge clock) begin
@@ -494,17 +491,12 @@ module spex_props (
     // lemmas for the induction: what the counters say has been read is there
     wire here = {1'b0, gl} < st_spec_locs;
     always @* if (!init) begin
-        assert (f_pf_got + {2'd0, f_pf_infl} == f_pf_n && f_pf_n <= 3'd4 && f_beat_r <= 3'd5);
-        if (f_pf_on && f_pf_loc == gl && here && st_running) begin
-            if ({1'b0, gb} < f_pf_got) assert (f_shadow[{gb, gi}] == gd);
-            if (f_pf_infl && f_pf_got == {1'b0, gb}) assert (g_rd);
+        assert (f_beat <= 3'd5);
+        if (f_in_fetch && st_cur_loc == gl && here && f_beat != 3'd0) begin
+            if ({1'b0, gb} + 3'd1 < f_beat) assert (f_rec[{gb, gi}] == gd);
+            if (f_beat == {1'b0, gb} + 3'd1) assert (g_rd);
         end
-        if (f_in_fetch && st_cur_loc == gl && here && f_beat_r != 3'd0) begin
-            if ({1'b0, gb} + 3'd1 < f_beat_r) assert (f_rec[{gb, gi}] == gd);
-            if (f_beat_r == {1'b0, gb} + 3'd1) assert (g_rd);
-        end
-        if (f_in_fetch) assert (f_beat_r <= 3'd4);
-        if (f_in_fetch && f_beat_r > 3'd0) assert (!f_pf_on);
+        if (f_in_fetch) assert (f_beat <= 3'd4);
     end
 `endif
     // P14 / P15 (packet mode (b), (c)), per RX lane. The props snapshot, at the cycle a lane

@@ -35,7 +35,7 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # P14: ABC PDR does not converge (900 s); k-induction (yosys-smtbmc, yices) closes it at
   # small depth with the lemmas in spex_props.sv: a BMC base case of K steps plus the step
   # P18 (R1b) likewise, with its EVAL lemma, at K = 8 (PDR: undecided at 3000 s)
-  # P24 (F1) likewise, with lemmas on the shadow and the beat counters
+  # P24 likewise, with lemmas on the beat counter
   # P30 (V1) likewise at K = 4: its 32-bit sums are arithmetic, which PDR on gates handles badly
   # a stale model from an earlier group must never be proved in place of this one
   rm -f model.aig model_$g.smt2
