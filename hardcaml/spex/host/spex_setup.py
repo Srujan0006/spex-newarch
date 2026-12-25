@@ -94,6 +94,11 @@ SETUP = {
     # USB low speed: D- = lane AND engine, D+ = NOT lane AND engine
     "usb_ls_tx": dict(pin_src=3 | 4 << 3, lanes={0: USB_TX_LANE}),
     "usb_ls_rx": dict(role=sh.CHECK, lanes={0: USB_RX_LANE}),
+    # devices that answer from the data table (version 3): load(..., table=bytes); [table] is where it lies and its size
+    "i2c_eeprom": dict(_I2C, match_addr=0x50, table=(0x800, 256)),
+    "i2c_sensor": dict(_I2C, match_addr=0x48, table=(0x800, 16)),
+    "spi_flash": dict(match8=(0x03, 0x0B), table=(0x800, 2048)),
+    "onewire_sensor": dict(open_drain=1, match8=(0xCC, 0xBE), table=(0x800, 16)),
     # debug ports
     "jtag_host": {},
     "swd_host": {},
@@ -104,10 +109,13 @@ def _set_lane(s, n, cfg):
     s.set_lane(n, **cfg)
 
 
-def apply(s, name, match_addr=None):
+def apply(s, name, match_addr=None, table=None):
     """Writes every host setting of image [name], including the ones at their reset value, so that
-    nothing from an earlier image stays. The engine must be stopped (load does that)."""
+    nothing from an earlier image stays. The engine must be stopped (load does that). [table]: the bytes for the
+    data table of an image that has one, from its first byte on."""
     cfg = SETUP[name]
+    if ("table" in cfg) != (table is not None):
+        raise sh.SpexError("%s: %s" % (name, "needs table=bytes" if "table" in cfg else "has no data table"))
     s.err_clear()
     s.set_open_drain(cfg.get("open_drain", 0))
     s.set_pin_src(cfg.get("pin_src", 0), cfg.get("pin_src_hi", 0))
@@ -119,13 +127,19 @@ def apply(s, name, match_addr=None):
         s.set_rx_map(pin, 1, pin)
     s.set_keep_chg(cfg.get("keep_chg", False))
     s.set_options(rx_inv=False, par_run=False, pre_entry=False)
-    s.set_match(False)
+    if "match8" in cfg:
+        s.set_match(True, *cfg["match8"])
+    else:
+        s.set_match(False)
     s.set_watermarks(rx=cfg.get("rx_wm", 0))
     s.write_csr(sh.TX_WM, 0)
     for n in (0, 1):
         _set_lane(s, n, cfg.get("lanes", {}).get(n, {}))
         start, length = cfg.get("regions", {}).get(n, (0, 0))
         s.set_packet_region(n, start, length, enable=length > 0)
+    s.table_off()
+    if table is not None:
+        s.load_table(cfg["table"][0], table, cfg["table"][1])
 
 
 def start(s, name):
@@ -135,12 +149,12 @@ def start(s, name):
             cnt_updown=cfg.get("cnt_updown", False))
 
 
-def load(s, name, img, match_addr=None, run=True):
+def load(s, name, img, match_addr=None, run=True, table=None):
     """Load [img] (spex_host.Image of examples/images/<name>.img), set the chip up and start it."""
     if name not in SETUP:
         raise sh.SpexError("no setup for image %r" % name)
     s.load(img)
-    apply(s, name, match_addr)
+    apply(s, name, match_addr, table)
     if run:
         start(s, name)
 
@@ -193,6 +207,10 @@ def describe(name):
             out.append("%s=%d" % (k, cfg[k]))
     if "rx_group" in cfg:
         out.append("rx_group=%d,%d" % cfg["rx_group"])
+    if "match8" in cfg:
+        out.append("match8=0x%02x,0x%02x" % cfg["match8"])
+    if "table" in cfg:
+        out.append("table=%d+%d" % cfg["table"])
     for n, lane in sorted(cfg.get("lanes", {}).items()):
         out.append("lane%d{%s}" % (n, ",".join("%s=%d" % (f, lane[f]) for f in LANE_FIELDS if lane.get(f))))
     for n, (a, length) in sorted(cfg.get("regions", {}).items()):

@@ -497,7 +497,7 @@ let%expect_test "over SPI: the whole receiver set up and read by the registers a
   wire_ g;
   show "the next frame" 1 g;
   [%expect {|
-    format version 3
+    format version 4
     a damaged frame: readable false, bad frames 1
     10.5 bits lost: readable true, region 0 holds 64 bytes, the frame true; bad frames 1
     the next frame: readable true, region 1 holds 77 bytes, the frame true; bad frames 1

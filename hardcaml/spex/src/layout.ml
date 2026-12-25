@@ -91,6 +91,16 @@ module Rx_op = struct
   let push = 3 (* push rx_sr into the RX FIFO *)
 end
 
+(** Data table operations (version 3; ENGINE.md, Data table). An edge's record has no field of its own for them: with [tbl_en] they are read
+    from [rx_pin] on an edge that has no use for it. [none] to [load] are [rx_pin] bits 1:0 with no RX op and no send_bit; [store] is a push with bit 2. *)
+module Tbl_op = struct
+  let none = 0
+  let home = 1
+  let addr = 2
+  let load = 3 (* with [tx_op] load or load_rev *)
+  let store = 4
+end
+
 module Cnt_op = struct
   let none = 0
   let dec = 1

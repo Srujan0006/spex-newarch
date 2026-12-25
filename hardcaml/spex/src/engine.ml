@@ -88,6 +88,11 @@ module Host_in = struct
     ; pkt_we : 'a
     ; pkt_addr : 'a [@bits 12]
     ; pkt_wdata : 'a [@bits 8]
+    ; tbl_en : 'a (** the data table (version 3; ENGINE.md, Data table): CSR 0x49 bit 7. Settings change only while Idle *)
+    ; tbl_ro : 'a (** CSR 0x49 bit 6: stores write nothing *)
+    ; tbl_size : 'a [@bits 4] (** CSR 0x49 bits 3:0: log2 of the size; 0 to 3 act as 4, 12 to 15 as 11 *)
+    ; tbl_base : 'a [@bits 8] (** CSR 0x48: start / 16 *)
+    ; tbl_we : 'a (** the host writes CSR 0x48 or 0x49 this cycle (refused while running) *)
     }
   [@@deriving hardcaml]
 end
@@ -143,6 +148,8 @@ module Status = struct
     ; trace_ptr : 'a [@bits 8] (** V1: entries written since start, modulo 256 (CSR 0x2F) *)
     ; trace_full : 'a (** at least 256 (CSR 0x3D bit 7) *)
     ; trace_wrapped : 'a (** more than 256 (CSR 0x3D bit 6) *)
+    ; tbl_late : 'a (** the data table: a load came too early, or a store was dropped or refused (CSR 0x4A bit 7) *)
+    ; tbl_drops : 'a [@bits 4] (** stores dropped or refused since start, stops at 15 *)
     }
   [@@deriving hardcaml]
 end
@@ -629,6 +636,21 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   List.iteri edges ~f:(fun k e ->
     ignore (e.chg_mask -- Printf.sprintf "f_chgmask%d" k : Signal.t));
   let we = Edge.Of_signal.mux winner edges in
+  (* ---- data table (version 3; ENGINE.md, Data table): the winning edge's operation ---- *)
+  let tb_plain = h.tbl_en &: any_fire &: (we.rx_op ==:. Rx_op.none) &: ~:(we.tx_pin_en) in
+  let tb_code k = tb_plain &: (select we.rx_pin 1 0 ==:. k) in
+  let tb_home = tb_code Tbl_op.home -- "f_tb_home" in
+  let tb_addr = tb_code Tbl_op.addr -- "f_tb_addr" in
+  let tb_load =
+    (tb_code Tbl_op.load &: ((we.tx_op ==:. Tx_op.load) |: (we.tx_op ==:. Tx_op.load_rev))) -- "f_tb_load"
+  in
+  (* a store's edge, without any_fire: only used where act_en is *)
+  let tb_push = h.tbl_en &: we.rx_pin.:(2) &: (we.rx_op ==:. Rx_op.push) in
+  let tb_store = (tb_push &: any_fire) -- "f_tb_store" in
+  let tb_op = tb_home |: tb_addr |: tb_load |: tb_store in
+  let tb_ptr = rv 11 in
+  let tb_q = rv 8 in
+  let tb_ok = rv 1 in
   let self_loop = we.target ==: cur_loc.value in
   let kept_used = mux2 any_fire we.chg_mask (zero 8) in
   kept
@@ -759,11 +781,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let lane_pop =
     reduce ~f:( |: ) (gnd :: List.mapi lanes ~f:(fun l o -> o.Lane.O.pop &: ~:(pkt_tx l)))
   in
-  tx_pop <== (act_en &: is_load |: lane_pop);
-  let tx_collision_now = act_en &: is_load &: lane_pop in
+  (* a table load takes the byte read ahead and leaves the TX FIFO alone *)
+  let fifo_load = act_en &: is_load &: ~:tb_load in
+  tx_pop <== (fifo_load |: lane_pop);
+  let tx_collision_now = fifo_load &: lane_pop in
   (* lane commands: the winning edge's tx_pin field when tx_pin_en = 0 *)
   lane_cmd <== mux2 (any_fire &: ~:(we.tx_pin_en)) we.tx_pin (zero 3);
-  let loaded = mux2 tx_empty (ones 8) tx_q in
+  let loaded = mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value) 8) (mux2 tx_empty (ones 8) tx_q) in
   let tx_next =
     mux
       a_tx_op
@@ -792,7 +816,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       (List.init 8 ~f:(fun k ->
          mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)))
   in
-  let push_now = act_en &: (a_rx_op ==:. Rx_op.push) in
+  let push_now = act_en &: (a_rx_op ==:. Rx_op.push) &: ~:tb_store in
   let push_byte = push_now &: (~:partial |: (rx_n.value <>:. 0)) in
   let eng_push =
     reg spec push_byte -- "f_eng_push"
@@ -994,7 +1018,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rx_shift_now = any_fire &: ((we.rx_op ==:. Rx_op.shift_lsb) |: (we.rx_op ==:. Rx_op.shift_msb)) in
   let par_clr =
     any_fire
-    &: ((we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) |: ((we.rx_op ==:. Rx_op.push) &: we.rx_pin.:(1)))
+    &: ((we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) |: ((we.rx_op ==:. Rx_op.push) &: we.rx_pin.:(1) &: ~:tb_push))
   in
   Always.(
     compile
@@ -1073,14 +1097,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tx_collision = rv 1 in
   let tx_underrun = rv 1 in
   let under_now =
-    act_en &: is_load &: tx_empty |: reduce ~f:( |: ) (List.map lanes ~f:(fun o -> o.Lane.O.under))
+    fifo_load &: tx_empty |: reduce ~f:( |: ) (List.map lanes ~f:(fun o -> o.Lane.O.under))
   in
   let drop_cnt = List.init 5 ~f:(fun _ -> rv 8) in
   let drop_events = rx_drops @ [ vlog_drop; drop_now |: tr_lost ] in
   let lane_active l = match List.nth lanes l with Some o -> o.Lane.O.active | None -> gnd in
   let err_cause =
     priority_select_with_default
-      [ { With_valid.valid = (h.rec_we |: h.spec_locs_we) &: ~:in_idle; value = of_int ~width:3 1 }
+      [ { With_valid.valid = (h.rec_we |: h.spec_locs_we |: h.tbl_we) &: ~:in_idle; value = of_int ~width:3 1 }
       ; { With_valid.valid =
             (h.cov_we |: h.cov_re) &: ~:in_idle
             |: (h.cov_we &: in_idle &: (s1_v.value |: s2_v.value))
@@ -1164,7 +1188,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; (* R3: an engine load takes the head's mark (0 from an empty FIFO) *)
       when_
         (act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))
-        [ tx_last <-- (~:tx_empty &: tx_head_mark) ]
+        [ tx_last <-- (~:tb_load &: ~:tx_empty &: tx_head_mark) ]
     ; when_
         act_en
         [ switch
@@ -1298,7 +1322,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let fetch_rd = in_fetch &: (beat.value <:. beats) in
   ignore (beat.value -- "f_beat" : Signal.t);
   (* ---- packet mode (ENGINE.md, Packet mode): the store port goes to the engine (FETCH,
-     the sweep, a record write), then lane 0, lane 1, the host; one access per cycle ---- *)
+     the sweep, a record write), then lane 0, lane 1, the data table, the host; one access per cycle ---- *)
   let byte_of w k = mux k (List.init 16 ~f:(fun j -> select w ((8 * j) + 7) (8 * j))) in
   let engine_port = fetch_rd |: sweeping.value |: store_we in
   ignore (fetch_rd -- "f_fetch_rd" : Signal.t);
@@ -1349,16 +1373,32 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let free = ~:engine_port in
   let g0 = free &: req u0 in
   let g1 = free &: ~:(req u0) &: req u1 in
-  let gh = free &: ~:(req u0) &: ~:(req u1) &: host_v.value in
+  (* the data table: below the lanes, above the host; its waiting write goes before its read *)
+  let tb_rv = rv 1 in
+  let tb_infl = rv 1 in
+  let tb_w = rv 8 in
+  let tb_wa = rv 12 in
+  let tb_wv = rv 1 in
+  let gt = free &: ~:(req u0) &: ~:(req u1) in
+  let g_tw = (gt &: tb_wv.value) -- "f_tb_wr" in
+  let g_tr = (gt &: ~:(tb_wv.value) &: tb_rv.value) -- "f_tb_rd" in
+  let gh = gt &: ~:(tb_wv.value) &: ~:(tb_rv.value) &: host_v.value in
+  (* base | (pointer mod size): the base is a multiple of the size (the loader's check) *)
+  let tb_addr_now =
+    let bit_of k = if k < 4 then vdd else h.tbl_size >=:. k + 1 in
+    let mask = concat_lsb (List.init 11 ~f:bit_of) in
+    concat_msb [ h.tbl_base; zero 4 ] |: uresize (tb_ptr.value &: mask) 12
+  in
   ignore (g0 -- "f_pkt_g0" : Signal.t);
   ignore (g1 -- "f_pkt_g1" : Signal.t);
   ignore (gh -- "f_pkt_gh" : Signal.t);
   ignore (host_v.value -- "f_pkt_host_v" : Signal.t);
   let uaddr u = mux2 u.tx_req (select u.addr 11 0) u.wa.value in
-  let pkt_a = mux2 g0 (uaddr u0) (mux2 g1 (uaddr u1) host_a.value) in
-  let pkt_d = mux2 g0 u0.wd.value (mux2 g1 u1.wd.value host_d.value) in
-  let wgrant = (g0 &: u0.rx_req) |: (g1 &: u1.rx_req) |: (gh &: host_we.value) in
-  let pkt_re = (g0 |: g1 |: gh) &: ~:wgrant in
+  let tb_a = mux2 tb_wv.value tb_wa.value tb_addr_now in
+  let pkt_a = mux2 g0 (uaddr u0) (mux2 g1 (uaddr u1) (mux2 (tb_wv.value |: tb_rv.value) tb_a host_a.value)) in
+  let pkt_d = mux2 g0 u0.wd.value (mux2 g1 u1.wd.value (mux2 tb_wv.value tb_w.value host_d.value)) in
+  let wgrant = (g0 &: u0.rx_req) |: (g1 &: u1.rx_req) |: g_tw |: (gh &: host_we.value) in
+  let pkt_re = (g0 |: g1 |: g_tr |: gh) &: ~:wgrant in
   let rd_byte = byte_of i.ram.rec_rdata rd_idx.value in
   let take = h.pkt_req &: ~:pkt_refused &: ~:(sweeping.value) in
   let pkt_logic =
@@ -1417,6 +1457,45 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ]
   in
   Always.compile pkt_logic;
+  (* ---- data table registers (ENGINE.md, Data table) ---- *)
+  let tb_late = rv 1 in
+  let tb_drops = rv 4 in
+  let tb_room = uresize tb_addr_now 13 >=: spec_end in
+  let tb_st = tb_store &: ~:(h.tbl_ro) in
+  let tb_acc = (tb_st &: tb_room &: (~:(tb_wv.value) |: g_tw)) -- "f_tb_acc" in
+  let tb_lost = (tb_st &: ~:tb_acc) -- "f_tb_lost" in
+  (* any way into Idle: a stop, or a violation with a halting policy *)
+  let halt_now = in_eval &: ~:any_fire &: viol_now &: ~:((hdr.policy ==:. Policy.continue) |: (hdr.policy ==:. Policy.recover)) in
+  let ptr_inc = tb_ptr.value +:. 1 in
+  Always.(
+    compile
+      [ when_ tb_infl.value [ tb_q <-- rd_byte; tb_ok <--. 1 ]
+      ; tb_infl <-- g_tr
+      ; when_ g_tr [ tb_rv <--. 0 ]
+      ; when_ g_tw [ tb_wv <--. 0 ]
+      ; when_ tb_acc [ tb_wv <--. 1; tb_wa <-- tb_addr_now; tb_w <-- rx_sr.value ]
+      ; when_
+          tb_op
+          [ tb_ptr <-- mux2 tb_home (zero 11) (mux2 tb_addr (concat_msb [ select tb_ptr.value 2 0; rx_sr.value ]) ptr_inc)
+          ; tb_ok <--. 0
+          ; tb_infl <--. 0
+          ; tb_rv <--. 1
+          ]
+      ; when_ (h.stop |: halt_now) [ tb_rv <--. 0; tb_infl <--. 0 ]
+      ; when_ spec_we [ tb_wv <--. 0 ]
+      ; when_ (tb_load &: ~:(tb_ok.value) |: tb_lost) [ tb_late <--. 1 ]
+      ; when_ (tb_lost &: (tb_drops.value <>:. 15)) [ tb_drops <-- tb_drops.value +:. 1 ]
+      ; when_
+          start_ok
+          [ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en; tb_late <--. 0; tb_drops <--. 0 ]
+      ]);
+  (* names for formal P37 to P41 *)
+  List.iter
+    [ tb_ptr, "f_tb_ptr"; tb_q, "f_tb_q"; tb_ok, "f_tb_ok"; tb_rv, "f_tb_rv"; tb_infl, "f_tb_infl"; tb_wv, "f_tb_wv"
+    ; tb_wa, "f_tb_wa"; tb_w, "f_tb_w" ]
+    ~f:(fun ((v : Always.Variable.t), n) -> ignore (v.value -- n : Signal.t));
+  ignore (tb_addr_now -- "f_tb_addr_now" : Signal.t);
+  ignore (start_ok -- "f_start_ok" : Signal.t);
   let pkt_cnt = concat_msb (List.rev_map units ~f:(fun u -> u.p.value)) in
   let ram : _ Ram_out.t =
     { rec_addr =
@@ -1538,6 +1617,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; trace_ptr = tr_ptr.value
     ; trace_full = tr_full.value
     ; trace_wrapped = tr_wrapped.value
+    ; tbl_late = tb_late.value
+    ; tbl_drops = tb_drops.value
     }
   in
   (* open-drain pins drive only 0; a 1 releases the pin *)

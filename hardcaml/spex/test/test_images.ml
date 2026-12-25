@@ -43,6 +43,10 @@ let%expect_test "named images: compile with their host settings, read back, cove
     eth10_rx       3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
     eth10_rx_v2    4 locations,   272 bytes, read back ok, errors 0, warnings 0; host: cnt_updown
     spi_lane       5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_eeprom    11 locations,   720 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes
+    i2c_sensor    12 locations,   784 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes
+    spi_flash     12 locations,   784 bytes, read back ok, errors 0, warnings 0; host: table, at most 0 packet lanes, match8 a 0x03 b 0x0b mask 0xff
+    onewire_sensor 16 locations,  1040 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes, match8 a 0xcc b 0xbe mask 0xff
     capture        1 locations,    80 bytes, read back ok, errors 0, warnings 0; host: -
     uart_tx_115200  3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
     uart_rx_115200  3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -

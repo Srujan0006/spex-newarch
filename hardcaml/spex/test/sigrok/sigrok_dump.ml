@@ -97,6 +97,11 @@ let scenarios : (string * int * (unit -> unit)) list =
     , 25
     , fun () -> Test_ws2812.drive_run ~leds:2 [ [ 0xFF; 0x00; 0x80; 0x01; 0x5A; 0xC3 ] ] )
   ; ("onewire", 100, fun () -> Test_onewire.run ~present:true)
+  ; (* version 3: devices that answer from the data table, the host port idle *)
+    ("table_eeprom", 25, fun () -> Test_table_devices.eeprom_run ())
+  ; ("table_sensor", 25, fun () -> Test_table_devices.sensor_run ())
+  ; ("table_flash", 25, fun () -> Test_table_devices.flash_run ())
+  ; ("table_onewire", 100, fun () -> Test_table_devices.onewire_run ())
   ]
 ;;
 

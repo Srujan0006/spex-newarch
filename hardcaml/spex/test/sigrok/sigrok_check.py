@@ -30,6 +30,18 @@ def hexes(xs):
     return ["%02X" % x for x in xs]
 
 
+def _ee(a, n):
+    return " ".join("%02X" % ((7 * k + 3) & 0xFF) for k in range(a, a + n))
+
+
+def _flash(a, n):
+    """The flash test's content: from 0x100 on byte a = 29 a xor (a >> 8); below, FF (the ID and status bytes are not read here)."""
+    return " ".join("%02x" % ((29 * k ^ k >> 8) & 0xFF if k >= 0x100 else 0xFF) for k in (x % 2048 for x in range(a, a + n)))
+
+
+# BEh, then the scratchpad: 85 degrees, alarm bytes, configuration, reserved; 1C is its CRC-8 (Maxim's polynomial)
+_PAD = [0xBE, 0x50, 0x05, 0x4B, 0x46, 0x7F, 0xFF, 0x0C, 0x10, 0x1C]
+
 # name: (downsample = ns per sample, decoder spec, annotation filter, parse, expected, note)
 SCENARIOS = {
     "uart": (25, "uart:rx=p0:baudrate=2500000", "uart=rx-data", None,
@@ -62,6 +74,32 @@ SCENARIOS = {
                "wire bytes FF 00 80 / 01 5A C3 (G, R, B), shown as #RRGGBB"),
     "onewire": (100, "onewire_link:owr=p0", "onewire_link=reset:presence:bit", "onewire",
                 ["Reset", "Presence: true", "byte 33"], "test time scale: 10 cycles per us"),
+    # version 3: devices that answer from the data table with the host port idle. Expected: what test_table_devices.ml asks for,
+    # from the bytes it put into the table (EEPROM byte k = 7k + 3; flash: see _flash)
+    "table_eeprom": (25, "i2c:scl=p0:sda=p1,eeprom24xx:chip=st_m24c02", "eeprom24xx=ops:warnings", None,
+                     ["Warning: No reply from slave!"] * 2
+                     + ["Random access read (addr=23, 1 byte): " + _ee(0x23, 1), "Page write (addr=10, 8 bytes): DE AD BE EF 00 FF 5A A5",
+                        "Sequential random read (addr=10, 9 bytes): DE AD BE EF 00 FF 5A A5 " + _ee(0x18, 1),
+                        "Sequential random read (addr=FE, 4 bytes): " + _ee(0xFE, 2) + " " + _ee(0, 2)],
+                     "24C02 class, 400 kHz; the two warnings are the wrong address. The decoder prints no line for the read without an address"),
+    "table_sensor": (25, "i2c:scl=p0:sda=p1", "i2c=data-read:data-write:nack", None,
+                     ["NACK", "Data write: 00", "NACK", "Data write: 00", "Data read: 19", "Data read: 80", "NACK",
+                      "Data write: 03", "Data read: 50", "Data read: 00", "NACK", "Data write: 02", "Data read: 4B", "Data read: 00", "NACK",
+                      "Data write: 03", "Data write: 55", "Data write: 00", "Data write: 03", "Data read: 55", "Data read: 00", "NACK"],
+                     "register sensor, 400 kHz, repeated START"),
+    "table_flash": (25, "spi:cs=p0:clk=p1:mosi=p2:miso=p3,spiflash", "spiflash=read:fast/read:warnings", None,
+                    ["Read data (addr 0x000123, 6 bytes): " + _flash(0x123, 6), "Read data (addr 0x0057fe, 4 bytes): " + _flash(0x57FE, 4),
+                     "Fast read data (addr 0x000345, 5 bytes): " + _flash(0x345, 5)],
+                    "SPI flash at 2 MHz, fast read at 2.86 MHz; ID and status in the next row"),
+    "table_flash_bytes": (25, "spi:cs=p0:clk=p1:mosi=p2:miso=p3", "spi=miso-transfer", "ends",
+                          ["FF EF 40 15", "FF 02 02", "FF EF 40 15"], "the ID (9Fh) and status (05h) frames"),
+    "table_onewire": (100, "onewire_link:owr=p0,onewire_network", "onewire_network", None,
+                      ["Reset/presence: true", "ROM command: 0xcc 'Skip ROM'"] + ["Data: 0x%02x" % b for b in _PAD]
+                      + ["Reset/presence: true", "ROM command: 0xcc 'Skip ROM'", "Data: 0x44",
+                         "Reset/presence: true", "ROM command: 0x55 'Match ROM'",
+                         "Reset/presence: true", "ROM command: 0xcc 'Skip ROM'"] + ["Data: 0x%02x" % b for b in _PAD[:3]]
+                      + ["Reset/presence: true", "ROM command: 0xcc 'Skip ROM'"] + ["Data: 0x%02x" % b for b in _PAD],
+                      "DS18B20 class, test time scale: 10 cycles per us"),
 }
 
 
@@ -85,6 +123,8 @@ def parse(kind, lines):
             if m:
                 out.append("%s %04X" % (m.group(1)[0], int(m.group(2), 16)))
         return out
+    if kind == "ends":  # frames of up to 4 bytes
+        return [l for l in lines if len(l.split()) <= 4]
     if kind == "bits":
         return ["".join(l for l in lines if l in ("0", "1"))]
     if kind == "onewire":  # reset, presence, then the bits after it as LSB-first bytes
@@ -105,7 +145,7 @@ def main():
     ok = True
     print("| Scenario | sigrok decoder | Result | Decoded | Note |\n|---|---|---|---|---|")
     for name, (ds, pd, ann, kind, want, note) in SCENARIOS.items():
-        got = parse(kind, decode(os.path.join(d, name + ".vcd"), ds, pd, ann))
+        got = parse(kind, decode(os.path.join(d, name.replace("_bytes", "") + ".vcd"), ds, pd, ann))
         good = got == want
         ok &= good
         print("| %s | %s | %s | %s | %s |" % (name, pd.split(":")[0], "PASS" if good else "FAIL",

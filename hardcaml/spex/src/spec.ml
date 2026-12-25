@@ -32,6 +32,7 @@ type action =
   ; rx_op : int
   ; rx_pin : int
   ; cnt_op : int
+  ; tbl : int (** [Tbl_op]: marks a data table operation (its code is in [rx_pin] already) *)
   }
 [@@deriving sexp_of]
 
@@ -104,6 +105,7 @@ let nop =
   ; rx_op = Rx_op.none
   ; rx_pin = 0
   ; cnt_op = Cnt_op.none
+  ; tbl = Tbl_op.none
   }
 ;;
 
@@ -170,6 +172,31 @@ let crc_init a =
   if a.rx_op <> Rx_op.none then raise_s [%message "crc_init needs an edge with no RX op"];
   { a with rx_pin = a.rx_pin lor 4 }
 ;;
+(* ---- data table (version 3; ENGINE.md, Data table): at most one operation per edge ---- *)
+let tbl_code op a =
+  if a.rx_op <> Rx_op.none || Option.is_some a.tx_pin || a.rx_pin land 3 <> 0
+  then raise_s [%message "a table operation needs an edge with no RX op, send_bit or tx_width"];
+  { a with tbl = op; rx_pin = a.rx_pin lor op }
+;;
+
+(** The table pointer goes to 0. *)
+let tbl_home a = tbl_code Tbl_op.home a
+
+(** The table pointer takes [rx_sr] as its low byte; its old low bits move up. *)
+let tbl_addr a = tbl_code Tbl_op.addr a
+
+(** [tx_sr] takes the table's byte at the pointer, then the pointer moves on. *)
+let tbl_load a = tx Tx_op.load (tbl_code Tbl_op.load a)
+
+(** The same with the byte reversed (MSB-first protocols). *)
+let tbl_load_rev a = tx Tx_op.load_rev (tbl_code Tbl_op.load a)
+
+(** [rx_sr] goes into the table at the pointer, then the pointer moves on. Nothing goes to the RX FIFO. *)
+let tbl_store a =
+  if a.rx_op <> Rx_op.none || a.rx_pin <> 0 then raise_s [%message "tbl_store needs an edge with no RX op, tx_width, crc_init or table operation"];
+  { a with tbl = Tbl_op.store; rx_op = Rx_op.push; rx_pin = 4 }
+;;
+
 let edge ?(stress = Stress.asap) ~goto guard action = { guard; action; stress; goto }
 
 let loc ?(entry = nop) ?inv ?(watch = 0) ?(policy = Policy.halt) ?(accepting = false)
@@ -208,10 +235,10 @@ let auto_invariant (l : loc) =
 ;;
 
 let header_of (l : loc) : int Header.t =
-  if Option.is_some l.entry.tx_pin || l.entry.rx_op <> Rx_op.none || l.entry.lane_cmd <> 0
+  if Option.is_some l.entry.tx_pin || l.entry.rx_op <> Rx_op.none || l.entry.lane_cmd <> 0 || l.entry.tbl <> 0
   then
     raise_s
-      [%message "entry actions cannot send a bit, touch rx or command a lane" (l.name : string)];
+      [%message "entry actions cannot send a bit, touch rx, use the table or command a lane" (l.name : string)];
   let inv_en, inv_clk, inv_hi =
     match l.inv, auto_invariant l with
     | Some (c, hi), _ | None, Some (c, hi) -> 1, c, hi
@@ -336,6 +363,9 @@ module Host = struct
     ; match_a : int (** CSR 0x05, written with [match8] only *)
     ; match_b : int (** CSR 0x3D (V3) *)
     ; match_mask : int (** CSR 0x3F (V3), reset 0xFF *)
+    ; tbl : bool (** CSR 0x49 bit 7 (version 3): the data table is on *)
+    ; pkt_lanes : int
+        (** how many bit lanes run in packet mode, 0 to 2 (version 3): sets the least distance between table operations. 2 unless told otherwise *)
     ; pkt_rx_clock : (int * float) list
         (** bit lanes that receive in packet mode on an external clock: lane, shortest bit time in chip cycles. No CSR:
             the clock comes from outside, so only the user knows it. A lane on its own divider is not listed (it is 4 cycles or more). *)
@@ -345,7 +375,7 @@ module Host = struct
   let default =
     { rx_commit = false; cnt_updown = false; cnt_a = 7; cnt_b = 8; crc_mode = 0; rx_group = None; keep_chg = false
     ; rx_inv = false; par_run = false; pre_entry = false; rx_map = []
-    ; match8 = false; match_a = 0; match_b = 0; match_mask = 0xFF; pkt_rx_clock = [] }
+    ; match8 = false; match_a = 0; match_b = 0; match_mask = 0xFF; tbl = false; pkt_lanes = 2; pkt_rx_clock = [] }
   ;;
 end
 
@@ -395,6 +425,19 @@ let check_rules ?host (t : t) =
   let err fmt = Printf.ksprintf (fun s -> errors := (t.name ^ ": " ^ s) :: !errors) fmt in
   let warn fmt = Printf.ksprintf (fun s -> warns := (t.name ^ ": " ^ s) :: !warns) fmt in
   let acts = all_actions t in
+  List.iter acts ~f:(fun (l, w, a) ->
+    if a.tbl <> Tbl_op.none
+    then (
+      let bad =
+        if a.tbl = Tbl_op.store
+        then a.rx_op <> Rx_op.push || a.rx_pin <> 4
+        else a.rx_op <> Rx_op.none || Option.is_some a.tx_pin || a.rx_pin land 3 <> a.tbl
+      in
+      if bad then err "location %s %s: a table operation shares its edge with an RX op, a send_bit, a tx_width, a partial or a commit" l w;
+      if a.tbl <> Tbl_op.store && a.tx_op = Tx_op.shift
+      then err "location %s %s: a TX shift on an edge with a table operation (it would shift by the operation's code)" l w;
+      if a.tbl = Tbl_op.load && a.tx_op <> Tx_op.load && a.tx_op <> Tx_op.load_rev
+      then err "location %s %s: a table load without a TX load" l w));
   let width code = 1 lsl code in
   List.iter acts ~f:(fun (l, w, a) ->
     match a.tx_pin with
@@ -455,6 +498,12 @@ let check_rules ?host (t : t) =
            "END on lane 1 with an external clock of %g cycles per bit (below 3): in packet mode the last, partial byte can be \
             lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock"
            c);
+     List.iter acts ~f:(fun (l, w, a) ->
+       if a.tbl <> Tbl_op.none && not h.tbl then err "location %s %s: a table operation with the table off" l w;
+       if a.tbl = Tbl_op.none && h.tbl
+          && ((a.rx_op = Rx_op.none && Option.is_none a.tx_pin && a.rx_pin land 3 <> 0) || (a.rx_op = Rx_op.push && a.rx_pin land 4 <> 0))
+       then err "location %s %s: with the table on this tx_width without a send_bit (or push with rx_pin bit 2) is a table operation" l w);
+     if h.pkt_lanes < 0 || h.pkt_lanes > 2 then err "pkt_lanes %d: 0, 1 or 2" h.pkt_lanes;
      if h.keep_chg
      then
        List.iter edges ~f:(fun (l, j, e) ->
@@ -486,7 +535,7 @@ let lane_conflicts ?(rx_lanes = []) (t : t) =
   let n = Array.length locs in
   let tx_lanes = List.filter [ 0; 1 ] ~f:(fun l -> not (List.mem rx_lanes l ~equal:Int.equal)) in
   let tx_mask = List.fold tx_lanes ~init:0 ~f:(fun acc l -> acc lor bit l) in
-  let is_load op = op = Tx_op.load || op = Tx_op.load_rev in
+  let is_load (a : action) = (a.tx_op = Tx_op.load || a.tx_op = Tx_op.load_rev) && a.tbl <> Tbl_op.load in
   let done_known (g : guard) a =
     List.fold [ 0; 1 ] ~init:a ~f:(fun a l ->
       if g.flag = Flag.lane_done l && not g.flag_inv then a land lnot (bit l) else a)
@@ -552,10 +601,10 @@ let lane_conflicts ?(rx_lanes = []) (t : t) =
   while not (Queue.is_empty queue) do
     let ((k, a) as st) = Queue.dequeue_exn queue in
     let l = locs.(k) in
-    if a <> 0 && is_load l.entry.tx_op then report st "entry action" a;
+    if a <> 0 && is_load l.entry then report st "entry action" a;
     List.iteri l.edges ~f:(fun j e ->
       let a_edge = done_known e.guard a in
-      if a_edge <> 0 && is_load e.action.tx_op then report st (Printf.sprintf "edge %d" j) a_edge;
+      if a_edge <> 0 && is_load e.action then report st (Printf.sprintf "edge %d" j) a_edge;
       visit (index_of t e.goto, command e a_edge) (Some (st, Printf.sprintf "edge %d" j)));
     if l.policy = Policy.recover
     then
@@ -564,6 +613,102 @@ let lane_conflicts ?(rx_lanes = []) (t : t) =
       done
   done;
   List.rev !errors
+;;
+
+(* ---- the least distance between two table operations (ENGINE.md, Data table, rules 23 and 24) ---- *)
+
+(** Cycles needed after home, addr and load, and after a store, with 0, 1 and 2 lanes in packet mode. *)
+let table_distance ~lanes op =
+  match lanes, op = Tbl_op.store with
+  | 0, false -> 7
+  | 0, true -> 8
+  | 1, false -> 13
+  | 1, true -> 14
+  | _ -> 25
+;;
+
+(** Cycles needed after a [start]: like a store's, but with two lanes a store of the run before may still wait and the lanes may ask again
+    before both it and the read are served (29 cycles, then 2). *)
+let table_start_distance ~lanes = if lanes >= 2 then 31 else table_distance ~lanes Tbl_op.store
+
+(** A clock that an edge resets starts at the age of the pin change the edge waited on (R1b): at most this. *)
+let max_change_age = 5
+
+(** Every way to reach a table operation too soon after another one or after a [start], one message per pair of edges.
+
+    From each table operation, and from a [start] at each location, the search follows every edge at the earliest cycle it can fire.
+    [t] = cycles since the operation; [off.(c)] = the largest value clock c can have, minus [t] (None: not reset since, so unknown).
+    An edge that needs clock c >= lo fires at [lo - off.(c)] or later. Firing as early as possible gives the smallest [t] and the
+    largest offsets, so later firings need no search of their own. Pins, flags and upper limits are ignored: they can only delay an edge. *)
+let table_spacing ~lanes (t : t) =
+  let locs = Array.of_list t.locs in
+  let errors = ref [] in
+  let name k j = Printf.sprintf "location %s edge %d" locs.(k).name j in
+  let reset off cs v = Array.mapi off ~f:(fun c o -> if List.mem cs c ~equal:Int.equal then Some v else o) in
+  let search ~from ~need ~add_first =
+    let seen = Array.map locs ~f:(fun _ -> ref []) in
+    let todo = Queue.create () in
+    let covers (t1, o1) (t2, o2) =
+      t1 <= t2 && Array.for_all2_exn o1 o2 ~f:(fun a b -> match a, b with None, _ -> true | Some _, None -> false | Some a, Some b -> a >= b)
+    in
+    let add k t off =
+      if t < need && not (List.exists !(seen.(k)) ~f:(fun s -> covers s (t, off)))
+      then (
+        seen.(k) := (t, off) :: !(seen.(k));
+        Queue.enqueue todo (k, t, off))
+    in
+    (* a change of location in cycle [t]: FETCH and the entry action, first EVAL 6 cycles later; an entry reset reads 0 then *)
+    let enter k t off = add k (t + 6) (reset off locs.(k).entry.reset (-(t + 6))) in
+    let fire k (e : edge) t off =
+      let age = if e.guard.changed <> 0 then max_change_age else 0 in
+      let off = reset off e.action.reset (age - t - 1) in
+      let target = index_of { name = ""; locs = Array.to_list locs } e.goto in
+      if target = k then add k (t + 1) off else enter target t off
+    in
+    add_first ~enter ~fire;
+    while not (Queue.is_empty todo) do
+      let k, t, off = Queue.dequeue_exn todo in
+      List.iteri locs.(k).edges ~f:(fun j e ->
+        let g = e.guard in
+        let at = match off.(min g.clk 2) with Some o when g.lo > 0 -> max t (g.lo - o) | _ -> t in
+        if at < need
+        then
+          if e.action.tbl <> Tbl_op.none
+          then errors := (from, name k j, at, need) :: !errors
+          else fire k e at off);
+      if locs.(k).policy = Policy.recover then Array.iteri locs ~f:(fun r _ -> enter r t off)
+    done
+  in
+  if List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl <> Tbl_op.none))
+  then (
+    Array.iteri locs ~f:(fun k l ->
+      search
+        ~from:(Printf.sprintf "a start at location %s" l.name)
+        ~need:(table_start_distance ~lanes)
+        ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1))));
+      List.iteri l.edges ~f:(fun j e ->
+        if e.action.tbl <> Tbl_op.none
+        then
+          search
+            ~from:(name k j)
+            ~need:(table_distance ~lanes e.action.tbl)
+            ~add_first:(fun ~enter:_ ~fire -> fire k e 0 (Array.create ~len:3 None)))));
+  (* the shortest way per pair *)
+  List.sort !errors ~compare:Poly.compare
+  |> List.group ~break:(fun (a, b, _, _) (a', b', _, _) -> not (String.equal a a' && String.equal b b'))
+  |> List.map ~f:(fun g ->
+    let a, b, at, need = List.hd_exn g in
+    Printf.sprintf "%s: %s can fire %d cycles after %s: a table operation needs %d (%d packet lanes)" t.name b at a need lanes)
+;;
+
+(** Header byte 14 of the image: 0 no table operation, else 1 + the most packet lanes the spec is safe for (-1: not even none). *)
+let table_level (t : t) =
+  if not (List.exists (all_actions t) ~f:(fun (_, _, a) -> a.tbl <> Tbl_op.none))
+  then 0
+  else (
+    match List.find [ 2; 1; 0 ] ~f:(fun lanes -> List.is_empty (table_spacing ~lanes t)) with
+    | Some lanes -> lanes + 1
+    | None -> -1)
 ;;
 
 (** Compile to one 512-bit record per location. Entry-time warnings go to [warn]
@@ -592,17 +737,23 @@ let compile
     match lane_conflicts ?rx_lanes t with
     | [] -> ()
     | errs -> raise_s [%message "TX FIFO collision" (errs : string list)]);
+  if lane_check
+  then (
+    let lanes = match host with Some (h : Host.t) -> h.pkt_lanes | None -> 2 in
+    match table_spacing ~lanes t with
+    | [] -> ()
+    | errs -> raise_s [%message "table operations too close" (errs : string list)]);
   records t
 ;;
 
 (** The spec region as the loader writes it: the spec's records, then zero records (no
     valid edges) up to [spec_locs] (default [num_locs], the whole store), 4 words each.
     The image check (CRC-32 over the spec region) needs every word of it written. *)
-let store_image ?lane_check ?rx_lanes ?(spec_locs = num_locs) (t : t) =
+let store_image ?lane_check ?rx_lanes ?host ?(spec_locs = num_locs) (t : t) =
   if spec_locs < 1 || spec_locs > num_locs then raise_s [%message "spec_locs out of range" (spec_locs : int)];
   if List.length t.locs > spec_locs
   then raise_s [%message "more locations than spec_locs" t.name (spec_locs : int)];
-  let records = compile ~warn:ignore ?lane_check ?rx_lanes t in
+  let records = compile ~warn:ignore ?lane_check ?rx_lanes ?host t in
   Array.init (spec_locs * beats) ~f:(fun a ->
     let loc = a / beats
     and b = a % beats in

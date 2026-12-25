@@ -1,6 +1,7 @@
 (* Constrained-random lockstep: random specs, random pin activity, random host
    traffic, all roles, coverage on and off. The harness compares every output of
-   the RTL with the reference model on every cycle. *)
+   the RTL with the reference model on every cycle. The last three tests put data table operations on random edges (version 3) and have floors on what they reach.
+   Planted bugs: mutation/mutate.py, "table: ...". *)
 
 open! Base
 open! Stdio
@@ -34,6 +35,7 @@ let random_spec rs =
     ; rx_op = int 4
     ; rx_pin = int 8
     ; cnt_op = int 4
+    ; tbl = 0 (* rx_pin above holds every code already *)
     }
   in
   let edge () : Spec.edge =
@@ -69,6 +71,39 @@ let random_spec rs =
   { Spec.name = "random"; locs = List.init nlocs ~f:loc }
 ;;
 
+(** The spec with table operations on two edges in three (raw encodings, the refused combinations with a commit or crc_init bit too), guards that
+    are often true, and mostly policies that keep it running. *)
+let with_table ~seed (spec : Spec.t) =
+  let rs = Random.State.make [| seed; 37 |] in
+  let int n = Random.State.int rs n in
+  let edge (e : Spec.edge) =
+    let guard = if int 3 = 0 then e.guard else { e.guard with mask = e.guard.mask land (1 lsl int 8); changed = 0; lo = int 12; hi = Spec.max_clock; flag = 0 } in
+    let guard = { guard with value = guard.value land guard.mask } in
+    let action =
+      match int 6 with
+      | 0 | 1 -> e.action
+      | 2 -> { e.action with rx_op = Layout.Rx_op.push; rx_pin = 4 + int 4 }
+      | k -> { e.action with rx_op = 0; tx_pin = None; rx_pin = (4 * int 2) + k - 2; tx_op = (if int 3 = 0 then e.action.tx_op else 1 + int 2) }
+    in
+    { e with guard; action }
+  in
+  let n = List.length spec.locs in
+  (* and one more edge per location that only waits a few cycles, so that no run stands still; in one spec of four it stores as soon as it
+     can, so that with busy packet lanes a store finds another waiting: locations 0 and 1 start the lanes, the rest loops without them *)
+  let stores = int 4 = 0 in
+  let onward k =
+    let code = 1 + int 3 in
+    let action = { Spec.nop with rx_pin = code; tx_op = (if code = 3 then 1 + int 2 else 0); reset = [ 0 ] } in
+    let action = if stores || int 4 = 0 then { Spec.nop with rx_op = Layout.Rx_op.push; rx_pin = 4; reset = [ 0 ]; lane_cmd = (if stores && n > 2 && k < 2 then 1 + (4 * k) else 0) } else action in
+    { (Spec.edge ~goto:(List.nth_exn spec.locs (if stores && n > 2 then (if k < 2 then k + 1 else 2 + int (n - 2)) else int n)).name Spec.(always |> after (if stores then 0 else int 14)) action) with stress = int 4 }
+  in
+  { spec with
+    locs =
+      List.mapi spec.locs ~f:(fun k l ->
+        { l with policy = (if int 4 = 0 then l.policy else 1 + int 2); prescale = 0; edges = (if stores then [] else List.take (List.map l.edges ~f:edge) 3) @ [ onward k ] })
+  }
+;;
+
 let lane_active = ref 0
 let wait_used = ref 0
 let sweeps_matched = ref 0
@@ -82,11 +117,20 @@ let pkt_reads = ref 0
 (** V4 runs: cycles with a lane hunting, with a found pattern, with a data bit after it. *)
 let align_seen = [| 0; 0; 0 |]
 
-let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
+(* version 3: runs with the data table. What happened in them, by [Model.table_event], and stores that waited when a run ended *)
+let table_seen : (Model.table_event * int ref) list =
+  Model.[ Home, ref 0; Addr, ref 0; Load, ref 0; Load_early, ref 0; Store, ref 0; Store_protected, ref 0; Store_busy, ref 0; Store_refused, ref 0 ]
+let table_wait_at_end = ref 0
+let table_read_cancelled = ref 0
+let table_wraps = ref 0
+let table_settings_refused = ref 0
+
+let run_one ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create ~internal:trace () in
   let spec = random_spec rs in
+  let spec = if table then with_table ~seed spec else spec in
   (* random specs may load TX while a lane runs: the RTL flags it (tx_collision) *)
   H.load ~lane_check:false t spec;
   let h = t.i.host in
@@ -131,6 +175,19 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
       H.set l.samp_lane (int 2);
       H.set l.samp_dly (int 8)));
   (* V4 (2026-12-22): align mode with a short start pattern, on its own stream *)
+  (* table runs with packet lanes: the lanes as fast as they go, so that the port is busy *)
+  if table && packet
+  then
+    List.iter [ h.lane0; h.lane1 ] ~f:(fun l ->
+      H.set l.clk_pin_en 0;
+      H.set l.div_int 4;
+      H.set l.div_frac 0;
+      H.set l.sync_mask 0;
+      H.set l.frame_bits 0xFFFF;
+      (* no frame end, no stuffing, length or line code error: random bits would stop the lane *)
+      H.set l.code 0;
+      H.set l.stuff 0;
+      H.set l.len_en 0);
   if align
   then (
     let ars = Random.State.make [| seed; 29 |] in
@@ -156,7 +213,19 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
   then (
     H.set h.cover_en 0;
     trace_settings ());
-  if packet
+  (* the table's settings (ENGINE.md, Data table), on their own stream; mostly aligned, small tables often, so that they wrap *)
+  let drs = Random.State.make [| seed; 31 |] in
+  let dint n = Random.State.int drs n in
+  let table_settings () =
+    let size = if dint 2 = 0 then 4 + dint 2 else dint 16 in
+    H.set h.tbl_en (Bool.to_int (dint 8 <> 0));
+    H.set h.tbl_ro (Bool.to_int (dint 6 = 0));
+    H.set h.tbl_size size;
+    let real = max 4 (min 11 size) in
+    H.set h.tbl_base (if dint 4 = 0 then dint 256 else (256 lsr (real - 4) |> dint) lsl (real - 4))
+  in
+  if table then table_settings ();
+  if packet || table
   then (
     (* only the spec's records are protected, so host writes above them land *)
     H.set h.spec_locs nlocs;
@@ -167,7 +236,7 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
     H.pulse t h.verify 1;
     ignore (Test_packet.until t "the sweep" (fun () -> not t.model.sweeping) : int);
     if not t.model.image_valid then failwith "packet run: image check failed";
-    List.iter [ 0; 1 ] ~f:(fun l ->
+    if packet then List.iter [ 0; 1 ] ~f:(fun l ->
       Test_packet.set_pkt t l ~start:((nlocs * 64) + pint 1024) ~len:(1 + pint 64)));
   H.start t ~loc:(int nlocs) ~role:(int 3) ();
   let active = ref false in
@@ -180,7 +249,7 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
         add 0 (on && l.hunt);
         add 1 (on && l.sync_hit);
         add 2 (on && l.sync_hit && l.cnt > 0));
-    if packet
+    if packet || table
     then (
       (* a host byte access whenever the port takes one, with pauses in some stretches *)
       let pause = (c / 64) % 4 = 0 && pint 4 <> 0 in
@@ -188,6 +257,14 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
       H.set h.pkt_we (pint 2);
       H.set h.pkt_addr (pint 4096);
       H.set h.pkt_wdata (pint 256));
+    if table
+    then (
+      if dint 4 <> 0 then H.set h.pkt_addr ((H.get h.tbl_base * 16) lor dint (1 lsl max 4 (min 11 (H.get h.tbl_size))));
+      let idle = Model.in_idle t.model in
+      let write = dint 400 = 0 || (idle && dint 20 = 0) in
+      H.set h.tbl_we (Bool.to_int write);
+      if write && idle then table_settings ();
+      if write && not idle then Int.incr table_settings_refused);
     H.set h.tx_push (Bool.to_int (int 8 = 0));
     (let d = int 256 in
      H.set h.tx_data d;
@@ -260,7 +337,17 @@ let run_one ?(packet = false) ?(trace = false) ?(clock = false) ?(compare = fals
     let was_valid = t.model.image_valid in
     let m = t.model in
     let host_before = Option.is_some m.host_req in
+    let ptr = m.table.ptr and was_running = not (Model.in_idle m) and wanted = m.table.want || Option.is_some m.table.coming in
     H.cycle t;
+    if table
+    then (
+      List.iter table_seen ~f:(fun (e, n) -> if Model.equal_table_event e m.table.event then Int.incr n);
+      if was_running && Model.in_idle m && Option.is_some m.table.waiting then Int.incr table_wait_at_end;
+      if was_running && Model.in_idle m && wanted then Int.incr table_read_cancelled;
+      let size = 1 lsl max 4 (min 11 (H.get h.tbl_size)) in
+      match m.table.event with
+      | (Load | Store) when ptr % size = size - 1 -> Int.incr table_wraps
+      | _ -> ());
     if packet && host_before && Option.is_none m.host_req then Int.incr pkt_reads;
     if t.model.image_valid && not was_valid then Int.incr sweeps_matched;
     if Array.exists t.model.lanes ~f:(fun l -> not (Lane_model.equal_mode l.mode Idle)) then active := true;
@@ -427,4 +514,37 @@ let%expect_test "V4: random lanes in align mode: RTL and model agree" =
   H.reached "align mode" [ "hunting", align_seen.(0), 50; "pattern found", align_seen.(1), 50; "data after it", align_seen.(2), 50 ];
   printf "lane cycles: hunting %d, pattern found %d, data after it %d\n" align_seen.(0) align_seen.(1) align_seen.(2);
   [%expect {| lane cycles: hunting 344, pattern found 167, data after it 143 |}]
+;;
+
+(* three parts, each on its own, so that they can run at the same time. *)
+let table_part from =
+  let specs = 100 and cycles = 3000 in
+  List.iter table_seen ~f:(fun (_, n) -> n := 0);
+  List.iter [ table_wait_at_end; table_read_cancelled; table_wraps; table_settings_refused ] ~f:(fun n -> n := 0);
+  for seed = from + 1 to from + specs do
+    (* with and without packet lanes, trace, lane clocks, byte compares; host traffic mostly inside the table; the table is off in 1 of 8 settings *)
+    ignore (run_one ~table:true ~packet:(seed % 2 = 0) ~trace:(seed % 5 = 0) ~compare:(seed % 3 = 0) ~seed ~cycles () : H.t)
+  done;
+  let n e = !(List.Assoc.find_exn table_seen e ~equal:Model.equal_table_event) in
+  H.reached "data table"
+    [ "home", n Home, 1000; "addr", n Addr, 1000; "load", n Load, 500; "early load", n Load_early, 1000; "store", n Store, 1000
+    ; "store into a protected table", n Store_protected, 100; "store while one waits", n Store_busy, 10; "store refused", n Store_refused, 100
+    ; "a store waiting when the run ends", !table_wait_at_end, 1; "a read cancelled when the run ends", !table_read_cancelled, 5
+    ; "the pointer wraps", !table_wraps, 50; "settings refused while running", !table_settings_refused, 100 ];
+  printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles
+;;
+
+let%expect_test "version 3: the data table in random runs: RTL and model agree (1)" =
+  table_part 5000;
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 3: the data table in random runs: RTL and model agree (2)" =
+  table_part 5100;
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 3: the data table in random runs: RTL and model agree (3)" =
+  table_part 5200;
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;

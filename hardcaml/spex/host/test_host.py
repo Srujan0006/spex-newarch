@@ -40,7 +40,7 @@ def new():
 
 def test_identity_and_reset_values():
     b, s = new()
-    assert s.chip() == {"format_version": 3, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
+    assert s.chip() == {"format_version": 4, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
     assert s.read_csr(sh.CNT_A, 2) == bytes([7, 8])  # R6 reset values
     assert s.read_csr(sh.CONFIG2) == 0 and s.read_csr(sh.RX_GROUP) == 0 and s.read_csr(sh.CRC_CFG) == 0
     b.close()
@@ -525,6 +525,114 @@ def test_match_settings():
     b.close()
 
 
+# ---- the data table (version 3) ----
+def test_table_registers_and_refusals():
+    b, s = new()
+    img = file_image("i2c_sensor")  # 10 locations or so: the spec region ends below 1024
+    s.load(img)
+    end = 64 * img.spec_locs
+    data = bytes(range(100, 120))
+    s.load_table(0x800, data)  # 20 bytes: a table of 32
+    assert s.read_csr(sh.TBL_BASE, 3) == bytes([0x80, 0x85, 0])
+    assert s.packet_read(0x800, 20) == data
+    s.load_table(0xFF0, data[:16], read_only=True)
+    assert s.read_csr(sh.TBL_BASE, 3) == bytes([0xFF, 0xC4, 0])
+    s.load_table(0x800, b"", size=2048)
+    assert s.read_csr(sh.TBL_BASE, 2) == bytes([0x80, 0x8B])
+    for bad in (dict(base=0x808, data=data), dict(base=0x800, data=data, size=16), dict(base=0x800, data=data, size=48),
+                dict(base=0, data=data), dict(base=(end - 1) & ~15, data=b"", size=16), dict(base=4096, data=b"", size=16),
+                dict(base=0x800, data=b"", size=4096), dict(base=0x800, data=b"", size=8)):
+        assert "table" in refused(lambda: s.load_table(**bad)), bad
+    s.set_packet_region(0, 0x900, 0x20)
+    assert "overlaps lane 0" in refused(lambda: s.load_table(0x800, b"", size=512))
+    s.load_table(0x800, b"", size=256)
+    s.set_packet_region(0, 0, 0, enable=False)
+    s.load_table(0x800, b"", size=512)
+    # settings while running: refused by the chip, and the library says so
+    s.start()
+    assert "only while Idle" in refused(lambda: s.load_table(0x800, b"", size=16))
+    assert s.flags()["host_err"] and s.flags()["host_err_cause"] == 1
+    s.stop()
+    s.table_off()
+    assert s.read_csr(sh.TBL_CTL) == 0
+    assert s.table_status() == {"late": False, "drops": 0}
+    b.close()
+
+
+def test_table_read_back_is_compared():
+    b, s = new()
+    s.load(file_image("i2c_sensor"))
+    write = s.packet_write
+    s.packet_write = lambda addr, data: write(addr, data[:-1] + bytes([data[-1] ^ 1]))
+    assert "read back" in refused(lambda: s.load_table(0x800, bytes(16)))
+    assert s.read_csr(sh.TBL_CTL) == 0  # and the table stays off
+    b.close()
+
+
+def test_packet_lanes_and_table_spacing():
+    b, s = new()
+    img = file_image("spi_flash")  # spaced for no packet lane
+    assert (img.max_packet_lanes, file_image("i2c_eeprom").max_packet_lanes, file_image("uart_tx").max_packet_lanes) == (0, 2, 2)
+    s.load(img)
+    assert "at most 0 packet lanes, 1 would be on" in refused(lambda: s.set_packet_region(0, 0x700, 16))
+    assert s.read(sh.LANES, 24, 4) == bytes(4)  # nothing was written
+    # a lane switched on before the image: found at the start
+    s.load(file_image("uart_tx"))
+    s.set_packet_region(1, 0x700, 16)
+    s.load(img)
+    assert "1 would be on" in refused(s.start)
+    assert not s.status() & sh.ST_RUNNING
+    s.set_packet_region(1, 0, 0, enable=False)
+    s.start()
+    assert s.status() & sh.ST_RUNNING
+    s.stop()
+    for byte14, ok in ((0x11, True), (0x04, False), (0x81, False), (0x20, False)):
+        other = sh.Image(img.header[:14] + bytes([byte14]) + img.header[15:] + img.store)
+        r = refused(lambda: s.load(other))
+        assert r is None if ok else "byte 14" in r, byte14
+    old = sh.Image(img.header[:4] + b"\x03" + img.header[5:] + img.store)
+    assert "format version 3" in refused(lambda: s.load(old))
+    b.close()
+
+
+def test_flash_image_answers_with_the_host_away():
+    """spi_flash.img as a board would use it; the controller here is written from the flash command set."""
+    content = bytearray((k * 29 ^ k >> 8) & 0xFF for k in range(2048))
+    content[:256] = b"\xff" * 256
+    content[0x9F:0xA2] = b"\xef\x40\x15"
+    b, s = new()
+    spex_setup.load(s, "spi_flash", file_image("spi_flash"), table=bytes(content))
+    half = 10
+
+    def flash(out, n):
+        ev, at, reads = [], 200, []
+        ev.append((at, 0b0000))
+        for i in range(8 * (len(out) + n)):
+            bit = out[i // 8] >> (7 - i % 8) & 1 if i < 8 * len(out) else 0
+            ev.append((at, bit << 2))
+            ev.append((at + half, bit << 2 | 0b0010))
+            if i >= 8 * len(out):
+                reads.append(at + half)
+            at += 2 * half
+        ev += [(at, 0), (at + half, 1)]
+        b.cmd("REC")
+        b.cmd("EV 1 " + " ".join("%d %d" % e for e in ev))
+        b.ticks(at + 100)
+        pads = bytes.fromhex(b.cmd("GET"))
+        bits = [pads[r] >> 3 & 1 for r in reads]
+        return bytes(sum(v << (7 - k) for k, v in enumerate(bits[j:j + 8])) for j in range(0, len(bits), 8))
+
+    assert flash([0x9F], 3) == b"\xef\x40\x15"
+    assert flash([0x03, 0, 1, 0x23], 5) == bytes(content[0x123:0x128])
+    assert flash([0x0B, 0, 7, 0xFE, 0], 4) == bytes(content[0x7FE:]) + bytes(content[:2])
+    assert s.table_status() == {"late": False, "drops": 0} and s.read_log() == []
+    assert "needs table" in refused(lambda: spex_setup.apply(s, "spi_flash"))
+    assert "no data table" in refused(lambda: spex_setup.apply(s, "uart_tx", table=b"x"))
+    spex_setup.load(s, "uart_tx", file_image("uart_tx"))  # nothing of it stays
+    assert s.read_csr(sh.TBL_CTL) & 0x80 == 0
+    b.close()
+
+
 def test_spi_controller_refuses_bad_settings():
     b, s = new()
     for bad in (dict(mode=4), dict(div=3), dict(delay=0), dict(delay=9)):
@@ -553,6 +661,12 @@ def test_setup_table_matches_the_test_settings():
             word = item.split()
             if word[0] == "rx_group":
                 assert cfg["rx_group"] == (int(word[1]), int(word[-1])), name
+            elif word[0] == "table":
+                assert "table" in cfg, name
+            elif word[0] == "at":
+                assert file_image(name).max_packet_lanes == int(word[2]), name
+            elif word[0] == "match8":
+                assert cfg["match8"] == (int(word[2], 16), int(word[4], 16)) and word[6] == "0xff", name
             else:
                 assert cfg[word[0]] == (int(word[1]) if len(word) > 1 else True), (name, item)
     crc = re.search(r"usb crc init DATA0 (\d+), DATA1 (\d+); sync (\d+)", reference_text())
@@ -566,8 +680,9 @@ def test_every_image_file_loads_sets_up_and_runs():
     assert image_files() == sorted(spex_setup.SETUP)
     b, s = new()
     for name in image_files():  # one chip, one image after another, as a user would
-        spex_setup.load(s, name, file_image(name))
+        spex_setup.load(s, name, file_image(name), table=bytes(16) if "table" in spex_setup.SETUP[name] else None)
         assert s.image_valid(), name
+        assert bool(s.read_csr(sh.TBL_CTL) & 0x80) == ("table" in spex_setup.SETUP[name]), name
         if name == "timeout":  # nothing drives pin 3: it must time out
             b.ticks(100)
             assert s.status() & sh.ST_HALTED and [e["kind"] for e in s.read_log()] == ["TIMEOUT"]
@@ -834,6 +949,15 @@ MUTANTS = [
     ("rx map entry's base and width swapped", "self.write_csr(RX_MAP + rx_pin, codes[width] << 3 | base)", "self.write_csr(RX_MAP + rx_pin, base << 3 | codes[width])"),
     ("options clear keep_chg", "                c = (c & ~bit) | (bit if v else 0)", "                c = (c & ~(bit | 1)) | (bit if v else 0)"),
     ("digest read big-endian", "return _of_le(self.read_csr(DIGEST, 4))", "return _of_le(self.read_csr(DIGEST, 4)[::-1])"),
+    ("table: not read back", "            if self.packet_read(base, len(data)) != data:", "            if False:"),
+    ("table: read only bit lost", "(0x40 if read_only else 0)", "0"),
+    ("table: inside the spec region accepted", "base < end or ", ""),
+    ("table: region overlap not checked", "if base < start + length and start < base + size:", "if False:"),
+    ("table: settings not checked", "if self.read_csr(TBL_BASE, 2) != bytes([base >> 4, ctl]):", "if False:"),
+    ("table: packet lanes not checked at start", "        self._check_packet_lanes(len(self._regions))\n", ""),
+    ("table: packet lanes not checked when one is switched on", "            self._check_packet_lanes(len(regions))\n", ""),
+    ("table: unknown byte 14 accepted", "if h[14] & ~0x13:", "if False:"),
+    ("setup: the table stays on for the next image", "    s.table_off()\n", "", "spex_setup.py"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),
     # a fourth field names the file to edit (default spex_host.py)
     ("board: RP2040 register on the RP2350", "return 0xD0000020", "return 0xD0000018", "examples/bringup.py"),

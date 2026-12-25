@@ -100,13 +100,22 @@ let all () =
   ; mk ~pins:"CS 0, SCK 1, MOSI 2, MISO 3" ~rx_lanes:[ 1 ] "spi_lane"
       "SPI controller, clock from lane 0, both lanes in packet mode, up to 10 MHz (version 2; host/spex_spi.py)"
       (Protocols.spi_lane ~cs:0 ~sck:1 ~mosi:2 ())
+  ; mk ~pins:"SCL 0, SDA 1" ~host:(Devices.i2c_memory_host ()) "i2c_eeprom" "I2C EEPROM, 24C02 class, from the data table; address set by the host (version 3)"
+      (Devices.i2c_memory ~scl:0 ~sda:1 `Eeprom)
+  ; mk ~pins:"SCL 0, SDA 1" ~host:(Devices.i2c_memory_host ()) "i2c_sensor" "I2C sensor with 16-bit registers from the data table; address set by the host (version 3)"
+      (Devices.i2c_memory ~scl:0 ~sda:1 `Registers)
+  ; mk ~pins:"CS 0, SCK 1, MOSI 2, MISO 3" ~host:(Devices.spi_flash_host ()) "spi_flash"
+      "SPI flash from the data table: read (2 MHz SCK), fast read (4 MHz), ID, status; no packet lane beside it (version 3)"
+      (Devices.spi_flash ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ())
+  ; mk ~pins:"DQ 0" ~host:(Devices.onewire_sensor_host ()) "onewire_sensor" "1-Wire temperature sensor, DS18B20 class, scratchpad in the data table (version 3)"
+      (Devices.onewire_sensor ~pin:0 ~u ())
   ; mk ~pins:"watches 0-7" "capture" "watches all 8 pins and logs every change (host/capture.py, bin/learn.exe)" (Learn.capture_spec ())
   ]
   @ main_protocols ()
 ;;
 
 let find name = List.find (all ()) ~f:(fun i -> String.equal i.name name)
-let bytes (i : t) = Loader.to_bytes (Loader.of_spec ~rx_lanes:i.rx_lanes i.spec)
+let bytes (i : t) = Loader.to_bytes (Loader.of_spec ~rx_lanes:i.rx_lanes ~host:i.host i.spec)
 
 (** The host settings an image needs beyond the reset values, as text. *)
 let host_settings (i : t) =
@@ -119,6 +128,7 @@ let host_settings (i : t) =
     ; Option.some_if (h.crc_mode <> 0) (Printf.sprintf "crc_mode %d" h.crc_mode)
     ; Option.map h.rx_group ~f:(fun (w, b) -> Printf.sprintf "rx_group %d pins from %d" w b)
     ; Option.some_if h.keep_chg "keep_chg"
+    ; Option.some_if h.tbl (Printf.sprintf "table, at most %d packet lanes" h.pkt_lanes)
     ; Option.some_if h.match8 (Printf.sprintf "match8 a 0x%02x b 0x%02x mask 0x%02x" h.match_a h.match_b h.match_mask)
     ]
 ;;

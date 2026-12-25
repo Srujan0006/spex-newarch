@@ -183,6 +183,11 @@ let model_inputs (t : t) : Model.inputs =
   ; pkt_we = getb h.pkt_we
   ; pkt_addr = get h.pkt_addr
   ; pkt_wdata = get h.pkt_wdata
+  ; tbl_en = getb h.tbl_en
+  ; tbl_ro = getb h.tbl_ro
+  ; tbl_size = get h.tbl_size
+  ; tbl_base = get h.tbl_base
+  ; tbl_we = getb h.tbl_we
   }
 ;;
 
@@ -231,6 +236,8 @@ let rtl_outputs (t : t) : Model.outputs =
   ; trace_ptr = get s.trace_ptr
   ; trace_full = getb s.trace_full
   ; trace_wrapped = getb s.trace_wrapped
+  ; tbl_late = getb s.tbl_late
+  ; tbl_drops = get s.tbl_drops
   }
 ;;
 

@@ -6,7 +6,7 @@
    Commands (one per line; one reply line each):
      F <hex>          one CS_n-low frame; reply: the MISO bytes, hex
      T <n>            n engine clock cycles; reply: ok
-     IMAGE <name>     a spec image file (Loader, format 2), hex; names: src/images.ml, e.g. uart_tx (pin 0, 16
+     IMAGE <name>     a spec image file (Loader, format 4), hex; names: src/images.ml, e.g. uart_tx (pin 0, 16
                       cycles per bit), timeout (location 0 waits for a pin 3 change in
                       clock 50..60: TIMEOUT at 61), keep (pins 1 and 3 fall together; edge
                       0 takes pin 3 back to location 0, edge 1 "falls 1" goes to location 1:

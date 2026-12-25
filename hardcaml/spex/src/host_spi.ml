@@ -61,6 +61,10 @@
     in 0x3C. V2: 0x3E (read/write) the fourth pin source bit of each pin. V3: CONFIG2 bit 7 match8, 0x3D
     (read/write) match_b, 0x3F (read/write, reset 0xFF) match_mask.
 
+    Version 3, the data table (ENGINE.md, Data table): 0x48 (read/write) tbl_base, 0x49 (read/write) {tbl_en, tbl_ro, 0, 0, tbl_size 4},
+    both written only while Idle (host_err cause 1), 0x4A (read) {tbl_late, 0, 0, 0, tbl_drops 4}. Since then every CSR access checks
+    all 16 address bits: any other address reads 0 and ignores writes (before, only bits 5:0 counted).
+
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
     select, 3 bits per pin, pin 0 in bits 2:0 of 0x10 (little-endian 24 bits).
@@ -114,7 +118,7 @@ let lane_bytes = 29
 
 (** Record and CSR format of this chip; the host loader refuses an image built for
     another version (CSR 0x14). *)
-let format_version = 3
+let format_version = 4
 
 (** The lane configuration from its CSR bytes (layout in the module comment). *)
 let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
@@ -258,6 +262,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let pkt_we_p = rv 1 in
   let pkt_addr_r = rv 12 in
   let pkt_wdata_r = rv 8 in
+  let tbl_base = rv 8 in
+  let tbl_ctl = rv 6 in (* {tbl_en, tbl_ro, tbl_size 4} *)
+  let tbl_we_p = rv 1 in
   let pf = rv 12 in
   let pkt_first = rv 1 in
   let byte = concat_msb [ in_sr.value; mosi ] in
@@ -349,6 +356,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
          (mux (select a 2 0) (List.map rx_map ~f:(fun r -> uresize r.value 8))))
       csr_rd
   in
+  (* every CSR access checks all 16 address bits (ENGINE.md, Data table, rule 5) *)
+  let a_low = select a 15 6 ==:. 0 in
+  let a_is k = a ==:. k in
+  let csr_rd =
+    mux2 a_low csr_rd
+      (mux2 (a_is 0x48) tbl_base.value
+         (mux2 (a_is 0x49) (concat_msb [ select tbl_ctl.value 5 4; zero 2; select tbl_ctl.value 3 0 ])
+            (mux2 (a_is 0x4A) (concat_msb [ st.tbl_late; zero 3; st.tbl_drops ]) (zero 8))))
+  in
   let data_rd =
     mux
       space
@@ -365,6 +381,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let next_out = mux2 (in_data &: is_read) data_rd (zero 8) in
   let wr_data = byte_done &: in_data &: ~:is_read in
   let rd_data = byte_done &: in_data &: is_read in
+  let wr_csr = wr_data &: sp Space.csr in
+  let wr_low = wr_csr &: a_low in
   compile
     [ start_p <--. 0
     ; stop_p <--. 0
@@ -381,6 +399,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; vlog_pop_p <--. 0
     ; spec_we_p <--. 0
     ; pkt_req_p <--. 0
+    ; tbl_we_p <--. 0
     ; (* receive *)
       when_ rise [ bitn <-- bitn.value +:. 1; in_sr <-- select byte 6 0 ]
     ; when_
@@ -393,7 +412,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ]
     ; (* writes *)
       when_
-        (wr_data &: sp Space.csr &: ~:(a.:(5)) &: a.:(4))
+        (wr_low &: ~:(a.:(5)) &: a.:(4))
         [ when_ (select a 3 0 ==:. 12) [ wm <-- concat_msb [ byte.:(7); select byte 4 0 ] ]
         ; when_ (select a 3 0 ==:. 13) [ wm_tx <-- select byte 4 0 ]
         ; when_ (select a 3 0 ==:. 14) [ spec_locs_r <-- select byte 6 0; spec_we_p <--. 1 ]
@@ -404,20 +423,23 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                when_ (select a 3 0 ==:. 8 + k) [ r <-- byte; crc_we_p <--. 1 ]))
         ]
     ; when_
-        (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 12))
+        (wr_low &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 12))
         [ rx_group <-- select byte 4 0 ]
     ; when_
-        (wr_data &: sp Space.csr &: a.:(5) &: a.:(4) &: ~:(a.:(3)))
+        (wr_low &: a.:(5) &: a.:(4) &: ~:(a.:(3)))
         [ proc (List.mapi rx_map ~f:(fun k r -> when_ (select a 2 0 ==:. k) [ r <-- select byte 4 0 ])) ]
     ; when_
-        (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
+        (wr_low &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 13))
         [ config2 <-- (byte &: of_int ~width:8 0xFD) ]
     ; when_
-        (wr_data &: sp Space.csr &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 14))
+        (wr_low &: a.:(5) &: ~:(a.:(4)) &: (select a 3 0 ==:. 14))
         [ trace_mask <-- byte ]
-    ; when_ (wr_data &: sp Space.csr &: (select a 5 0 ==:. 0x3E)) [ pin_src_hi <-- byte ]
-    ; when_ (wr_data &: sp Space.csr &: (select a 5 0 ==:. 0x3D)) [ match_b <-- byte ]
-    ; when_ (wr_data &: sp Space.csr &: (select a 5 0 ==:. 0x3F)) [ match_mask <-- byte ]
+    ; when_ (wr_low &: (select a 5 0 ==:. 0x3E)) [ pin_src_hi <-- byte ]
+    ; when_ (wr_low &: (select a 5 0 ==:. 0x3D)) [ match_b <-- byte ]
+    ; when_ (wr_low &: (select a 5 0 ==:. 0x3F)) [ match_mask <-- byte ]
+    ; when_ (wr_csr &: (a_is 0x48 |: a_is 0x49)) [ tbl_we_p <--. 1 ]
+    ; when_ (wr_csr &: a_is 0x48 &: ~:(st.running)) [ tbl_base <-- byte ]
+    ; when_ (wr_csr &: a_is 0x49 &: ~:(st.running)) [ tbl_ctl <-- concat_msb [ select byte 7 6; select byte 3 0 ] ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -430,7 +452,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                       [ r <-- byte ])))
         ]
     ; when_
-        (wr_data &: sp Space.csr &: ~:(a.:(5)) &: ~:(a.:(4)))
+        (wr_low &: ~:(a.:(5)) &: ~:(a.:(4)))
         [ switch
             (select a 3 0)
             [ ( of_int ~width:4 0
@@ -487,7 +509,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                 (in_data &: is_read &: sp Space.pkt &: ~:(pkt_first.value))
                 [ pkt_req_p <--. 1; pkt_we_p <--. 0; pkt_addr_r <-- pf.value; pf <-- pf.value +:. 1 ]
             ; when_
-                (in_data &: is_read &: sp Space.csr &: (select a 3 0 ==:. 8))
+                (in_data &: is_read &: sp Space.csr &: a_is 8)
                 [ ts_snap <-- select st.timestamp 31 8 ]
             ]
             [ out_sr <-- sll out_sr.value 1 ]
@@ -558,6 +580,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; pkt_we = pkt_we_p.value
     ; pkt_addr = pkt_addr_r.value
     ; pkt_wdata = pkt_wdata_r.value
+    ; tbl_en = tbl_ctl.value.:(5)
+    ; tbl_ro = tbl_ctl.value.:(4)
+    ; tbl_size = select tbl_ctl.value 3 0
+    ; tbl_base = tbl_base.value
+    ; tbl_we = tbl_we_p.value
     }
   in
   { host; miso = active &: out_sr.value.:(7); dbg_sel = select config.value 5 4 }

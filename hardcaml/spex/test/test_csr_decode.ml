@@ -1,0 +1,180 @@
+(* Version 3: every CSR access checks all 16 address bits (ENGINE.md, Data table, rule 5). The host port alone (Host_spi), its status inputs driven
+   with a pattern, SCK at clk / 8. Every address from 0x0000 to 0xFFFF is read and written; formal S7 proves the write side.
+   Planted bugs: mutation/mutate.py, "table CSR: ...". *)
+
+open! Base
+open! Stdio
+open Spex
+module B = Hardcaml.Bits
+module Sim = Hardcaml.Cyclesim.With_interface (Host_spi.I) (Host_spi.O)
+
+let names = Host_spi.O.to_list Host_spi.O.port_names
+
+let create ?(running = false) () =
+  let sim = Sim.create (Host_spi.create (Hardcaml.Scope.create ~flatten_design:true ())) in
+  Hardcaml.Cyclesim.reset sim;
+  let i = Hardcaml.Cyclesim.inputs sim and o = Host_spi.O.to_list (Hardcaml.Cyclesim.outputs sim) |> Array.of_list in
+  let names = Array.of_list names in
+  (* every status input 1: a register that answers outside its address shows *)
+  Engine.Status.iter i.st ~f:(fun r -> r := B.ones (B.width !r));
+  i.st.running := B.of_bool running;
+  i.st.lane_active := B.of_int ~width:2 0;
+  i.cs_n := B.vdd;
+  let changed = Hashtbl.create (module String) in
+  let last = Array.map o ~f:(fun r -> !r) in
+  let miso_at = Option.value_exn (Array.findi names ~f:(fun _ n -> String.equal n "miso")) |> fst in
+  let cycle () =
+    Hardcaml.Cyclesim.cycle sim;
+    Array.iteri o ~f:(fun k r ->
+      if k <> miso_at && not (B.equal !r last.(k)) then (Hashtbl.set changed ~key:names.(k) ~data:(); last.(k) <- !r))
+  in
+  let cyc n = for _ = 1 to n do cycle () done in
+  cyc 6;
+  let byte v =
+    let r = ref 0 in
+    for k = 7 downto 0 do
+      i.mosi := B.of_int ~width:1 ((v lsr k) land 1);
+      cyc 4;
+      i.sck := B.vdd;
+      r := (2 * !r) + B.to_int !(o.(miso_at));
+      cyc 4;
+      i.sck := B.gnd
+    done;
+    !r
+  in
+  let frame f = i.cs_n := B.gnd; cyc 6; f byte; cyc 6; i.cs_n := B.vdd; cyc 6 in
+  let take () =
+    let l = Hashtbl.keys changed |> List.sort ~compare:String.compare in
+    Hashtbl.clear changed;
+    l
+  in
+  frame, take
+;;
+
+let open_ byte rw a = List.iter [ rw; a lsr 8; a land 0xFF ] ~f:(fun v -> ignore (byte v : int))
+
+(* one eighth of the addresses each, so that the eight tests can run at once *)
+let part k =
+  let frame, take = create () in
+  let from = max (k * 0x2000) 0x4B and upto = ((k + 1) * 0x2000) - 1 in
+  let nonzero = ref 0 in
+  frame (fun byte -> open_ byte 0x80 from; for _ = from to upto do if byte 0 <> 0 then Int.incr nonzero done);
+  ignore (take () : string list);
+  frame (fun byte -> open_ byte 0 from; for _ = from to upto do ignore (byte 0xFF : int) done);
+  (* the coverage address follows the frame address; its strobe does not move *)
+  printf "0x%04X to 0x%04X: %d addresses read not 0; outputs moved by writes of FF: %s\n" from upto !nonzero (String.concat ~sep:" " (take ()))
+;;
+
+let%expect_test "0" = part 0; [%expect {| 0x004B to 0x1FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "1" = part 1; [%expect {| 0x2000 to 0x3FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "2" = part 2; [%expect {| 0x4000 to 0x5FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "3" = part 3; [%expect {| 0x6000 to 0x7FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "4" = part 4; [%expect {| 0x8000 to 0x9FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "5" = part 5; [%expect {| 0xA000 to 0xBFFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "6" = part 6; [%expect {| 0xC000 to 0xDFFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "7" = part 7; [%expect {| 0xE000 to 0xFFFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+
+let%expect_test "0x00 to 0x4A: what each address reads with every status input 1, and what a write moves" =
+  for a = 0 to 0x4A do
+    let frame, take = create () in
+    let v = ref 0 and w = ref 0 in
+    frame (fun byte -> open_ byte 0x80 a; v := byte 0);
+    ignore (take () : string list);
+    (* 5A and not FF: some registers hold FF after reset *)
+    frame (fun byte -> open_ byte 0 a; ignore (byte 0x5A : int));
+    let moved = take () in
+    frame (fun byte -> open_ byte 0x80 a; w := byte 0);
+    printf "%02X: %02X, then %02X; %s\n" a !v !w (String.concat ~sep:" " (List.filter moved ~f:(fun n -> not (List.mem [ "host_rec_wdata"; "host_tx_data"; "host_pkt_wdata" ] n ~equal:String.equal))))
+  done;
+  [%expect {|
+    00: 73, then 73; host_err_clear host_stop host_verify
+    01: 00, then 5A; dbg_sel host_role host_rx_commit host_rx_to_tx
+    02: 00, then 1A; host_start_loc
+    03: 00, then 1A; host_cov_addr host_recover_loc
+    04: 00, then 5A; host_open_drain
+    05: 00, then 5A; host_match_addr
+    06: FF, then FF;
+    07: 3F, then 3F; host_cov_addr
+    08: FF, then FF;
+    09: 00, then 00;
+    0A: 00, then 00;
+    0B: 00, then 00; host_cov_addr
+    0C: FF, then FF;
+    0D: FF, then FF;
+    0E: 07, then 5A; host_cnt_a
+    0F: 08, then 5A; host_cnt_b host_cov_addr
+    10: 00, then 5A; host_pin_src
+    11: 00, then 5A; host_pin_src
+    12: 00, then 5A; host_pin_src
+    13: F0, then F0; host_cov_addr
+    14: 04, then 04;
+    15: 24, then 24;
+    16: 20, then 20;
+    17: 40, then 40; host_cov_addr
+    18: 00, then 5A; host_crc_expect host_crc_expect_we
+    19: 00, then 5A; host_crc_expect host_crc_expect_we
+    1A: 00, then 5A; host_crc_expect host_crc_expect_we
+    1B: 00, then 5A; host_cov_addr host_crc_expect host_crc_expect_we
+    1C: 00, then 1A; host_rx_wm
+    1D: 00, then 1A; host_tx_wm
+    1E: 7F, then 7F; host_spec_locs host_spec_locs_we
+    1F: 00, then 02; host_cov_addr host_crc_cfg
+    20: FF, then FF;
+    21: FF, then FF;
+    22: FF, then FF;
+    23: FF, then FF; host_cov_addr
+    24: FF, then FF;
+    25: FF, then FF;
+    26: 0F, then 0F;
+    27: FF, then FF; host_cov_addr
+    28: 0F, then 0F;
+    29: FF, then FF;
+    2A: FF, then FF;
+    2B: FF, then FF; host_cov_addr
+    2C: 00, then 1A; host_rx_group
+    2D: 00, then 58; host_par_run host_pre_entry host_trace_wrap
+    2E: FF, then 5A; host_trace_mask
+    2F: FF, then FF; host_cov_addr
+    30: 00, then 1A; host_rx_map
+    31: 01, then 1A; host_rx_map
+    32: 02, then 1A; host_rx_map
+    33: 03, then 1A; host_cov_addr host_rx_map
+    34: 04, then 1A; host_rx_map
+    35: 05, then 1A; host_rx_map
+    36: 06, then 1A; host_rx_map
+    37: 07, then 1A; host_cov_addr host_rx_map
+    38: FF, then FF;
+    39: FF, then FF;
+    3A: FF, then FF;
+    3B: FF, then FF; host_cov_addr
+    3C: CF, then CF;
+    3D: 00, then 5A; host_match_b
+    3E: 00, then 5A; host_pin_src_hi
+    3F: FF, then 5A; host_cov_addr host_match_mask
+    40: 00, then 00;
+    41: 00, then 00;
+    42: 00, then 00;
+    43: 00, then 00; host_cov_addr
+    44: 00, then 00;
+    45: 00, then 00;
+    46: 00, then 00;
+    47: 00, then 00; host_cov_addr
+    48: 00, then 5A; host_tbl_base host_tbl_we
+    49: 00, then 4A; host_tbl_ro host_tbl_size host_tbl_we
+    4A: 8F, then 8F;
+    |}]
+;;
+
+let%expect_test "the table's registers while the engine runs: the write is reported and changes nothing" =
+  let frame, take = create ~running:true () in
+  let rd a = let v = ref 0 in frame (fun byte -> open_ byte 0x80 a; v := byte 0); !v in
+  List.iter [ 0x48; 0x49 ] ~f:(fun a ->
+    ignore (take () : string list);
+    frame (fun byte -> open_ byte 0 a; ignore (byte 0x5A : int));
+    let moved = take () in
+    printf "%02X: reads %02X; moved %s\n" a (rd a) (String.concat ~sep:" " (List.filter moved ~f:(fun n -> String.is_prefix n ~prefix:"host_tbl"))));
+  [%expect {|
+    48: reads 00; moved host_tbl_we
+    49: reads 00; moved host_tbl_we
+    |}]
+;;

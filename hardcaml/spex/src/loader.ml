@@ -6,11 +6,12 @@
     after the sweep (which covers the spec region only), and [start] follows it. The
     store above the spec region is the packet area: the loader leaves it alone.
 
-    Image file, format version 3 (since the end of version 2's group 1; the frozen chip has 2) (all little-endian):
+    Image file, format version 4 (version 3 of the chip: byte 14; 3 since the end of version 2's group 1; the frozen chip has 2) (all little-endian):
     - bytes 0..3 "SPEX"; 4 format version; 5 the chip's locations; 6 caps required
       {lanes 7:4, edges per location 3:0}; 7 record bits / 16; 8..11 CRC-32 of the spec
-      region; 12 spec_locs (1..locations); 13..15 zero (byte 13 bit 0 said
-      "tested with fetch-ahead" before version 3 of the chip; nothing reads it);
+      region; 12 spec_locs (1..locations); 13 and 15 zero (byte 13 bit 0 said
+      "tested with fetch-ahead" before version 3 of the chip; nothing reads it); 14 the data table's spacing (ENGINE.md, Data table, rule 24): bits 1:0 0 no table
+      operation, else 1 + the most packet lanes the spec is safe for; bit 4 the distance rule, 0 one context, 1 two; other bits 0;
     - bytes 16.. the spec region: [spec_locs * beats] words of 16 bytes, in address order,
       byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC), zero records after
       the spec's own locations.
@@ -48,9 +49,9 @@ let lanes_needed (t : Spec.t) =
 
 (** [spec_locs] defaults to the spec's own location count (at least 1); a spec with more
     locations than [spec_locs] is refused by the compiler. *)
-let of_spec ?rx_lanes ?spec_locs (t : Spec.t) =
+let of_spec ?rx_lanes ?spec_locs ?host (t : Spec.t) =
   let spec_locs = Option.value spec_locs ~default:(max 1 (List.length t.locs)) in
-  let words = Spec.store_image ?rx_lanes ~spec_locs t in
+  let words = Spec.store_image ?rx_lanes ?host ~spec_locs t in
   let store =
     Array.to_list words
     |> List.concat_map ~f:(fun w ->
@@ -64,7 +65,7 @@ let of_spec ?rx_lanes ?spec_locs (t : Spec.t) =
       ; Layout.record_bits / 16
       ]
     @ le32 (crc32 store)
-    @ [ spec_locs; 0; 0; 0 ]
+    @ [ spec_locs; 0; Spec.table_level t; 0 ]
   in
   { header; store }
 ;;
@@ -72,6 +73,20 @@ let of_spec ?rx_lanes ?spec_locs (t : Spec.t) =
 let to_bytes i = i.header @ i.store
 
 let spec_locs (i : image) = List.nth_exn i.header 12
+
+(** Header byte 14: the most lanes that may run in packet mode with this spec (2 if it has no table operation). *)
+let max_packet_lanes (i : image) = match List.nth_exn i.header 14 land 3 with 0 -> 2 | n -> n - 1
+
+let uses_table (i : image) = List.nth_exn i.header 14 land 3 <> 0
+
+(** Rule 24's check, made before a start and before a lane goes into packet mode: [packet_lanes] = how many would then be on. *)
+let check_spacing (i : image) ~packet_lanes =
+  if packet_lanes > max_packet_lanes i
+  then
+    Error
+      (Printf.sprintf "the spec's table operations are safe with at most %d packet lanes, %d would be on" (max_packet_lanes i) packet_lanes)
+  else Ok ()
+;;
 
 let of_bytes b =
   if List.length b < header_len
@@ -126,6 +141,8 @@ let check (i : image) (c : chip) =
   then Error "record layout differs from the chip's"
   else if need_lanes > c.lanes
   then Error (Printf.sprintf "needs %d lanes, chip has %d" need_lanes c.lanes)
+  else if h.(14) land lnot 0x13 <> 0
+  then Error (Printf.sprintf "header byte 14 is 0x%02x: a table rule this loader does not know" h.(14))
   else Ok ()
 ;;
 
@@ -166,6 +183,11 @@ let start ?(loc = 0) ?(recover = 0) ?(role = Layout.Role.drive) ?(cover = false)
        [ Host_spi.Space.csr; 0; 1; role lor (if cover then 4 else 0) lor (if bridge then 8 else 0); loc; recover ]
      : int list);
   ignore (transport [ Host_spi.Space.csr; 0; 0; 0x01 ] : int list)
+;;
+
+(** [start] behind rule 24's check. *)
+let start_checked ?loc ?recover ?role ?cover ?bridge ~packet_lanes transport (i : image) =
+  Result.map (check_spacing i ~packet_lanes) ~f:(fun () -> start ?loc ?recover ?role ?cover ?bridge transport)
 ;;
 
 (** Packet regions (ENGINE.md, Packet mode): [(lane, start, len)] byte regions of the
@@ -214,3 +236,41 @@ let set_packet_regions transport ~spec_locs regions =
          : int list));
     Ok ()
 ;;
+
+(** The data table (ENGINE.md, Data table, rules 2 and 3): [size] bytes from [base], beside the packet regions [regions]. *)
+let table_region ~spec_locs ~regions ~base ~size =
+  let spec_end = spec_locs * loc_bytes
+  and top = Layout.num_locs * loc_bytes in
+  if size < 16 || size > 2048 || not (Int.is_pow2 size)
+  then Error (Printf.sprintf "table: %d bytes, not a power of two from 16 to 2048" size)
+  else if base < 0 || base % size <> 0
+  then Error (Printf.sprintf "table: base %d is not a multiple of its size %d" base size)
+  else if base < spec_end
+  then Error (Printf.sprintf "table: starts at %d, inside the spec region (ends at %d)" base spec_end)
+  else if base + size > top
+  then Error (Printf.sprintf "table: ends at %d, past the store (%d)" (base + size) top)
+  else (
+    match List.find regions ~f:(fun (_, s, n) -> base < s + n && s < base + size) with
+    | Some (l, _, _) -> Error (Printf.sprintf "table: overlaps lane %d's packet region" l)
+    | None -> Ok ())
+;;
+
+(** Check, write the bytes, read them back and compare (the image CRC does not cover them), then set the table's registers. Only while Idle. *)
+let load_table ?(regions = []) ?(ro = false) transport ~spec_locs ~base ~size bytes =
+  match table_region ~spec_locs ~regions ~base ~size with
+  | Error _ as e -> e
+  | Ok () when List.length bytes > size -> Error (Printf.sprintf "table: %d bytes given for a table of %d" (List.length bytes) size)
+  | Ok () ->
+    let n = List.length bytes in
+    let at rw = [ rw lor Host_spi.Space.pkt; base lsr 8; base land 0xFF ] in
+    if n > 0 then ignore (transport (at 0 @ bytes) : int list);
+    let back = if n = 0 then [] else List.drop (transport (at 0x80 @ List.init (n + 1) ~f:(fun _ -> 0))) 4 in
+    if not (List.equal Int.equal back bytes)
+    then Error "table: read back differs from what was written"
+    else (
+      ignore (transport [ Host_spi.Space.csr; 0; 0x48; base lsr 4; 0x80 lor (if ro then 0x40 else 0) lor Int.floor_log2 size ] : int list);
+      Ok ())
+;;
+
+(** The table off, as after reset. *)
+let table_off transport = ignore (transport [ Host_spi.Space.csr; 0; 0x49; 0 ] : int list)

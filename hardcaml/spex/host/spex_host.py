@@ -42,6 +42,7 @@ CONFIG2 = 0x2D
 TRACE_MASK, TRACE_PTR, MATCH_B, MATCH_MASK = 0x2E, 0x2F, 0x3D, 0x3F  # version 2
 RX_MAP = 0x30
 DIGEST = 0x38
+TBL_BASE, TBL_CTL, TBL_STATUS = 0x48, 0x49, 0x4A  # version 3: the data table
 TRIPWIRES = TRACE_STATUS = 0x3C  # bits 3:0 the tripwires, bits 7 and 6 the trace's full and wrapped
 
 # CTRL pulses
@@ -62,7 +63,7 @@ KINDS = ("AMBIGUOUS", "UNEXPECTED", "TIMEOUT", "UNEXPECTED+TIMEOUT")
 CRC_OFF, CRC8, CRC16_MODBUS, SUM8 = 0, 1, 2, 3
 CRC_SRC_RX, CRC_SRC_TX = 0, 1
 
-FORMAT_VERSION = 3  # the frozen chip has 2; 3 since the end of version 2's group 1
+FORMAT_VERSION = 4  # version 3 of the chip (header byte 14, the data table); 3 since the end of version 2's group 1; the frozen chip has 2
 HEADER_LEN = 16
 
 
@@ -92,7 +93,9 @@ def _of_le(b):
 
 
 class Image:
-    """A spec image file (format version 3): 16-byte header, then the spec region."""
+    """A spec image file (format version 4): 16-byte header, then the spec region. Header byte 14 says how the
+    spec's data table operations are spaced: bits 1:0 0 no table operation, 1 to 3 safe with at most 0 to 2 lanes in
+    packet mode; bit 4 the distance rule (0 one context, 1 two)."""
 
     def __init__(self, data):
         data = bytes(data)
@@ -103,6 +106,8 @@ class Image:
         self.spec_locs = self.header[12]  # each location is 64 bytes (4 beats of 16)
         if len(self.store) != self.spec_locs * 64:
             raise SpexError("image is %d bytes, expected %d" % (len(data), HEADER_LEN + self.spec_locs * 64))
+        level = self.header[14] & 3
+        self.max_packet_lanes = level - 1 if level else 2
 
     @classmethod
     def from_file(cls, path):
@@ -114,6 +119,8 @@ class Spex:
     def __init__(self, transport):
         self.t = transport
         self._config = 0  # last CONFIG written (CONFIG is read/write; kept to update fields)
+        self._image = None  # the image loaded last
+        self._regions = {}  # lane: (start, length) of the packet regions switched on through this object
 
     # ---- frames ----
     def frame(self, data):
@@ -171,6 +178,8 @@ class Spex:
             raise SpexError("record layout differs from the chip's")
         if (h[6] >> 4) > c["lanes"]:
             raise SpexError("needs %d lanes, chip has %d" % (h[6] >> 4, c["lanes"]))
+        if h[14] & ~0x13:
+            raise SpexError("header byte 14 is 0x%02x: a table rule this library does not know" % h[14])
 
     def image_valid(self):
         return bool(self.read_csr(IMAGE) & 0x80)
@@ -190,6 +199,7 @@ class Spex:
             if not s & 0x40:  # verify_busy
                 if not s & 0x80:
                     raise SpexError("image_valid is 0 after verify: the store does not match the image")
+                self._image = img
                 return
         raise SpexError("verify did not finish")
 
@@ -208,6 +218,7 @@ class Spex:
 
     def start(self, loc=0, recover=0, **config):
         """Optional CONFIG fields (see configure), START_LOC, RECOVER_LOC, then start."""
+        self._check_packet_lanes(len(self._regions))
         if config:
             self.configure(**config)
         self.write_csr(START_LOC, loc, recover)
@@ -414,7 +425,18 @@ class Spex:
         return {"done": bool(s & 0x80), "crc_ok": bool(s & 0x40), "sync_hit": bool(s & 0x20),
                 "error": bool(s & 0x10), "kind": s & 7}
 
+    def _check_packet_lanes(self, n):
+        """The loaded spec's data table operations are spaced for so many lanes in packet mode and no more."""
+        if self._image and n > self._image.max_packet_lanes:
+            raise SpexError("the spec's table operations are safe with at most %d packet lanes, %d would be on"
+                            % (self._image.max_packet_lanes, n))
+
     def set_packet_region(self, lane, start, length, enable=True):
+        regions = {k: v for k, v in self._regions.items() if k != lane}
+        if enable:
+            regions[lane] = (start & 0xFFF, length & 0xFFF)
+            self._check_packet_lanes(len(regions))
+        self._regions = regions
         self.write(LANES, 32 * lane + 24, _le(start & 0xFFF, 2) + _le((length & 0xFFF) | (0x8000 if enable else 0), 2))
 
     def packet_write(self, addr, data):
@@ -422,6 +444,44 @@ class Spex:
 
     def packet_read(self, addr, n):
         return self.read(PACKET, addr & 0xFFF, n + 1)[1:]  # a dummy byte first
+
+    # ---- the data table (version 3; docs/ENGINE.md, Data table) ----
+    def load_table(self, base, data, size=None, read_only=False):
+        """Fill the table and switch it on, engine Idle: [size] bytes (a power of two, 16 to 2048; default: the smallest that
+        holds [data]) from [base], a multiple of [size] above the spec region and beside the packet regions. The bytes are
+        read back and compared, as the image check does not cover them."""
+        data = bytes(data)
+        if size is None:
+            size = 16
+            while size < len(data):
+                size *= 2
+        if size not in (16, 32, 64, 128, 256, 512, 1024, 2048) or len(data) > size:
+            raise SpexError("table: %d bytes, size %d: a power of two from 16 to 2048" % (len(data), size))
+        end = 64 * (self.read_csr(SPEC_LOCS) & 0x7F)
+        if base % size or base < end or base + size > 4096:
+            raise SpexError("table: %d bytes at %d: a multiple of the size, from %d on, inside 4096" % (size, base, end))
+        for lane, (start, length) in self._regions.items():
+            if base < start + length and start < base + size:
+                raise SpexError("table: overlaps lane %d's packet region" % lane)
+        if data:
+            self.packet_write(base, data)
+            if self.packet_read(base, len(data)) != data:
+                raise SpexError("table: read back differs from what was written")
+        code = 4
+        while 1 << code < size:
+            code += 1
+        ctl = 0x80 | (0x40 if read_only else 0) | code
+        self.write_csr(TBL_BASE, base >> 4, ctl)
+        if self.read_csr(TBL_BASE, 2) != bytes([base >> 4, ctl]):
+            raise SpexError("table: settings not taken (they can change only while Idle)")
+
+    def table_off(self):
+        self.write_csr(TBL_CTL, 0)
+
+    def table_status(self):
+        """[late]: since the start a load came too early or a store was lost; [drops]: stores lost (15 = 15 or more)."""
+        v = self.read_csr(TBL_STATUS)
+        return {"late": bool(v & 0x80), "drops": v & 0x0F}
 
     def packet_count(self, lane):
         return _of_le(self.read_csr(PKT_CNT + 2 * lane, 2)) & 0xFFF

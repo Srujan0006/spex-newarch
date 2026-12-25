@@ -80,6 +80,11 @@ type inputs =
   ; pkt_we : bool
   ; pkt_addr : int
   ; pkt_wdata : int
+  ; tbl_en : bool (** the data table (CSRs 0x48, 0x49): on *)
+  ; tbl_ro : bool (** stores write nothing *)
+  ; tbl_size : int (** log2 of the size; 0 to 3 act as 4, 12 to 15 as 11 *)
+  ; tbl_base : int (** start / 16 *)
+  ; tbl_we : bool (** the host writes one of those CSRs this cycle *)
   }
 
 let zero_lane_cfg = Lane_cfg.map Lane_cfg.port_widths ~f:(fun _ -> 0)
@@ -147,6 +152,11 @@ let idle_inputs =
   ; pkt_we = false
   ; pkt_addr = 0
   ; pkt_wdata = 0
+  ; tbl_en = false
+  ; tbl_ro = false
+  ; tbl_size = 0
+  ; tbl_base = 0
+  ; tbl_we = false
   }
 ;;
 
@@ -195,8 +205,34 @@ type outputs =
   ; trace_ptr : int (** V1: CSR 0x2F *)
   ; trace_full : bool
   ; trace_wrapped : bool
+  ; tbl_late : bool (** CSR 0x4A bit 7 *)
+  ; tbl_drops : int (** CSR 0x4A bits 3:0 *)
   }
 [@@deriving sexp_of, equal]
+
+type table_event =
+  | Nothing
+  | Home
+  | Addr
+  | Load
+  | Load_early
+  | Store
+  | Store_protected
+  | Store_busy
+  | Store_refused
+[@@deriving equal]
+
+(** The data table's state (ENGINE.md, Data table). *)
+type table =
+  { mutable ptr : int
+  ; mutable ahead : int option (** the byte at the pointer, once it has arrived *)
+  ; mutable want : bool (** a read of it is asked for *)
+  ; mutable coming : int option (** a read granted last cycle: the byte's place in its word *)
+  ; mutable waiting : (int * int) option (** a store not yet written: address, byte *)
+  ; mutable late : bool
+  ; mutable lost : int (** stores dropped or refused, stops at 15 *)
+  ; mutable event : table_event (** what the last cycle did, for the tests' counts *)
+  }
 
 type phase =
   | Idle
@@ -300,6 +336,7 @@ type t =
   ; mutable host_req : (bool * int * int) option (** we, address, data *)
   ; mutable host_inflight : int option (** byte index of a host read granted last cycle *)
   ; mutable pkt_rdata : int
+  ; table : table
   }
 
 (* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
@@ -406,6 +443,7 @@ let create () =
     ; host_req = None
     ; host_inflight = None
     ; pkt_rdata = 0
+    ; table = { ptr = 0; ahead = None; want = false; coming = None; waiting = None; late = false; lost = 0; event = Nothing }
     }
   in
   decode_now t;
@@ -513,6 +551,8 @@ let outputs t (i : inputs) =
   ; trace_ptr = t.tr_n % 256
   ; trace_full = t.tr_n >= 256
   ; trace_wrapped = t.tr_n > 256
+  ; tbl_late = t.table.late
+  ; tbl_drops = t.table.lost
   }
 ;;
 
@@ -553,6 +593,12 @@ let reverse8 v =
     if bit v k then r := !r lor (1 lsl (7 - k))
   done;
   !r
+;;
+
+(** ENGINE.md, Data table, rule 2: the store address of the table's byte [ptr]. *)
+let table_address (i : inputs) ptr =
+  let size = 1 lsl max 4 (min 11 i.tbl_size) in
+  (i.tbl_base * 16) lor (ptr % size)
 ;;
 
 let clock_sel t c = t.clocks.(if c = 3 then 2 else c)
@@ -670,6 +716,23 @@ let step t (i : inputs) =
       , we.rx_op
       , if we.tx_pin_en = 1 then Some we.tx_pin else None )
   in
+  (* ENGINE.md, Data table, operations: only on an edge, and only with the table on *)
+  let table_op =
+    if not (any_fire && i.tbl_en)
+    then `None
+    else if we.rx_op = Rx_op.push
+    then if we.rx_pin >= 4 then `Store else `None
+    else if we.rx_op = Rx_op.none && we.tx_pin_en = 0
+    then (
+      match we.rx_pin % 4, we.tx_op with
+      | 1, _ -> `Home
+      | 2, _ -> `Addr
+      | 3, (1 | 2) -> `Load
+      | _ -> `None)
+    else `None
+  in
+  let table_load = match table_op with `Load -> true | _ -> false in
+  let table_store = match table_op with `Store -> true | _ -> false in
   (* ---- compute next state ---- *)
   (* R8 (2026-12-08): an edge with no RX op takes its send_bit / shift width from rx_pin
      bits 1:0 (1, 2, 4 or 8 pins); the RX group from CSR rx_group *)
@@ -698,10 +761,15 @@ let step t (i : inputs) =
         p land lnot m lor v, o lor m)
     else t.pout, t.poe
   in
-  let tx_pop = act_en && (a_tx_op = Tx_op.load || a_tx_op = Tx_op.load_rev) in
-  let loaded = Option.value (Queue.peek t.tx_fifo) ~default:0xFF land 0xFF in
+  let tx_pop = act_en && (a_tx_op = Tx_op.load || a_tx_op = Tx_op.load_rev) && not table_load in
+  let loaded =
+    if table_load
+    then Option.value t.table.ahead ~default:0xFF
+    else Option.value (Queue.peek t.tx_fifo) ~default:0xFF land 0xFF
+  in
   let n_tx_last =
-    if tx_pop then Option.value_map (Queue.peek t.tx_fifo) ~default:false ~f:(fun v -> v lsr 8 = 1) else t.tx_last
+    if table_load then false
+    else if tx_pop then Option.value_map (Queue.peek t.tx_fifo) ~default:false ~f:(fun v -> v lsr 8 = 1) else t.tx_last
   in
   let n_tx_sr =
     if not act_en
@@ -727,16 +795,16 @@ let step t (i : inputs) =
   (* R2 (2026-12-06): a push with rx_pin bit 0 set is a partial push: the bits shifted
      in since the last push, as if zeros were shifted in until the byte was complete;
      nothing when there are none *)
-  let partial = act_en && a_rx_op = Rx_op.push && (not entry_now) && we.rx_pin land 1 = 1 in
+  let partial = act_en && a_rx_op = Rx_op.push && (not entry_now) && (not table_store) && we.rx_pin land 1 = 1 in
   let aligned =
     let k = 8 - t.rx_n in
     if t.rx_msb then (t.rx_sr lsl k) land 0xFF else t.rx_sr lsr k
   in
-  let rx_push = act_en && a_rx_op = Rx_op.push && ((not partial) || t.rx_n > 0) in
+  let rx_push = act_en && a_rx_op = Rx_op.push && (not table_store) && ((not partial) || t.rx_n > 0) in
   let rx_byte_pushed = rx_push in
   (* R5: a push with rx_pin bit 1 commits (with or without a byte) *)
   let rx_commit_act =
-    act_en && a_rx_op = Rx_op.push && (not entry_now) && we.rx_pin land 2 <> 0
+    act_en && a_rx_op = Rx_op.push && (not entry_now) && (not table_store) && we.rx_pin land 2 <> 0
   in
   let n_rx_n, n_rx_msb =
     if not act_en
@@ -798,7 +866,7 @@ let step t (i : inputs) =
     i.pkt_req && (pkt_busy_now || (i.pkt_we && i.pkt_addr land 0xFFF < spec_end))
   in
   let err_cause =
-    if (i.rec_we || i.spec_locs_we) && running
+    if (i.rec_we || i.spec_locs_we || i.tbl_we) && running
     then 1
     else if ((i.cov_we || i.cov_re) && running)
             || (i.cov_we && (Option.is_some t.s1 || Option.is_some t.s2))
@@ -925,6 +993,8 @@ let step t (i : inputs) =
   (* a byte write is done in its grant cycle and leaves the word last read alone *)
   let wreg_written = Array.create ~len:num_lanes false in
   let host_written = ref false in
+  let table_written = ref false in
+  let table_read = ref None in
   let grant =
     if engine_port
     then `None
@@ -932,6 +1002,10 @@ let step t (i : inputs) =
     then `Lane 0
     else if num_lanes > 1 && lane_req.(1)
     then `Lane 1
+    else if Option.is_some t.table.waiting
+    then `Table_write
+    else if t.table.want
+    then `Table_read
     else if Option.is_some t.host_req
     then `Host
     else `None
@@ -947,6 +1021,13 @@ let step t (i : inputs) =
    | `Lane l ->
      Option.iter t.pkt_wreg.(l) ~f:(fun (a, b) -> write_byte a b);
      wreg_written.(l) <- true
+   | `Table_write ->
+     Option.iter t.table.waiting ~f:(fun (a, b) -> write_byte a b);
+     table_written := true
+   | `Table_read ->
+     let a = table_address i t.table.ptr in
+     n_rec_rdata := t.rec_mem.(a lsr 4);
+     table_read := Some (a land 15)
    | `Host ->
      (match t.host_req with
       | Some (true, a, b) ->
@@ -1157,7 +1238,7 @@ let step t (i : inputs) =
   let mode = i.crc_cfg land 3 in
   let crc_init = if mode = 2 then 0xFFFF else 0 in
   let crc_in = if i.crc_cfg land 4 = 0 then news.(1) else t.crc_tx_stage in
-  t.crc_tx_stage <- (if tx_pop then Some loaded else None);
+  t.crc_tx_stage <- (if tx_pop || table_load then Some loaded else None);
   if mode = 0
   then (
     t.crc <- 0;
@@ -1210,7 +1291,7 @@ let step t (i : inputs) =
   then (
     match we.rx_op with
     | 1 | 2 -> if Int.popcount rx_g % 2 = 1 then t.par <- not t.par
-    | 3 -> if we.rx_pin land 2 <> 0 then t.par <- false
+    | 3 -> if rx_commit_act then t.par <- false
     | _ -> if we.rx_pin land 4 <> 0 then t.par <- false);
   if in_eval then t.ent_rst <- (if any_fire then we.clk_reset else 0);
   (* ENGINE.md, Execution digest: last cycle's event goes in now *)
@@ -1232,6 +1313,8 @@ let step t (i : inputs) =
            lor (t.cur_loc lsl 8)
            lor t.pins_s)
       else None);
+  let t_rx_sr = t.rx_sr in
+  let table_byte_ready = Option.is_some t.table.ahead in
   if rx_byte_pushed then t.prev_rx <- (if partial then aligned else t.rx_sr);
   t.rx_sr <- n_rx_sr;
   t.tx_last <- n_tx_last;
@@ -1373,6 +1456,67 @@ let step t (i : inputs) =
     t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
     Array.fill t.pkt_wreg ~pos:0 ~len:num_lanes None;
     t.host_req <- None);
+  (* the data table (ENGINE.md, Data table), rule by rule *)
+  (let b = t.table in
+   (* 15: a read granted last cycle arrives; one granted now is on its way *)
+   Option.iter b.coming ~f:(fun k -> b.ahead <- Some (byte_of t.rec_rdata k));
+   b.coming <- !table_read;
+   if Option.is_some !table_read then b.want <- false;
+   if !table_written then b.waiting <- None;
+   let count_lost () =
+     b.late <- true;
+     b.lost <- min 15 (b.lost + 1)
+   in
+   (* 16: every operation drops the byte read ahead and any read on its way, and asks again *)
+   let moved_to p =
+     b.ahead <- None;
+     b.coming <- None;
+     b.want <- true;
+     b.ptr <- p % 2048
+   in
+   b.event <- Nothing;
+   (match table_op with
+    | `None -> ()
+    | `Home ->
+      b.event <- Home;
+      moved_to 0
+    | `Addr ->
+      b.event <- Addr;
+      moved_to ((b.ptr * 256) + t_rx_sr)
+    | `Load ->
+      b.event <- (if table_byte_ready then Load else Load_early);
+      if not table_byte_ready then b.late <- true;
+      moved_to (b.ptr + 1)
+    | `Store ->
+      let a = table_address i b.ptr in
+      if i.tbl_ro
+      then b.event <- Store_protected (* 12: no error *)
+      else if a < spec_end
+      then (
+        b.event <- Store_refused;
+        count_lost () (* 4 *))
+      else if Option.is_some b.waiting
+      then (
+        b.event <- Store_busy;
+        count_lost () (* 18 *))
+      else (
+        b.event <- Store;
+        b.waiting <- Some (a, t_rx_sr));
+      moved_to (b.ptr + 1));
+   (* 6: no read outside a run; a waiting store stays *)
+   if in_idle t
+   then (
+     b.want <- false;
+     b.coming <- None);
+   if spec_we then b.waiting <- None;
+   if start_ok
+   then (
+     b.ptr <- 0;
+     b.ahead <- None;
+     b.coming <- None;
+     b.want <- i.tbl_en;
+     b.late <- false;
+     b.lost <- 0));
   t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;
   t.pins_q <- t.pins_s;
