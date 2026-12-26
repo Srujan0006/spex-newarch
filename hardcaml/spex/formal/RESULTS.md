@@ -51,8 +51,9 @@ P34 was proved again (15 groups, the same limits) after its input assumption was
 made smaller finds a counterexample at 6 turns after a store with one lane, at 6 after a load with one lane that may ask twice, and after a `start` at 6 without lanes and at 13 with two lanes. It finds none without lanes at 3 after a
 load or 4 after a store (a change of location takes 6 anyway), nor with one lane at 9 after a load or 11 after a `start`.
 The host's limits (11, 21, 35 clocks) fail one clock tighter without lanes, with one lane that may ask twice and with two; with one lane that may not, 20 clocks also held for 60 clocks.
-16 planted bugs in `vacuity.py` each break their property. The older groups were proved again on this core, the lane and the host port, except P40_21_3, which was still running when this was written.
-**Searched, not proved:** P41_21_3, the host's limit of 35 clocks with two lanes that may ask twice: no counterexample in 50 clocks, one at 34 clocks; the induction step fails at k = 48 and is undecided after 45 min at 56 and 64. A host read is too late only after 53.
+16 planted bugs in `vacuity.py` each break their property. The older groups were proved again on this core, the lane and the host port.
+**After the owner's review** (2026-12-26, the TX FIFO follower taken out of the core): all 103 core groups proved again, `off_equiv.sh` with `TWO=1` too, and the 14 planted bugs in the core and the lane fail again. P40_21_3 by k-induction, K = 70, base and step, 34 min.
+**P41_21_3**, the host's limit of 35 clocks with two lanes that may ask twice, is now proved: k-induction, K = 64, base by bmc3 to 66 clocks, 56 min. At 34 clocks there is a counterexample; the step fails at K = 48 and 56. A host read is too late only after 53.
 
 **Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
 the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;

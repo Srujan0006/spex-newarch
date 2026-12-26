@@ -9,6 +9,7 @@ see MUTANTS at the end; run `python3 host/test_host.py --mutants`.
 Build first: dune build host/bridge/bridge.exe   (from hardcaml/spex)
 Run:         python3 -B -m pytest -q host/test_host.py
 """
+import concurrent.futures
 import os
 import random
 import re
@@ -25,6 +26,7 @@ import capture  # noqa: E402
 import spex_eth as eth  # noqa: E402
 import spex_spi  # noqa: E402
 import spex_host as sh  # noqa: E402
+import spex_margin as sm  # noqa: E402
 import spex_run  # noqa: E402
 import spex_sim  # noqa: E402
 from spex_sim import Bridge, SimIO as ExampleIO  # noqa: E402
@@ -1026,7 +1028,134 @@ def test_check_role_warning_from_the_image(capsys):
 
 
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
+# ---- the margin finder (plan v3, T3.0 and T3.4): a device with a planted breaking point the tool does not know ----
+MARGIN_SEED = 20261226
+MARGIN_SWEEPS = {"uart": dict(first=341, last=332), "i2c": dict(first=33, last=24), "onewire": dict(first=19199 - 400, last=19199 - 4000)}
+
+
+def margin(bus, model, reps=2, **more):
+    """One sweep. The planted times come from the seed; returns (result, report, x and y in ns)."""
+    rng = random.Random("%d %s %s" % (MARGIN_SEED, bus, model))
+    b, s = new()
+    p = sm.PROBES[bus]
+    f = p.finder(s, image=file_image(p.image), delay_us=lambda us: b.ticks(40 * us), reps=reps, rest_us=20, **dict(MARGIN_SWEEPS[bus], **more))
+    steps = f.values[0] - f.values[1]
+    x = f.values[min(rng.randrange(3, 7), len(f.values) - 1)] + f.offset - rng.randrange(0, abs(steps))  # clocks; between two swept values, or on one
+    y = {"random": 2 * steps, "band": x + steps * rng.randrange(1, 3)}.get(model, 0)
+    b.cmd("DEV margin %s %s %d %d %d" % (bus, model, x, y, rng.randrange(1 << 20)))
+    r = f.run()
+    assert s.own_err() is None and not s.flags()["host_err"]
+    b.close()
+    return r, sm.report(r), 25 * x, 25 * y
+
+
+def each_bus(check):
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:  # each sweep has its own simulation
+        list(pool.map(check, os.environ.get("MARGIN_BUSES", " ".join(sm.PROBES)).split()))
+
+
+def test_margin_device_breaks_at_exactly_x():
+    def check(bus):
+        r, text, x, _ = margin(bus, "exact")
+        f = r.f
+        good, bad = f.ns(r.last_good()), f.ns(r.first_bad())
+        assert r.verdict() == "edge" and good >= x > bad and good - bad == f.step * 25, (bus, x, text)
+        assert "Always works up to:   %d ns" % good in text and "Starts to fail at:    %d ns" % bad in text
+        sweep = MARGIN_SWEEPS[bus]
+        assert (len(r.rows), r.rows[0][0], r.rows[-1][0]) == (10, sweep["first"], sweep["last"])  # all of it, also after the first failure
+        if f.limit_ns:
+            assert "Margin:               %d ns" % (f.limit_ns - good) in text
+        else:
+            assert "none given" in text and "Margin" not in text
+    each_bus(check)
+
+
+def test_margin_device_breaks_at_a_random_point():
+    def check(bus):
+        r, text, x, y = margin(bus, "random", reps=4)
+        assert r.verdict() == "range" and "Fails only sometimes: from" in text, (bus, x, y, text)
+        assert x + y > r.f.ns(r.first_bad()) >= r.f.ns(r.last_mixed()) >= x - y, (bus, x, y, text)
+        assert any(good and bad for _, good, bad in r.rows)
+    each_bus(check)
+
+
+def test_margin_device_never_breaks():
+    def check(bus):
+        r, text, _, _ = margin(bus, "never")
+        assert r.verdict() == "no failure found" and "No failure found between" in text and "not a limit" in text, (bus, text)
+        assert "Always works" not in text and "Margin" not in text
+    each_bus(check)
+
+
+def test_margin_device_always_fails():
+    def check(bus):
+        r, text, _, _ = margin(bus, "always")
+        assert r.verdict() == "fails at nominal" and r.rows == [] and "Margin" not in text and "fails at nominal" in text, (bus, text)
+    each_bus(check)
+
+
+def test_margin_device_gets_stuck():
+    def check(bus):
+        r, text, x, _ = margin(bus, "stuck")
+        cause = next(v for v in r.f.values if r.f.ns(v) < x)
+        assert r.verdict() == "STUCK" and r.stuck == cause == r.rows[-1][0], (bus, x, text)
+        assert "STUCK: after %d ns" % r.f.ns(cause) in text and "Margin" not in text
+    each_bus(check)
+
+
+def test_margin_device_works_fails_and_works_again():
+    def check(bus):
+        r, text, x, y = margin(bus, "band")
+        assert r.verdict() == "not a single edge" and "Not a single edge" in text, (bus, x, y, text)
+        assert "Starts to fail" not in text and "Margin" not in text
+        assert [v for v, good, _ in r.rows if not good] == [v for v in r.f.values if x <= r.f.ns(v) <= y]
+    each_bus(check)
+
+
+def test_margin_a_longer_time_is_the_devices_failure_not_the_specs():
+    """Swept upwards: the location's own time limit must move along, or the spec times out by itself and the device is blamed."""
+    r, text, _, _ = margin("uart", "never", reps=1, first=350, last=360, step=5)
+    assert r.rows == [(350, 1, 0), (355, 1, 0), (360, 1, 0)], text
+    f = r.f
+    loc = f.locs[2].with_windows([0, 1], 360)
+    assert loc.window(0) == loc.window(1) == (360, 360) and sm._bits(loc.rec, 34, 16) == 360
+    assert f.locs[2].with_windows([0], 300).window(1) == (346, 346)  # and no other edge
+
+
+def test_margin_refusals():
+    b, s = new()
+    f = lambda name, **more: sm.PROBES[name].finder(s, image=file_image(sm.PROBES[name].image), **more)
+    assert "the chip can do 6" in (refused(lambda: f("i2c", last=5)) or "")  # the chip itself misses a window under 6 cycles
+    assert "one and the same" in (refused(lambda: f("i2c", edges=[(3, 0), (2, 0)])) or "")  # two different times
+    assert "one and the same" in (refused(lambda: f("i2c", edges=[(4, 0)])) or "")  # a window, not one time
+    assert "no edge 1" in (refused(lambda: f("i2c", edges=[(3, 1)])) or "")  # no such edge
+    assert "0x01" in (refused(lambda: f("onewire", open_drain=0)) or "")  # drives and releases a push-pull pin
+    f("onewire", open_drain=0, allow_shared=True)
+    quad = file_image("qspi_read")
+    fixed = next((l, e) for l in range(quad.spec_locs) for e in range(4) for w in [sm.Location(quad.store[64 * l:64 * l + 64])]
+                 if w.valid(e) and w.window(e)[0] == w.window(e)[1])
+    assert "push-pull" in (refused(lambda: sm.Finder(s, quad, [fixed], 0, 1, 1, 20, 10)) or "")  # IO0-3 turn around
+    two = file_image("i2c_ctrl_check")
+    assert "one context" in (refused(lambda: sm.Finder(s, two, [(1, 0)], 0, 1, 1, 20, 10)) or "")
+    b.close()
+
+
 MUTANTS = [
+    ("margin: the edge's window is not written", "64 + 112 * e + LO, 16, value), 64", "64 + 112 * e + LO, 16, old), 64", "spex_margin.py"),
+    ("margin: only the first of the swept edges", "for k, e in self.edges if k == l], value)", "for k, e in self.edges[:1] if k == l] or [0], value)", "spex_margin.py"),
+    ("margin: the location's limit stays", "if _bits(rec, 31, 1) and value > old:", "if False:", "spex_margin.py"),
+    ("margin: the last value is skipped", "range(first, last - 1, -abs(step))", "range(first, last, -abs(step))", "spex_margin.py"),
+    ("margin: no control trial", "                if not self.trial():\n                    r.stuck = value\n                    return r", "                pass", "spex_margin.py"),
+    ("margin: the control trial runs at the swept value", "                self.set_value(self.nominal)\n", "", "spex_margin.py"),
+    ("margin: a trial that ends in fail counts as passed", "if halted or at == self.failed:\n                break", "if halted or at == self.failed:\n                good = True\n                break", "spex_margin.py"),
+    ("margin: the nominal value is not tried first", "all([self.trial() for _ in range(self.reps)])", "True", "spex_margin.py"),
+    ("margin: pass, fail, pass is called an edge", 'if "fail" in kinds and "pass" in kinds[kinds.index("fail"):]:', "if False:", "spex_margin.py"),
+    ("margin: a range is called an edge", 'return "range" if "both" in kinds else "edge"', 'return "edge"', "spex_margin.py"),
+    ("margin: no failure gives a limit", 'return "no failure found"', 'return "edge"', "spex_margin.py"),
+    ("margin: the offset is left out", "return (value + self.offset) * self.unit_ns", "return value * self.unit_ns", "spex_margin.py"),
+    ("margin: shared push-pull pins are not refused", "if self.shared and not allow_shared:", "if False:", "spex_margin.py"),
+    ("margin: a value the chip cannot do is accepted", "if min(self.values) < MIN_VALUE or", "if min(self.values) < 0 or", "spex_margin.py"),
+    ("margin: two contexts accepted", "if image.contexts != 1:", "if False:", "spex_margin.py"),
     ("V4: align bit not written", " | align << 7]))", "]))"),
     ("V4: align accepted on a sending lane", "if align and (not dir or stuff", "if align and (stuff"),
     ("V4: align accepted with another CRC", "if align and crc_resid and (poly,", "if False and (poly,"),

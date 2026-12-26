@@ -244,7 +244,31 @@ print("\n".join(s.coverage_report([(13, 0), (14, 0)])))  # the first line: how m
 
 Four pairs are ready in `examples/images/` (`i2c_ctrl_check`, `spi_ctrl_check`, `i2c_eeprom_check`, `i2c_sensor_check`); `spex_setup.load` sets everything for them.
 
-## 7. Checklist for a new protocol
+## 7. How far can a time go? The margin finder
+
+`host/spex_margin.py` makes one time of a transfer shorter or longer, step by step, until the device stops answering. The host does all of it: it changes the time in the image, runs the spec, reads where it ended, and repeats.
+
+```text
+import time, spex_margin
+f = spex_margin.PROBES["i2c"].finder(s, delay_us=time.sleep_us)   # "uart", "i2c" (SCL low time) or "onewire" (reset pulse)
+print(spex_margin.report(f.run()))
+```
+
+It prints a table of passes and failures, the last value that always worked, the first that failed, the step and, if one is known, the margin to the protocol's limit. After every failure it tries the nominal value again; if that fails too,
+it stops and says `STUCK`. If the device fails and then works again it says "not a single edge" and gives no limit. For your own protocol, write a spec that does one transfer and ends in a "pass" or a "fail" location, as in `src/probes.ml`.
+
+What a result does not say:
+
+- **The step is 25 ns** at 40 MHz. Limits of a few ns, such as I2C or SPI data set-up, cannot be measured.
+- The times are at the chip's registers, not at the device's pin: pads, wires and the synchroniser add delay, and an open-drain line rises slowly.
+- It holds for one device, at one voltage and one temperature.
+- Do not sweep a time at which both sides could drive the same push-pull wire. The tool refuses a spec that drives and releases such a pin unless you say `allow_shared=True`. It does not see pins that a bit lane drives.
+- Images with two contexts are refused.
+
+[Simulated, no board: six kinds of device with a breaking point chosen from a seed, on I2C, 1-Wire and UART. A trial takes 0.27 ms (I2C), 0.37 ms (UART) or 1.14 ms (1-Wire) with 2 runs a value and a 100 us pause; SPI frames take 55 %, 57 % and
+41 % of it at 6.7 MHz SCK without gaps between frames. A real host is slower.]
+
+## 8. Checklist for a new protocol
 
 1. Read the standard. Note every time limit, and which side drives each line when.
 2. Count the pins (8 at most) and the clocks (3 at most). Decide which pins are open drain: that is a host setting.

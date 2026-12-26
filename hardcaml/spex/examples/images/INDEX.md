@@ -25,6 +25,9 @@ Tested in simulation only.
 | `i2c_sensor.img` | 12 | 40 MHz | SCL 0, SDA 1 | `26057661e6a8a4d6af434c5b3298e01a69d2eb0ca1ee4e8f3c3900652d9bf57a` |
 | `spi_flash.img` | 12 | 40 MHz | CS 0, SCK 1, MOSI 2, MISO 3 | `07e027e00445a5f6f35b705800df04eca5a5997a513867611db40ae491ef677e` |
 | `onewire_sensor.img` | 16 | 40 MHz | DQ 0 | `ad9399c8f20790a57d0c60684838f3dcaba27378d46993fece1bed06cd82de63` |
+| `margin_uart.img` | 7 | 40 MHz | TX 0, RX 1 | `da33217e8fb9416fede8cfde87a4f00aac6042c90e992139f64e97d94a2df485` |
+| `margin_i2c.img` | 16 | 40 MHz | SCL 0, SDA 1 | `aa5fdc9fd38921408b38661950c1574ac5a1c019fa85e9d0cd0ba212ad795ef0` |
+| `margin_onewire.img` | 7 | 40 MHz | DQ 0 | `319165bbd6bda6ff0765b81eda4dcd41477bb2c5040f50734874b1d0cee688ce` |
 | `capture.img` | 1 | 40 MHz | watches 0-7 | `5818dbbad76d4be4eb4a8f37845a78a5abcc5ffa360c61503d2421a698d105db` |
 | `uart_tx_115200.img` | 3 | 40 MHz | TX 0 | `6ab756ebb3f8891c8284ea7cb2dd1c46cdfc4e18753d73a555c9fbca9c4d9aeb` |
 | `uart_rx_115200.img` | 3 | 40 MHz | RX 1 | `840447410ce7ef90acdf1913847dfe2bd2bf0d9fc3ef2f9a29fdca2f92391a8a` |

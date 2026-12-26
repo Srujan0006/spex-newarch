@@ -131,6 +131,11 @@ let all () =
       (Devices.spi_flash ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ())
   ; mk ~pins:"DQ 0" ~host:(Devices.onewire_sensor_host ()) "onewire_sensor" "1-Wire temperature sensor, DS18B20 class, scratchpad in the data table (version 3)"
       (Devices.onewire_sensor ~pin:0 ~u ())
+  ; mk ~pins:"TX 0, RX 1" "margin_uart" "margin finder: one UART byte at 115200 baud, passes if the device answers; bit time swept (host/spex_margin.py)"
+      (Probes.uart ~tx:0 ~rx:1 ~n:347 ~reply:(200 * u))
+  ; mk ~pins:"SCL 0, SDA 1" "margin_i2c" "margin finder: one I2C address byte, passes on ACK; SCL low time swept (host/spex_margin.py)"
+      (Probes.i2c ~scl:0 ~sda:1 ~low:60 ~high:40)
+  ; mk ~pins:"DQ 0" "margin_onewire" "margin finder: one 1-Wire reset, passes on a presence pulse; low time swept (host/spex_margin.py)" (Probes.onewire ~pin:0 ~u)
   ; mk ~pins:"watches 0-7" "capture" "watches all 8 pins and logs every change (host/capture.py, bin/learn.exe)" (Learn.capture_spec ())
   ]
   @ main_protocols ()

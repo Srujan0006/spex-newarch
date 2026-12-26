@@ -59,6 +59,10 @@ SETUP = {
     # the host library's examples
     "uart_tx": {},
     "timeout": {},
+    # the margin finder (host/spex_margin.py sets these itself)
+    "margin_uart": {},
+    "margin_i2c": dict(open_drain=0b11),
+    "margin_onewire": dict(open_drain=1),
     "keep": dict(keep_chg=True),
     "capture": dict(role=sh.CHECK),
     # monitors and controllers with on-chip checks

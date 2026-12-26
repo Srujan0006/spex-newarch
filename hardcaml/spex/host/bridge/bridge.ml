@@ -30,6 +30,8 @@
      DEV cansend <id> <hex>  that node sends a frame
      DEV usbpkt <pid> <hex>  one low-speed packet on D- 0 / D+ 1 at 40 MHz (test_usb.ml)
      DEV jtag / DEV swd      a TAP (test_jtag.ml) / an SWD target (test_swd.ml)
+     DEV margin <bus> <model> <x> <y> <seed>   a device with a planted breaking point (test/margin_devices.ml)
+     NOW                     reply: the engine clock cycle
      DEVLOG                  reply: what the device saw, entries separated by | *)
 open! Base
 open! Stdio
@@ -124,6 +126,9 @@ let () =
         | K -> 0xFE
         | SE0 -> 0xFC
         | SE1 -> 0xFF)
+    | [ "margin"; bus; model; x; y; seed ] ->
+      let module D = Spex_test.Margin_devices in
+      attach (D.device bus (D.verdict ~model ~x:(Int.of_string x) ~y:(Int.of_string y) ~seed:(Int.of_string seed)))
     | [ "jtag" ] ->
       let d = Spex_test.Test_jtag.create_tap () in
       let log () = List.rev_map d.updates_ir ~f:(Printf.sprintf "IR %x") @ [ Printf.sprintf "DR updates %d" d.updates_dr ] in
@@ -152,6 +157,7 @@ let () =
          print_endline "ok"
        | [ "IMAGE"; name ] -> print_endline (hex (image name))
        | "DEV" :: l -> dev l
+       | [ "NOW" ] -> print_endline (Int.to_string t.cycle)
        | [ "DEVLOG" ] -> print_endline (String.concat ~sep:"|" (!devlog ()))
        | [ "SAMPLE"; p; n ] ->
          let p = Int.of_string p in

@@ -185,8 +185,29 @@ Same recipe as for phase 1. [Measured, synthesis]
 | Core, slack at 20.8 ns, slow corner, no wires (ns) | 13.143 | 13.471 | +0.328 |
 
 431,076 um2 is a little above the 422,000 to 429,000 estimated before the build, and **8,905 um2 (2.0 %) below the 439,981 of version 2**, which was routed at 66.9 % utilisation. For a layout this gives about 65 %
-utilisation [estimated from layouts B and C]. The slack has no wires: layout C, the prototype, had -0.81 ns at 20.8 ns and +3.39 ns at 25 ns, the clock this version is signed off at (owner, D6). No layout of this RTL exists.
+utilisation [estimated from layouts B and C]. The slack has no wires: layout C, the prototype, had -0.81 ns at 20.8 ns and +3.39 ns at 25 ns, the clock this version is signed off at (owner, D6). The layout of this RTL is layout D, below; it failed.
 The clock-gated netlist is proved equal to its source (`synth/clock_gate/check.sh`, 29,653 signals compared).
 
 **After the owner's review (2026-12-26):** without the way for a context in Check to see the other's TX FIFO (10 flip-flops) the gated chip is **429,772 um2** (-1,303), 26.5 % above phase 1 and **10,209 um2 (2.3 %)
 below** the 439,981; 200 clock gates, slack 13.573 ns at 20.8 ns in the slow corner, no wires (+0.102). Netlist proved equal to its source again (29,593 signals). This is the source of layout D.
+
+**Layout D (2026-12-26, local, not a submission): FAILED.** Same flow and settings as layout C; source `out/spex_chip.v` of fbf803d, routed at 20.8 ns, then timed again at 25 ns with every path counted. [Measured on the
+finished wires]
+
+| | Layout C (prototype) | Layout D | Pass rule |
+|---|---|---|---|
+| Setup at 25 ns, slow corner (ns) | +3.392 | +2.452 | at least 0: passes |
+| Setup at 20.8 ns, slow corner (ns) | -0.808 | -1.748 | for information |
+| Hold, slow / typical / fast corner (ns) | +0.570 / +0.263 / +0.085 | +0.492 / +0.044 / **-0.235 (67 paths)** | at least 0: **fails** |
+| Slew / capacitance violations | 0 / 0 | 0 / **1** (memory output `u_rec0/A_DOUT[4]`, 0.111 pF, limit 0.064) | 0: **fails** |
+| Routing errors left | 0 | **10**, all at one place (802, 497 um): two shorts, counted several times | 0: **fails** |
+| LVS errors | 0 | **3**, the same two shorts | 0: **fails** |
+| Antenna violations | 0 | 0 | 0: passes |
+| Foundry deck (KLayout) | 0 | **1** (`M2.b`, Metal2 spacing) | 0: **fails** |
+| Utilisation | 63.0 % | 66.0 % | |
+| Standard cells (um2) | 525,799 | 561,061 | |
+| Wire length (um) | 1,460,852 | 1,653,848 (+13 %) | |
+
+Hold does not depend on the clock period, so a slower clock does not help. Its cause: two nets of the clock tree for the ungated flip-flops were routed with large detours, 2,055 um instead of 840 and 2,509 um instead of 845,
+although their buffers stand almost where they do in C. In the fast corner this tree reaches its flip-flops at 0.91 ns on average (C: 0.61), the gated ones at 0.54 ns (C: 0.60). All these are faults of the layout; nothing
+in them points to a fault in the logic. Not repeated and not repaired: another layout needs the owner's yes.
