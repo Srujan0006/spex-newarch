@@ -29,7 +29,7 @@ k-induction; S6 shows it cannot occur on the chip); bmc3 finds nothing longer in
 
 P40's names: lanes in packet mode, second numbers or not, what is checked. Every limit fails when it is one cycle tighter. The distances 7, 13 and 31 (after a `start`, two lanes) fail for loads one cycle shorter; 25 with two lanes does not, it is there for the host's limit (rule 23). One start may come at any time,
 except in the host's groups (S6: no host request waits then). "No store lost" is weak without lanes: there it holds at any distance.
-P40_21_3 (the host's 53 cycles): the step passes at K = 70 (yices, 342 s; at 54 it fails from a state that cannot be reached), the base by ABC's bmc3 with the same lemmas, 72 cycles, 187 s.
+P40_21_3 (the host's 53 cycles): the step passes at K = 70 (yices, 342 s; at 54 it fails from a state that cannot be reached), the base by ABC's bmc3 with the same lemmas, 72 cycles, 187 s. On 2026-12-26 `prove.sh` also proved it in a single run, base and step both by k-induction at K = 70 (yices, 45 min with other work running; use T=14000).
 P34 was proved again (15 groups, the same limits) after its input assumption was repaired: until then no receiving lane could ask for the port in it (BUGS 43). P16, P19, P20 and P29 now name the table's edges.
 
 **Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
