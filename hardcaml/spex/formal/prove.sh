@@ -16,8 +16,8 @@ V=${1:-../out/spex_core.v}
 # is asserted: 0 read, 1 write, 2 read after a store, 3 host, 4 no store lost, 5 no load too early
 P40="P40_00_0 P40_00_1 P40_00_2 P40_00_3 P40_00_4 P40_00_5 P40_10_0 P40_10_1 P40_10_2 P40_10_3 P40_11_0 P40_11_1 P40_11_2 P40_11_3 P40_11_4 P40_11_5 P40_20_0 P40_20_1 P40_20_2 P40_20_3 P40_21_0 P40_21_1 P40_21_2 P40_21_3 P40_21_4 P40_21_5"
 # P41 (two contexts, rule 24): the same names; 3 host, 4 no store lost, 5 no load too early
-P41="P41_00_3 P41_00_4 P41_00_5 P41_10_3 P41_10_4 P41_10_5 P41_11_3 P41_11_4 P41_11_5 P41_20_3 P41_20_4 P41_20_5 P41_21_4 P41_21_5"
-# P41_21_3 (the host's 35 clocks, two lanes) is not in the list: no counterexample in 50 clocks, but the step fails at K = 48 and is undecided after 45 min at 56 and 64 (2026-12-26)
+P41="P41_00_3 P41_00_4 P41_00_5 P41_10_3 P41_10_4 P41_10_5 P41_11_3 P41_11_4 P41_11_5 P41_20_3 P41_20_4 P41_20_5 P41_21_3 P41_21_4 P41_21_5"
+# P41_21_3 (the host's 35 clocks, two lanes) needs K = 64 (the step fails at 48 and 56) and more than an hour: use T=7000 (2026-12-26)
 for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 P34a P34b P34c P34d P34e0 P34e1 P34e2 P34f P34g P34h P34i0 P34i1 P34i2 P34j0 P34j1 P35 P36 P37 P38 P39 $P40 P43 P44a P44b P45 P46 P47 P48 P49 $P41 L4 CHECK_ROLE}; do
   # P31 (V1): a check of the netlist's wiring, not a model: trace mode reaches no output but its own
   if [ $g = P31 ]; then
@@ -92,8 +92,8 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
     yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal $D spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2> yosys_$g.err || true
     und=$(grep -o 'spex_props\.\\f_[A-Za-z0-9_]*' yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CG" | tr '\n' ' ')
     if grep -q "ERROR" yosys_$g.err || [ ! -s model_$g.smt2 ]; then printf "%-11s YOSYS ERROR: %s\n" "$g" "$(grep -m1 'ERROR' yosys_$g.err)"; FAILED="$FAILED $g"; continue; fi
-    if [ $g = P18 ]; then KG=${K:-8}; elif [ "${g#P41}" != $g ]; then KG=${K:-48}; elif [ $g = P39 ]; then KG=${K:-4}; elif [ "${g#P40}" != $g ]; then case $g in P40_21_3) KG=69 ;; *_3) KG=$4 ;; *) KG=33 ;; esac; KG=${K:-$((KG + 1))}; elif [ $g = P30 ]; then KG=${K:-4}; elif [ $SEL = 2 ]; then KG=${K:-$(($6 + 1))}; else KG=${K:-12}; fi
-    W=$KG; [ $g != P40_21_3 ] || W=$KG:$KG  # only the full window: the shorter ones all fail and take long
+    if [ $g = P18 ]; then KG=${K:-8}; elif [ $g = P41_21_3 ]; then KG=${K:-64}; elif [ "${g#P41}" != $g ]; then KG=${K:-48}; elif [ $g = P39 ]; then KG=${K:-4}; elif [ "${g#P40}" != $g ]; then case $g in P40_21_3) KG=69 ;; *_3) KG=$4 ;; *) KG=33 ;; esac; KG=${K:-$((KG + 1))}; elif [ $g = P30 ]; then KG=${K:-4}; elif [ $SEL = 2 ]; then KG=${K:-$(($6 + 1))}; else KG=${K:-12}; fi
+    W=$KG; case $g in P40_21_3|P41_21_3) W=$KG:$KG ;; esac  # only the full window: the shorter ones all fail and take long
     base=; case $g in P41_21_*) ;; *) base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ') ;; esac
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $W model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     # P41_21: the base is too slow for yices (undecided at 2500 s), ABC's bmc3 on the same model with the same lemmas takes 5 to 8 minutes

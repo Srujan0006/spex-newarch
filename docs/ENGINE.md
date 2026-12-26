@@ -2085,7 +2085,7 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
 
 4. **`own` mask, 8 bits:** pin p belongs to A (0) or B (1). Written only while Idle.
 5. In Drive and Stress an action on a pin the context does not own changes nothing, also not in the hidden register, and sets `own_err` (rule 9). Both contexts read all pins.
-   **In Check, pin actions are not a use of the pin.** They do nothing, as today, and never set `own_err`, whoever owns it. So one spec can run as A in Drive and as B in Check.
+   **In Check, pin actions are not a use of the pin.** They do nothing, as today, and never set `own_err`, whoever owns it. **This does not make a controller spec a checker**: see rule 9a.
 6. Values and enables are held in one register per context. A pin shows its owner's register in every clock, so it never moves with the turns.
 7. A pin driven by a lane, or by "lane AND engine", must belong to the context that owns the lane. The loader checks this.
 
@@ -2098,16 +2098,12 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
 
    | Part | Not the owner, Drive or Stress | Not the owner, **Check** |
    |---|---|---|
-   | TX FIFO | a load takes no byte and gives 0xFF; `tx_empty` reads 1; `own_err` | **it follows the owner** (below); no `own_err` |
+   | TX FIFO | a load takes no byte and gives 0xFF; `tx_empty` reads 1; `own_err` | the same, with `own_err` |
    | RX FIFO | a push goes nowhere and is not counted as a drop; **`rx_full` reads 0**; `own_err` | the same, but no `own_err` |
    | Lane 0, lane 1 (a bit each) | the command is ignored, the lane's four flags read 0; `own_err` | the same, with `own_err` |
    | Data table | no operation, a load gives 0xFF; `own_err` | the same, with `own_err` |
    | Byte CRC | no update, `crc_good` reads 0; no `own_err` | the same |
 
-   - **Following the TX FIFO.** In Check without the TX FIFO a context sees `tx_empty` and the head byte with its mark **as they were in the clock before**, and a load takes that byte without
-     popping it. The clock before is the owner's slot. So with the same spec in both, B loads the very byte A has just popped, and both stay in step. It needs 10 flip-flops (head, mark, empty).
-     A may follow B only if it is never late; A's slot comes before B's, so the loader accepts following only for B. [Added with the build, 2026-12-26: with `tx_empty` = 1
-     as in the first table, a controller spec in Check would wait in its first location for ever and cover nothing.]
    - A push in Check still ends the byte: `rx_n` goes to 0 and the last-byte compare takes it. If the context owns the byte CRC, the CRC takes it too, whoever owns the RX FIFO.
    - Lanes and table act on a bus or change state for the other context, so Check needs to own them, like Drive.
    - `reset both lanes` reaches the lanes the context owns; it sets `own_err` only if it owns neither.
@@ -2115,10 +2111,20 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
      owner. The loader refuses it. With `rx_to_tx` the received bytes need the TX FIFO.
 
    Shared by both without an owner: the violation log, coverage, the trace, the digest, the 64 locations.
-9. **The loader refuses** a pair in which a spec uses a part or a pin it does not own, **looking at the role as well as the spec**: in Check it ignores pin actions and pushes, and B's loads. It also refuses a
-   follower as A, lanes that share a strobe (`samp_lane`) but not an owner, a lane without its FIFO, and a flag of a part that is not owned.
+9. **The loader refuses** a pair in which a spec uses a part or a pin it does not own, **looking at the role as well as the spec**: in Check it ignores pin actions and pushes. It also refuses lanes that share a strobe (`samp_lane`) but not an owner, a lane without its FIFO, and a flag of a part that is not owned.
    If a host program goes round the library, the hardware does as in rule 8 and sets the sticky bit `own_err`, with the context and the part of the first case: 0 pin, 1 TX FIFO, 2 RX FIFO, 3 lane 0,
    4 lane 1, 5 table (in one clock: the spec's own case first, lowest number first, then lane 0's, then lane 1's). `err_clear` clears it. Reading a flag never sets it.
+9a. **A checker needs a spec that listens.** In Check a pin action does nothing, so a spec that drives a pin and goes on by its own timer does not notice that the pin never moved. The I2C controller's
+    write spec in Check ends 3 bytes with 3 ACKs, a STOP and 0 violations while SCL never moves [simulated; the owner's test, 2026-12-26].
+    - **The compiler warns**, for a context in Check, about every edge and entry action that changes a pin and from which the spec can reach that pin's next change, or go round for ever, without an edge that
+      confirms the change. An edge confirms it if it tests the pin at the level it was set to; after a `send_bit` or a `release` the level is not known, and any test of the pin counts. The line names
+      the place and the pin: "in Check this spec does not check pin 0 there". An outgoing bit that is tested at any level is not warned about, though the test may not depend on the bit.
+    - **29 of the 42 images for one context get the warning**, every one that changes a pin; the other 13 change none [computed].
+    - The image carries the result (header byte 14, bit 5 for the spec or A, bit 6 for B), and the loader and the host library warn when a context starts in Check with its bit set.
+    - `src/checkers.ml` has three specs that listen: I2C, SPI mode 0 and a UART receiver. Every step waits for a change on the pins, and a clock line that stands still is a TIMEOUT after a time the user sets
+      (I2C and SPI have no such limit of their own). The UART has no clock line, so it counts the bits after a start edge by the bit time and checks where each further edge falls.
+    - What they do not check: SDA's set-up time, times below 6 turns in the I2C checker, and a wrong change in the same turn as a right one. The I2C checker logs the first violation of a transfer
+      and waits for the next START; the SPI checker logs all.
 10. **Settings and conflicts** (owner, D2). The joint compiler refuses a pair only when both specs depend on the same shared setting and need different values; it names the setting and both values.
     A spec depends on a setting only if one of its edges uses it.
 
@@ -2150,7 +2156,7 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
 15a. **What the halted context leaves behind** (`dual` = 1; with `dual` = 0 a halt does what it does today, also to a lane that runs):
     - **Its lanes are reset in the clock after the halt**, as by a `stop`: a lane that sends stops in the middle of its bit and its output goes to 1, the idle level; one that receives drops a partial byte and counts it.
       The other context's lanes run on. In a push-pull pin the idle level stays driven, like every pin of a halted context today. The host sees the halt by IRQ, `halted_viol` and the log.
-    - **TX FIFO:** its bytes stay; nobody takes them until the next `start`. A Check context that follows it sees no change and waits.
+    - **TX FIFO:** its bytes stay; nobody takes them until the next `start`.
     - **RX FIFO:** a byte pushed in or before the halting slot still arrives, and the host can read all of them. With `rx_commit` a violation drops the uncommitted bytes **only if the RX FIFO's
       owner had it**; a violation of the other context does not touch them.
     - **A waiting coverage update is still written**, and so is a waiting table store. Its table read is cancelled.
@@ -2294,6 +2300,15 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
 26a. **The start of a packet can be a few clocks later than with one context.** A sending packet lane waits after GO until its first byte has come from the memory, and that read goes behind the FETCH of
     both contexts. If the other context changes location just then, the first bit leaves some clocks later; every later bit keeps its distance. A spec that needs an exact time from an edge to a
     packet's first bit uses the TX FIFO instead. [found by the random pairs, 2026-12-26]
+
+    | Clocks from GO's turn to the lane's first bit [simulated over every phase] | Lane 0 | Lane 1 |
+    |---|---|---|
+    | One context (`dual` = 0): GO stays in its location / changes it | 3 / 7 | 3 to 4 / 7 to 8 |
+    | Two contexts, the other one changes no location | 3 | 3 |
+    | Two contexts, the other one changes location as often as it can; GO stays / changes | 3 to 4 / 3 to 11 | 3 to 6 / 3 to 12 |
+
+    **The largest delay is 8 clocks (200 ns) on lane 0 and 10 clocks (250 ns) on lane 1**: P34 proves that the read is granted at the latest in its 9th and 11th clock, and the first bit comes 2 clocks after
+    the grant, so 11 and 13 clocks after GO, against 3 without waiting. On lane 1 the longest seen is 12.
 27. **10BASE-T.** With one context (`dual` = 0) nothing changes. With two, the lane's bytes are 32 clocks apart, so the port is fast enough [estimated from rule 26]. Whether its specs keep up at half the clock is
     **not tested, so it is not claimed**; T2.5 has to run it.
 
@@ -2332,16 +2347,48 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
 - *Model and RTL:* 400 random pairs of 3,000 clocks, every output in every clock, with the table, packets, lanes and all settings of this section at random [simulated].
 - *Each context against itself alone:* 120 random pairs of 3,000 clocks against one-context runs at half the clock, and 100 of 2,500 clocks with lanes, packets, FIFOs, byte CRC and table, each against its owner alone [simulated].
   The only difference is rule 26a.
-- *Rules 2, 5, 6, 12, 14:* P43, P44a, P44b, P45. *Rules 21, 22:* P46 to P49. *Rule 24:* P41 (the host's wait with two lanes is searched to 50 clocks, not proved). *Rule 19:* S8. *Rule 19a:* L10. Each fails on planted bugs (`formal/vacuity.py`).
-- *Everything else* by the tests in `test/test_two.ml`, `test/test_two_random.ml` and `host/test_host.py`, with planted bugs "two: ..." in `mutation/mutate.py`.
+- *Rules 2, 5, 6, 12, 14:* P43, P44a, P44b, P45. *Rules 21, 22:* P46 to P49. *Rule 24:* P41. *Rule 19:* S8. *Rule 19a:* L10. Each fails on planted bugs (`formal/vacuity.py`).
+- *Everything else* by the tests in `test/test_two.ml`, `test/test_two_faults.ml`, `test/test_two_random.ml` and `host/test_host.py`, with planted bugs "two: ..." in `mutation/mutate.py`.
 
-| Pair, coverage on | Updates | Lost, `cov_wait` = 0 | Lost, `cov_wait` = 1 |
-|---|---|---|---|
-| I2C controller 385 kHz + checker | 235 | 0 | **0** |
-| SPI controller 2.5 MHz + checker | 207 | 0 | **0** |
-| I2C EEPROM, outside controller 400 kHz, + checker | 302 | 105 | **0** |
-| I2C controller 385 kHz + UART receiver 115200 baud | 185 | 2 | **0** |
-| I2C sensor, outside controller 400 kHz, + checker | 304 | 107 | **0** |
+**What a proof assumes.** Each holds for every input, except:
+
+| Proof | Assumes | Why that is so on the chip, or what is left open |
+|---|---|---|
+| Off is off | `dual` and `cov_wait` 0, no write to CSRs 0x50 to 0x52, table off; all registers start equal | reset values; the table's own proof is `off_equiv.sh` without `TWO` |
+| P43 to P49, P41 | `dual` changes only while both are Idle; P43, P44: `own` too; P41 all settings | S8 and S7: these CSRs take no write while a context runs |
+| P45 (stop) | no `stop` in the 3 clocks after a `start` | the host port keeps commands at least 64 clocks apart |
+| P47 (no update lost) | `cov_wait` = 1 and no context takes edges on two of its turns in a row | the compiler warns where a spec could; every loss is counted anyway (P46, P49, without this assumption) |
+| P48 | `cov_wait` = 0 | that is the case it describes |
+| P46 to P49 | the edges taken and their addresses are any sequence | more than the chip can do, nothing left open |
+| P34, P40, P41 (waits, distances) | a FETCH reads 4 words in a row of its turns, then two turns without a read (P36 proves it); a lane asks once in 16 clocks and once more 2 to 14 clocks later (P41: 15); one `start` in the time looked at, and none for the host's limit (S6: no host request waits at a `start`); no image check, record write or `spec_locs` write while running; the number of packet lanes given; table operations no closer than the compiler allows | the compiler refuses closer ones; more than one `start` in 50 clocks cannot come over the host port |
+| P44, `CHECK_ROLE` | the role is Check | that is the case it describes |
+| S7, S8 | the host port alone; "running" is a free input | nothing left open |
+| L10 (flags last 2 clocks) | strobes 4 or more clocks apart; CRC width not 1; for `crc_ok` a residual is set | the divider gives 4 or more. **Left open:** an outside clock with less than 4 clocks a bit, a 1-bit CRC, `crc_ok` without a residual |
+| All | the memory gives back what was written; one clock, no metastability | the memory's own model; the synchroniser is not part of the proofs |
+
+**The demo pairs.** B in Check, coverage on [simulated]. "Listens": every step of B waits for a change on the pins (rule 9a).
+
+| Pair | B's spec | How B goes on | Updates | Lost, `cov_wait` = 0 | Lost, `cov_wait` = 1 | Violations |
+|---|---|---|---|---|---|---|
+| I2C controller 385 kHz | `Checkers.i2c` | listens | 261 | 0 | **0** | 0 |
+| SPI controller 2.5 MHz | `Checkers.spi` | listens | 246 | 30 | **0** | 0 |
+| I2C EEPROM, outside controller 400 kHz | `Checkers.i2c` | listens | 357 | 105 | **0** | 0 |
+| I2C controller 385 kHz + UART line 115200 baud | `Checkers.uart` | listens; between two edges it counts bit times | 203 | 3 | **0** | 0 |
+| I2C sensor, outside controller 400 kHz | `Checkers.i2c` | listens | 361 | 107 | **0** | 0 |
+
+Before 2026-12-26 the fourth pair had `Protocols.uart_rx` as B, which samples by its own timer after the start edge and does not look at the edges in between; it was replaced. The first I2C checker did listen, but did not
+watch SCL, so an edge of SCL that came too early was not logged (BUGS 53).
+
+**Faults, B listening** (`test/test_two_faults.ml`) [simulated]. What B has to log comes from a second monitor on the pads, written from UM10204 and the SPI mode 0 rules. In every run B logged exactly the monitor's
+violations, **1 or 2 clocks after the pads**, and A's pins were the same in every clock as with a B that does nothing.
+
+| Fault | I2C (385 kHz, Fast-mode limits): B logs | SPI (1 MHz): B logs, all in `xfer` |
+|---|---|---|
+| The device answers late | ACK 1.1 us after SCL falls: UNEXPECTED in `ack_lo` | MISO 350 ns after SCK falls, 200 allowed: UNEXPECTED, SCK low |
+| A drives the clock low too short | 1.0 us, 1.3 needed, before the ACK: UNEXPECTED in `ack_lo`; before bit 8: in `lo` | 300 ns, 500 needed: UNEXPECTED, SCK high, once a bit |
+| A changes data while the clock is high | SDA falls or rises in bit 8: UNEXPECTED in `hi` | MOSI rises: UNEXPECTED, SCK high |
+| The clock never moves | SCL high for ever: TIMEOUT in `start`; if SDA moves first, UNEXPECTED in `start`. Low for ever from the 13th fall: TIMEOUT in `lo` | TIMEOUT |
+| A in Stress, random legal times | none: 664 SCL low times, 40 different, 1.35 to 4.4 us | none: 512 SCK low times, 42 different, 0.5 to 3.35 us |
 
 **Decisions (owner, 2026-12-26)**
 

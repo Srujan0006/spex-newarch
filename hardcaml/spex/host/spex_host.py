@@ -104,7 +104,8 @@ def _of_le(b):
 class Image:
     """A spec image file (format version 4): 16-byte header, then the spec region. Header byte 14 says how the
     spec's data table operations are spaced: bits 1:0 0 no table operation, 1 to 3 safe with at most 0 to 2 lanes in
-    packet mode; bit 4 the distance rule (0 one context, 1 two). Byte 13: compiled for 1 or 2 contexts; byte 15: the first
+    packet mode; bit 4 the distance rule (0 one context, 1 two); bit 5: the spec (A's) changes a pin that it does not
+    read back, so in the Check role it does not check that pin; bit 6 the same for B's. Byte 13: compiled for 1 or 2 contexts; byte 15: the first
     location of context B, 0 with one."""
 
     def __init__(self, data):
@@ -189,8 +190,8 @@ class Spex:
             raise SpexError("record layout differs from the chip's")
         if (h[6] >> 4) > c["lanes"]:
             raise SpexError("needs %d lanes, chip has %d" % (h[6] >> 4, c["lanes"]))
-        if h[14] & ~0x13:
-            raise SpexError("header byte 14 is 0x%02x: a table rule this library does not know" % h[14])
+        if h[14] & ~0x73 or (h[14] & 0x40 and h[13] != 2):
+            raise SpexError("header byte 14 is 0x%02x: a rule this library does not know" % h[14])
         if h[13] not in (1, 2):
             raise SpexError("header byte 13 is %d: the image does not say for how many contexts it was compiled" % h[13])
         if bool(h[14] & 0x10) != (h[13] == 2) or not (1 <= h[15] < h[12] if h[13] == 2 else h[15] == 0):
@@ -262,6 +263,16 @@ class Spex:
         v = self.read_csr(OWN_ERR)
         return ("B" if v & 0x40 else "A", PARTS[v & 7]) if v & 0x80 else None
 
+    def check_role_warnings(self):
+        """One line for each context that is set to Check and whose spec changes a pin without reading it back: it goes on by its
+        own timers there and does not check that pin. A checker needs a spec that listens (src/checkers.ml)."""
+        if not self._image:
+            return []
+        rule, two = self._image.header[14], self._image.contexts == 2
+        roles = [("A: " if two else "", 0x20, self.read_csr(CONFIG) & 3)] + ([("B: ", 0x40, self.read_csr(TWO) & 3)] if two else [])
+        return [who + "in the Check role this spec does not check every pin it changes: it goes on by its own timers there"
+                for who, bit, role in roles if role == CHECK and rule & bit]
+
     def start(self, loc=0, recover=0, loc_b=None, recover_b=None, **config):
         """Optional CONFIG fields (see configure), START_LOC, RECOVER_LOC, then start. With two contexts both start; B at
         [loc_b], by default its first location, where it also recovers unless [recover_b] says otherwise."""
@@ -273,6 +284,8 @@ class Spex:
                 self.write_csr(START_LOC_B, first if loc_b is None else loc_b, first if recover_b is None else recover_b)
         if config:
             self.configure(**config)
+        for w in self.check_role_warnings():
+            print("warning: " + w)
         self.write_csr(START_LOC, loc, recover)
         self.ctrl(CTRL_START)
 

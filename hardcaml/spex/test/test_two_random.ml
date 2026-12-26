@@ -227,10 +227,8 @@ let parts_pair ~seed ~cycles =
   H.set h.dual 1;
   H.set h.own own;
   H.set h.owners (Array.foldi owner ~init:0 ~f:(fun k acc o -> acc lor (o lsl k)));
-  (* Check without the TX FIFO follows the other context (rule 8): not alone, so not here *)
-  let role k = if owner.(0) = k then int 3 else 2 * int 2 in
-  let role_a = role 0 in
-  H.set h.role_b (role 1);
+  let role_a = int 3 in
+  H.set h.role_b (int 3);
   H.set h.start_loc_b (na + int (n - na));
   H.set h.recover_loc (int na);
   H.set h.recover_loc_b (na + int (n - na));

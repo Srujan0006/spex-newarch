@@ -66,10 +66,10 @@ let main_protocols () =
     ]
 ;;
 
-(* Two contexts, 20 MHz each (ENGINE.md, Two contexts). The I2C checker takes the Fast-mode limits of UM10204 table 10 in turns of 50 ns: tLOW 1.3 us, one
-   turn less because a time measured on two edges can come out one turn short; tHIGH 0.6 us; tVD;ACK 0.9 us beside our own controller. *)
+(* Two contexts, 20 MHz each (ENGINE.md, Two contexts). The I2C checker takes the Fast-mode limits of UM10204 table 10 in turns of 50 ns: tLOW 1.3 us,
+   tHIGH, tHD;STA, tSU;STA and tSU;STO 0.6 us; tVD;DAT and tVD;ACK 0.9 us beside our own controller. *)
 let pairs () =
-  let check ?valid () = Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ?valid ~scl:0 ~sda:1 ~tlow:25 ~thigh:12 ()) in
+  let check ?valid () = Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ?valid ~scl:0 ~sda:1 ~tlow:26 ~thigh:12 ~tmax:2000 ()) in
   let device address kind = Pair.side ~gap:2 ~address ~host:(Devices.i2c_memory_host ~lanes:0 ()) (Devices.i2c_memory ~lanes:0 ~scl:0 ~sda:1 kind) in
   let mk ~pins name note a b =
     match Pair.join a b with
@@ -78,9 +78,9 @@ let pairs () =
   in
   [ mk ~pins:"SCL 0, SDA 1" "i2c_ctrl_check" "A: I2C controller write at 385 kHz; B: checks tLOW, tHIGH and the target's tVD;ACK"
       (Pair.side ~gap:2 (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:13)) (check ~valid:18 ())
-  ; mk ~pins:"CS 0, SCK 1, MOSI 2, MISO 3" "spi_ctrl_check" "A: SPI controller mode 0, 1 MHz; B: checks each half period of SCK, 450 ns or more"
+  ; mk ~pins:"CS 0, SCK 1, MOSI 2, MISO 3" "spi_ctrl_check" "A: SPI controller mode 0, 1 MHz; B: checks each half period of SCK, 500 ns, and that MOSI and MISO are stable while SCK is high"
       (Pair.side ~gap:2 (Protocols.spi_controller_mode ~cpol:0 ~cpha:0 ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:10))
-      (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~half:9))
+      (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~half:10 ~tmax:2000 ()))
   ; mk ~pins:"SCL 0, SDA 1" "i2c_eeprom_check" "A: I2C EEPROM from the data table; B: checks the outside controller's tLOW and tHIGH" (device 0x50 `Eeprom) (check ())
   ; mk ~pins:"SCL 0, SDA 1" "i2c_sensor_check" "A: I2C sensor from the data table; B: checks the outside controller's tLOW and tHIGH" (device 0x48 `Registers) (check ())
   ]

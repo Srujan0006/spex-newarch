@@ -187,3 +187,6 @@ Same recipe as for phase 1. [Measured, synthesis]
 431,076 um2 is a little above the 422,000 to 429,000 estimated before the build, and **8,905 um2 (2.0 %) below the 439,981 of version 2**, which was routed at 66.9 % utilisation. For a layout this gives about 65 %
 utilisation [estimated from layouts B and C]. The slack has no wires: layout C, the prototype, had -0.81 ns at 20.8 ns and +3.39 ns at 25 ns, the clock this version is signed off at (owner, D6). No layout of this RTL exists.
 The clock-gated netlist is proved equal to its source (`synth/clock_gate/check.sh`, 29,653 signals compared).
+
+**After the owner's review (2026-12-26):** without the way for a context in Check to see the other's TX FIFO (10 flip-flops) the gated chip is **429,772 um2** (-1,303), 26.5 % above phase 1 and **10,209 um2 (2.3 %)
+below** the 439,981; 200 clock gates, slack 13.573 ns at 20.8 ns in the slow corner, no wires (+0.102). Netlist proved equal to its source again (29,593 signals). This is the source of layout D.

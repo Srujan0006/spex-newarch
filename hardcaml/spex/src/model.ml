@@ -404,7 +404,6 @@ type t =
   ; mutable start_b : bool (** A started in the last clock *)
   ; mutable stop_q : bool
   ; mutable halt_q : bool (** a context halted in the last clock *)
-  ; mutable tx_seen : int option (** the TX FIFO's head in the last clock *)
   ; mutable viol_rx : bool (** last clock's violation came from the RX FIFO's owner *)
   ; mutable viol_crc : bool
   ; mutable crc_rx_stage : int option (** last clock's push, if the byte CRC's owner made it *)
@@ -529,7 +528,6 @@ let create () =
     ; start_b = false
     ; stop_q = false
     ; halt_q = false
-    ; tx_seen = None
     ; viol_rx = false
     ; viol_crc = false
     ; crc_rx_stage = None
@@ -810,12 +808,9 @@ let step t (i : inputs) =
   let my_pins = if not i.dual then 0xFF else if me = 1 then i.own else lnot i.own land 0xFF in
   let own_tx = owns 0 and own_rx = owns 1 and own_table = owns 4 and own_crc = owns 5 in
   let check = t.role = Role.check in
-  (* rule 8: a Check context without the TX FIFO sees it as it was in the clock before *)
-  let tx_view =
-    if own_tx then Queue.peek t.tx_fifo else if check then t.tx_seen else None
-  in
+  (* rule 8: empty for a context that does not own it *)
+  let tx_view = if own_tx then Queue.peek t.tx_fifo else None in
   let chip_idle = in_idle t in
-  let tx_seen_next = Queue.peek t.tx_fifo in
   let chg_now = t.pins_s lxor t.pins_prev in
   let in_eval = match t.phase with Eval -> true | _ -> false in
   (* M1: kept changes count only in EVAL (ENGINE.md, Kept changes) *)
@@ -956,7 +951,7 @@ let step t (i : inputs) =
       let home_or_addr_shift = (match table_op with `Home | `Addr -> true | _ -> false) && we.tx_op = Tx_op.shift in
       List.find_map
         [ act_en && drive && (a_mask lor sent) land 0xFF land lnot my_pins <> 0, 0
-        ; is_load && (not table_load) && (not own_tx) && not check, 1
+        ; is_load && (not table_load) && not own_tx, 1
         ; act_en && a_rx_op = Rx_op.push && (not table_store) && ((entry_now || we.rx_pin land 1 = 0) || t.rx_n > 0) && (not own_rx) && not check, 2
         ; commands 0 && not (owns 2) || (lane_command = Lane_cmd.reset && not (owns 2 || owns 3)), 3
         ; commands 1 && not (owns 3), 4
@@ -1808,7 +1803,6 @@ let step t (i : inputs) =
   t.bank_out.(me) <- t.pout;
   t.bank_oe.(me) <- t.poe;
   t.halted.(me) <- t.halted_viol;
-  t.tx_seen <- tx_seen_next;
   t.pins_prev <- t.pins_s;
   t.rec_rdata_q <- t.rec_rdata;
   t.rec_rdata <- !n_rec_rdata;

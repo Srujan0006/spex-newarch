@@ -459,10 +459,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tx_last = rvc 1 in
   (* names for formal P20; every reader takes the mark from the named net, so that a cut there reaches them all *)
   let tx_q9 = concat_msb [ tx_q9.:(8) -- "f_tx_head_mark"; tx_q ] in
-  (* the FIFO as this context sees it: a Check context without it as it was one clock before, the others empty (rule 8) *)
-  let seen_empty = reg (Reg_spec.override spec ~reset_to:vdd) tx_empty in
-  let my_empty = mux2 own_tx tx_empty (role.value <>:. Role.check |: seen_empty) in
-  let my_head = mux2 own_tx tx_q9 (reg spec tx_q9) in
+  (* the FIFO as this context sees it: empty for the one that does not own it (rule 8) *)
+  let my_empty = tx_empty |: ~:own_tx in
   ignore (tx_empty -- "f_tx_empty" : Signal.t);
   let rx_push = wire 1 in
   let rx_push_d = wire 8 in
@@ -908,7 +906,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tx_collision_now = fifo_load &: lane_pop in
   (* lane commands: the winning edge's tx_pin field when tx_pin_en = 0 *)
   lane_cmd <== mux2 (any_fire &: ~:(we.tx_pin_en)) we.tx_pin (zero 3);
-  let loaded = mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8) (mux2 my_empty (ones 8) (select my_head 7 0)) in
+  let loaded = mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8) (mux2 my_empty (ones 8) tx_q) in
   let tx_next =
     mux
       a_tx_op
@@ -1330,7 +1328,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; (* R3: an engine load takes the head's mark (0 from an empty FIFO) *)
       when_
         (act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))
-        [ tx_last <-- (~:tb_load &: ~:my_empty &: my_head.:(8)) ]
+        [ tx_last <-- (~:tb_load &: ~:my_empty &: tx_q9.:(8)) ]
     ; when_
         act_en
         [ switch
@@ -1694,7 +1692,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let own_cmd l = reduce ~f:( |: ) (List.map [ Lane_cmd.go l; Lane_cmd.end_ l; Lane_cmd.crc l ] ~f:(of_lane l)) in
   let mine =
     [ act_en &: drive &: ((a_mask_all |: tmask_all) &: ~:my_pins <>:. 0), 0
-    ; act_en &: is_load &: ~:tb_load &: ~:own_tx &: not_checking, 1
+    ; act_en &: is_load &: ~:tb_load &: ~:own_tx, 1
     ; push_byte &: ~:own_rx &: not_checking, 2
     ; of_lane 1 Lane_cmd.reset &: ~:(own_lane 0) |: own_cmd 0, 3
     ; own_cmd 1, 4

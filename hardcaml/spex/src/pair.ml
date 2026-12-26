@@ -57,8 +57,8 @@ let pins (s : side) =
     m lor a.drive_mask lor sent)
 ;;
 
-(** The parts a spec uses, with [`Must]: it needs to own them, or [`Follow]: a load or [tx_empty] in Check, which B may follow (rule 8). *)
-let parts (s : side) : (int * [ `Must | `Follow ]) list =
+(** The parts a spec needs to own (rule 8). *)
+let parts (s : side) : int list =
   let acts = actions s.spec and fl = flags s.spec in
   let any f = List.exists acts ~f in
   let check = s.role = Role.check in
@@ -70,14 +70,14 @@ let parts (s : side) : (int * [ `Must | `Follow ]) list =
   let on c x = if c then [ x ] else [] in
   let load (a : Spec.action) = (a.tx_op = Tx_op.load || a.tx_op = Tx_op.load_rev) && a.tbl <> Tbl_op.load in
   let push (a : Spec.action) = a.rx_op = Rx_op.push && a.tbl <> Tbl_op.store in
-  on (any load || mem fl Flag.tx_empty) (tx, if check then `Follow else `Must)
-  @ on ((any push && not check) || mem fl Flag.rx_full) (rx, `Must)
+  on (any load || mem fl Flag.tx_empty) tx
+  @ on ((any push && not check) || mem fl Flag.rx_full) rx
   @ List.concat_map [ 0; 1 ] ~f:(fun l ->
     if lane_used l
-    then [ lane l, `Must; ((if mem s.rx_lanes l then rx else tx), `Must) ]
+    then [ lane l; (if mem s.rx_lanes l then rx else tx) ]
     else [])
-  @ on (any (fun a -> a.tbl <> Tbl_op.none)) (table, `Must)
-  @ on (s.host.crc_mode <> 0 && (mem fl Flag.crc_good || any (fun a -> a.rx_op = Rx_op.none && a.rx_pin land 4 <> 0))) (crc, `Must)
+  @ on (any (fun a -> a.tbl <> Tbl_op.none)) table
+  @ on (s.host.crc_mode <> 0 && (mem fl Flag.crc_good || any (fun a -> a.rx_op = Rx_op.none && a.rx_pin land 4 <> 0))) crc
 ;;
 
 (** The shared settings a spec depends on (rule 10), as names and values. *)
@@ -138,28 +138,23 @@ let ownership (a : side) (b : side) ~own ~owners =
     @ List.filter_map s.lane_pins ~f:(fun (p, l) ->
       if (mine lsr p) land 1 = 0 then Some (Printf.sprintf "pin %d shows lane %d of %s and belongs to the other context" p l who) else None)
     @ (parts s
-       |> List.dedup_and_sort ~compare:Poly.compare
-       |> List.filter_map ~f:(fun (k, need) ->
-         match need with
-         | _ when owner k = ctx -> None
-         | `Follow when ctx = 1 -> None
-         | `Follow -> Some (Printf.sprintf "%s in Check would follow %s of B: only B can follow" who part_name.(k))
-         | `Must -> Some (Printf.sprintf "%s uses %s and does not own it" who part_name.(k))))
+       |> List.dedup_and_sort ~compare:Int.compare
+       |> List.filter_map ~f:(fun k -> if owner k = ctx then None else Some (Printf.sprintf "%s uses %s and does not own it" who part_name.(k))))
     @ List.filter_map s.strobe ~f:(fun (l, m) ->
       if owner (lane l) <> owner (lane m) then Some (Printf.sprintf "lane %d samples on lane %d's strobe and they have different owners" l m) else None)
   in
   side_errors 0 a @ side_errors 1 b
 ;;
 
-(** Who should own what: B what only B needs, else A. *)
+(** Who should own what: B what only B uses, else A. A push in Check needs no ownership, but without it the byte goes nowhere, so it counts here. *)
 let suggest (a : side) (b : side) =
   let drives (s : side) =
     (if s.role = Role.check then 0 else pins s) lor List.fold s.lane_pins ~init:0 ~f:(fun m (p, _) -> m lor (1 lsl p))
   in
-  let must s : int list = List.filter_map (parts s) ~f:(function k, `Must -> Some k | _ -> None) in
-  let a_must = must a in
+  let uses (s : side) = parts { s with role = Role.drive } in
+  let a_uses = uses a in
   ( drives b land lnot (drives a)
-  , List.fold (must b) ~init:0 ~f:(fun m k -> if mem a_must k then m else m lor (1 lsl k)) )
+  , List.fold (uses b) ~init:0 ~f:(fun m k -> if mem a_uses k then m else m lor (1 lsl k)) )
 ;;
 
 let rename pre (s : Spec.t) =
@@ -222,7 +217,8 @@ let join ?own ?owners (a : side) (b : side) =
         Spec.compile ~warn:(fun w -> warnings := (who ^ ": " ^ w) :: !warnings) ~rx_lanes:s.rx_lanes ~host:s.host ~contexts:2 s.spec)
     with
     | Ok _ ->
-      warnings := List.rev_map (Spec.fires_twice ~gap:s.gap s.spec) ~f:(fun w -> who ^ ": " ^ w) @ !warnings;
+      let blind = if s.role = Role.check then List.map (Spec.unconfirmed s.spec) ~f:snd else [] in
+      warnings := List.rev_map (Spec.fires_twice ~gap:s.gap s.spec @ blind) ~f:(fun w -> who ^ ": " ^ w) @ !warnings;
       []
     | Error e -> [ who ^ ": " ^ Error.to_string_hum e ]
   in

@@ -22,6 +22,7 @@ let () =
        List.iter (snd (Spec.check_rules ~host:i.host i.spec)) ~f:(eprintf "warning: %s\n");
        (* the pins' speed is not known here: only edges that need no pin change *)
        List.iter (match i.pair with Some p -> p.warnings | None -> Spec.fires_twice ~gap:2 i.spec) ~f:(eprintf "warning: %s\n");
+       if Option.is_none i.pair then List.iter (Spec.unconfirmed i.spec) ~f:(fun (_, w) -> eprintf "in the Check role only: %s\n" w);
        let b = Images.bytes i in
        Out_channel.write_all file ~data:(String.of_char_list (List.map b ~f:Char.of_int_exn));
        printf "%s: %d bytes, %d locations; host: %s\n" file (List.length b) (List.length i.spec.locs)

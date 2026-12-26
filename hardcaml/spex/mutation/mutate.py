@@ -21,6 +21,7 @@ TCK = pathlib.Path("src/tchecker.ml")
 CHIP = pathlib.Path("src/chip.ml")
 LOADER = pathlib.Path("src/loader.ml")
 PAIR = pathlib.Path("src/pair.ml")
+CHECKERS = pathlib.Path("src/checkers.ml")
 
 MUTANTS = [
     # version 3, the data table (2026-12-25; ENGINE.md, Data table; test_table.ml, test_table_devices.ml, test_lockstep.ml)
@@ -287,8 +288,8 @@ MUTANTS += [
      "(act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))\n        [ tx_last",
      "(act_en &: (a_tx_op ==:. Tx_op.load))\n        [ tx_last"),
     ("R3: an empty-FIFO load keeps the old mark",
-     "[ tx_last <-- (~:tb_load &: ~:my_empty &: my_head.:(8)) ]",
-     "[ tx_last <-- (~:tb_load &: my_head.:(8)) ]"),
+     "[ tx_last <-- (~:tb_load &: ~:my_empty &: tx_q9.:(8)) ]",
+     "[ tx_last <-- (~:tb_load &: tx_q9.:(8)) ]"),
     ("R3: the mark is not stored (FIFO bit 8 from tx_data)", "(concat_msb [ h.tx_mark; h.tx_data ])", "(concat_msb [ h.tx_data.:(0); h.tx_data ])"),
     ("R3: flag 0 inverted reads never (the old meaning)", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value))", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value &: gnd))"),
     ("R3: always (flag 0) reads the mark", "(~:((e.flag ==:. 0) &: e.flag_inv &: tx_last.value))", "(~:((e.flag ==:. 0) &: tx_last.value))"),
@@ -793,7 +794,7 @@ LOADER_MUTANTS = [
      "base < s + n && s < base + size && false"),
     ("table loader: the bytes are not read back", "if not (List.equal Int.equal back bytes)",
      "if false && not (List.equal Int.equal back bytes)"),
-    ("table loader: byte 14 with an unknown rule accepted", "h.(14) land lnot 0x13 <> 0",
+    ("table loader: byte 14 with an unknown rule accepted", "h.(14) land lnot 0x73 <> 0",
      "false"),
     ("table loader: a start with too many packet lanes accepted (rule 24)", "if packet_lanes > max_packet_lanes i\n",
      "if false\n"),
@@ -1048,6 +1049,21 @@ TWO_SPEC_MUTANTS = [
     ("two: the warning ignores the edge's window (rule 21)",
      "if closed || (pins && gap >= 2)",
      "if (closed && gap > 99) || (pins && gap >= 2)"),
+    ("check: a test of any level confirms (rule 9a)",
+     "Some v -> (e.guard.value lsr p) land 1 = v)",
+     "Some _ -> true)"),
+    ("check: one way that confirms is enough (rule 9a)",
+     "          List.for_all l.edges ~f:(fun e ->\n            if confirms",
+     "          List.exists l.edges ~f:(fun e ->\n            if confirms"),
+    ("check: a pin never read again gives no warning (rule 9a)",
+     "    ok && !met\n",
+     "    ok\n"),
+    ("check: entry actions are not looked at (rule 9a)",
+     "(List.filter (changes l.entry) ~f:(fun (p, v) -> not (confirmed ~entered:false p v l.name))",
+     "(List.filter (changes l.entry) ~f:(fun (p, v) -> false && not (confirmed ~entered:false p v l.name))"),
+    ("check: a send_bit is not a change (rule 9a)",
+     "if sent land bit p <> 0 then Some (p, None)",
+     "if sent land bit p <> 0 then None"),
 ]
 TWO_LOADER_MUTANTS = [
     ("two: an image with no mark is accepted (rule 24a)",
@@ -1062,6 +1078,15 @@ TWO_LOADER_MUTANTS = [
     ("two: B's first location outside the image is accepted (rule 24a)",
      "h.(15) < 1 || h.(15) >= h.(12) else",
      "h.(15) < 1 else"),
+    ("check: the image does not say that a spec is blind (rule 9a)",
+     "then 0 else v in",
+     "then 0 else v land 0 in"),
+    ("check: the image's mark is A's for both (rule 9a)",
+     "of_part b 0x40)",
+     "of_part b 0x20)"),
+    ("check: a start warns whatever the role (rule 9a)",
+     "if r = Layout.Role.check && List.nth_exn",
+     "if r >= 0 && List.nth_exn"),
 ]
 PAIR_MUTANTS = [
     ("two: a settings conflict is not refused (rule 10)",
@@ -1074,17 +1099,90 @@ PAIR_MUTANTS = [
      "if s.role = Role.check then 0 else pins s land lnot mine",
      "pins s land lnot mine"),
     ("two: a part used without owning it is not refused (rule 9)",
-     "| `Must -> Some (Printf.sprintf \"%s uses %s and does not own it\" who part_name.(k))",
-     "| `Must -> None"),
-    ("two: A in Check may follow B's FIFO (rule 8)",
-     "| `Follow when ctx = 1 -> None",
-     "| `Follow when ctx <= 1 -> None"),
+     "if owner k = ctx then None else",
+     "if owner k = ctx || true then None else"),
+    ("two: a spec in Check may use the other's TX FIFO (rule 8)",
+     "Flag.tx_empty) tx",
+     "Flag.tx_empty && not check) tx"),
+    ("two: the RX FIFO is not given to a B that pushes in Check",
+     "parts { s with role = Role.drive } in",
+     "parts s in"),
+    ("check: the joint compiler does not warn for Check (rule 9a)",
+     "if s.role = Role.check then List.map (Spec.unconfirmed s.spec) ~f:snd else []",
+     "if s.role = Role.stress then List.map (Spec.unconfirmed s.spec) ~f:snd else []"),
+    ("check: the joint compiler warns in Drive too (rule 9a)",
+     "if s.role = Role.check then List.map (Spec.unconfirmed s.spec) ~f:snd else []",
+     "List.map (Spec.unconfirmed s.spec) ~f:snd"),
     ("two: the merged settings are always A's (rule 10)",
      "if uses ub k && not (uses ua k) then vb else va in",
      "if uses ub k && not (uses ua k) && false then vb else va in"),
     ("two: the joint compiler gives no warning (rule 21)",
      "~f:(fun w -> who ^ \": \" ^ w) @ !warnings;",
      "~f:(fun w -> who ^ \": \" ^ w) |> List.filter ~f:(fun _ -> false) |> List.append !warnings;"),
+]
+
+# the listening checkers (src/checkers.ml), caught by test/test_two_faults.ml
+CHECKER_MUTANTS = [
+    ("check: I2C does not watch the lines",
+     "~watch:(bit scl lor bit sda) ~inv:(0, tmax) in",
+     "~watch:0 ~inv:(0, tmax) in"),
+    ("check: I2C watches SCL alone",
+     "~watch:(bit scl lor bit sda) ~inv:(0, tmax) in",
+     "~watch:(bit scl) ~inv:(0, tmax) in"),
+    ("check: I2C watches SDA alone",
+     "~watch:(bit scl lor bit sda) ~inv:(0, tmax) in",
+     "~watch:(bit sda) ~inv:(0, tmax) in"),
+    ("check: I2C has no limit for an SCL that stands still",
+     "~watch:(bit scl lor bit sda) ~inv:(0, tmax) in",
+     "~watch:(bit scl lor bit sda) ~inv:(0, max tmax 65535) in"),
+    ("check: I2C goes on after a violation",
+     "loc ~policy:Policy.recover ~watch:(bit scl",
+     "loc ~policy:Policy.continue ~watch:(bit scl"),
+    ("check: I2C does not check tLOW",
+     "and lo = at_least tlow in",
+     "and lo = at_least (min tlow 0) in"),
+    ("check: I2C checks tLOW 3 turns too long",
+     "and lo = at_least tlow in",
+     "and lo = at_least (tlow + 3) in"),
+    ("check: I2C checks tHIGH 3 turns too long",
+     "let hi = at_least thigh",
+     "let hi = at_least (thigh + 3)"),
+    ("check: I2C does not check SDA's delay",
+     "at_most (Option.value valid ~default:max_clock)) nop in",
+     "at_most (max max_clock (Option.value valid ~default:0))) nop in"),
+    ("check: I2C takes a STOP inside a byte",
+     """loc "hi" [ edge ~goto:"ack_lo" """,
+     """loc "hi" [ edge ~goto:"idle" (always |> rises sda |> pin_hi scl) nop; edge ~goto:"ack_lo" """),
+    ("check: I2C takes a START inside a byte",
+     """loc "hi" [ edge ~goto:"ack_lo" """,
+     """loc "hi" [ edge ~goto:"start" (always |> falls sda |> pin_hi scl) zero; edge ~goto:"ack_lo" """),
+    ("check: SPI does not watch SCK",
+     "~watch:(bit sck lor bit mosi lor bit miso)",
+     "~watch:(bit mosi lor bit miso)"),
+    ("check: SPI does not watch MOSI",
+     "~watch:(bit sck lor bit mosi lor bit miso)",
+     "~watch:(bit sck lor bit miso)"),
+    ("check: SPI does not watch MISO",
+     "~watch:(bit sck lor bit mosi lor bit miso)",
+     "~watch:(bit sck lor bit mosi)"),
+    ("check: SPI has no limit for an SCK that stands still",
+     "lor bit miso) ~inv:(0, tmax)",
+     "lor bit miso) ~inv:(0, max tmax 65535)"),
+    ("check: SPI does not check the half period",
+     "|> pin_lo cs |> at_least half) zero",
+     "|> pin_lo cs |> at_least (min half 0)) zero"),
+    ("check: SPI checks the half period 3 turns too long",
+     "|> pin_lo cs |> at_least half) zero",
+     "|> pin_lo cs |> at_least (half + 3)) zero"),
+    ("check: SPI does not check MISO's delay",
+     "(low |> changes miso |> at_most (Option.value valid ~default:max_clock)) nop",
+     "(low |> changes miso |> at_most (max max_clock (Option.value valid ~default:0))) nop"),
+    ("check: UART takes an edge anywhere in a bit",
+     "|> window ((n / 2) - 1 - tol) ((n / 2) - 1 + tol)) nop in",
+     "|> window (min tol 0) max_clock) nop in"),
+    ("check: UART takes any stop bit",
+     "|> flag Flag.cnt_zero |> pin_hi pin)",
+     "|> flag Flag.cnt_zero)"),
 ]
 
 
@@ -1113,7 +1211,7 @@ TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER, PAIR)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER, PAIR, CHECKERS)}
     mutants = (
         [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
         + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
@@ -1123,6 +1221,7 @@ def main():
         + [(LOADER, m) for m in LOADER_MUTANTS]
         + [(SRC, m) for m in TWO_MUTANTS] + [(LANE, m) for m in TWO_LANE_MUTANTS] + [(SPI, m) for m in TWO_SPI_MUTANTS] + [(SPEC, m) for m in TWO_SPEC_MUTANTS]
         + [(LOADER, m) for m in TWO_LOADER_MUTANTS] + [(PAIR, m) for m in PAIR_MUTANTS]
+        + [(CHECKERS, m) for m in CHECKER_MUTANTS]
     )
     allow_f = pathlib.Path("mutation/allow_skip.txt")
     allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""} if allow_f.exists() else set()

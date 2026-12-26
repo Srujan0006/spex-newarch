@@ -219,6 +219,8 @@ Version 3 can run two specs, A and B, at once: for example your controller as A 
 - Compute every time from 20 MHz, not 40 MHz. A change of location still needs 6 cycles, which is now 300 ns.
 - **A pulse is sure to be seen only if it is longer than 50 ns.** One context can see a shorter one that the other misses.
 - A time between two edges can come out one step (50 ns) short. Give a checker's limit one step of room.
+- **A checker must listen: each step waits for a change on a pin.** A controller spec in the Check role drives nothing and goes on by its own timers, so it reports nothing even if the clock line never moves. The compiler
+  warns: "in Check this spec does not check pin 0 there". Take a checker from `src/checkers.ml` (I2C, SPI mode 0, UART) or write one: watch every line, and give a line that may stand still a longest time (`~inv`).
 - A checker takes one edge per pin change. If an edge back to its own location can be followed by another edge in the very next turn, a coverage update can be lost. The compiler warns about it.
 
 The joint compiler (`src/pair.ml`) puts both into one image. It refuses only what cannot work: two specs that need different values of the same setting, a pin or part that both must own, or more than 64 locations together.
@@ -227,7 +229,7 @@ The joint compiler (`src/pair.ml`) puts both into one image. It refuses only wha
 let pair =
   Pair.join
     (Pair.side ~gap:2 (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:13))
-    (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ~scl:0 ~sda:1 ~tlow:25 ~thigh:12 ()))
+    (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ~scl:0 ~sda:1 ~tlow:26 ~thigh:12 ~tmax:2000 ()))
 ```
 
 `~gap:2` says that the pins do not change on two turns in a row. On the host, set the mode before you load:

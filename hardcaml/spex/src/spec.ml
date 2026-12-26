@@ -748,6 +748,58 @@ let fires_twice ?(gap = 1) (t : t) =
                   else "")))))
 ;;
 
+(** For a spec in the Check role (ENGINE.md, Two contexts, rule 9a): its pin actions do nothing there, so the pin is checked only where an edge reads it back.
+    One line for every edge or entry action that changes a pin and from which the spec can go on to that pin's next change, or go round for ever,
+    without an edge that confirms the change: one that tests the pin at the level it was set to, or at any level after a [send_bit] or a [release]. *)
+let unconfirmed (t : t) =
+  let find name = List.find t.locs ~f:(fun l -> String.equal l.name name) in
+  (* pin, level it should have if known *)
+  let changes (a : action) =
+    let sent = match a.tx_pin with None -> 0 | Some p -> ((1 lsl if a.rx_op = Rx_op.none then 1 lsl (a.rx_pin land 3) else 1) - 1) lsl p land 0xFF in
+    List.filter_map (List.range 0 8) ~f:(fun p ->
+      if sent land bit p <> 0 then Some (p, None)
+      else if a.drive_mask land bit p = 0 then None
+      else if a.out_oe land bit p = 0 then Some (p, None)
+      else Some (p, Some ((a.out_val lsr p) land 1)))
+  in
+  let touches p a = List.exists (changes a) ~f:(fun (q, _) -> q = p) in
+  let confirms p level (e : edge) =
+    e.guard.mask land bit p <> 0 && (match level with None -> true | Some v -> (e.guard.value lsr p) land 1 = v)
+  in
+  (* every way on from location [l]: false as soon as one reaches the next change unconfirmed; [met]: a confirming edge was seen on some way *)
+  let confirmed ~entered p level name =
+    let seen = Hash_set.create (module String) and met = ref false in
+    let rec from ~entered name =
+      match find name with
+      | None -> true
+      | Some l ->
+        if entered && touches p l.entry
+        then false
+        else if Hash_set.mem seen name
+        then true
+        else (
+          Hash_set.add seen name;
+          List.for_all l.edges ~f:(fun e ->
+            if confirms p level e
+            then (met := true; true)
+            else (not (touches p e.action)) && from ~entered:(not (String.equal e.goto name)) e.goto))
+    in
+    let ok = from ~entered name in
+    ok && !met
+  in
+  let line where (p, level) =
+    ( p
+    , Printf.sprintf "%s: %s %s and no edge confirms it before the pin's next change: in Check this spec does not check pin %d there" t.name where
+        (match level with Some v -> Printf.sprintf "sets pin %d to %d" p v | None -> Printf.sprintf "sends on or releases pin %d" p)
+        p )
+  in
+  List.concat_map t.locs ~f:(fun l ->
+    (List.filter (changes l.entry) ~f:(fun (p, v) -> not (confirmed ~entered:false p v l.name)) |> List.map ~f:(line ("the entry of location " ^ l.name)))
+    @ List.concat_mapi l.edges ~f:(fun k e ->
+      List.filter (changes e.action) ~f:(fun (p, v) -> not (confirmed ~entered:(not (String.equal e.goto l.name)) p v e.goto))
+      |> List.map ~f:(line (Printf.sprintf "location %s edge %d" l.name k))))
+;;
+
 (** Compile to one 512-bit record per location. Entry-time warnings go to [warn]
     (stderr by default). A spec whose engine may load TX while a TX lane is active is
     rejected ([lane_conflicts]); [lane_check = false] skips that check (tests of the RTL

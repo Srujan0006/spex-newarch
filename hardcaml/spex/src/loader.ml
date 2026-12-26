@@ -11,7 +11,8 @@
       {lanes 7:4, edges per location 3:0}; 7 record bits / 16; 8..11 CRC-32 of the spec
       region; 12 spec_locs (1..locations); 13 for how many contexts it was
       compiled, 1 or 2 (ENGINE.md, Two contexts, rule 24a; 0 = not marked, refused); 15 the first location of context B, 0 with one context; 14 the data table's spacing (ENGINE.md, Data table, rule 24): bits 1:0 0 no table
-      operation, else 1 + the most packet lanes the spec is safe for; bit 4 the distance rule, 0 one context, 1 two; other bits 0;
+      operation, else 1 + the most packet lanes the spec is safe for; bit 4 the distance rule, 0 one context, 1 two; bit 5 the spec (A's, with two) changes a pin
+      that no edge of it confirms, so in the Check role it does not check that pin ([Spec.unconfirmed]); bit 6 the same for B's; bit 7 0;
     - bytes 16.. the spec region: [spec_locs * beats] words of 16 bytes, in address order,
       byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC), zero records after
       the spec's own locations.
@@ -57,6 +58,10 @@ let of_spec ?rx_lanes ?spec_locs ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.
     |> List.concat_map ~f:(fun w ->
       List.init 16 ~f:(fun k -> Hardcaml.Bits.to_int (Hardcaml.Bits.select w ((8 * k) + 7) (8 * k))))
   in
+  let blind =
+    let of_part locs v = if List.is_empty (Spec.unconfirmed { t with locs }) then 0 else v in
+    if contexts = 2 then (let a, b = List.split_n t.locs start_b in of_part a 0x20 lor of_part b 0x40) else of_part t.locs 0x20
+  in
   let header =
     magic
     @ [ Host_spi.format_version
@@ -65,7 +70,7 @@ let of_spec ?rx_lanes ?spec_locs ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.
       ; Layout.record_bits / 16
       ]
     @ le32 (crc32 store)
-    @ [ spec_locs; contexts; Spec.table_level ~contexts t lor (if contexts = 2 then 0x10 else 0); start_b ]
+    @ [ spec_locs; contexts; Spec.table_level ~contexts t lor (if contexts = 2 then 0x10 else 0) lor blind; start_b ]
   in
   { header; store }
 ;;
@@ -147,8 +152,8 @@ let check (i : image) (c : chip) =
   then Error "record layout differs from the chip's"
   else if need_lanes > c.lanes
   then Error (Printf.sprintf "needs %d lanes, chip has %d" need_lanes c.lanes)
-  else if h.(14) land lnot 0x13 <> 0
-  then Error (Printf.sprintf "header byte 14 is 0x%02x: a table rule this loader does not know" h.(14))
+  else if h.(14) land lnot 0x73 <> 0 || (h.(14) land 0x40 <> 0 && h.(13) <> 2)
+  then Error (Printf.sprintf "header byte 14 is 0x%02x: a rule this loader does not know" h.(14))
   else if h.(13) <> 1 && h.(13) <> 2
   then Error (Printf.sprintf "header byte 13 is %d: the image does not say for how many contexts it was compiled" h.(13))
   else if not (Bool.equal (h.(14) land 0x10 <> 0) (h.(13) = 2)) || (if h.(13) = 2 then h.(15) < 1 || h.(15) >= h.(12) else h.(15) <> 0)
@@ -214,12 +219,23 @@ let start ?(loc = 0) ?(recover = 0) ?(role = Layout.Role.drive) ?(cover = false)
   ignore (transport [ Host_spi.Space.csr; 0; 0; 0x01 ] : int list)
 ;;
 
+(** Rule 9a: what to tell the user when a spec starts in the Check role though it changes pins that it does not read back. *)
+let blind_warnings (i : image) ~role ~role_b =
+  let one bit who r =
+    if r = Layout.Role.check && List.nth_exn i.header 14 land bit <> 0
+    then [ Printf.sprintf "%sin the Check role this spec does not check every pin it changes: it goes on by its own timers there (compile it to see where)" who ]
+    else []
+  in
+  if contexts i = 2 then one 0x20 "A: " role @ one 0x40 "B: " role_b else one 0x20 "" role
+;;
+
 (** [start] behind rule 24's and rule 24a's checks; B starts and recovers at the image's own first location. *)
-let start_checked ?loc ?recover ?role ?cover ?bridge ~packet_lanes transport (i : image) =
+let start_checked ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s) ?loc ?recover ?(role = Layout.Role.drive) ?cover ?bridge ~packet_lanes transport (i : image) =
   Result.bind (check_spacing i ~packet_lanes) ~f:(fun () -> check_mode i ~dual:(read_dual transport))
   |> Result.map ~f:(fun () ->
     if contexts i = 2 then ignore (transport [ Host_spi.Space.csr; 0; 0x53; start_b i; start_b i ] : int list);
-    start ?loc ?recover ?role ?cover ?bridge transport)
+    List.iter (blind_warnings i ~role ~role_b:(List.hd_exn (read_csr transport 0x50 1) land 3)) ~f:warn;
+    start ?loc ?recover ~role ?cover ?bridge transport)
 ;;
 
 (** Packet regions (ENGINE.md, Packet mode): [(lane, start, len)] byte regions of the

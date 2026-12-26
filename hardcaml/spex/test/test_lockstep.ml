@@ -575,8 +575,8 @@ let%expect_test "V4: random lanes in align mode: RTL and model agree" =
 ;;
 
 (* parts, each on its own, so that they can run at the same time *)
-let two_part ?(table = false) ?(compare = false) from =
-  let specs = 100 and cycles = 3000 in
+let two_part ?(specs = 100) ?(table = false) ?(compare = false) from =
+  let cycles = 3000 in
   Hashtbl.clear two_seen;
   for seed = from + 1 to from + specs do
     ignore (run_one ~two:true ~table ~compare ~packet:(seed % 3 = 0) ~trace:(seed % 7 = 0) ~seed ~cycles () : H.t)
@@ -596,8 +596,8 @@ let%expect_test "version 3: two contexts in random runs: RTL and model agree (1)
 ;;
 
 let%expect_test "version 3: two contexts in random runs: RTL and model agree (2)" =
-  two_part ~compare:true 6100;
-  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+  two_part ~specs:200 ~compare:true 6400; (* 200: only the first misuse is recorded, and in 100 runs it was never lane 1's *)
+  [%expect {| 200 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
 let%expect_test "version 3: two contexts and the data table in random runs: RTL and model agree (3)" =

@@ -191,7 +191,10 @@ has halted or has nothing to do**. An image says whether it was compiled for one
 | 0x57 | read | bit 7: a spec used something it does not own; bit 6 which (1 = B); bits 2:0 what: 0 pin, 1 TX FIFO, 2 RX FIFO, 3 and 4 lanes, 5 table. CTRL bit 3 clears it |
 
 - **Ownership.** Every pin and part has one owner. A spec cannot change the other's pin or use its part. Trying it in Drive or Stress sets CSR 0x57. In the Check role a pin action does nothing, as always, and is no error.
-  So the same controller spec can run as A in Drive and as B in Check.
+  **So a controller spec in Check is no checker:** it goes on by its own timers and does not notice that a pin never moved. Use a spec that listens, such as those in `src/checkers.ml`; the compiler, the loader and the host
+  library warn about the others.
+- **Packet start.** With `dual` = 1 the first bit of a packet from a lane can leave up to 8 clocks (200 ns, lane 0) or 10 clocks (250 ns, lane 1) later than with a free memory, when the other context changes location just
+  then. The bits after it keep their distance. For an exact start use the TX FIFO.
 - **Short pulses.** A context looks at the pins every second clock. It is sure to see a pulse **longer than 2 clocks (50 ns at 40 MHz)**; with one context 1 clock is enough. A pulse of 1 to 2 clocks is seen by at
   least one context, and **the other can miss it**. So "B logged nothing" means "nothing longer than 50 ns". The bit lanes look at every clock.
 - **Start and stop.** One `start` starts both, and one `stop` stops both. A `start` is refused (`host_err`, cause 4) if any of the four locations, B's too, is outside the spec.
@@ -202,7 +205,7 @@ has halted or has nothing to do**. An image says whether it was compiled for one
   turns it on whenever `dual` = 1. Every report starts with the number of updates that were lost.
 
 In simulation at 40 MHz, with `cov_wait` = 1, no update was lost in: I2C controller (385 kHz) and checker, SPI controller (2.5 MHz) and checker, I2C EEPROM and checker, I2C sensor and checker (outside controller at 400 kHz), and
-I2C controller and UART receiver (115200 baud).
+I2C controller and UART line (115200 baud). In all of them the second spec listens to the pins.
 
 ### SPI controller with a clock from a lane (version 2)
 

@@ -158,11 +158,11 @@ let%expect_test "guide: the monitor's four outcomes, and the prescaled pulse" =
 let pair =
   Pair.join
     (Pair.side ~gap:2 (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:13))
-    (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ~scl:0 ~sda:1 ~tlow:25 ~thigh:12 ()))
+    (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ~scl:0 ~sda:1 ~tlow:26 ~thigh:12 ~tmax:2000 ()))
 
 let%expect_test "guide: the pair" =
   (match pair with
    | Ok p -> printf "%d locations, B from %d, warnings %d\n" (List.length p.spec.locs) p.start_b (List.length p.warnings)
    | Error e -> List.iter e ~f:print_endline);
-  [%expect {| 19 locations, B from 13, warnings 0 |}]
+  [%expect {| 21 locations, B from 13, warnings 0 |}]
 ;;

@@ -657,7 +657,7 @@ def test_packet_lanes_and_table_spacing():
     s.start()
     assert s.status() & sh.ST_RUNNING
     s.stop()
-    for byte14 in (0x04, 0x81, 0x20):
+    for byte14 in (0x04, 0x81, 0x08, 0x40):  # 0x40 is for two contexts only
         other = sh.Image(img.header[:14] + bytes([byte14]) + img.header[15:] + img.store)
         assert "byte 14" in refused(lambda: s.load(other)), byte14
     # bit 4, the distances for two contexts, must agree with the image's mark (Two contexts, rule 24a; before phase 2 it was accepted alone)
@@ -1006,6 +1006,25 @@ def test_two_pins_fall_through_the_right_register(monkeypatch):
         assert machine.mem32 == {address: bits}, name
 
 
+def test_check_role_warning_from_the_image(capsys):
+    """A spec that drives pins and does not read them back is no checker: start() in Check says so, for each context (rule 9a)."""
+    def said(name, dual, **k):
+        b, s = new()
+        img = b.image(name)
+        if dual:
+            s.set_contexts(True, role_b=k.pop("role_b"))
+        s.load(img)
+        s.start(**k)
+        s.stop()
+        b.close()
+        return [x[9:17] for x in capsys.readouterr().out.splitlines() if x.startswith("warning: ") and "Check role" in x]
+    assert said("i2c_write_100k", False, role=sh.DRIVE) == []
+    assert said("i2c_write_100k", False, role=sh.CHECK) == ["in the C"]
+    assert said("uart_rx_115200", False, role=sh.CHECK) == []
+    assert said("i2c_ctrl_check", True, role_b=sh.CHECK) == []
+    assert said("i2c_ctrl_check", True, role_b=sh.CHECK, role=sh.CHECK) == ["A: in th"]
+
+
 # ---- planted bugs: each is a source edit of spex_host.py that some test must catch ----
 MUTANTS = [
     ("V4: align bit not written", " | align << 7]))", "]))"),
@@ -1060,7 +1079,10 @@ MUTANTS = [
     ("two: lost read from another drop counter", '"lost": self.drops()[4]}', '"lost": self.drops()[3]}'),
     ("two: the own error's context swapped", '("B" if v & 0x40 else "A"', '("A" if v & 0x40 else "B"'),
     ("two: setup leaves two contexts on", "    s.set_contexts(two is not None, **(two or {}))\n", "    if two is not None:\n        s.set_contexts(True, **two)\n", "spex_setup.py"),
-    ("table: unknown byte 14 accepted", "if h[14] & ~0x13:", "if False:"),
+    ("check: the warning ignores the role", "if role == CHECK and rule & bit]", "if rule & bit]"),
+    ("check: no warning for a driving spec in Check", "if role == CHECK and rule & bit]", "if False]"),
+    ("check: A's and B's warning bits swapped", '"", 0x20, self.read_csr(CONFIG) & 3)] + ([("B: ", 0x40,', '"", 0x40, self.read_csr(CONFIG) & 3)] + ([("B: ", 0x20,'),
+    ("table: unknown byte 14 accepted", "if h[14] & ~0x73 or (h[14] & 0x40 and h[13] != 2):", "if False:"),
     ("setup: the table stays on for the next image", "    s.table_off()\n", "", "spex_setup.py"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),
     # a fourth field names the file to edit (default spex_host.py)

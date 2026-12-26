@@ -48,7 +48,7 @@ let run_pair ?cov_wait ?halt_both ?(prep = fun (_ : H.t) -> ()) ?(recover = 0, 0
 
 (* ---- the demo pairs ---- *)
 
-let check_spi = Pair.side ~role:L.Role.check (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~half:2)
+let check_spi = Pair.side ~role:L.Role.check (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~half:4 ~tmax:400 ())
 
 (* an outside I2C controller, quarter [q] in clocks: write a pointer, read 3 bytes, then a write of 2 *)
 let outside_i2c ~addr ~q () =
@@ -90,80 +90,152 @@ let i2c_bytes = [ 0xA0; 0x00; 0x12; 0xFF; 0x55 ]
 
 (* a quarter of an SCL period in turns: 25 is 200 kHz, 13 is 385 kHz *)
 let i2c_ctrl q = Pair.side (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q)
-let i2c_check ?valid q = Pair.side ~role:L.Role.check (Checkers.i2c ?valid ~scl:0 ~sda:1 ~tlow:(2 * q - 6) ~thigh:(2 * q - 6) ())
+(* the Fast-mode limits of UM10204 table 10 in turns of 50 ns: tLOW 1.3 us; tHIGH, tHD;STA, tSU;STA, tSU;STO 0.6 us; [valid]: tVD;DAT, tVD;ACK 0.9 us *)
+let i2c_check ?valid () = Pair.side ~role:L.Role.check (Checkers.i2c ?valid ~scl:0 ~sda:1 ~tlow:26 ~thigh:12 ~tmax:400 ())
 
 let%expect_test "demo pair 1: I2C controller and I2C checker, 385 kHz" =
-  demo "I2C controller + checker" ~prep:od ~tx:i2c_bytes ~dev:(fun () -> fst (i2c_dev ())) ~n:7500 (E.join (i2c_ctrl 13) (i2c_check 13));
+  demo "I2C controller + checker" ~prep:od ~tx:i2c_bytes ~dev:(fun () -> fst (i2c_dev ())) ~n:7500 (E.join (i2c_ctrl 13) (i2c_check ()));
   [%expect {|
-    I2C controller + checker, cov_wait 0: 0 coverage updates lost of 235; edges covered A 14 of 15, B 8 of 11; violations 0
-    I2C controller + checker, cov_wait 1: 0 coverage updates lost of 235; edges covered A 14 of 15, B 8 of 11; violations 0
+    I2C controller + checker, cov_wait 0: 0 coverage updates lost of 261; edges covered A 14 of 15, B 13 of 14; violations 0
+    I2C controller + checker, cov_wait 1: 0 coverage updates lost of 261; edges covered A 14 of 15, B 13 of 14; violations 0
     |}]
 ;;
 
 let%expect_test "demo pair 2: SPI controller and SPI checker, 2.5 MHz" =
-  demo "SPI controller + checker" ~tx:[ 0x9F; 0; 0xA5; 0x7E; 1; 0xFF ] ~dev:(fun () -> H.pullups) ~n:1500
+  demo "SPI controller + checker" ~tx:[ 0x9F; 0; 0xA5; 0x7E; 1; 0xFF ] ~dev:(fun () -> Test_two_faults.spi_dev ()) ~n:1500
     (E.join (Pair.side (Protocols.spi_controller_mode ~cpol:0 ~cpha:0 ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:4)) check_spi);
   [%expect {|
-    SPI controller + checker, cov_wait 0: 0 coverage updates lost of 207; edges covered A 7 of 7, B 5 of 5; violations 0
-    SPI controller + checker, cov_wait 1: 0 coverage updates lost of 207; edges covered A 7 of 7, B 5 of 5; violations 0
+    SPI controller + checker, cov_wait 0: 30 coverage updates lost of 246; edges covered A 7 of 7, B 5 of 5; violations 0
+    SPI controller + checker, cov_wait 1: 0 coverage updates lost of 246; edges covered A 7 of 7, B 5 of 5; violations 0
     |}]
 ;;
 
 let device kind = Pair.side ~address:0x50 ~host:(Devices.i2c_memory_host ~lanes:0 ()) (Devices.i2c_memory ~lanes:0 ~scl:0 ~sda:1 kind)
 
 let%expect_test "demo pair 3: I2C EEPROM from the table and I2C checker, outside controller at 400 kHz" =
-  demo "EEPROM + checker" ~prep:table ~dev:(outside_i2c ~addr:0x50 ~q:25) ~n:11000 (E.join (device `Eeprom) (i2c_check 12));
+  demo "EEPROM + checker" ~prep:table ~dev:(outside_i2c ~addr:0x50 ~q:25) ~n:11000 (E.join (device `Eeprom) (i2c_check ()));
   [%expect {|
-    EEPROM + checker, cov_wait 0: 105 coverage updates lost of 302; edges covered A 12 of 24, B 8 of 11; violations 0
-    EEPROM + checker, cov_wait 1: 0 coverage updates lost of 302; edges covered A 19 of 24, B 9 of 11; violations 0
+    EEPROM + checker, cov_wait 0: 105 coverage updates lost of 357; edges covered A 12 of 24, B 13 of 14; violations 0
+    EEPROM + checker, cov_wait 1: 0 coverage updates lost of 357; edges covered A 19 of 24, B 14 of 14; violations 0
     |}]
 ;;
 
 let%expect_test "demo pair 4: I2C controller and UART receiver on other pins, 115200 baud" =
   demo "I2C controller + UART" ~prep:od ~tx:i2c_bytes ~n:16000
     ~dev:(fun () -> let i = fst (i2c_dev ()) and u = uart_line ~n:347 [ 0x55; 0; 0xFF; 0xA5 ] in fun ~out ~oe -> i ~out ~oe land 0xFB lor (u () lsl 2))
-    (E.join ~owners:0b10 (i2c_ctrl 13) (Pair.side (Protocols.uart_rx ~pin:2 ~n:173)));
+    (E.join (i2c_ctrl 13) (Pair.side ~role:L.Role.check (Checkers.uart ~pin:2 ~n:173 ~tol:43)));
   [%expect {|
-    I2C controller + UART, cov_wait 0: 2 coverage updates lost of 185; edges covered A 14 of 15, B 4 of 4; violations 0
-    I2C controller + UART, cov_wait 1: 0 coverage updates lost of 185; edges covered A 14 of 15, B 4 of 4; violations 0
+    I2C controller + UART, cov_wait 0: 3 coverage updates lost of 203; edges covered A 14 of 15, B 5 of 5; violations 0
+    I2C controller + UART, cov_wait 1: 0 coverage updates lost of 203; edges covered A 14 of 15, B 5 of 5; violations 0
     |}]
 ;;
 
 let%expect_test "demo pair 5: I2C sensor from the table and I2C checker, outside controller at 400 kHz" =
-  demo "sensor + checker" ~prep:table ~dev:(outside_i2c ~addr:0x50 ~q:25) ~n:11000 (E.join (device `Registers) (i2c_check 12));
+  demo "sensor + checker" ~prep:table ~dev:(outside_i2c ~addr:0x50 ~q:25) ~n:11000 (E.join (device `Registers) (i2c_check ()));
   [%expect {|
-    sensor + checker, cov_wait 0: 107 coverage updates lost of 304; edges covered A 13 of 26, B 8 of 11; violations 0
-    sensor + checker, cov_wait 1: 0 coverage updates lost of 304; edges covered A 21 of 26, B 9 of 11; violations 0
+    sensor + checker, cov_wait 0: 107 coverage updates lost of 361; edges covered A 13 of 26, B 13 of 14; violations 0
+    sensor + checker, cov_wait 1: 0 coverage updates lost of 361; edges covered A 21 of 26, B 14 of 14; violations 0
     |}]
 ;;
 
-(* ---- one spec, A in Drive and B in Check ---- *)
+(* ---- a controller spec in Check is no checker (rule 9a) ---- *)
 
-let same_spec name ?prep ?tx ?(recover = 0) ~dev ~n spec =
-  let a = Pair.side spec in
-  let p = E.join a { a with role = L.Role.check } in
-  let t, taken, running, sum, hit, all, lost, _, log = run_pair ?prep ?tx ~recover:(recover, recover) ~dev ~n p in
-  (* edge by edge *)
-  let same = ref true in
-  List.iteri spec.locs ~f:(fun loc l ->
-    List.iteri l.edges ~f:(fun e _ ->
-      let c l = let n, _, _ = H.coverage t ~loc:l ~e in n in
-      if c loc <> c (loc + p.start_b) then same := false));
-  printf "%s: %d edges taken, %d lost; A %d (%d of %d edges), B %d (%d of %d edges), the same count on every edge %b; running %b %b; violations %d; own_err %b\n" name
-    taken lost sum.(0) hit.(0) all.(0) sum.(1) hit.(1) all.(1) !same (fst running) (snd running) (List.length log) (H.getb t.o.status.own_err)
+let%expect_test "a controller spec in Check does not check the bus" =
+  (* the owner's test of 2026-12-26: SCL never moves; SDA is low only while the spec looks for an ACK. 3 bytes, 0 violations *)
+  let spec = Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:25 in
+  let names = Array.of_list (List.map spec.locs ~f:(fun l -> l.name)) in
+  let t = H.create () and at = ref 0 in
+  t.device <- (fun ~out:_ ~oe:_ -> if String.equal names.(!at) "ack_hi" then 0xFD else 0xFF);
+  H.load t spec;
+  H.push_tx t [ 0xA0; 0x55; 0x12 ];
+  H.start t ~role:L.Role.check ();
+  let been = ref [] and viol = ref 0 in
+  for _ = 1 to 8000 do
+    H.cycle t;
+    let now = H.get t.o.status.cur_loc in
+    if H.getb t.o.status.viol then Int.incr viol;
+    if now <> !at then been := names.(now) :: !been;
+    at := now
+  done;
+  let n s = List.count !been ~f:(String.equal s) in
+  printf "SCL never moves: %d violations, %d bits, %d ACKs, %d STOP\n" !viol (n "b_hi") (n "ack_hi") (n "stop_done");
+  [%expect {| SCL never moves: 0 violations, 24 bits, 3 ACKs, 1 STOP |}];
+  List.iter (Spec.unconfirmed spec) ~f:(fun (_, l) -> printf "%s\n" l);
+  [%expect {|
+    i2c_ctrl_write: location idle edge 0 sets pin 1 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 1 there
+    i2c_ctrl_write: location start edge 0 sets pin 0 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 0 there
+    i2c_ctrl_write: location b_lo edge 0 sends on or releases pin 1 and no edge confirms it before the pin's next change: in Check this spec does not check pin 1 there
+    i2c_ctrl_write: location b_hi edge 0 sets pin 0 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 0 there
+    i2c_ctrl_write: location b_hi edge 1 sets pin 0 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 0 there
+    i2c_ctrl_write: location ack_lo edge 0 sets pin 1 to 1 and no edge confirms it before the pin's next change: in Check this spec does not check pin 1 there
+    i2c_ctrl_write: location ack_hi edge 0 sets pin 0 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 0 there
+    i2c_ctrl_write: location ack_hi edge 1 sets pin 0 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 0 there
+    i2c_ctrl_write: location stop_lo edge 0 sets pin 1 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 1 there
+    i2c_ctrl_write: location stop_hi edge 0 sets pin 1 to 1 and no edge confirms it before the pin's next change: in Check this spec does not check pin 1 there
+    i2c_ctrl_write: the entry of location nack sets pin 0 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 0 there
+    |}]
 ;;
 
-let%expect_test "one controller spec in both contexts, A Drive and B Check, with coverage" =
-  let w = Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:13 in
-  same_spec "I2C write" ~prep:od ~tx:i2c_bytes ~recover:(index_of w "nack") ~dev:(fst (i2c_dev ())) ~n:7500 w;
-  let r = Protocols.i2c_controller_read ~scl:0 ~sda:1 ~q:13 in
-  same_spec "I2C read" ~prep:od ~tx:[ 0xA1; 2 ] ~recover:(index_of r "nack") ~dev:(fst (i2c_dev ())) ~n:7500 r;
-  let spi = Protocols.spi_controller_mode ~cpol:0 ~cpha:0 ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:4 in
-  same_spec "SPI" ~tx:[ 0x9F; 0; 0xA5; 0x7E; 1; 0xFF ] ~dev:H.pullups ~n:1500 spi;
+let%expect_test "the warning for a spec that does not read back the pins it changes" =
+  (* the smallest cases, one property each *)
+  let two name a b = { name; locs = [ loc "x" [ edge ~goto:"y" (always |> after 9) a ]; loc "y" [ b ] ] } in
+  let low = nop |> set 0 false and back = nop |> set 0 true in
+  List.iter
+    [ two "confirmed by the next edge" low (edge ~goto:"x" (always |> pin_lo 0 |> after 9) nop)
+    ; two "tested at the wrong level" low (edge ~goto:"x" (always |> pin_hi 0 |> after 9) nop)
+    ; two "another pin tested" low (edge ~goto:"x" (always |> pin_lo 1 |> after 9) nop)
+    ; two "changed again first" low (edge ~goto:"x" (always |> after 9) back)
+    ; two "never tested, never changed again" low (edge ~goto:"y" (always |> changes 3) nop)
+    ; two "a bit sent, then read" (nop |> send_bit 0) (edge ~goto:"x" (always |> pin_hi 0 |> after 9) nop)
+    ; two "released, then read" (nop |> release 0) (edge ~goto:"x" (always |> pin_hi 0 |> after 9) nop)
+    ; { name = "one of two ways out is blind"
+      ; locs = [ loc "x" [ edge ~goto:"y" (always |> after 9) low ]; loc "y" [ edge ~goto:"x" (always |> falls 0) nop; edge ~goto:"x" (always |> after 9) nop ] ] }
+    ; { name = "an entry action"; locs = [ loc "x" ~entry:low [ edge ~goto:"y" (always |> after 9) nop ]; loc "y" [ edge ~goto:"x" (always |> after 9) nop ] ] }
+    ; { name = "confirmed two locations on"
+      ; locs = [ loc "x" [ edge ~goto:"y" (always |> after 9) low ]; loc "y" [ edge ~goto:"z" (always |> after 9) nop ]; loc "z" [ edge ~goto:"x" (always |> falls 0) nop ] ] }
+    ]
+    ~f:(fun s -> printf "%s: %d\n" s.name (List.length (Spec.unconfirmed s)));
   [%expect {|
-    I2C write: 282 edges taken, 0 lost; A 141 (14 of 15 edges), B 141 (14 of 15 edges), the same count on every edge true; running true true; violations 0; own_err false
-    I2C read: 120 edges taken, 0 lost; A 60 (21 of 26 edges), B 60 (21 of 26 edges), the same count on every edge true; running true true; violations 0; own_err false
-    SPI: 218 edges taken, 0 lost; A 109 (7 of 7 edges), B 109 (7 of 7 edges), the same count on every edge true; running true true; violations 0; own_err false
+    confirmed by the next edge: 0
+    tested at the wrong level: 1
+    another pin tested: 1
+    changed again first: 2
+    never tested, never changed again: 1
+    a bit sent, then read: 0
+    released, then read: 0
+    one of two ways out is blind: 1
+    an entry action: 1
+    confirmed two locations on: 0
+    |}];
+  (* the listening checkers change no pin *)
+  List.iter [ (i2c_check ()).spec; check_spi.spec; Checkers.uart ~pin:2 ~n:173 ~tol:43 ] ~f:(fun s -> printf "%s: %d\n" s.name (List.length (Spec.unconfirmed s)));
+  [%expect {|
+    i2c_check: 0
+    spi_check: 0
+    uart_check: 0
+    |}];
+  (* the images for one context *)
+  let drives (s : Spec.t) = List.exists (Spec.all_actions s) ~f:(fun (_, _, a) -> a.drive_mask <> 0 || Option.is_some a.tx_pin) in
+  let blind, rest = List.partition_tf (Images.all ()) ~f:(fun i -> not (List.is_empty (Spec.unconfirmed i.spec))) in
+  let change, silent = List.partition_tf rest ~f:(fun i -> drives i.spec) in
+  let show what l = printf "%d %s: %s\n" (List.length l) what (String.concat ~sep:" " (List.map l ~f:(fun (i : Images.t) -> i.name))) in
+  show "warned" blind;
+  show "change pins and confirm each change" change;
+  show "change no pin" silent;
+  [%expect {|
+    29 warned: uart_tx qspi_read dht22 eth10_tx spi_lane i2c_eeprom i2c_sensor spi_flash onewire_sensor uart_tx_115200 spi_ctrl_m0 spi_target_m0 spi_ctrl_m1 spi_target_m1 spi_ctrl_m2 spi_target_m2 spi_ctrl_m3 spi_target_m3 i2c_write_100k i2c_read_100k i2c_write_400k i2c_read_400k i2c_target can_tx_500k can_rx_500k can_uart usb_ls_tx jtag_host swd_host
+    0 change pins and confirm each change:
+    13 change no pin: timeout keep quadrature modbus_rx smbus lpc_monitor a429_monitor cec_monitor eth10_rx eth10_rx_v2 capture uart_rx_115200 usb_ls_rx
+    |}];
+  (* the joint compiler warns for a context in Check, not for one in Drive *)
+  let clock role = Pair.side ~role { name = "clock"; locs = [ loc "h" [ edge ~goto:"l" (always |> after 20) (nop |> set 4 true |> reset 0) ]; loc "l" [ edge ~goto:"h" (always |> after 20) (nop |> set 4 false |> reset 0) ] ] } in
+  let rest = Pair.side { name = "rest"; locs = [ loc "l" [] ] } in
+  List.iter [ "Drive", L.Role.drive; "Check", L.Role.check ] ~f:(fun (n, r) -> printf "B in %s:\n%s" n (String.concat (List.map (E.join rest (clock r)).warnings ~f:(fun w -> w ^ "\n"))));
+  [%expect {|
+    B in Drive:
+    B in Check:
+    B: clock: location h edge 0 sets pin 4 to 1 and no edge confirms it before the pin's next change: in Check this spec does not check pin 4 there
+    B: clock: location l edge 0 sets pin 4 to 0 and no edge confirms it before the pin's next change: in Check this spec does not check pin 4 there
     |}]
 ;;
 
@@ -174,7 +246,7 @@ let%expect_test "an I2C target whose ACK comes too late: B logs it, A finishes" 
      The target answers its address and the first two bytes in time and the third byte's ACK 1.1 us after SCL falls, still before SCL rises *)
   List.iter [ 0, 44; 1, 44; 0, 45; 0, 47 ] ~f:(fun (lead, delay) ->
     let q = 13 in
-    let p = E.join (i2c_ctrl q) (i2c_check ~valid:18 q) in
+    let p = E.join (i2c_ctrl q) (i2c_check ~valid:18 ()) in
     let bus, log = i2c_dev () in
     let now = ref 0 and prev = ref 3 and falls = ref 0 and scl_fell = ref 0 and pad_fell = ref (-1) in
     let dev ~out ~oe =
@@ -196,10 +268,10 @@ let%expect_test "an I2C target whose ACK comes too late: B logs it, A finishes" 
     printf "ACK %d clocks after SCL, start phase %d: bus %s; running %b %b; %d coverage updates lost; log:%s\n" delay lead (String.concat ~sep:" " (log ())) (fst running) (snd running) lost
       (String.concat (List.map vs ~f:(fun v -> Printf.sprintf " %s in %s, %d clocks after the pin" (kind v.kind) (where p v.loc) (v.ts - zero - !pad_fell)))));
   [%expect {|
-    ACK 44 clocks after SCL, start phase 0: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:alo, 1 clocks after the pin
-    ACK 44 clocks after SCL, start phase 1: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:alo, 1 clocks after the pin
-    ACK 45 clocks after SCL, start phase 0: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:alo, 2 clocks after the pin
-    ACK 47 clocks after SCL, start phase 0: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:alo, 2 clocks after the pin
+    ACK 44 clocks after SCL, start phase 0: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:ack_lo, 1 clocks after the pin
+    ACK 44 clocks after SCL, start phase 1: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:ack_lo, 1 clocks after the pin
+    ACK 45 clocks after SCL, start phase 0: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:ack_lo, 2 clocks after the pin
+    ACK 47 clocks after SCL, start phase 0: bus START A:a0+ 00+ 12+ ff+ 55+ STOP; running true true; 0 coverage updates lost; log: UNEXPECTED in b:ack_lo, 2 clocks after the pin
     |}]
 ;;
 
@@ -489,7 +561,7 @@ let%expect_test "own_err names the context and the part; Check and Drive differ"
   [%expect {|
     sets a pin        A without: Drive A part 0, Check -; B without: Drive B part 0, Check -; owners: - -
     sends a bit       A without: Drive A part 0, Check -; B without: Drive B part 0, Check -; owners: - -
-    loads             A without: Drive A part 1, Check -; B without: Drive B part 1, Check -; owners: - -
+    loads             A without: Drive A part 1, Check A part 1; B without: Drive B part 1, Check B part 1; owners: - -
     pushes            A without: Drive A part 2, Check -; B without: Drive B part 2, Check -; owners: - -
     GO lane 0         A without: Drive A part 3, Check A part 3; B without: Drive B part 3, Check B part 3; owners: - -
     END lane 1        A without: Drive A part 4, Check A part 4; B without: Drive B part 4, Check B part 4; owners: - -
@@ -512,7 +584,7 @@ let refusals ?own ?owners what a b =
 let%expect_test "the joint compiler refuses real conflicts only, and names them" =
   let q = 13 in
   let uart ?role ?(pin = 2) () = Pair.side ?role (Protocols.uart_rx ~pin ~n:173) in
-  refusals "controller and checker" (i2c_ctrl q) (i2c_check q);
+  refusals "controller and checker" (i2c_ctrl q) (i2c_check ());
   refusals "two UART receivers" (uart ()) (uart ~pin:3 ());
   refusals "a receiver and a receiver in Check" (uart ()) (uart ~role:L.Role.check ~pin:3 ());
   let counts host = Pair.side ~host ~role:L.Role.check { name = "c"; locs = [ loc "l" [ edge ~goto:"l" (always |> rises 0) (nop |> cnt 3) ] ] } in
@@ -534,6 +606,9 @@ let%expect_test "the joint compiler refuses real conflicts only, and names them"
   let l0 ?(strobe = []) ?(role = 0) l = Pair.side ~role ~strobe { name = "l"; locs = [ loc "l" [ edge ~goto:"l" (always |> after 50 |> flag (L.Flag.lane_done l)) (nop |> lane (L.Lane_cmd.go l)) ] ] } in
   refusals ~own:0 ~owners:0b1000 "lane 1 without its FIFO, on A's strobe" (l0 0) (l0 ~strobe:[ 1, 0 ] 1);
   refusals ~own:0 ~owners:0 "a flag of A's lane, in Check" (uart ()) (l0 ~role:L.Role.check 0);
+  let reads what g a = refusals ~own:0 ~owners:0 what (uart ()) (Pair.side ~role:L.Role.check { name = "r"; locs = [ loc "l" [ edge ~goto:"l" g a ] ] }) in
+  reads "tx_empty of A's FIFO, in Check" (always |> after 50 |> flag L.Flag.tx_empty) (nop |> reset 0);
+  reads "a load from A's FIFO, in Check" (always |> after 50) (nop |> tx L.Tx_op.load |> reset 0);
   let long n = Pair.side { name = "long"; locs = List.init n ~f:(fun k -> loc (Int.to_string k) []) } in
   refusals "40 and 24 locations" (long 40) (long 24);
   refusals "40 and 25 locations" (long 40) (long 25);
@@ -552,8 +627,9 @@ let%expect_test "the joint compiler refuses real conflicts only, and names them"
     two I2C addresses: refused
         both specs use address: A needs 80, B needs 81
     the controller in Check as A: refused
-        A in Check would follow the TX FIFO of B: only B can follow
-    the controller in Check as B: accepted, own 0x00, owners 0x00, B from location 13
+        B uses the TX FIFO and does not own it
+    the controller in Check as B: refused
+        B uses the TX FIFO and does not own it
     the controller in Drive twice: refused
         B drives pins it does not own: 0x03
         B uses the TX FIFO and does not own it
@@ -565,6 +641,10 @@ let%expect_test "the joint compiler refuses real conflicts only, and names them"
     a flag of A's lane, in Check: refused
         B uses the TX FIFO and does not own it
         B uses lane 0 and does not own it
+    tx_empty of A's FIFO, in Check: refused
+        B uses the TX FIFO and does not own it
+    a load from A's FIFO, in Check: refused
+        B uses the TX FIFO and does not own it
     40 and 24 locations: accepted, own 0x00, owners 0x00, B from location 40
     40 and 25 locations: refused
         40 + 25 = 65 locations, the chip has 64
@@ -584,20 +664,20 @@ let%expect_test "the warning for two edges on two turns in a row" =
   printf "of %d images, by the engine alone: %s\nonly if pins change on two turns in a row: %s\n" (List.length (Images.all ())) (show engine)
     (show (List.filter all ~f:(fun (n, _) -> not (List.Assoc.mem engine n ~equal:String.equal))));
   let p a b = (E.join a b).warnings in
-  let demo = [ i2c_ctrl 13, i2c_check 13; device `Eeprom, i2c_check 12; device `Registers, i2c_check 12; i2c_ctrl 13, Pair.side ~role:L.Role.check (Protocols.uart_rx ~pin:2 ~n:173) ] in
+  let demo = [ i2c_ctrl 13, i2c_check (); device `Eeprom, i2c_check (); device `Registers, i2c_check (); i2c_ctrl 13, Pair.side ~role:L.Role.check (Checkers.uart ~pin:2 ~n:173 ~tol:43) ] in
   let slow (s : Pair.side) = { s with gap = 2 } in
   List.iter demo ~f:(fun (a, b) -> List.iter (p (slow a) (slow b)) ~f:(printf "%s\n"));
-  (match Spec.fires_twice (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~half:0) with w :: _ -> printf "%s\n" w | [] -> printf "none\n");
+  (match Spec.fires_twice (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~half:0 ~tmax:400 ()) with w :: _ -> printf "%s\n" w | [] -> printf "none\n");
   (* without a stated gap the joint compiler gives the warning, with the context's name *)
   let fast (s : Pair.side) = { s with gap = 1 } in
-  let w = p (fast (device `Eeprom)) (fast (i2c_check 12)) in
+  let w = p (fast (device `Eeprom)) (fast (i2c_check ())) in
   printf "EEPROM and checker, gap not stated: %d warnings for A, %d for B; the first: %s\n" (List.count w ~f:(String.is_prefix ~prefix:"A: "))
     (List.count w ~f:(String.is_prefix ~prefix:"B: ")) (List.hd_exn w);
   [%expect {|
     of 42 images, by the engine alone: lpc_monitor:6 eth10_tx:1 eth10_rx:2 spi_flash:9 can_uart:2
     only if pins change on two turns in a row: keep:2 quadrature:8 modbus_rx:1 a429_monitor:4 cec_monitor:1 eth10_rx_v2:6 i2c_eeprom:18 i2c_sensor:20 onewire_sensor:2 spi_target_m0:11 spi_target_m1:8 spi_target_m2:11 spi_target_m3:8 i2c_target:15 can_tx_500k:1
     spi_check: location xfer takes edge 0 and can take edge 0 one turn later (only if pins 0x02 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
-    EEPROM and checker, gap not stated: 18 warnings for A, 0 for B; the first: A: i2c_eeprom: location addr takes edge 1 and can take edge 0 one turn later (only if pins 0x02 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
+    EEPROM and checker, gap not stated: 18 warnings for A, 6 for B; the first: A: i2c_eeprom: location addr takes edge 1 and can take edge 0 one turn later (only if pins 0x02 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
     |}]
 ;;
 
@@ -632,7 +712,7 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
   let csr a = List.hd_exn (S.read t ~space:S.Space.csr ~addr:a 1) in
   let show what r = printf "%s: %s\n" what (match r with Ok () -> "Ok" | Error e -> e) in
   let one = Loader.of_spec (Protocols.uart_tx ~pin:0 ~n:16 ()) in
-  let p = E.join (i2c_ctrl 13) (i2c_check 13) in
+  let p = E.join (i2c_ctrl 13) (i2c_check ()) in
   let two = Pair.image p in
   printf "header bytes 12 to 15: one context %s, two %s\n" (String.concat ~sep:" " (List.map (List.drop one.header 12) ~f:Int.to_string)) (String.concat ~sep:" " (List.map (List.drop two.header 12) ~f:Int.to_string));
   show "two-context image, dual 0" (Loader.load tr two);
@@ -659,13 +739,13 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
   show "two contexts without the wait bit, if told so" (Loader.set_contexts tr ~cov_wait:false ~dual:true);
   printf "CSR 0x50 = %02x\n" (csr 0x50);
   [%expect {|
-    header bytes 12 to 15: one context 3 1 0 0, two 19 2 16 13
+    header bytes 12 to 15: one context 3 1 32 0, two 21 2 48 13
     two-context image, dual 0: the image was compiled for 2 contexts, the chip is set to 1
     set two contexts: Ok
     one-context image, dual 1: the image was compiled for 1 context, the chip is set to 2
     no mark: header byte 13 is 0: the image does not say for how many contexts it was compiled
     mark and table rule disagree: header bytes 13 to 15 do not agree: 2 contexts, table rule 0x00, context B from 13
-    B from past the end: header bytes 13 to 15 do not agree: 2 contexts, table rule 0x10, context B from 60
+    B from past the end: header bytes 13 to 15 do not agree: 2 contexts, table rule 0x30, context B from 60
     two-context image, dual 1: Ok
     cov_wait came with dual: CSR 0x50 = a1; own 00, owners 00
     start: Ok
@@ -678,5 +758,88 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
     one-context image, dual 0: Ok
     two contexts without the wait bit, if told so: Ok
     CSR 0x50 = 80
+    |}]
+;;
+
+(* ---- the start of a packet (rule 26a) ---- *)
+
+let%expect_test "a packet's first bit: how much later with two contexts" =
+  (* clocks from the turn that gives GO to the lane's first bit, over every phase between GO and the other context's changes of location (12 clocks apart, as
+     often as it can) and the other lane's bytes (32 clocks apart, as often as they can) *)
+  let range ~dual ~lane:l ~busy_b ~other ~stay =
+    let go = nop |> lane (L.Lane_cmd.go l) in
+    let first = nop |> lane (L.Lane_cmd.go (1 - l)) in
+    let a =
+      { name = "a"
+      ; locs =
+          [ loc "z" [ edge ~goto:"go" (always |> after 1) ((if other then first else nop) |> reset 0) ]
+          ; loc "go" ~policy:L.Policy.continue [ edge ~goto:(if stay then "go" else "run") (always |> changes 7) go ]; loc "run" []
+          ]
+      }
+    in
+    let b = if busy_b then { name = "b"; locs = [ loc "x" [ edge ~goto:"y" always nop ]; loc "y" [ edge ~goto:"x" always nop ] ] } else { name = "b"; locs = [ loc "x" []; loc "y" [] ] } in
+    let t = H.create () in
+    let spec = { name = "x"; locs = (Pair.rename "a:" a).locs @ (Pair.rename "b:" b).locs } in
+    Table_env.load ~check:false t spec Host.default;
+    let h = t.i.host in
+    H.set h.dual (Bool.to_int dual); H.set h.start_loc_b 3; H.set h.recover_loc_b 3;
+    List.iter [ h.lane0, h.pkt0, 0x800; h.lane1, h.pkt1, 0xA00 ] ~f:(fun (cfg, pkt, base) ->
+      L.Lane_cfg.iter2 cfg { (lane_cfg ~dir:0 ~pin:4) with div_int = 4 } ~f:H.set;
+      H.set pkt.start base; H.set pkt.len 64; H.set pkt.en 1);
+    let pin = ref 0x80 in
+    t.device <- (fun ~out:_ ~oe:_ -> 0x7F lor !pin);
+    (* pin 7 gives GO, [phase] clocks after the start *)
+    let one phase =
+      H.pulse t h.stop 1;
+      H.cycles t 6;
+      H.start t ();
+      let k = ref 0 and limit = ref 400 and told = ref (-1) and ran = ref (-1) in
+      while !ran < 0 && !limit > 0 do
+        Int.decr limit;
+        Int.incr k;
+        if !k = phase then pin := !pin lxor 0x80;
+        H.cycle t;
+        if !told < 0 && t.model.pkt_on.(l) then told := t.cycle;
+        if !told >= 0 && (match t.model.lanes.(l).mode with Run -> true | _ -> false) then ran := t.cycle
+      done;
+      if !ran < 0 then failwith "the lane did not start";
+      !ran - !told
+    in
+    let l = List.map (List.range 60 (if other then 156 else 84)) ~f:one in
+    Printf.sprintf "%d to %d" (List.reduce_exn l ~f:min) (List.reduce_exn l ~f:max) in
+  List.iter [ 0; 1 ] ~f:(fun l ->
+    List.iter [ false; true ] ~f:(fun other ->
+      let f ~dual ~busy_b ~stay = range ~dual ~lane:l ~busy_b ~other ~stay in
+      printf "lane %d, the other lane %s: one context %s (%s in the same location); two contexts, B still %s, B busy %s (%s in the same location)\n" l (if other then "sends" else "is off")
+        (f ~dual:false ~busy_b:false ~stay:false) (f ~dual:false ~busy_b:false ~stay:true) (f ~dual:true ~busy_b:false ~stay:false) (f ~dual:true ~busy_b:true ~stay:false)
+        (f ~dual:true ~busy_b:true ~stay:true)));
+  [%expect {|
+    lane 0, the other lane is off: one context 7 to 7 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 11 (3 to 4 in the same location)
+    lane 0, the other lane sends: one context 7 to 7 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 11 (3 to 4 in the same location)
+    lane 1, the other lane is off: one context 7 to 7 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 11 (3 to 4 in the same location)
+    lane 1, the other lane sends: one context 7 to 8 (3 to 4 in the same location); two contexts, B still 3 to 3, B busy 3 to 12 (3 to 6 in the same location)
+    |}]
+;;
+
+let%expect_test "starting a driving spec in Check warns from the image alone" =
+  let show what i ~role ~role_b = printf "%s: %s\n" what (match Loader.blind_warnings i ~role ~role_b with [] -> "no warning" | l -> String.concat ~sep:" | " l) in
+  let drive = L.Role.drive and check = L.Role.check in
+  let one s = Loader.of_spec s in
+  let w = one (i2c_ctrl 13).spec and c = one (i2c_check ()).spec in
+  show "controller in Drive" w ~role:drive ~role_b:check;
+  show "controller in Check" w ~role:check ~role_b:drive;
+  show "checker in Check" c ~role:check ~role_b:check;
+  let p = Pair.image (E.join (i2c_ctrl 13) (i2c_check ())) in
+  show "the pair, B in Check" p ~role:drive ~role_b:check;
+  show "the pair, both in Check" p ~role:check ~role_b:check;
+  let q = Pair.image (E.join (i2c_check ()) (Pair.side (Protocols.uart_tx ~pin:2 ~n:173 ()))) in
+  show "a driving spec as B in Check" q ~role:check ~role_b:check;
+  [%expect {|
+    controller in Drive: no warning
+    controller in Check: in the Check role this spec does not check every pin it changes: it goes on by its own timers there (compile it to see where)
+    checker in Check: no warning
+    the pair, B in Check: no warning
+    the pair, both in Check: A: in the Check role this spec does not check every pin it changes: it goes on by its own timers there (compile it to see where)
+    a driving spec as B in Check: B: in the Check role this spec does not check every pin it changes: it goes on by its own timers there (compile it to see where)
     |}]
 ;;
