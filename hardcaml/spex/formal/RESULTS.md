@@ -32,6 +32,26 @@ except in the host's groups (S6: no host request waits then). "No store lost" is
 P40_21_3 (the host's 53 cycles): the step passes at K = 70 (yices, 342 s; at 54 it fails from a state that cannot be reached), the base by ABC's bmc3 with the same lemmas, 72 cycles, 187 s. On 2026-12-26 `prove.sh` also proved it in a single run, base and step both by k-induction at K = 70 (yices, 45 min with other work running; use T=14000).
 P34 was proved again (15 groups, the same limits) after its input assumption was repaired: until then no receiving lane could ask for the port in it (BUGS 43). P16, P19, P20 and P29 now name the table's edges.
 
+**Version 3 with two contexts.** [Measured] 2026-12-26, on `out/spex_core.v` and `out/spex_lane.v` of that change. The older groups run with `dual` tied to 0. New groups:
+
+| Group | What it says (rules of ENGINE.md, Two contexts) | Proved by |
+|---|---|---|
+| `off_equiv.sh`, `TWO=1` | with `dual` = 0, `cov_wait` = 0 and no write to CSRs 0x50 to 0x52, all 54 outputs equal those of phase 1 (2588099) in every cycle for every input (1). Its control, `dual` free, differs in frame 2 | signal correspondence, after one lemma on the timestamp |
+| P43 | the turns alternate; a pin's registers change only in its owner's turn (2, 6) | PDR, 1 s |
+| P44a, b | a context in Check drives no pin (5, 12) | PDR, 1 s |
+| P45 | a stop stops both; Idle means both (11, 14). Assumes no stop in the 3 clocks after a start: over the host port they are 64 or more apart | PDR, 1 s |
+| P46, P49 | every coverage update is written once at its own address or counted as lost (21, 22) | PDR, 89 s |
+| P47 | with `cov_wait` and no context taking edges in two turns in a row, no update is lost (21) | PDR |
+| P48 | with `cov_wait` = 0 exactly the updates of before are dropped (21) | PDR |
+| P41, 15 groups | no store lost, no load too early, the host's limit, at the compiler's distances 6/7, 10/12, 18/22 (24), 0 to 2 lanes in packet mode; one start at any time | P41_TODO |
+| L10 | a lane's flags last 2 clocks or more (19a). Assumes strobes 4 or more clocks apart, no 1-bit CRC, `crc_ok` with a residual set | PDR |
+
+**P41's distances are safe, not the least possible.** They were set for a `start` of one context alone, which this chip does not have (rule 12). A bounded search (60 clocks, bmc3) with one of them
+made smaller finds a counterexample at 6 turns after a store with one lane, at 6 after a load with one lane that may ask twice, and after a `start` at 6 without lanes and at 13 with two lanes. It finds none without lanes at 3 after a
+load or 4 after a store (a change of location takes 6 anyway), nor with one lane at 9 after a load or 11 after a `start`.
+The host's limits (11, 21, 35 clocks) fail one clock tighter without lanes, with one lane that may ask twice and with two; with one lane that may not, 20 clocks also held for 60 clocks.
+14 planted bugs in `vacuity.py` each break their property.
+
 **Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
 the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;
 k-induction, k = 4) and P31 (`trace_cone.sh`: with coverage off, no output but the trace's own is reached by the trace settings in the netlist).

@@ -80,13 +80,16 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # P40_21_3 (host, 53 cycles) needs K = 70: at 54 the step fails from a state that cannot be reached. It takes long: use T=7000
   # P34j2 (two contexts, both restart, second requests; host 41) is undecided both ways at 1500 s, so it is not in the default list:
   # run it with PROPS=P34j2. bmc3 finds no longer wait in 45 cycles, and one at 41 with TIGHT=1
+  # a cut of a net the core does not have cuts nothing, and the property would read a free input (P20, 2026-12-26, BUGS 51)
+  gone=; for n in $(printf '%s' "$CUT" | grep -oE 'spex_core/f_[A-Za-z0-9_]+' | sed 's/.*\///' | sort -u); do grep -qw "$n" "$V" || gone="$gone $n"; done
+  [ -z "$gone" ] || { printf "%-11s NO SUCH NET:%s\n" "$g" "$gone"; FAILED="$FAILED $g"; continue; }
   # a stale model from an earlier group must never be proved in place of this one
   rm -f model.aig model_$g.smt2
   if [ $g = P14 ] || [ $g = P18 ] || [ $g = P24 ] || [ $g = P30 ] || [ $g = P39 ] || [ $g = P34e2 ] || [ $g = P34i2 ] || [ $g = P34j2 ] || [ -n "$KIND" ]; then
     yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal $D spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2> yosys_$g.err || true
     und=$(grep -o 'spex_props\.\\f_[A-Za-z0-9_]*' yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CG" | tr '\n' ' ')
     if grep -q "ERROR" yosys_$g.err || [ ! -s model_$g.smt2 ]; then printf "%-11s YOSYS ERROR: %s\n" "$g" "$(grep -m1 'ERROR' yosys_$g.err)"; FAILED="$FAILED $g"; continue; fi
-    if [ $g = P18 ]; then KG=${K:-8}; elif [ "${g#P41}" != $g ]; then KG=${K:-46}; elif [ $g = P39 ]; then KG=${K:-4}; elif [ "${g#P40}" != $g ]; then case $g in P40_21_3) KG=69 ;; *_3) KG=$4 ;; *) KG=33 ;; esac; KG=${K:-$((KG + 1))}; elif [ $g = P30 ]; then KG=${K:-4}; elif [ $SEL = 2 ]; then KG=${K:-$(($6 + 1))}; else KG=${K:-12}; fi
+    if [ $g = P18 ]; then KG=${K:-8}; elif [ "${g#P41}" != $g ]; then KG=${K:-48}; elif [ $g = P39 ]; then KG=${K:-4}; elif [ "${g#P40}" != $g ]; then case $g in P40_21_3) KG=69 ;; *_3) KG=$4 ;; *) KG=33 ;; esac; KG=${K:-$((KG + 1))}; elif [ $g = P30 ]; then KG=${K:-4}; elif [ $SEL = 2 ]; then KG=${K:-$(($6 + 1))}; else KG=${K:-12}; fi
     W=$KG; [ $g != P40_21_3 ] || W=$KG:$KG  # only the full window: the shorter ones all fail and take long
     base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $W model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')

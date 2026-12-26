@@ -457,8 +457,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let tx_q = select tx_q9 7 0 in
   let tx_last = rvc 1 in
-  (* names for formal P20 *)
-  ignore (tx_q9.:(8) -- "f_tx_head_mark" : Signal.t);
+  (* names for formal P20; every reader takes the mark from the named net, so that a cut there reaches them all *)
+  let tx_q9 = concat_msb [ tx_q9.:(8) -- "f_tx_head_mark"; tx_q ] in
   (* the FIFO as this context sees it: a Check context without it as it was one clock before, the others empty (rule 8) *)
   let seen_empty = reg (Reg_spec.override spec ~reset_to:vdd) tx_empty in
   let my_empty = mux2 own_tx tx_empty (role.value <>:. Role.check |: seen_empty) in

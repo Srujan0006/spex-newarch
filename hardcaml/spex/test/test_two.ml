@@ -519,6 +519,11 @@ let%expect_test "the joint compiler refuses real conflicts only, and names them"
   let d = Host.default in
   refusals "cnt_b 8 and 9, both used" (counts d) (counts { d with cnt_b = 9 });
   refusals "cnt_a 7 and 9, not used" (counts d) (counts { d with cnt_a = 9 });
+  (* a setting only one of them uses is that one's, whether A or B *)
+  let merged a b = (E.join a b).host.cnt_b in
+  let none cnt_b = Pair.side ~host:{ d with cnt_b } ~role:L.Role.check { name = "n"; locs = [ loc "l" [] ] } in
+  let nine = counts { d with cnt_b = 9 } in
+  printf "cnt_b 9 used by A alone, B's record says 5: %d; by B alone, A's says 5: %d\n" (merged nine (none 5)) (merged (none 5) nine);
   let address a = Pair.side ~address:a ~role:L.Role.check { name = "t"; locs = [ loc "l" [ edge ~goto:"l" (always |> rises 0 |> flag L.Flag.addr_match) nop ] ] } in
   refusals "two I2C addresses" (address 0x50) (address 0x51);
   let ctrl = i2c_ctrl q in
@@ -543,6 +548,7 @@ let%expect_test "the joint compiler refuses real conflicts only, and names them"
     cnt_b 8 and 9, both used: refused
         both specs use cnt_b: A needs 8, B needs 9
     cnt_a 7 and 9, not used: accepted, own 0x00, owners 0x00, B from location 1
+    cnt_b 9 used by A alone, B's record says 5: 9; by B alone, A's says 5: 9
     two I2C addresses: refused
         both specs use address: A needs 80, B needs 81
     the controller in Check as A: refused
@@ -582,14 +588,42 @@ let%expect_test "the warning for two edges on two turns in a row" =
   let slow (s : Pair.side) = { s with gap = 2 } in
   List.iter demo ~f:(fun (a, b) -> List.iter (p (slow a) (slow b)) ~f:(printf "%s\n"));
   (match Spec.fires_twice (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~half:0) with w :: _ -> printf "%s\n" w | [] -> printf "none\n");
+  (* without a stated gap the joint compiler gives the warning, with the context's name *)
+  let fast (s : Pair.side) = { s with gap = 1 } in
+  let w = p (fast (device `Eeprom)) (fast (i2c_check 12)) in
+  printf "EEPROM and checker, gap not stated: %d warnings for A, %d for B; the first: %s\n" (List.count w ~f:(String.is_prefix ~prefix:"A: "))
+    (List.count w ~f:(String.is_prefix ~prefix:"B: ")) (List.hd_exn w);
   [%expect {|
     of 42 images, by the engine alone: lpc_monitor:6 eth10_tx:1 eth10_rx:2 spi_flash:9 can_uart:2
     only if pins change on two turns in a row: keep:2 quadrature:8 modbus_rx:1 a429_monitor:4 cec_monitor:1 eth10_rx_v2:6 i2c_eeprom:18 i2c_sensor:20 onewire_sensor:2 spi_target_m0:11 spi_target_m1:8 spi_target_m2:11 spi_target_m3:8 i2c_target:15 can_tx_500k:1
     spi_check: location xfer takes edge 0 and can take edge 0 one turn later (only if pins 0x02 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
+    EEPROM and checker, gap not stated: 18 warnings for A, 0 for B; the first: A: i2c_eeprom: location addr takes edge 1 and can take edge 0 one turn later (only if pins 0x02 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
     |}]
 ;;
 
 (* ---- loader and host port (rules 19, 21, 24a) ---- *)
+
+let%expect_test "the least distance between two table operations, one context and two" =
+  (* one operation again and again, n + 1 turns apart; the smallest distance the compiler takes. ENGINE.md, Two contexts, rule 24: 6/7, 10/12, 18/22;
+     Data table, rule 23: 7/8, 13/14, 25/25 *)
+  let ok ~contexts ~lanes op n =
+    let locs = [ loc "s" [ edge ~goto:"l" (always |> after 200) (nop |> reset 0) ]; loc "l" [ edge ~goto:"l" (always |> after n) (nop |> op |> reset 0) ] ] in
+    (* a start counts as a store: its messages would hide the smaller distance after a load *)
+    not (List.exists (Spec.table_spacing ~contexts ~lanes { name = "again"; locs }) ~f:(fun e -> not (String.is_substring e ~substring:"after a start")))
+  in
+  let least ~contexts ~lanes op = 1 + List.find_exn (List.range 1 60) ~f:(ok ~contexts ~lanes op) in
+  List.iter [ 1; 2 ] ~f:(fun contexts ->
+    List.iter [ 0; 1; 2 ] ~f:(fun lanes ->
+      printf "%d context%s, %d packet lanes: %d after a load, %d after a store\n" contexts (if contexts = 1 then "" else "s") lanes (least ~contexts ~lanes tbl_load) (least ~contexts ~lanes tbl_store)));
+  [%expect {|
+    1 context, 0 packet lanes: 7 after a load, 8 after a store
+    1 context, 1 packet lanes: 13 after a load, 14 after a store
+    1 context, 2 packet lanes: 25 after a load, 25 after a store
+    2 contexts, 0 packet lanes: 6 after a load, 7 after a store
+    2 contexts, 1 packet lanes: 10 after a load, 12 after a store
+    2 contexts, 2 packet lanes: 18 after a load, 22 after a store
+    |}]
+;;
 
 let%expect_test "an image runs only with the number of contexts it was compiled for; settings and status over the host port" =
   let module S = Spi_host in
@@ -615,6 +649,8 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
   printf "status byte %02x, B's status %02x, B at %d (its first location is %d), own_err %02x\n" (csr 0x13 land 0 lor S.status t) (csr 0x55) (csr 0x56) p.start_b (csr 0x57);
   S.write t ~space:S.Space.csr ~addr:0x51 [ 0xFF ];
   printf "own written while running: reads %02x, host_err cause %d\n" (csr 0x51) (csr 6 land 7);
+  S.write t ~space:S.Space.csr ~addr:0x50 [ 0x00 ];
+  printf "mode written while running: reads %02x, host_err cause %d\n" (csr 0x50) (csr 6 land 7);
   S.stop t;
   show "one context, wait bit off" (Loader.set_contexts tr ~dual:false);
   printf "CSR 0x50 = %02x\n" (csr 0x50);
@@ -635,6 +671,7 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
     start: Ok
     status byte 80, B's status a0, B at 13 (its first location is 13), own_err 00
     own written while running: reads 00, host_err cause 1
+    mode written while running: reads a1, host_err cause 1
     one context, wait bit off: Ok
     CSR 0x50 = 00
     start of the two-context image, dual 0: the image was compiled for 2 contexts, the chip is set to 1

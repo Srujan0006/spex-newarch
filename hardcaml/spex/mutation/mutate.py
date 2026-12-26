@@ -1084,7 +1084,7 @@ PAIR_MUTANTS = [
      "if uses ub k && not (uses ua k) && false then vb else va in"),
     ("two: the joint compiler gives no warning (rule 21)",
      "~f:(fun w -> who ^ \": \" ^ w) @ !warnings;",
-     "~f:(fun w -> who ^ \": \" ^ w) |> List.take |> (fun f -> f 0) |> fun l -> l @ !warnings;"),
+     "~f:(fun w -> who ^ \": \" ^ w) |> List.filter ~f:(fun _ -> false) |> List.append !warnings;"),
 ]
 
 
