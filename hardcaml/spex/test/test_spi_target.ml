@@ -168,3 +168,54 @@ let%expect_test "SPI target: uneven SCK duty cycle, setup phase swept" =
     |}]
 ;;
 
+(* The RTL's SPI target with a controller on an unrelated clock (BUGS N52): each change of CS, SCK and MOSI is seen on time or one
+   cycle late. The tests above have every edge in step with the chip's clock, and pass one half period faster in modes 0 and 2.
+   Planted: without the setup check ([~setup:0]) half periods of 4 cycles come out right in these runs, so it is that check which
+   refuses them. *)
+let%expect_test "SPI target on the RTL, controller clock unrelated" =
+  let one ?setup ~mode ~hp seed =
+    let cpol = mode / 2 and cpha = mode % 2 in
+    let t = H.create () in
+    H.load t (Protocols.spi_target ?setup ~cpol ~cpha ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ());
+    let reply = [ 0xC3; 0x5A; 0x01; 0x80 ] and sent = [ 0x9F; 0x00; 0xA5; 0x7E ] in
+    H.push_tx t reply;
+    H.start t ();
+    let dev, t_end, got = spi_controller ~cpol ~cpha ~hp ~lead:((2 * hp) + 12) sent in
+    let rnd = Random.State.make [| seed |] in
+    let before = ref 0xFF and base = t.cycle in
+    t.device
+    <- (fun ~out ~oe ->
+         let now = dev ~out ~oe in
+         let late = (now lxor !before) land 7 land Random.State.int rnd 8 in
+         before := now;
+         now lxor late);
+    H.run_until t (fun () -> t.cycle - base > t_end + 30);
+    let rx = H.drain_rx t in
+    let quiet = List.is_empty (H.drain_vlog t) in
+    match quiet, List.equal ( = ) rx sent && List.equal ( = ) (got ()) reply with
+    | true, true -> `Ok
+    | false, _ -> `Violation
+    | true, false -> `Silent
+  in
+  let line name ?setup mode hp =
+    let r = List.init 6 ~f:(one ?setup ~mode ~hp) in
+    let n v = List.count r ~f:(Poly.equal v) in
+    printf "%smode %d hp %d: %d right, %d with a violation, %d wrong and silent\n" name mode hp (n `Ok) (n `Violation) (n `Silent)
+  in
+  for mode = 0 to 3 do
+    line "" mode 4;
+    line "" mode 5
+  done;
+  line "no setup check, " ~setup:0 0 4;
+  [%expect {|
+    mode 0 hp 4: 0 right, 6 with a violation, 0 wrong and silent
+    mode 0 hp 5: 6 right, 0 with a violation, 0 wrong and silent
+    mode 1 hp 4: 0 right, 6 with a violation, 0 wrong and silent
+    mode 1 hp 5: 6 right, 0 with a violation, 0 wrong and silent
+    mode 2 hp 4: 0 right, 6 with a violation, 0 wrong and silent
+    mode 2 hp 5: 6 right, 0 with a violation, 0 wrong and silent
+    mode 3 hp 4: 0 right, 6 with a violation, 0 wrong and silent
+    mode 3 hp 5: 6 right, 0 with a violation, 0 wrong and silent
+    no setup check, mode 0 hp 4: 6 right, 0 with a violation, 0 wrong and silent
+    |}]
+;;
