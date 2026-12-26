@@ -1952,18 +1952,14 @@ That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked o
 
     | Lanes in packet mode | Table read, clocks: no `start` | one `start` of the other context | Read after a store: no `start` | one `start` | Host, no table | Host with the table |
     |---|---|---|---|---|---|---|
-    | None | 9 | 13 | 10 | 14 | 9 | 15 |
-    | One | 10 / 15 | 14 / 19 | 15 / 16 | 20 / 26 | 10 / 11 | 16 / 21 |
-    | Two | 15 / 21 | 25 / 35 | 16 / 34 | 26 / 44 | 11 / 21 | 27 / 39 |
+    | None | 9 | 10 | 10 | 12 | 9 | 15 |
+    | One | 10 / 15 | 12 / 19 | 15 / 16 | 20 / 26 | 10 / 11 | 16 / 21 |
+    | Two | 15 / 21 | 25 / 36 | 16 / 34 | 26 / 44 | 11 / 21 | 27 / 39 |
 
     Second number: a lane may ask again 2 cycles later. "Host, no table" is for two contexts that both keep their turns. The limits to design for are those with a `start`.
 
-    **Against the owner's independent search** (host 21 / 25 with one packet lane at 13 / 20; table read 10 and read after a store 12 with no lanes; the other context may stop, no `start`):
-    - *Table read:* a `start` of the other context explains 4 clocks (13 and 14 against 9 and 10). The last 1 and 2 clocks are not explained. By hand: without a `start` each
-      context reads at most 4 times in a row and then leaves 2 of its slots free, so the port is busy for at most 8 clocks in a row; the read comes in 9 at the latest, and in 10 with a write before it.
-    - *Host:* 16 / 21 was found again by a second program, written from the rules in another language. A stop in any clock, also outside the context's own turn, changes nothing. 21 appears if a lane's bytes
-      may come 15 clocks apart; the rule is 16 (8 bits of at least 2 cycles). No assumption tried gives 25 with it. So 16 / 21 stays until the two programs are compared state by state.
-      Phase 1 does not depend on it, and all these numbers are below the 64 cycles of a host byte.
+    **Against the owner's independent search** (a program outside the repository): the two now agree. Table read 10 and read after a store 12 with no lanes, 19 and 26 with one. Host 16 / 21, once no
+    `start` is allowed in the 63 clocks before the request (S6). [Correction 2026-12-26: this table first said 13 and 14 with no lanes, 14 with one lane without second requests and 35 with two. BUGS 47.]
 
 26. **Least distance with two contexts** (second requests included; after home, addr or load / after a store):
 
@@ -1975,8 +1971,8 @@ That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked o
 
     The last column is larger because a context that runs alone uses a slot every clock. The compiler can only count the spec's own cycles, so that column is the rule for a chip
     with two contexts. For lanes it is stricter than rule 23; bit 4 of header byte 14 says which rule was used.
-    **Open before phase 2:** this search did not include a store that still waits when its own context gets a `start` (rule 23's 31 comes from that). The distance after a `start`
-    with two contexts must be searched again.
+    **With a store that still waits at a `start`** [searched 2026-12-26, the `start` coming from either context or both, in either order]: after a `start` 8 / 19 / 32 slots with no, one and two
+    lanes. So the distance after a store covers a `start` too, and rule 23's exception (31) has no counterpart here. Proposed rules, and shorter distances if the turns are fixed: TWO_CONTEXTS.md.
 
 **A host read still arrives in time after 53 cycles** (SCK at its limit, clk / 8: 64 cycles per byte)
 
@@ -1992,7 +1988,7 @@ That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked o
 
 So 8 cycles are left, 7 if the samples of an unsynchronised SCK move by one. The first byte has more: it is asked for at the end of the address and loaded after a dummy byte, 68 cycles
 later. A write asked for in cycle 1 is done by cycle 54, and the next one comes in 65. [Rows 1 to 56 from the RTL's registers; the last row simulated on the real port
-(`spex_host_spi.v`, 20 bytes): a byte that is ready in cycle 64 is read correctly, one in 65 is wrong.] With two contexts and the distances of rule 26 the longest host wait is 39 cycles, so there is more room.
+(the host port alone, 20 bytes): a byte that is ready in cycle 64 is read correctly, one in 65 is wrong.] With two contexts and the distances of rule 26 the longest host wait is 39 cycles, so there is more room.
 
 **Worked examples** (one context, no packet lanes unless named; R = a FETCH read, T = a table read, W = a table write, 0/1 = lane 0/1, . = free)
 

@@ -154,7 +154,8 @@ B = one context, C = two contexts (the prototype on `v3-dual-throwaway`, 51432df
 | Clock gates: number / um2 | none | 216 / 5,879 | 194 / 5,280 |
 | Utilisation | 66.9 % | 54.1 % | 63.04 % |
 
-C's slowest path starts at the flip-flop that says whose turn it is; it is the only start of a path below 0 at 20.8 ns. C with a log of 8 instead of 4: 427,611 against 415,045 um2 after
+C's slowest path starts at the mode bit `dual`, which cannot change during a run; it is the only start of a path below 0 at 20.8 ns. Without it the worst slack is +1.98 ns, and the worst
+path from the turn flip-flop has +16.36 ns [measured on C's routed netlist and wires, slow corner]. (Correction 2026-12-26: this text first blamed the turn flip-flop, BUGS 46.) C with a log of 8 instead of 4: 427,611 against 415,045 um2 after
 synthesis, +12,567 (+3.0 %), about one point of utilisation or a little more [estimated]. Not built.
 
 ### Version 3, phase 1: the data table (2026-12-25, no layout)
