@@ -130,6 +130,15 @@ module tb;
   reg [3:0] host_tbl_size;
   reg [7:0] host_tbl_base;
   reg [0:0] host_tbl_we;
+  reg [0:0] host_dual;
+  reg [0:0] host_halt_both;
+  reg [0:0] host_cov_wait;
+  reg [1:0] host_role_b;
+  reg [5:0] host_start_loc_b;
+  reg [5:0] host_recover_loc_b;
+  reg [7:0] host_own;
+  reg [5:0] host_owners;
+  reg [0:0] host_two_we;
   wire [7:0] pins_out;
   wire [7:0] pins_oe;
   wire [0:0] st_running;
@@ -175,6 +184,14 @@ module tb;
   wire [0:0] st_trace_wrapped;
   wire [0:0] st_tbl_late;
   wire [3:0] st_tbl_drops;
+  wire [0:0] st_busy;
+  wire [0:0] st_running_b;
+  wire [0:0] st_halted_viol_b;
+  wire [0:0] st_accepting_b;
+  wire [0:0] st_in_entry_b;
+  wire [5:0] st_cur_loc_b;
+  wire [0:0] st_own_err;
+  wire [3:0] st_own_err_what;
   reg [7:0] exp_pins_out;
   reg [7:0] exp_pins_oe;
   reg [0:0] exp_st_running;
@@ -220,8 +237,16 @@ module tb;
   reg [0:0] exp_st_trace_wrapped;
   reg [0:0] exp_st_tbl_late;
   reg [3:0] exp_st_tbl_drops;
+  reg [0:0] exp_st_busy;
+  reg [0:0] exp_st_running_b;
+  reg [0:0] exp_st_halted_viol_b;
+  reg [0:0] exp_st_accepting_b;
+  reg [0:0] exp_st_in_entry_b;
+  reg [5:0] exp_st_cur_loc_b;
+  reg [0:0] exp_st_own_err;
+  reg [3:0] exp_st_own_err_what;
   integer fd, r, flag, cyc, errors, k;
-  spex_sim_top dut (.clock(clock), .clear(clear), .pins_in(pins_in), .pins_hn(pins_hn), .host_start(host_start), .host_stop(host_stop), .host_role(host_role), .host_start_loc(host_start_loc), .host_recover_loc(host_recover_loc), .host_cover_en(host_cover_en), .host_open_drain(host_open_drain), .host_match_addr(host_match_addr), .host_irq_ack(host_irq_ack), .host_rec_we(host_rec_we), .host_rec_waddr(host_rec_waddr), .host_rec_wdata(host_rec_wdata), .host_tx_push(host_tx_push), .host_tx_data(host_tx_data), .host_tx_mark(host_tx_mark), .host_rx_pop(host_rx_pop), .host_vlog_pop(host_vlog_pop), .host_cov_addr(host_cov_addr), .host_cov_we(host_cov_we), .host_cov_wdata(host_cov_wdata), .host_lane0_dir(host_lane0_dir), .host_lane0_div_int(host_lane0_div_int), .host_lane0_div_frac(host_lane0_div_frac), .host_lane0_clk_pin_en(host_lane0_clk_pin_en), .host_lane0_clk_pin(host_lane0_clk_pin), .host_lane0_clk_edge(host_lane0_clk_edge), .host_lane0_code(host_lane0_code), .host_lane0_stuff(host_lane0_stuff), .host_lane0_stuff_len(host_lane0_stuff_len), .host_lane0_poly(host_lane0_poly), .host_lane0_init(host_lane0_init), .host_lane0_crc_width(host_lane0_crc_width), .host_lane0_crc_inv(host_lane0_crc_inv), .host_lane0_sync(host_lane0_sync), .host_lane0_sync_mask(host_lane0_sync_mask), .host_lane0_data_pin(host_lane0_data_pin), .host_lane0_lsb_first(host_lane0_lsb_first), .host_lane0_readback(host_lane0_readback), .host_lane0_frame_bits(host_lane0_frame_bits), .host_lane0_skip(host_lane0_skip), .host_lane0_len_en(host_lane0_len_en), .host_lane0_len_pos(host_lane0_len_pos), .host_lane0_len_max(host_lane0_len_max), .host_lane0_crc_resid(host_lane0_crc_resid), .host_lane0_ck_en(host_lane0_ck_en), .host_lane0_cpol(host_lane0_cpol), .host_lane0_cpha(host_lane0_cpha), .host_lane0_samp_lane(host_lane0_samp_lane), .host_lane0_samp_dly(host_lane0_samp_dly), .host_lane0_align(host_lane0_align), .host_lane1_dir(host_lane1_dir), .host_lane1_div_int(host_lane1_div_int), .host_lane1_div_frac(host_lane1_div_frac), .host_lane1_clk_pin_en(host_lane1_clk_pin_en), .host_lane1_clk_pin(host_lane1_clk_pin), .host_lane1_clk_edge(host_lane1_clk_edge), .host_lane1_code(host_lane1_code), .host_lane1_stuff(host_lane1_stuff), .host_lane1_stuff_len(host_lane1_stuff_len), .host_lane1_poly(host_lane1_poly), .host_lane1_init(host_lane1_init), .host_lane1_crc_width(host_lane1_crc_width), .host_lane1_crc_inv(host_lane1_crc_inv), .host_lane1_sync(host_lane1_sync), .host_lane1_sync_mask(host_lane1_sync_mask), .host_lane1_data_pin(host_lane1_data_pin), .host_lane1_lsb_first(host_lane1_lsb_first), .host_lane1_readback(host_lane1_readback), .host_lane1_frame_bits(host_lane1_frame_bits), .host_lane1_skip(host_lane1_skip), .host_lane1_len_en(host_lane1_len_en), .host_lane1_len_pos(host_lane1_len_pos), .host_lane1_len_max(host_lane1_len_max), .host_lane1_crc_resid(host_lane1_crc_resid), .host_lane1_ck_en(host_lane1_ck_en), .host_lane1_cpol(host_lane1_cpol), .host_lane1_cpha(host_lane1_cpha), .host_lane1_samp_lane(host_lane1_samp_lane), .host_lane1_samp_dly(host_lane1_samp_dly), .host_lane1_align(host_lane1_align), .host_pin_src(host_pin_src), .host_pin_src_hi(host_pin_src_hi), .host_cov_re(host_cov_re), .host_lane_we(host_lane_we), .host_err_clear(host_err_clear), .host_verify(host_verify), .host_crc_expect(host_crc_expect), .host_crc_expect_we(host_crc_expect_we), .host_rx_wm(host_rx_wm), .host_tx_wm(host_tx_wm), .host_tx_wm_en(host_tx_wm_en), .host_drop_clear(host_drop_clear), .host_rx_to_tx(host_rx_to_tx), .host_rx_commit(host_rx_commit), .host_cnt_updown(host_cnt_updown), .host_cnt_a(host_cnt_a), .host_cnt_b(host_cnt_b), .host_crc_cfg(host_crc_cfg), .host_rx_group(host_rx_group), .host_rx_map(host_rx_map), .host_keep_chg(host_keep_chg), .host_rx_inv(host_rx_inv), .host_par_run(host_par_run), .host_pre_entry(host_pre_entry), .host_trace_en(host_trace_en), .host_trace_wrap(host_trace_wrap), .host_trace_mask(host_trace_mask), .host_match8(host_match8), .host_match_b(host_match_b), .host_match_mask(host_match_mask), .host_spec_locs_we(host_spec_locs_we), .host_spec_locs(host_spec_locs), .host_pkt0_en(host_pkt0_en), .host_pkt0_start(host_pkt0_start), .host_pkt0_len(host_pkt0_len), .host_pkt1_en(host_pkt1_en), .host_pkt1_start(host_pkt1_start), .host_pkt1_len(host_pkt1_len), .host_pkt_req(host_pkt_req), .host_pkt_we(host_pkt_we), .host_pkt_addr(host_pkt_addr), .host_pkt_wdata(host_pkt_wdata), .host_tbl_en(host_tbl_en), .host_tbl_ro(host_tbl_ro), .host_tbl_size(host_tbl_size), .host_tbl_base(host_tbl_base), .host_tbl_we(host_tbl_we), .pins_out(pins_out), .pins_oe(pins_oe), .st_running(st_running), .st_in_entry(st_in_entry), .st_cur_loc(st_cur_loc), .st_accepting(st_accepting), .st_taken(st_taken), .st_taken_edge(st_taken_edge), .st_viol(st_viol), .st_viol_kind(st_viol_kind), .st_timestamp(st_timestamp), .st_tx_full(st_tx_full), .st_tx_empty(st_tx_empty), .st_rx_data(st_rx_data), .st_rx_empty(st_rx_empty), .st_vlog_data(st_vlog_data), .st_vlog_empty(st_vlog_empty), .st_cov_rdata(st_cov_rdata), .st_irq(st_irq), .st_halted_viol(st_halted_viol), .st_rx_overflow(st_rx_overflow), .st_vlog_overflow(st_vlog_overflow), .st_cov_overrun(st_cov_overrun), .st_host_err(st_host_err), .st_host_err_cause(st_host_err_cause), .st_lane_active(st_lane_active), .st_image_valid(st_image_valid), .st_verify_busy(st_verify_busy), .st_tx_collision(st_tx_collision), .st_tx_underrun(st_tx_underrun), .st_digest(st_digest), .st_trip(st_trip), .st_drops(st_drops), .st_lane_status(st_lane_status), .st_pkt_busy(st_pkt_busy), .st_pkt_rdata(st_pkt_rdata), .st_pkt_cnt(st_pkt_cnt), .st_cnt(st_cnt), .st_crc(st_crc), .st_spec_locs(st_spec_locs), .st_trace_ptr(st_trace_ptr), .st_trace_full(st_trace_full), .st_trace_wrapped(st_trace_wrapped), .st_tbl_late(st_tbl_late), .st_tbl_drops(st_tbl_drops));
+  spex_sim_top dut (.clock(clock), .clear(clear), .pins_in(pins_in), .pins_hn(pins_hn), .host_start(host_start), .host_stop(host_stop), .host_role(host_role), .host_start_loc(host_start_loc), .host_recover_loc(host_recover_loc), .host_cover_en(host_cover_en), .host_open_drain(host_open_drain), .host_match_addr(host_match_addr), .host_irq_ack(host_irq_ack), .host_rec_we(host_rec_we), .host_rec_waddr(host_rec_waddr), .host_rec_wdata(host_rec_wdata), .host_tx_push(host_tx_push), .host_tx_data(host_tx_data), .host_tx_mark(host_tx_mark), .host_rx_pop(host_rx_pop), .host_vlog_pop(host_vlog_pop), .host_cov_addr(host_cov_addr), .host_cov_we(host_cov_we), .host_cov_wdata(host_cov_wdata), .host_lane0_dir(host_lane0_dir), .host_lane0_div_int(host_lane0_div_int), .host_lane0_div_frac(host_lane0_div_frac), .host_lane0_clk_pin_en(host_lane0_clk_pin_en), .host_lane0_clk_pin(host_lane0_clk_pin), .host_lane0_clk_edge(host_lane0_clk_edge), .host_lane0_code(host_lane0_code), .host_lane0_stuff(host_lane0_stuff), .host_lane0_stuff_len(host_lane0_stuff_len), .host_lane0_poly(host_lane0_poly), .host_lane0_init(host_lane0_init), .host_lane0_crc_width(host_lane0_crc_width), .host_lane0_crc_inv(host_lane0_crc_inv), .host_lane0_sync(host_lane0_sync), .host_lane0_sync_mask(host_lane0_sync_mask), .host_lane0_data_pin(host_lane0_data_pin), .host_lane0_lsb_first(host_lane0_lsb_first), .host_lane0_readback(host_lane0_readback), .host_lane0_frame_bits(host_lane0_frame_bits), .host_lane0_skip(host_lane0_skip), .host_lane0_len_en(host_lane0_len_en), .host_lane0_len_pos(host_lane0_len_pos), .host_lane0_len_max(host_lane0_len_max), .host_lane0_crc_resid(host_lane0_crc_resid), .host_lane0_ck_en(host_lane0_ck_en), .host_lane0_cpol(host_lane0_cpol), .host_lane0_cpha(host_lane0_cpha), .host_lane0_samp_lane(host_lane0_samp_lane), .host_lane0_samp_dly(host_lane0_samp_dly), .host_lane0_align(host_lane0_align), .host_lane1_dir(host_lane1_dir), .host_lane1_div_int(host_lane1_div_int), .host_lane1_div_frac(host_lane1_div_frac), .host_lane1_clk_pin_en(host_lane1_clk_pin_en), .host_lane1_clk_pin(host_lane1_clk_pin), .host_lane1_clk_edge(host_lane1_clk_edge), .host_lane1_code(host_lane1_code), .host_lane1_stuff(host_lane1_stuff), .host_lane1_stuff_len(host_lane1_stuff_len), .host_lane1_poly(host_lane1_poly), .host_lane1_init(host_lane1_init), .host_lane1_crc_width(host_lane1_crc_width), .host_lane1_crc_inv(host_lane1_crc_inv), .host_lane1_sync(host_lane1_sync), .host_lane1_sync_mask(host_lane1_sync_mask), .host_lane1_data_pin(host_lane1_data_pin), .host_lane1_lsb_first(host_lane1_lsb_first), .host_lane1_readback(host_lane1_readback), .host_lane1_frame_bits(host_lane1_frame_bits), .host_lane1_skip(host_lane1_skip), .host_lane1_len_en(host_lane1_len_en), .host_lane1_len_pos(host_lane1_len_pos), .host_lane1_len_max(host_lane1_len_max), .host_lane1_crc_resid(host_lane1_crc_resid), .host_lane1_ck_en(host_lane1_ck_en), .host_lane1_cpol(host_lane1_cpol), .host_lane1_cpha(host_lane1_cpha), .host_lane1_samp_lane(host_lane1_samp_lane), .host_lane1_samp_dly(host_lane1_samp_dly), .host_lane1_align(host_lane1_align), .host_pin_src(host_pin_src), .host_pin_src_hi(host_pin_src_hi), .host_cov_re(host_cov_re), .host_lane_we(host_lane_we), .host_err_clear(host_err_clear), .host_verify(host_verify), .host_crc_expect(host_crc_expect), .host_crc_expect_we(host_crc_expect_we), .host_rx_wm(host_rx_wm), .host_tx_wm(host_tx_wm), .host_tx_wm_en(host_tx_wm_en), .host_drop_clear(host_drop_clear), .host_rx_to_tx(host_rx_to_tx), .host_rx_commit(host_rx_commit), .host_cnt_updown(host_cnt_updown), .host_cnt_a(host_cnt_a), .host_cnt_b(host_cnt_b), .host_crc_cfg(host_crc_cfg), .host_rx_group(host_rx_group), .host_rx_map(host_rx_map), .host_keep_chg(host_keep_chg), .host_rx_inv(host_rx_inv), .host_par_run(host_par_run), .host_pre_entry(host_pre_entry), .host_trace_en(host_trace_en), .host_trace_wrap(host_trace_wrap), .host_trace_mask(host_trace_mask), .host_match8(host_match8), .host_match_b(host_match_b), .host_match_mask(host_match_mask), .host_spec_locs_we(host_spec_locs_we), .host_spec_locs(host_spec_locs), .host_pkt0_en(host_pkt0_en), .host_pkt0_start(host_pkt0_start), .host_pkt0_len(host_pkt0_len), .host_pkt1_en(host_pkt1_en), .host_pkt1_start(host_pkt1_start), .host_pkt1_len(host_pkt1_len), .host_pkt_req(host_pkt_req), .host_pkt_we(host_pkt_we), .host_pkt_addr(host_pkt_addr), .host_pkt_wdata(host_pkt_wdata), .host_tbl_en(host_tbl_en), .host_tbl_ro(host_tbl_ro), .host_tbl_size(host_tbl_size), .host_tbl_base(host_tbl_base), .host_tbl_we(host_tbl_we), .host_dual(host_dual), .host_halt_both(host_halt_both), .host_cov_wait(host_cov_wait), .host_role_b(host_role_b), .host_start_loc_b(host_start_loc_b), .host_recover_loc_b(host_recover_loc_b), .host_own(host_own), .host_owners(host_owners), .host_two_we(host_two_we), .pins_out(pins_out), .pins_oe(pins_oe), .st_running(st_running), .st_in_entry(st_in_entry), .st_cur_loc(st_cur_loc), .st_accepting(st_accepting), .st_taken(st_taken), .st_taken_edge(st_taken_edge), .st_viol(st_viol), .st_viol_kind(st_viol_kind), .st_timestamp(st_timestamp), .st_tx_full(st_tx_full), .st_tx_empty(st_tx_empty), .st_rx_data(st_rx_data), .st_rx_empty(st_rx_empty), .st_vlog_data(st_vlog_data), .st_vlog_empty(st_vlog_empty), .st_cov_rdata(st_cov_rdata), .st_irq(st_irq), .st_halted_viol(st_halted_viol), .st_rx_overflow(st_rx_overflow), .st_vlog_overflow(st_vlog_overflow), .st_cov_overrun(st_cov_overrun), .st_host_err(st_host_err), .st_host_err_cause(st_host_err_cause), .st_lane_active(st_lane_active), .st_image_valid(st_image_valid), .st_verify_busy(st_verify_busy), .st_tx_collision(st_tx_collision), .st_tx_underrun(st_tx_underrun), .st_digest(st_digest), .st_trip(st_trip), .st_drops(st_drops), .st_lane_status(st_lane_status), .st_pkt_busy(st_pkt_busy), .st_pkt_rdata(st_pkt_rdata), .st_pkt_cnt(st_pkt_cnt), .st_cnt(st_cnt), .st_crc(st_crc), .st_spec_locs(st_spec_locs), .st_trace_ptr(st_trace_ptr), .st_trace_full(st_trace_full), .st_trace_wrapped(st_trace_wrapped), .st_tbl_late(st_tbl_late), .st_tbl_drops(st_tbl_drops), .st_busy(st_busy), .st_running_b(st_running_b), .st_halted_viol_b(st_halted_viol_b), .st_accepting_b(st_accepting_b), .st_in_entry_b(st_in_entry_b), .st_cur_loc_b(st_cur_loc_b), .st_own_err(st_own_err), .st_own_err_what(st_own_err_what));
   task tick; begin #5 clock = 1; #5 clock = 0; end endtask
   initial begin
     errors = 0; cyc = 0;
@@ -230,23 +255,23 @@ module tb;
       r = $fscanf(fd, "%h", flag);
       if (r == 1) begin
         if (flag == 1) begin
-          for (k = 0; k < 256; k = k + 1) dut._3611[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7057[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7049[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7041[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7033[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7025[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7017[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7009[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._7001[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6993[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6985[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6977[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6969[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6961[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6953[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6945[k] = 0;
-          for (k = 0; k < 256; k = k + 1) dut._6930[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._4249[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._8013[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._8005[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7997[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7989[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7981[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7973[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7965[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7957[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7949[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7941[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7933[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7925[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7917[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7909[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7901[k] = 0;
+          for (k = 0; k < 256; k = k + 1) dut._7886[k] = 0;
           clear = 1; tick; clear = 0;
         end
         r = $fscanf(fd, "%h", pins_in);
@@ -378,6 +403,15 @@ module tb;
         r = $fscanf(fd, "%h", host_tbl_size);
         r = $fscanf(fd, "%h", host_tbl_base);
         r = $fscanf(fd, "%h", host_tbl_we);
+        r = $fscanf(fd, "%h", host_dual);
+        r = $fscanf(fd, "%h", host_halt_both);
+        r = $fscanf(fd, "%h", host_cov_wait);
+        r = $fscanf(fd, "%h", host_role_b);
+        r = $fscanf(fd, "%h", host_start_loc_b);
+        r = $fscanf(fd, "%h", host_recover_loc_b);
+        r = $fscanf(fd, "%h", host_own);
+        r = $fscanf(fd, "%h", host_owners);
+        r = $fscanf(fd, "%h", host_two_we);
         r = $fscanf(fd, "%h", exp_pins_out);
         r = $fscanf(fd, "%h", exp_pins_oe);
         r = $fscanf(fd, "%h", exp_st_running);
@@ -423,6 +457,14 @@ module tb;
         r = $fscanf(fd, "%h", exp_st_trace_wrapped);
         r = $fscanf(fd, "%h", exp_st_tbl_late);
         r = $fscanf(fd, "%h", exp_st_tbl_drops);
+        r = $fscanf(fd, "%h", exp_st_busy);
+        r = $fscanf(fd, "%h", exp_st_running_b);
+        r = $fscanf(fd, "%h", exp_st_halted_viol_b);
+        r = $fscanf(fd, "%h", exp_st_accepting_b);
+        r = $fscanf(fd, "%h", exp_st_in_entry_b);
+        r = $fscanf(fd, "%h", exp_st_cur_loc_b);
+        r = $fscanf(fd, "%h", exp_st_own_err);
+        r = $fscanf(fd, "%h", exp_st_own_err_what);
         tick; cyc = cyc + 1;
         if (pins_out !== exp_pins_out) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: pins_out = %h, expected %h", cyc, pins_out, exp_pins_out); end
         if (pins_oe !== exp_pins_oe) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: pins_oe = %h, expected %h", cyc, pins_oe, exp_pins_oe); end
@@ -469,6 +511,14 @@ module tb;
         if (st_trace_wrapped !== exp_st_trace_wrapped) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_trace_wrapped = %h, expected %h", cyc, st_trace_wrapped, exp_st_trace_wrapped); end
         if (st_tbl_late !== exp_st_tbl_late) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_tbl_late = %h, expected %h", cyc, st_tbl_late, exp_st_tbl_late); end
         if (st_tbl_drops !== exp_st_tbl_drops) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_tbl_drops = %h, expected %h", cyc, st_tbl_drops, exp_st_tbl_drops); end
+        if (st_busy !== exp_st_busy) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_busy = %h, expected %h", cyc, st_busy, exp_st_busy); end
+        if (st_running_b !== exp_st_running_b) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_running_b = %h, expected %h", cyc, st_running_b, exp_st_running_b); end
+        if (st_halted_viol_b !== exp_st_halted_viol_b) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_halted_viol_b = %h, expected %h", cyc, st_halted_viol_b, exp_st_halted_viol_b); end
+        if (st_accepting_b !== exp_st_accepting_b) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_accepting_b = %h, expected %h", cyc, st_accepting_b, exp_st_accepting_b); end
+        if (st_in_entry_b !== exp_st_in_entry_b) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_in_entry_b = %h, expected %h", cyc, st_in_entry_b, exp_st_in_entry_b); end
+        if (st_cur_loc_b !== exp_st_cur_loc_b) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_cur_loc_b = %h, expected %h", cyc, st_cur_loc_b, exp_st_cur_loc_b); end
+        if (st_own_err !== exp_st_own_err) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_own_err = %h, expected %h", cyc, st_own_err, exp_st_own_err); end
+        if (st_own_err_what !== exp_st_own_err_what) begin errors = errors + 1; if (errors < 10) $display("cycle %0d: st_own_err_what = %h, expected %h", cyc, st_own_err_what, exp_st_own_err_what); end
       end
     end
     if (errors == 0) $display("PASS: generated Verilog matches Hardcaml on %0d cycles", cyc);

@@ -8,14 +8,16 @@ set -e
 cd "$(dirname "$0")"
 FAILED=
 # the f_ names prove.sh cuts on purpose: free inputs
-CUTS='^f_(start_ok|tb_(home|addr|load|store)|sw_cnt|fetch_rd|lane[01]_(out|ck)|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
+CUTS='^f_(cov_(fire|addr)|start_ok|tb_(home|addr|load|store)|sw_cnt|fetch_rd|lane[01]_(out|ck)|pkt_push[01]|pkt_pd[01]|pkt_tx_req[01])$'
 V=${1:-../out/spex_core.v}
 # the default file must be generated from the current sources (scripts/fresh.py)
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_core.v || exit 2
 # P40 (the data table's limits): lanes in packet mode 0, 1, 2; second numbers (a lane may ask again 2 cycles later); what
 # is asserted: 0 read, 1 write, 2 read after a store, 3 host, 4 no store lost, 5 no load too early
 P40="P40_00_0 P40_00_1 P40_00_2 P40_00_3 P40_00_4 P40_00_5 P40_10_0 P40_10_1 P40_10_2 P40_10_3 P40_11_0 P40_11_1 P40_11_2 P40_11_3 P40_11_4 P40_11_5 P40_20_0 P40_20_1 P40_20_2 P40_20_3 P40_21_0 P40_21_1 P40_21_2 P40_21_3 P40_21_4 P40_21_5"
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 P34a P34b P34c P34d P34e0 P34e1 P34e2 P34f P34g P34h P34i0 P34i1 P34i2 P34j0 P34j1 P35 P36 P37 P38 P39 $P40 L4 CHECK_ROLE}; do
+# P41 (two contexts, rule 24): the same names; 3 host, 4 no store lost, 5 no load too early
+P41="P41_00_3 P41_00_4 P41_00_5 P41_10_3 P41_10_4 P41_10_5 P41_11_3 P41_11_4 P41_11_5 P41_20_3 P41_20_4 P41_20_5 P41_21_3 P41_21_4 P41_21_5"
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 P34a P34b P34c P34d P34e0 P34e1 P34e2 P34f P34g P34h P34i0 P34i1 P34i2 P34j0 P34j1 P35 P36 P37 P38 P39 $P40 P43 P44a P44b P45 P46 P47 P48 P49 $P41 L4 CHECK_ROLE}; do
   # P31 (V1): a check of the netlist's wiring, not a model: trace mode reaches no output but its own
   if [ $g = P31 ]; then
     if r=$(./trace_cone.sh "$V" 2>&1); then echo "P31         Property proved (wiring).  $r"; else echo "P31         asserted: $r"; FAILED="$FAILED $g"; fi
@@ -52,6 +54,15 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
     case $R$nt in 0?0) l0=5 l1=6 ;; 0?1) l0=5 l1=11 ;; 1?0) l0=9 l1=10 ;; 1?1) l0=9 l1=15 ;; esac
     D="-DP40 -DP40_SEL=${q#*_} -DP40_N=${nt%?} -DP40_TWO=${nt#?} -DP40_RST=$R ${KIND:+-DP40_KIND} -DP40_L0=$l0 -DP40_L1=$l1 -DP40_LR=$(($1 - TT)) -DP40_LW=$(($2 + 4 * R - TT)) -DP40_LS=$(($3 - TT)) -DP40_LX=$((${8:-$3} - TT - ${TIGHTX:-0})) -DP40_LH=$(($4 - TT)) -DP40_D=${DIST:-$5} -DP40_DS=${DISTS:-$6} -DP40_DR=${DISTR:-${7:-$6}}"
     CUT="$CUT expose -cut spex_core/f_fetch_rd spex_core/f_start_ok spex_core/f_tb_home spex_core/f_tb_addr spex_core/f_tb_load spex_core/f_tb_store spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;; esac
+  case $g in
+    P44a) D="-DDUAL -DP44=0" ;; P44b) D="-DDUAL -DP44=1" ;; P43|P45) D="-DDUAL -D$g" ;;
+    P46|P47|P48|P49) D="-DDUAL -DDUAL_FREE -DCOVW -D$g"; CUT="$CUT expose -cut spex_core/f_cov_fire spex_core/f_cov_addr;" ;;
+    # distances in the owner's turns (compiler: Spec.table_distance ~contexts:2), here in clocks; the host's limit
+    P41_*) q=${g#P41_}; nt=${q%_*}; R=1; case $g in *_3) R=0 ;; esac
+      case $nt in 0?) set -- 6 7 11 ;; 1?) set -- 10 12 21 ;; 2?) set -- 18 22 35 ;; esac
+      D="-DDUAL -DP41 -DP40_SEL=${q#*_} -DP40_N=${nt%?} -DP40_TWO=${nt#?} -DP40_RST=${RST:-$R} -DP41_C=${LANEC:-15} -DP40_LH=$(($3 - ${TIGHT:-0})) -DP40_D=$((2 * ${DIST:-$1})) -DP40_DS=$((2 * ${DISTS:-$2})) -DP40_DR=$((2 * ${DISTR:-$2}))"
+      CUT="$CUT expose -cut spex_core/f_fetch_rd spex_core/f_start_ok spex_core/f_tb_home spex_core/f_tb_addr spex_core/f_tb_load spex_core/f_tb_store spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;;
+  esac
   # P20: the TX FIFO's empty flag and head mark become free inputs. The property reads only them, so a proof covers
   # more than the real FIFO does, and a wrong mark after a load from an empty FIFO shows at once, not after the
   # 32-entry FIFO has wrapped (that mutant was undecided at 2400 s until 2026-12-20)

@@ -2144,6 +2144,7 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
     A's start and recover location as today and, with `dual` = 1, B's.
 13. A `start` while they run restarts both (today's rule for one). It drops nothing that waits: a table store that waits is still written.
 14. **`stop`** stops both: the context of that clock in its slot, the other in the next clock. Lanes are reset in both clocks, so a command in the last slot does not start one.
+    A `stop` 2 clocks after a `start` would meet B's own start and lose. The host port cannot do that: its commands are at least 64 clocks apart (P45 assumes 4).
 15. **A halt is per context and does not stop the other.** The halted context goes Idle, its flag is set, its pins do what a halt does today, and its table read is cancelled if it owns the table. The other context is not touched.
     With `halt_both` = 1 the other one stops in its next slot, as by a `stop`; only the first has `halted_viol`.
 15a. **What the halted context leaves behind** (`dual` = 1; with `dual` = 0 a halt does what it does today, also to a lane that runs):
@@ -2189,7 +2190,7 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
 
     **Outputs:** IRQ is for the chip (also when B halts); VIOL pulses for a violation of either context; ENTRY follows A only. The debug nibble shows A, except `taken`, the edge number and the kind of violation,
     which are of either.
-19a. **Flags of a lane last at least 2 clocks**, so a context, which looks every second clock, cannot miss one. [from the lane's rules; proved with the RTL]
+19a. **Flags of a lane last at least 2 clocks**, so a context, which looks every second clock, cannot miss one. [proved: L10, for CRC widths other than 1, `crc_ok` without `crc_resid`]
     `done`, `sync_hit` and `error`, once 1, stay until a command of the owner or a `stop`; `crc_ok` too, except with `crc_resid`, where every byte gives a new result, at least 8 bit times later. A command
     comes in the owner's slot, so a flag that rises in the other's slot has been looked at once before the owner can clear it.
 

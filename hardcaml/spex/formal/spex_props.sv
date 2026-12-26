@@ -30,8 +30,30 @@ module spex_props (
     input [6:0] host_spec_locs, input host_spec_locs_we,
     input host_pkt_req, input host_pkt_we, input [11:0] host_pkt_addr, input [7:0] host_pkt_wdata,
     input host_tbl_en, input host_tbl_ro, input [3:0] host_tbl_size, input [7:0] host_tbl_base, input host_tbl_we,  // the data table
+`ifdef DUAL
+    input host_halt_both, input host_cov_wait, input [1:0] host_role_b, input [5:0] host_start_loc_b, input [5:0] host_recover_loc_b,  // two contexts
+    input [7:0] host_own, input [5:0] host_owners, input host_two_we,
+`endif
     input [15:0] p24_free  // not a port of the core: P24's arbitrary constants
 );
+    // two contexts (version 3): all groups up to P40 are about one (off_equiv.sh: with dual = 0 the chip is the one before); P41 and
+    // P43 to P49 set DUAL. P46 to P49 leave [dual] free, so they hold for one context too
+`ifdef DUAL
+ `ifdef DUAL_FREE
+    wire host_dual = p24_free[15];
+ `else
+    wire host_dual = 1'b1;
+ `endif
+    reg dual_q; always @(posedge clock) dual_q <= host_dual;
+    always @* if (!init) assume (host_dual == dual_q);
+`else
+    wire host_dual = 1'b0, host_halt_both = 1'b0, host_cov_wait = 1'b0, host_two_we = 1'b0;
+    wire [1:0] host_role_b = 2'd0; wire [5:0] host_start_loc_b = 6'd0, host_recover_loc_b = 6'd0, host_owners = 6'd0; wire [7:0] host_own = 8'd0;
+`endif
+    wire st_busy, st_running_b, st_halted_viol_b, st_accepting_b, st_in_entry_b, st_own_err; wire [5:0] st_cur_loc_b; wire [3:0] st_own_err_what;
+    wire f_slot, f_stop_me;  // whose turn it is (0 = A); this context stops now
+    wire f_cov_fire, f_cov_drop, f_wt_v, f_s1_v, f_s2_v, f_s2_two; wire [7:0] f_cov_addr, f_s1_addr, f_s2_addr; wire [24:0] f_wt_d;
+    wire \f_cov_fire.i ; wire [7:0] \f_cov_addr.i ;  // the old values where P46 to P49 cut them
     reg init = 1'b1;
     always @(posedge clock) init <= 1'b0;
     wire clear = init;
@@ -1047,6 +1069,129 @@ module spex_props (
         if (g_n <= 9'd256) assert (g_ptr == g_n[7:0]);
         assert (g_n <= 9'd257);
         if (g_lossy) assert (g_n >= 9'd256);
+    end
+`endif
+    // P43 (two contexts, rule 6): what a pin shows changes only through the turns of the context that owns it
+`ifdef P43
+    reg [7:0] own_q; reg slot_q; always @(posedge clock) begin own_q <= host_own; slot_q <= f_slot; end
+    always @* if (!init) assume (host_own == own_q);
+    always @(posedge clock) if (!init && !$past(init)) begin
+        assert ((((f_poe ^ $past(f_poe)) | (f_pout ^ $past(f_pout))) & (host_own ^ {8{slot_q}})) == 8'd0);
+        assert (f_slot == !slot_q);  // rule 2: the turns always alternate
+    end
+`endif
+    // P44 (rule 5): a context in Check never enables a pin of its own, whatever the other one does. P44a: A in Check, P44b: B
+`ifdef P44
+    reg [7:0] own_q; always @(posedge clock) own_q <= host_own;
+    always @* if (!init) assume (host_own == own_q);
+    always @* assume ((`P44 ? host_role_b : host_role) == 2'd1);
+    always @* if (!init) assert ((pins_oe & (host_own ^ {8{!`P44}})) == 8'd0);
+`endif
+    // P45 (rules 12, 14, 15): after a stop has reached both turns nothing runs; a halt or a stop of one context alone does not move the other
+`ifdef P45
+    reg [1:0] since = 2'd0;  // clocks since the last stop, with no start
+    always @(posedge clock) since <= init || !host_stop && since == 2'd0 ? 2'd0 : host_start ? 2'd0 : host_stop ? 2'd1 : since == 2'd3 ? 2'd3 : since + 2'd1;
+    // the host's commands are single bytes on SPI at clk / 8 or slower, 64 clocks apart or more; here: no stop in the 3 clocks after a start
+    // (a stop 2 clocks after a start would meet B's own start and lose)
+    reg [2:0] started; always @(posedge clock) started <= init ? 3'd0 : {started[1:0], host_start};
+    always @* if (started != 3'd0) assume (!host_stop);
+    always @* if (!init && since == 2'd3 && !host_start) assert (!st_busy && !st_running && !st_running_b);
+    always @* if (!init) assert (st_busy == (st_running || st_running_b));
+`endif
+    // P46 to P49 (rule 21, 22): the coverage waiting register. Edges and addresses are free (cut): at most one a clock
+`ifdef COVW
+    reg [7:0] k0; always @(posedge clock) if (init) k0 <= p24_free[7:0];
+    wire upd2 = f_s2_v && f_s2_two;
+    // updates written or on the way, all and those of the arbitrary address k0
+    reg [3:0] n_all, n_k;
+    wire hit = f_cov_fire && f_cov_addr == k0;
+    always @(posedge clock) begin
+        n_all <= init ? 4'd0 : n_all + f_cov_fire - f_cov_drop - (f_s2_v ? (f_s2_two ? 4'd2 : 4'd1) : 4'd0);
+        n_k <= init ? 4'd0 : n_k + hit - (f_cov_drop && f_cov_addr == k0) - (f_s2_v && f_s2_addr == k0 ? (f_s2_two ? 4'd2 : 4'd1) : 4'd0);
+    end
+    reg fire1, fire2; always @(posedge clock) begin fire1 <= !init && f_cov_fire; fire2 <= !init && fire1; end
+    always @* if (!init) begin
+ `ifdef P46
+        // every update that is not dropped is in S1, S2 or the waiting register, once and at its own address
+        assert (!f_cov_drop || f_cov_fire);
+        assert (n_all == f_s1_v + f_wt_v + (f_s2_v ? (f_s2_two ? 4'd2 : 4'd1) : 4'd0));
+        assert (n_k == (f_s1_v && f_s1_addr == k0) + (f_wt_v && f_wt_d[24:17] == k0) + (f_s2_v && f_s2_addr == k0 ? (f_s2_two ? 4'd2 : 4'd1) : 4'd0));
+ `endif
+ `ifdef P47
+        // cov_wait on and no context takes two edges in two turns in a row: nothing is lost
+        assume (host_cov_wait && !(f_cov_fire && (host_dual ? fire2 : fire1)));
+        assert (!f_cov_drop);
+ `endif
+ `ifdef P48
+        // cov_wait off: nothing waits, and an update is dropped exactly where it was before
+        assume (!host_cov_wait);
+        assert (!f_wt_v && f_cov_drop == (f_cov_fire && f_s1_v && f_cov_addr != f_s1_addr));
+ `endif
+    end
+ `ifdef P49
+    // a lost update is counted (255 = 255 or more) and sets cov_overrun
+    always @(posedge clock) if (!init && !$past(init)) begin
+        if ($past(f_cov_drop && !host_drop_clear)) assert (st_drops[39:32] == ($past(st_drops[39:32]) == 8'hFF ? 8'hFF : $past(st_drops[39:32]) + 8'd1));
+        if ($past(!f_cov_drop && !host_drop_clear) && !host_trace_en && !$past(host_trace_en) && !$past(f_tr_on)) assert (st_drops[39:32] == $past(st_drops[39:32]));
+        if ($past(f_cov_drop) && !$past(f_start_ok)) assert (st_cov_overrun);
+    end
+ `endif
+`endif
+    // P41 (two contexts, rule 24): the data table at the compiler's distances, which count the owner's turns. As P40, but the reads of a FETCH
+    // come from two contexts in turn, one start restarts both, and an operation comes only in the owner's turn
+`ifdef P41
+    reg [2:0] ph0, ph1; reg bud, rs1; wire own = host_owners[4], mine = f_slot == own;
+    reg own_q; always @(posedge clock) own_q <= own; always @* if (!init) assume (own == own_q);
+    wire [2:0] pn = f_slot ? ph1 : ph0;
+    wire rs = p24_free[0] && bud && !f_slot, go = p24_free[1], st = (rs && !init) || rs1;
+    wire [2:0] px = st ? 3'd0 : pn < 3'd5 ? pn + 3'd1 : pn == 3'd7 ? 3'd7 : go ? 3'd0 : 3'd6;
+    always @* assume (f_fetch_rd == (pn < 3'd4) && f_start_ok == st);
+    always @(posedge clock) begin
+        rs1 <= rs && !init;
+        if (init) begin ph0 <= p24_free[6:4]; ph1 <= p24_free[9:7]; bud <= `P40_RST; end
+        else begin if (f_slot) ph1 <= px; else ph0 <= px; if (rs) bud <= 1'b0; end
+    end
+    reg boot = 1'b1; always @(posedge clock) boot <= init;
+    always @* assume (!host_verify && !host_rec_we && (!host_spec_locs_we || boot) && !f_sweeping && host_tbl_en);
+    wire t_op = f_tb_home || f_tb_addr || f_tb_load || f_tb_store, ost = st && mine;
+    always @* assume (!(t_op && (boot || st || !mine)) && (!t_op || pn == 3'd5 || pn == 3'd6) && f_tb_home + f_tb_addr + f_tb_load + f_tb_store <= 3'd1);
+    reg idle = 1'b0;
+    always @(posedge clock) idle <= !init && !ost && (idle || (mine && (f_stop_me || (f_in_eval && fires == 4'd0 && f_viol_now && f_policy != 2'd1 && f_policy != 2'd2))));
+    always @* if (idle) assume (!t_op);
+    reg [5:0] gap; always @* if (gap != 6'd0) assume (!t_op);
+    always @(posedge clock)
+        gap <= init ? 6'd0 : ost ? 6'd`P40_DR - 6'd1 : f_tb_store ? 6'd`P40_DS - 6'd1 : t_op ? 6'd`P40_D - 6'd1 : gap == 6'd0 ? 6'd0 : gap - 6'd1;
+    wire [3:0] cfg = {host_pkt0_en, host_pkt1_en, host_lane0_dir, host_lane1_dir};
+    reg [3:0] cfg_q; always @(posedge clock) cfg_q <= cfg;
+    always @* if (!init) assume (cfg == cfg_q);
+    always @* assume (host_pkt0_en + host_pkt1_en <= 2'd`P40_N);
+    genvar w;
+    for (w = 0; w < 2; w = w + 1) begin : wt
+        wire txr = w ? f_pkt_tx_req1: f_pkt_tx_req0;
+        wire psh = w ? f_pkt_push1: f_pkt_push0;
+        wire gnt = w ? f_pkt_g1 : f_pkt_g0;
+        wire en = w ? host_pkt1_en : host_pkt0_en;
+        wire dir = w ? host_lane1_dir : host_lane0_dir;
+        reg txw; always @(posedge clock) txw <= !init && txr && !gnt;
+        wire ask = (en && dir) ? psh : (txr && !txw);
+        reg [4:0] c; reg two;
+        always @* begin
+            assume (!txr || (en && !dir));
+            assume (!psh || (en && dir));
+            if (txw) assume (txr);
+            if (ask) assume (!boot && (c == 5'd0 || (`P40_TWO && two && c <= 5'd`P41_C - 5'd1)));
+        end
+        always @(posedge clock)
+            if (init) begin c <= 5'd0; two <= 1'b0; end
+            else if (ask) begin c <= 5'd`P41_C; two <= c == 5'd0; end
+            else if (c != 5'd0) c <= c - 5'd1;
+    end
+    reg nl = 1'b1; always @(posedge clock) if (init) nl <= 1'b1; else if (t_op || ost) nl <= 1'b0;
+    reg [6:0] nh; always @(posedge clock) nh <= init || !f_pkt_host_v || f_pkt_gh ? 7'd0 : nh + 7'd1;
+    always @* if (!init) begin
+        if (`P40_SEL == 3 && f_pkt_host_v && !f_pkt_gh) assert (nh < 7'd`P40_LH - 7'd1);
+        if (`P40_SEL == 4) assert (!f_tb_lost || !(({1'b0, t_now} >= {st_spec_locs, 6'd0})));
+        if (`P40_SEL == 5 && f_tb_load) assert (f_tb_ok || nl);
     end
 `endif
 endmodule

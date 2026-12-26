@@ -309,6 +309,36 @@ let%expect_test "a halt resets the halted context's lanes and no other's" =
     |}]
 ;;
 
+let%expect_test "outputs: ENTRY follows A, VIOL either context, IRQ the chip" =
+  (* A stays in one location; B changes location at 40 clocks and times out later. Then the same with the two specs swapped *)
+  let quiet = { name = "quiet"; locs = [ loc "l" [ edge ~goto:"l" (always |> changes 3) nop ] ] } in
+  let busy =
+    { name = "busy"
+    ; locs = [ loc "one" [ edge ~goto:"two" (always |> at 20) (nop |> reset 0) ]; loc "two" ~inv:(0, 30) ~policy:L.Policy.halt [ edge ~goto:"two" (always |> changes 3) nop ] ]
+    }
+  in
+  List.iter [ "B", quiet, busy; "A", busy, quiet ] ~f:(fun (who, a, b) ->
+    let p = E.join (Pair.side a) (Pair.side b) in
+    let t = H.create () in
+    E.load t p;
+    E.start t p;
+    let st = t.o.status in
+    H.cycles t 16;
+    let entry = ref 0 and entry_b = ref 0 and viol = ref 0 and irq0 = H.getb st.irq in
+    let count r s = if H.getb s then Int.incr r in
+    for _ = 1 to 150 do
+      H.cycle t;
+      count entry st.in_entry;
+      count entry_b st.in_entry_b;
+      count viol st.viol
+    done;
+    printf "%s changes location and halts: ENTRY high %d clocks (B's own flag %d), VIOL %d, IRQ %b before and %b after\n" who !entry !entry_b !viol irq0 (H.getb st.irq));
+  [%expect {|
+    B changes location and halts: ENTRY high 0 clocks (B's own flag 10), VIOL 1, IRQ false before and true after
+    A changes location and halts: ENTRY high 10 clocks (B's own flag 0), VIOL 1, IRQ false before and true after
+    |}]
+;;
+
 let%expect_test "a coverage update that waits when everything stops is still written" =
   (* A and B take an edge on the same pin change, so B's update waits behind A's; the stop comes just then *)
   let s name = { name; locs = [ loc "l" ~inv:(0, 300) [ edge ~goto:"l" (always |> changes 3) nop ] ] } in

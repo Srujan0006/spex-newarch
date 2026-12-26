@@ -735,7 +735,9 @@ def test_setup_table_matches_the_test_settings():
             elif word[0] == "table":
                 assert "table" in cfg, name
             elif word[0] == "at":
-                assert file_image(name).max_packet_lanes == int(word[2]), name
+                # with two contexts the header gives what the distances allow, the setting what the pair needs
+                got = file_image(name).max_packet_lanes
+                assert got >= int(word[2]) if "two" in cfg else got == int(word[2]), name
             elif word[0] == "match8":
                 assert cfg["match8"] == (int(word[2], 16), int(word[4], 16)) and word[6] == "0xff", name
             else:
@@ -898,13 +900,13 @@ def test_spec_guide_samples_are_the_tested_ones():
     with open(os.path.join(SPEX_DIR, "test", "test_spec_guide.ml")) as f:
         tested = lines(f.read())
     blocks = guide_blocks("ocaml")
-    assert len(blocks) == 8
+    assert len(blocks) == 9
     for block in blocks:
         assert lines(block) in tested, block[:80]
 
 
 def test_spec_guide_host_sample_runs():
-    (command,), (code,) = guide_blocks("bash"), guide_blocks("python")
+    (command,), (code, _) = guide_blocks("bash"), guide_blocks("python")
     words = command.split()
     assert words[:4] == ["dune", "exec", "bin/image.exe", "--"]
     with tempfile.TemporaryDirectory() as d:
@@ -915,6 +917,18 @@ def test_spec_guide_host_sample_runs():
         exec(code.replace('"my.img"', repr(image)), {"s": s, "sh": sh})
         assert s.status() & sh.ST_RUNNING
         b.close()
+
+
+def test_spec_guide_pair_sample_runs(capsys):
+    _, code = guide_blocks("python")
+    b, s = new()
+    s.set_open_drain(3)
+    b.cmd("DEV i2c_write 0x50")
+    exec(code.replace('"i2c_ctrl_check.img"', repr(os.path.join(IMAGES, "i2c_ctrl_check.img"))), {"s": s, "sh": sh})
+    assert s.status() & sh.ST_RUNNING and s.status_b()["running"]
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "[]" and out[1] == "0 coverage updates lost" and out[2].startswith("location 13 edge 0: count ")
+    b.close()
 
 
 # ---- the board files, against stand-ins for MicroPython's `machine` and the demo board's `ttboard`.

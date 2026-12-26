@@ -21,6 +21,8 @@
 //   L9  (lane_align_props) align mode (V4): what a hunting lane may do, when hunting ends, END and GO.
 //       L5, L6 and L7 also run with align free: their references look for the start pattern themselves
 
+//   L10 (lane_flags_props) a flag that rises stays for at least 2 clocks unless a command comes (Two contexts, rule 19a), TX and RX
+
 // The configuration a test drives into one lane.
 `define LANE_CFG_PORTS \
     input clk_edge, input [2:0] clk_pin, input clk_pin_en, input [1:0] code, input crc_inv, \
@@ -754,3 +756,35 @@ module lane_align_props (
     end
 `endif
 endmodule
+
+// ---------------------------------------------------------------------------------------
+// L10: one lane of either direction, everything free. A context looks at the flags every second clock (ENGINE.md, Two contexts, rule 19a)
+`ifdef L10
+module lane_flags_props (
+    input clock, `LANE_CFG_PORTS, input dir, input pkt_tx, input pkt_ready,
+    input go, input end_, input crc_cmd, input reset, input samp,
+    input [7:0] sync1, input [7:0] tx_head, input tx_empty
+);
+    reg init0 = 1'b1, init1 = 1'b1;
+    always @(posedge clock) begin init0 <= 1'b0; init1 <= init0; end
+    wire done_, crc_ok, sync_hit, error, active;
+    spex_lane dut (.clock(clock), .clear(init0), `LANE_CFG_CONNECT(dir, clk_edge, readback, 1'b1), .pkt_tx(pkt_tx), .pkt_ready(pkt_ready), .samp(samp),
+        .go(go), .end_(end_), .crc_cmd(crc_cmd), .reset(reset), .sync1(sync1), .hsync(sync1), .tx_head(tx_head), .tx_empty(tx_empty),
+        .done_(done_), .crc_ok(crc_ok), .sync_hit(sync_hit), .error(error), .active(active));
+    reg [$bits(`CFG_BUS):0] cfg_q; always @(posedge clock) cfg_q <= {dir, `CFG_BUS};
+    always @* if (!init0 && (active || done_ || go)) assume ({dir, `CFG_BUS} == cfg_q);  // the host writes the settings only while the lane is Idle
+    always @* assume (clk_pin_en || div_int >= 16'd4);
+    // the other lane's strobe comes once a bit, and a bit is 4 clocks or longer (the compiler's limit for the divider)
+    reg [2:0] sq = 3'd0; always @(posedge clock) sq <= {sq[1:0], samp};
+    always @* if (sq != 3'd0) assume (!samp);
+    // a CRC of 1 bit (no protocol has one) gives a result per sample, and a Manchester line with 1-clock glitches can give two samples in a row
+    always @* assume (crc_width != 6'd1);
+    // crc_resid gives a new result for every byte, so there crc_ok can fall by itself: a byte later, not claimed here
+    wire resid = crc_resid;
+    wire cmd = go || end_ || crc_cmd || reset;
+    wire [3:0] fl = {done_, crc_ok, sync_hit, error};
+    reg [3:0] rose; reg [3:0] fl_q; reg cmd_q;
+    always @(posedge clock) begin fl_q <= init0 ? 4'd0 : fl; rose <= init0 ? 4'd0 : fl & ~fl_q; cmd_q <= cmd || init0; end
+    always @* if (!init0 && !init1 && !cmd_q) assert ((rose & ~fl & {1'b1, !resid, 2'b11}) == 4'd0);
+endmodule
+`endif

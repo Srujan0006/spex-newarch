@@ -210,7 +210,39 @@ let run_tx spec ~role ~cycles =
   List.rev !levels, H.drain_vlog t
 ```
 
-## 6. Checklist for a new protocol
+## 6. Two specs on one chip
+
+Version 3 can run two specs, A and B, at once: for example your controller as A and a checker for its bus as B. They take turns, clock by clock.
+
+**Full speed is only for one spec with `dual` = 0.** With `dual` = 1 each spec runs at half the clock, also when the other one has halted. So for a pair:
+
+- Compute every time from 20 MHz, not 40 MHz. A change of location still needs 6 cycles, which is now 300 ns.
+- **A pulse is sure to be seen only if it is longer than 50 ns.** One context can see a shorter one that the other misses.
+- A time between two edges can come out one step (50 ns) short. Give a checker's limit one step of room.
+- A checker takes one edge per pin change. If an edge back to its own location can be followed by another edge in the very next turn, a coverage update can be lost. The compiler warns about it.
+
+The joint compiler (`src/pair.ml`) puts both into one image. It refuses only what cannot work: two specs that need different values of the same setting, a pin or part that both must own, or more than 64 locations together.
+
+```ocaml
+let pair =
+  Pair.join
+    (Pair.side ~gap:2 (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:13))
+    (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ~scl:0 ~sda:1 ~tlow:25 ~thigh:12 ()))
+```
+
+`~gap:2` says that the pins do not change on two turns in a row. On the host, set the mode before you load:
+
+```python
+s.set_contexts(True, role_b=sh.CHECK)   # also turns cov_wait on
+s.load(sh.Image.from_file("i2c_ctrl_check.img"))
+s.start(recover=12, cover=True)
+print(s.read_log())                     # each entry says "ctx": "A" or "B"
+print("\n".join(s.coverage_report([(13, 0), (14, 0)])))  # the first line: how many updates were lost
+```
+
+Four pairs are ready in `examples/images/` (`i2c_ctrl_check`, `spi_ctrl_check`, `i2c_eeprom_check`, `i2c_sensor_check`); `spex_setup.load` sets everything for them.
+
+## 7. Checklist for a new protocol
 
 1. Read the standard. Note every time limit, and which side drives each line when.
 2. Count the pins (8 at most) and the clocks (3 at most). Decide which pins are open drain: that is a host setting.
