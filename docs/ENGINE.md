@@ -2332,7 +2332,7 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
 - *Model and RTL:* 400 random pairs of 3,000 clocks, every output in every clock, with the table, packets, lanes and all settings of this section at random [simulated].
 - *Each context against itself alone:* 120 random pairs of 3,000 clocks against one-context runs at half the clock, and 100 of 2,500 clocks with lanes, packets, FIFOs, byte CRC and table, each against its owner alone [simulated].
   The only difference is rule 26a.
-- *Rules 2, 5, 6, 12, 14:* P43, P44a, P44b, P45. *Rules 21, 22:* P46 to P49. *Rule 24:* P41. *Rule 19:* S8. *Rule 19a:* L10. Each fails on planted bugs (`formal/vacuity.py`).
+- *Rules 2, 5, 6, 12, 14:* P43, P44a, P44b, P45. *Rules 21, 22:* P46 to P49. *Rule 24:* P41 (the host's wait with two lanes is searched to 50 clocks, not proved). *Rule 19:* S8. *Rule 19a:* L10. Each fails on planted bugs (`formal/vacuity.py`).
 - *Everything else* by the tests in `test/test_two.ml`, `test/test_two_random.ml` and `host/test_host.py`, with planted bugs "two: ..." in `mutation/mutate.py`.
 
 | Pair, coverage on | Updates | Lost, `cov_wait` = 0 | Lost, `cov_wait` = 1 |
