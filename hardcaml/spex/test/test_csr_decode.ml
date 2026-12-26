@@ -163,6 +163,19 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
     48: 00, then 5A; host_tbl_base host_tbl_we
     49: 00, then 4A; host_tbl_ro host_tbl_size host_tbl_we
     4A: 8F, then 8F;
+    4B: 00, then 00; host_cov_addr
+    4C: 00, then 00;
+    4D: 00, then 00;
+    4E: 00, then 00;
+    4F: 00, then 00; host_cov_addr
+    50: 00, then 42; host_halt_both host_role_b host_two_we
+    51: 00, then 5A; host_own host_two_we
+    52: 00, then 1A; host_owners host_two_we
+    53: 00, then 1A; host_cov_addr host_start_loc_b
+    54: 00, then 1A; host_recover_loc_b
+    55: F0, then F0;
+    56: 3F, then 3F;
+    57: C7, then C7; host_cov_addr
     |}]
 ;;
 

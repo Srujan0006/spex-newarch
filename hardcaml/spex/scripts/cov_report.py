@@ -63,6 +63,8 @@ def main():
     if out_json:
         json.dump(rep, open(out_json, "w"), indent=1, sort_keys=True)
     lines = [
+        # this report counts the edges the simulated engine took, not the chip's coverage memory
+        "0 coverage updates lost (counted from the edges taken in simulation; losses in the chip's own memory are listed as collisions)",
         f"{tot['specs']} specs, {tot['bins']} edge bins, {tot['hit']} hit, {tot['unhit']} unhit, "
         f"{tot['excluded']} excluded; {tot['taken']} edges taken; {tot['merges']} merges, {tot['collisions']} collisions",
         "",

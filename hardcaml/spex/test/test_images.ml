@@ -7,8 +7,8 @@ open! Stdio
 open Spex
 
 let%expect_test "named images: compile with their host settings, read back, cover the examples" =
-  List.iter (Images.all ()) ~f:(fun i ->
-    ignore (Spec.compile ~warn:ignore ~rx_lanes:i.rx_lanes ~host:i.host i.spec : _ array);
+  List.iter (Images.every ()) ~f:(fun i ->
+    ignore (Spec.compile ~warn:ignore ~rx_lanes:i.rx_lanes ~host:i.host ~contexts:(if Option.is_some i.pair then 2 else 1) i.spec : _ array);
     let errs, warns = Spec.check_rules ~host:i.host i.spec in
     let b = Images.bytes i in
     let back = Loader.of_bytes b in
@@ -70,6 +70,10 @@ let%expect_test "named images: compile with their host settings, read back, cove
     usb_ls_rx      5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
     jtag_host     19 locations,  1232 bytes, read back ok, errors 0, warnings 0; host: -
     swd_host      49 locations,  3152 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_ctrl_check 19 locations,  1232 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 13
+    spi_ctrl_check  6 locations,   400 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 4
+    i2c_eeprom_check 17 locations,  1104 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 11, table, at most 0 packet lanes
+    i2c_sensor_check 18 locations,  1168 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 12, table, at most 0 packet lanes
     counter.py loads quadrature.img: in the table
     crc.py loads modbus_rx.img: in the table
     ethernet.py loads eth10_rx.img: in the table

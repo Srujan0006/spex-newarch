@@ -13,9 +13,10 @@ type t =
   ; host : Spec.Host.t
   ; pins : string
   ; rx_lanes : int list (** bit lanes the host sets to receive *)
+  ; pair : Pair.t option (** two contexts: [spec] and [host] are the pair's *)
   }
 
-let mk ?(host = Spec.Host.default) ?(rx_lanes = []) ~pins name note spec = { name; note; spec; host; pins; rx_lanes }
+let mk ?(host = Spec.Host.default) ?(rx_lanes = []) ~pins name note spec = { name; note; spec; host; pins; rx_lanes; pair = None }
 let u = 40 (* cycles per microsecond at 40 MHz *)
 
 (* One image per main protocol and rate. 115200 baud is 347 cycles per bit; SPI hp 20 is
@@ -65,6 +66,27 @@ let main_protocols () =
     ]
 ;;
 
+(* Two contexts, 20 MHz each (ENGINE.md, Two contexts). The I2C checker takes the Fast-mode limits of UM10204 table 10 in turns of 50 ns: tLOW 1.3 us, one
+   turn less because a time measured on two edges can come out one turn short; tHIGH 0.6 us; tVD;ACK 0.9 us beside our own controller. *)
+let pairs () =
+  let check ?valid () = Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ?valid ~scl:0 ~sda:1 ~tlow:25 ~thigh:12 ()) in
+  let device address kind = Pair.side ~gap:2 ~address ~host:(Devices.i2c_memory_host ~lanes:0 ()) (Devices.i2c_memory ~lanes:0 ~scl:0 ~sda:1 kind) in
+  let mk ~pins name note a b =
+    match Pair.join a b with
+    | Ok p -> { name; note; spec = p.spec; host = p.host; pins; rx_lanes = p.rx_lanes; pair = Some p }
+    | Error e -> raise_s [%message "image" name (e : string list)]
+  in
+  [ mk ~pins:"SCL 0, SDA 1" "i2c_ctrl_check" "A: I2C controller write at 385 kHz; B: checks tLOW, tHIGH and the target's tVD;ACK"
+      (Pair.side ~gap:2 (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:13)) (check ~valid:18 ())
+  ; mk ~pins:"CS 0, SCK 1, MOSI 2, MISO 3" "spi_ctrl_check" "A: SPI controller mode 0, 1 MHz; B: checks each half period of SCK, 450 ns or more"
+      (Pair.side ~gap:2 (Protocols.spi_controller_mode ~cpol:0 ~cpha:0 ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:10))
+      (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.spi ~cs:0 ~sck:1 ~mosi:2 ~half:9))
+  ; mk ~pins:"SCL 0, SDA 1" "i2c_eeprom_check" "A: I2C EEPROM from the data table; B: checks the outside controller's tLOW and tHIGH" (device 0x50 `Eeprom) (check ())
+  ; mk ~pins:"SCL 0, SDA 1" "i2c_sensor_check" "A: I2C sensor from the data table; B: checks the outside controller's tLOW and tHIGH" (device 0x48 `Registers) (check ())
+  ]
+;;
+
+(** The images for one context; [every] has those for two as well. *)
 let all () =
   let open Spec in
   let modbus_n = 2083 in
@@ -114,13 +136,19 @@ let all () =
   @ main_protocols ()
 ;;
 
-let find name = List.find (all ()) ~f:(fun i -> String.equal i.name name)
-let bytes (i : t) = Loader.to_bytes (Loader.of_spec ~rx_lanes:i.rx_lanes ~host:i.host i.spec)
+let every () = all () @ pairs ()
+let find name = List.find (every ()) ~f:(fun i -> String.equal i.name name)
+let bytes (i : t) =
+  match i.pair with
+  | Some p -> Loader.to_bytes (Pair.image p)
+  | None -> Loader.to_bytes (Loader.of_spec ~rx_lanes:i.rx_lanes ~host:i.host i.spec)
 
 (** The host settings an image needs beyond the reset values, as text. *)
 let host_settings (i : t) =
+  let two = match i.pair with None -> [] | Some p -> [ Printf.sprintf "two contexts, role of B %d, own 0x%02x, owners 0x%02x, B from %d" p.role_b p.own p.owners p.start_b ] in
   let h = i.host and d = Spec.Host.default in
-  List.filter_opt
+  two
+  @ List.filter_opt
     [ Option.some_if h.rx_commit "rx_commit"
     ; Option.some_if h.cnt_updown "cnt_updown"
     ; Option.some_if (h.cnt_a <> d.cnt_a) (Printf.sprintf "cnt_a %d" h.cnt_a)

@@ -47,7 +47,7 @@ let%expect_test "image: header, size, zero-filled store" =
   let c = Loader.of_spec ~rx_lanes:[ 1 ] (Protocols.can_uart_bridge ~can_pin:0 ~uart_pin:1 ~n:Test_can.n ~baud:16) in
   printf "CAN bridge needs lanes: %d\n" (List.nth_exn c.header 6 lsr 4);
   [%expect {|
-    208 bytes; header 53 50 45 58 04 40 04 20 71 b2 68 a2 03 00 00 00
+    208 bytes; header 53 50 45 58 04 40 04 20 71 b2 68 a2 03 01 00 00
     nonzero store bytes after location 2: 0
     CRC-32 matches the model's: true
     CAN bridge needs lanes: 2
@@ -191,7 +191,7 @@ let%expect_test "header byte 14, and what the loader refuses because of it" =
     window 30: byte 14 = 3; 0 lanes ok; 1 lanes ok; 2 lanes ok;
     window 12 for one lane: no image
     byte 14 = 01: Ok, 5 write frames
-    byte 14 = 11, the rule for two contexts: Ok, 5 write frames
+    byte 14 = 11, the rule for two contexts: Error: header bytes 13 to 15 do not agree: 1 contexts, table rule 0x11, context B from 0, 0 write frames
     byte 14 = 04: Error: header byte 14 is 0x04: a table rule this loader does not know, 0 write frames
     byte 14 = 81: Error: header byte 14 is 0x81: a table rule this loader does not know, 0 write frames
     format 3: Error: format version 3, chip has 4, 0 write frames

@@ -99,6 +99,11 @@ SETUP = {
     "i2c_sensor": dict(_I2C, match_addr=0x48, table=(0x800, 16)),
     "spi_flash": dict(match8=(0x03, 0x0B), table=(0x800, 2048)),
     "onewire_sensor": dict(open_drain=1, match8=(0xCC, 0xBE), table=(0x800, 16)),
+    # two contexts (version 3; src/images.ml, pairs): [two] is what set_contexts gets, recover_b B's recover location
+    "i2c_ctrl_check": dict(_I2C, recover=12, two=dict(role_b=sh.CHECK)),
+    "spi_ctrl_check": dict(two=dict(role_b=sh.CHECK)),
+    "i2c_eeprom_check": dict(_I2C, match_addr=0x50, table=(0xC00, 256), two=dict(role_b=sh.CHECK)),
+    "i2c_sensor_check": dict(_I2C, match_addr=0x48, table=(0xC00, 16), two=dict(role_b=sh.CHECK)),
     # debug ports
     "jtag_host": {},
     "swd_host": {},
@@ -142,9 +147,9 @@ def apply(s, name, match_addr=None, table=None):
         s.load_table(cfg["table"][0], table, cfg["table"][1])
 
 
-def start(s, name):
+def start(s, name, cover=False):
     cfg = SETUP[name]
-    s.start(loc=0, recover=cfg.get("recover", 0), role=cfg.get("role", sh.DRIVE), cover=False,
+    s.start(loc=0, recover=cfg.get("recover", 0), role=cfg.get("role", sh.DRIVE), cover=cover,
             rx_to_tx=cfg.get("rx_to_tx", False), rx_commit=cfg.get("rx_commit", False),
             cnt_updown=cfg.get("cnt_updown", False))
 
@@ -153,6 +158,8 @@ def load(s, name, img, match_addr=None, run=True, table=None):
     """Load [img] (spex_host.Image of examples/images/<name>.img), set the chip up and start it."""
     if name not in SETUP:
         raise sh.SpexError("no setup for image %r" % name)
+    two = SETUP[name].get("two")
+    s.set_contexts(two is not None, **(two or {}))
     s.load(img)
     apply(s, name, match_addr, table)
     if run:
@@ -209,6 +216,8 @@ def describe(name):
         out.append("rx_group=%d,%d" % cfg["rx_group"])
     if "match8" in cfg:
         out.append("match8=0x%02x,0x%02x" % cfg["match8"])
+    if "two" in cfg:
+        out.append("two=%d,0x%02x,0x%02x" % (cfg["two"].get("role_b", 0), cfg["two"].get("own", 0), cfg["two"].get("owners", 0)))
     if "table" in cfg:
         out.append("table=%d+%d" % cfg["table"])
     for n, lane in sorted(cfg.get("lanes", {}).items()):

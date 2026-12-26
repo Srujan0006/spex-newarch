@@ -64,11 +64,14 @@ def check_all_images_load(s, io):
     bad = []
     for n in names:
         try:
-            s.load(io.image(n), polls=10000)
+            img = io.image(n)
+            s.set_contexts(img.contexts == 2)
+            s.load(img, polls=10000)
             if not s.image_valid():
                 bad.append(n)
         except sh.SpexError as e:
             bad.append("%s (%s)" % (n, e))
+    s.set_contexts(False)
     return bool(names) and not bad, "%d images, failed: %s" % (len(names), bad)
 
 
@@ -103,9 +106,10 @@ def check_coverage(s, io):
     io.wait(400)
     s.stop()
     io.wait(20)
+    lost = s.coverage_report([])[0]
     got = (s.read_coverage(0, 0)["count"], s.read_coverage(1, 1)["count"], s.read_coverage(1, 0)["count"])
     s.configure(cover=False)
-    return got == (1, 8, 1), "counts %s (want (1, 8, 1))" % (got,)
+    return got == (1, 8, 1) and s.drops()[4] == 0, "%s; counts %s (want (1, 8, 1))" % (lost, got)
 
 
 def check_keep_chg(s, io):

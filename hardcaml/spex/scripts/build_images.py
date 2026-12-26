@@ -30,7 +30,7 @@ def build(d):
         rows.append("| `%s.img` | %s | %s | %s | `%s` |" % (name, locs, CLOCK, pins, hashlib.sha256(data).hexdigest()))
     index = ["# Spec images", "",
              "Built by `scripts/build_images.py` from `src/images.ml`; do not edit by hand. An image holds the",
-             "spec only. Load it and set the chip up with `host/spex_setup.py`: `spex_setup.load(chip, name)`.",
+             "spec only. An image marked \"two contexts\" holds two specs that run on alternate clocks, 20 MHz each. Load it and set the chip up with `host/spex_setup.py`: `spex_setup.load(chip, name)`.",
              "Tested in simulation only.", "",
              "| Image | Locations | Clock | Pins (`uio`) | SHA-256 |", "|---|---|---|---|---|"] + rows
     files["INDEX.md"] = ("\n".join(index) + "\n").encode()

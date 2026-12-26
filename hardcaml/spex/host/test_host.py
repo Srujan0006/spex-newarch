@@ -139,7 +139,76 @@ def test_coverage_counts_taken_edges():
     assert s.read_coverage(0, 0)["count"] == 1
     assert s.read_coverage(1, 1)["count"] == 8
     assert s.read_coverage(1, 0)["count"] == 1
+    assert s.read_coverage(1, 0)["lost"] == 0
+    assert s.coverage_report([(0, 0)])[0] == "0 coverage updates lost"
     b.close()
+
+
+def i2c_write_bus(b, addr, quarter, data):
+    """An outside I2C controller on pins 0 and 1 of an open-drain bus writes [data] to [addr], 4 x [quarter] cycles a bit."""
+    steps = [(1, 1), (1, 0), (0, 0)]
+    for v in [addr << 1] + data:
+        for bit in [v >> (7 - k) & 1 for k in range(8)] + [1]:
+            steps += [(0, bit), (1, bit), (1, bit), (0, bit)]
+    steps += [(0, 0), (1, 0), (1, 1)]
+    b.cmd("OD 0xff " + " ".join("%d 0x%02x" % ((k + 1) * quarter, 0xFC | sda << 1 | scl) for k, (scl, sda) in enumerate(steps)))
+    b.ticks((len(steps) + 2) * quarter)
+
+
+def test_two_contexts_over_the_host_port():
+    b, s = new()
+    pair, single = b.image("i2c_eeprom_check"), b.image("uart_tx")
+    assert (pair.contexts, single.contexts, single.start_b) == (2, 1, 0) and 0 < pair.start_b < pair.spec_locs
+    # an image runs only with the number of contexts it was compiled for
+    assert "compiled for 2" in refused(lambda: s.load(pair, polls=10000))
+    s.set_contexts(True)
+    assert s.read_csr(sh.TWO) == 0xA0  # cov_wait comes with dual
+    assert "compiled for 1" in refused(lambda: s.load(single, polls=10000))
+    s.set_contexts(True, cov_wait=False)
+    assert s.read_csr(sh.TWO) == 0x80
+    for k, v in ((13, 0), (13, 3), (14, 0), (15, 0), (15, 60)):
+        bad = sh.Image(pair.header[:k] + bytes([v]) + pair.header[k + 1:] + pair.store)
+        assert "header byte" in refused(lambda: s.check_image(bad))
+    # the pair with coverage on, an outside controller at 200 kHz
+    for wait in (True, False):
+        spex_setup.load(s, "i2c_eeprom_check", pair, run=False, table=bytes(16))
+        s.set_contexts(True, cov_wait=wait, role_b=sh.CHECK)
+        b.cmd("OD 0xff")
+        s.clear_coverage()
+        spex_setup.start(s, "i2c_eeprom_check", cover=True)
+        assert s.status() & sh.ST_RUNNING and s.status_b()["running"]
+        assert "only while" in refused(lambda: s.write_csr(sh.OWN, 1) or _raise_if_refused(s))
+        i2c_write_bus(b, 0x50, 50, [0x00, 0xA5])
+        s.stop()
+        edges = [(loc, e) for loc in range(pair.spec_locs) for e in range(4)]
+        text = s.coverage_report(edges)
+        lost = s.read_coverage(0, 0)["lost"]
+        assert lost == s.drops()[4] and (lost == 0) == wait
+        assert text[0] == ("0 coverage updates lost" if wait else "%d coverage updates lost: counts, least and greatest times are bounds only" % lost)
+        first = pair.start_b
+        assert sum(s.read_coverage(loc, e)["count"] for loc in range(first, pair.spec_locs) for e in range(4)) > 20
+        assert s.own_err() is None and s.read_log() == []
+    # both start and stop together; own_err names the first use of what a context does not own
+    s.set_contexts(True, role_b=sh.CHECK, own=0xFF)
+    pair = b.image("spi_ctrl_check")
+    s.load(pair, polls=10000)
+    s.err_clear()
+    s.push_tx(b"\x01")
+    s.start()
+    b.ticks(100)
+    assert s.own_err() == ("A", "pin") and s.status_b()["loc"] == pair.start_b
+    s.stop()
+    assert not s.status_b()["running"] and not s.status() & sh.ST_RUNNING
+    s.err_clear()
+    assert s.own_err() is None
+    b.close()
+
+
+def _raise_if_refused(s):
+    f = s.flags()
+    s.err_clear()
+    if f["host_err"] and f["host_err_cause"] == 1:
+        raise sh.SpexError("written only while Idle")
 
 
 def test_keep_chg_reaches_the_engine():
@@ -659,6 +728,8 @@ def test_setup_table_matches_the_test_settings():
         cfg = spex_setup.SETUP[name]
         for item in [] if host == "-" else host.split(", "):
             word = item.split()
+            if word[0] in ("two", "role", "own", "owners", "B"):
+                continue  # checked below
             if word[0] == "rx_group":
                 assert cfg["rx_group"] == (int(word[1]), int(word[-1])), name
             elif word[0] == "table":
@@ -669,6 +740,13 @@ def test_setup_table_matches_the_test_settings():
                 assert cfg["match8"] == (int(word[2], 16), int(word[4], 16)) and word[6] == "0xff", name
             else:
                 assert cfg[word[0]] == (int(word[1]) if len(word) > 1 else True), (name, item)
+    # two contexts: what the joint compiler said, against the table
+    pairs = re.findall(r"^    (\w+) .*two contexts, role of B (\d), own 0x(\w+), owners 0x(\w+), B from (\d+)", reference_text(), re.M)
+    assert len(pairs) == 4 == sum("two" in c for c in spex_setup.SETUP.values())
+    for name, role, own, owners, first in pairs:
+        two = spex_setup.SETUP[name]["two"]
+        assert (two.get("role_b", 0), two.get("own", 0), two.get("owners", 0)) == (int(role), int(own, 16), int(owners, 16)), name
+        assert file_image(name).start_b == int(first), name
     crc = re.search(r"usb crc init DATA0 (\d+), DATA1 (\d+); sync (\d+)", reference_text())
     assert [int(x) for x in crc.groups()] == [spex_setup.USB_CRC16_INIT[0xC3], spex_setup.USB_CRC16_INIT[0x4B], spex_setup.USB_SYNC]
     bits, fifo = re.search(r"CAN id 123 data deadbeef: (\d+) bits, FIFO ([0-9a-f ]+)", reference_text()).groups()
@@ -956,6 +1034,14 @@ MUTANTS = [
     ("table: settings not checked", "if self.read_csr(TBL_BASE, 2) != bytes([base >> 4, ctl]):", "if False:"),
     ("table: packet lanes not checked at start", "        self._check_packet_lanes(len(self._regions))\n", ""),
     ("table: packet lanes not checked when one is switched on", "            self._check_packet_lanes(len(regions))\n", ""),
+    ("two: cov_wait not turned on with dual", "            cov_wait = dual\n", "            cov_wait = False\n"),
+    ("two: a mismatch with dual is loaded", "        self.check_mode(img)\n        self.ctrl(CTRL_STOP)", "        self.ctrl(CTRL_STOP)"),
+    ("two: no mark accepted", "        if h[13] not in (1, 2):", "        if h[13] > 2:"),
+    ("two: B starts at 0", "                self.write_csr(START_LOC_B, first if loc_b is None else loc_b,", "                self.write_csr(START_LOC_B, 0 if loc_b is None else loc_b,"),
+    ("two: a report without the line on lost updates", "        return [first] + [", "        return ["),
+    ("two: lost read from another drop counter", '"lost": self.drops()[4]}', '"lost": self.drops()[3]}'),
+    ("two: the own error's context swapped", '("B" if v & 0x40 else "A"', '("A" if v & 0x40 else "B"'),
+    ("two: setup leaves two contexts on", "    s.set_contexts(two is not None, **(two or {}))\n", "    if two is not None:\n        s.set_contexts(True, **two)\n", "spex_setup.py"),
     ("table: unknown byte 14 accepted", "if h[14] & ~0x13:", "if False:"),
     ("setup: the table stays on for the next image", "    s.table_off()\n", "", "spex_setup.py"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),

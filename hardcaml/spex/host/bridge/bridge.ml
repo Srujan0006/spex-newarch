@@ -16,6 +16,7 @@
      SAMPLE <pin> <n> n cycles; reply: the pin's level at each, as 0 / 1 characters
      EV <first> <cycle> <pins> ...   from now on the pins read [first], then [pins] from each
                       cycle (counted from this command) on; replaces DEV
+     OD <first> <cycle> <pins> ...   as EV, on an open-drain bus: a pin the chip pulls low reads 0
      REC              start recording the pads the chip drives (output AND enable), one value per cycle
      GET              reply: the recording so far, hex; stops it
 
@@ -166,6 +167,14 @@ let () =
          level := Int.of_string first;
          events := List.chunks_of l ~length:2 |> List.map ~f:(fun p -> t.cycle + Int.of_string (List.hd_exn p), Int.of_string (List.last_exn p));
          print_endline "ok"
+       | "OD" :: first :: l ->
+         let level = ref (Int.of_string first)
+         and rest = ref (List.chunks_of l ~length:2 |> List.map ~f:(fun p -> t.cycle + Int.of_string (List.hd_exn p), Int.of_string (List.last_exn p))) in
+         attach (fun ~out ~oe ->
+           (match !rest with
+            | (c, v) :: r when t.cycle >= c -> level := v; rest := r
+            | _ -> ());
+           !level land H.pullups ~out ~oe)
        | [ "REC" ] ->
          Buffer.clear record;
          t.trace <- Some (fun _ -> Buffer.add_string record (Printf.sprintf "%02x" (S.get t.o.pins_out land S.get t.o.pins_oe)));

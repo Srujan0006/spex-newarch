@@ -205,7 +205,7 @@ let merge_host (a : side) (b : side) ~own ~owners =
   ; match_b = pick "match_b" ha.match_b hb.match_b
   ; match_mask = pick "match_mask" ha.match_mask hb.match_mask
   ; tbl = of_part table ha.tbl hb.tbl
-  ; pkt_lanes = max ha.pkt_lanes hb.pkt_lanes
+  ; pkt_lanes = of_part table ha.pkt_lanes hb.pkt_lanes (* the table's owner says how many run beside its table *)
   ; pkt_rx_clock = ha.pkt_rx_clock @ hb.pkt_rx_clock
   }
 ;;

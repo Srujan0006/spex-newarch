@@ -17,6 +17,10 @@ A transport sends one CS_n-low frame and returns the MISO bytes, one per byte se
 
 Frame: command byte {bit 7 read, bits 2:0 space}, 16-bit address MSB first, then data
 with auto-increment. MISO gives STATUS during the command byte.
+
+Two contexts (version 3; docs/ENGINE.md, Two contexts): set_contexts(dual=True, ...) lets two specs, A and B, run on alternate
+clocks. An image for two is made by the joint compiler (src/pair.ml). With dual on EACH CONTEXT RUNS AT HALF THE CLOCK, also when
+the other one is halted or has nothing to do: one spec alone runs at full speed only with dual off.
 """
 
 # address spaces
@@ -43,6 +47,7 @@ TRACE_MASK, TRACE_PTR, MATCH_B, MATCH_MASK = 0x2E, 0x2F, 0x3D, 0x3F  # version 2
 RX_MAP = 0x30
 DIGEST = 0x38
 TBL_BASE, TBL_CTL, TBL_STATUS = 0x48, 0x49, 0x4A  # version 3: the data table
+TWO, OWN, OWNERS, START_LOC_B, RECOVER_LOC_B, STATUS_B, CUR_LOC_B, OWN_ERR = range(0x50, 0x58)  # version 3: two contexts
 TRIPWIRES = TRACE_STATUS = 0x3C  # bits 3:0 the tripwires, bits 7 and 6 the trace's full and wrapped
 
 # CTRL pulses
@@ -62,6 +67,10 @@ KINDS = ("AMBIGUOUS", "UNEXPECTED", "TIMEOUT", "UNEXPECTED+TIMEOUT")
 # byte CRC unit modes (R7)
 CRC_OFF, CRC8, CRC16_MODBUS, SUM8 = 0, 1, 2, 3
 CRC_SRC_RX, CRC_SRC_TX = 0, 1
+
+# the owner bits (CSR 0x52), 1 = context B's; a pin's bit is in CSR 0x51
+OWN_TX, OWN_RX, OWN_LANE0, OWN_LANE1, OWN_TABLE, OWN_CRC = 1, 2, 4, 8, 16, 32
+PARTS = ("pin", "TX FIFO", "RX FIFO", "lane 0", "lane 1", "data table")
 
 FORMAT_VERSION = 4  # version 3 of the chip (header byte 14, the data table); 3 since the end of version 2's group 1; the frozen chip has 2
 HEADER_LEN = 16
@@ -95,7 +104,8 @@ def _of_le(b):
 class Image:
     """A spec image file (format version 4): 16-byte header, then the spec region. Header byte 14 says how the
     spec's data table operations are spaced: bits 1:0 0 no table operation, 1 to 3 safe with at most 0 to 2 lanes in
-    packet mode; bit 4 the distance rule (0 one context, 1 two)."""
+    packet mode; bit 4 the distance rule (0 one context, 1 two). Byte 13: compiled for 1 or 2 contexts; byte 15: the first
+    location of context B, 0 with one."""
 
     def __init__(self, data):
         data = bytes(data)
@@ -106,6 +116,7 @@ class Image:
         self.spec_locs = self.header[12]  # each location is 64 bytes (4 beats of 16)
         if len(self.store) != self.spec_locs * 64:
             raise SpexError("image is %d bytes, expected %d" % (len(data), HEADER_LEN + self.spec_locs * 64))
+        self.contexts, self.start_b = self.header[13], self.header[15]
         level = self.header[14] & 3
         self.max_packet_lanes = level - 1 if level else 2
 
@@ -180,6 +191,16 @@ class Spex:
             raise SpexError("needs %d lanes, chip has %d" % (h[6] >> 4, c["lanes"]))
         if h[14] & ~0x13:
             raise SpexError("header byte 14 is 0x%02x: a table rule this library does not know" % h[14])
+        if h[13] not in (1, 2):
+            raise SpexError("header byte 13 is %d: the image does not say for how many contexts it was compiled" % h[13])
+        if bool(h[14] & 0x10) != (h[13] == 2) or not (1 <= h[15] < h[12] if h[13] == 2 else h[15] == 0):
+            raise SpexError("header bytes 13 to 15 do not agree: %d contexts, table rule 0x%02x, context B from %d" % (h[13], h[14], h[15]))
+
+    def check_mode(self, img):
+        """An image runs only with the number of contexts it was compiled for."""
+        dual = bool(self.read_csr(TWO) & 0x80)
+        if dual != (img.contexts == 2):
+            raise SpexError("the image was compiled for %d context(s), the chip is set to %d: set_contexts" % (img.contexts, 1 + dual))
 
     def image_valid(self):
         return bool(self.read_csr(IMAGE) & 0x80)
@@ -188,6 +209,7 @@ class Spex:
         """Check, stop, SPEC_LOCS, write the spec region, crc_expect, verify; raises
         unless the chip reports image_valid after its sweep."""
         self.check_image(img)
+        self.check_mode(img)
         self.ctrl(CTRL_STOP)
         self.write_csr(SPEC_LOCS, img.spec_locs)
         for loc in range(img.spec_locs):
@@ -216,9 +238,39 @@ class Spex:
         self.write_csr(CONFIG, c)
         return c
 
-    def start(self, loc=0, recover=0, **config):
-        """Optional CONFIG fields (see configure), START_LOC, RECOVER_LOC, then start."""
+    def set_contexts(self, dual, role_b=DRIVE, own=0, owners=0, halt_both=False, cov_wait=None):
+        """One context or two (stops the engine). [own]: a 1 gives that pin to B; [owners]: OWN_... bits give B a part; the joint compiler
+        says both. [halt_both]: a halt in one stops the other. [cov_wait]: a coverage update that finds the memory busy waits; None: on
+        with two contexts, off with one. Set it before load(): an image runs only with the number of contexts it was compiled for.
+        With dual each context runs at half the clock, even alone."""
+        if cov_wait is None:
+            cov_wait = dual
+        v = (0x80 if dual else 0) | (0x40 if halt_both else 0) | (0x20 if cov_wait else 0) | (role_b & 3)
+        self.ctrl(CTRL_STOP)
+        self.write_csr(TWO, v, own & 0xFF, owners & 0x3F)
+        if self.read_csr(TWO, 3) != bytes([v, own & 0xFF, owners & 0x3F]):
+            raise SpexError("two contexts: settings not taken (they can change only while Idle)")
+
+    def status_b(self):
+        """Context B's own status; STATUS and cur_loc() show A's."""
+        v = self.read_csr(STATUS_B)
+        return {"running": bool(v & 0x80), "halted": bool(v & 0x40), "accepting": bool(v & 0x20), "in_entry": bool(v & 0x10),
+                "loc": self.read_csr(CUR_LOC_B)}
+
+    def own_err(self):
+        """None, or (context, part) of the first use of something the context does not own; err_clear clears it."""
+        v = self.read_csr(OWN_ERR)
+        return ("B" if v & 0x40 else "A", PARTS[v & 7]) if v & 0x80 else None
+
+    def start(self, loc=0, recover=0, loc_b=None, recover_b=None, **config):
+        """Optional CONFIG fields (see configure), START_LOC, RECOVER_LOC, then start. With two contexts both start; B at
+        [loc_b], by default its first location, where it also recovers unless [recover_b] says otherwise."""
         self._check_packet_lanes(len(self._regions))
+        if self._image:
+            self.check_mode(self._image)
+            if self._image.contexts == 2:
+                first = self._image.start_b
+                self.write_csr(START_LOC_B, first if loc_b is None else loc_b, first if recover_b is None else recover_b)
         if config:
             self.configure(**config)
         self.write_csr(START_LOC, loc, recover)
@@ -382,19 +434,33 @@ class Spex:
         return bytes(out)
 
     def read_log(self):
-        """Pop every violation-log entry: dicts {ts, loc, kind, pins}."""
+        """Pop every violation-log entry: dicts {ts, loc, kind, pins}, with an image for two contexts also ctx, "A" or "B"."""
         out = []
         while self.status() & ST_VLOG_AVAIL:
             w = _of_le(self.read(VLOG, 0, 6))
             out.append({"ts": w >> 16, "loc": (w >> 10) & 0x3F, "kind": KINDS[(w >> 8) & 3], "pins": w & 0xFF})
+            if self._image and self._image.contexts == 2:
+                out[-1]["ctx"] = "B" if out[-1]["loc"] >= self._image.start_b else "A"
         return out
 
     def read_coverage(self, loc, edge):
-        """Coverage {count, min, max} of edge [edge] of location [loc] (engine idle)."""
+        """Coverage {count, min, max, lost} of edge [edge] of location [loc] (engine idle). [lost]: the updates of ANY edge that were
+        lost since the counters were cleared (255 = 255 or more). Unless it is 0, count, min and max are bounds only."""
         w = _of_le(self.read(COVERAGE, (loc << 4) | (edge << 2), 4))
-        return {"count": w >> 24, "min": (w >> 12) & 0xFFF, "max": w & 0xFFF}
+        return {"count": w >> 24, "min": (w >> 12) & 0xFFF, "max": w & 0xFFF, "lost": self.drops()[4]}
+
+    def coverage_report(self, edges):
+        """Lines of text for [edges], a list of (location, edge). The first line always says how many updates were lost."""
+        rows = [(loc, e, self.read_coverage(loc, e)) for loc, e in edges]
+        lost = self.drops()[4]
+        first = "%s coverage updates lost" % ("255 or more" if lost == 255 else lost)
+        if lost:
+            first += ": counts, least and greatest times are bounds only"
+        return [first] + ["location %d edge %d: count %d, clock %d to %d" % (loc, e, c["count"], c["min"], c["max"]) for loc, e, c in rows]
 
     def clear_coverage(self, locations=64):
+        """The counters of the first [locations] locations, and the drop counters, so that [lost] belongs to them."""
+        self.drop_clear()
         for loc in range(locations):
             for e in range(4):
                 self.write(COVERAGE, (loc << 4) | (e << 2), bytes(4))
