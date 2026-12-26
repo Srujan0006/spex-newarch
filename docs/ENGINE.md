@@ -2029,7 +2029,10 @@ address bit) and the time MISO needs. Real flash chips run far faster than both.
 - The four devices of `src/devices.ml` ran in lockstep with the model, the host port idle for the whole run and coverage on: right bytes, `tbl_late` 0, no store lost.
   Sigrok's decoders read the same waveforms. On the flash the coverage counters overran (edges closer than their update), so its counts can be low.
 
-**The finder (phase 3)** starts as a program on the host (T3.0; owner, 2026-12-25). No chip area is reserved for it.
+**The finder (phase 3)** is a program on the host, `host/spex_margin.py` (T3.0). **An on-chip version was considered and rejected** (owner, 2026-12-26). The plan asked for at least 10 times more trials per second, or trials with no host at all.
+Without any host traffic a trial would be at most 2.3 times faster on UART (369 us, of which 209 us are SPI frames), 2.2 times on I2C (269 us, 149 us) and 1.7 times on 1-Wire (1,142 us, 472 us) [simulated: 2 runs a value, 100 us
+pause between runs, 6.7 MHz SCK without gaps between frames; the bound is time / (time - frames), so a real on-chip finder would gain less]. The rest is the transfer itself and the pause the device needs. A real host leaves gaps between its frames, so there the
+gain would be larger; that is not measured (no board). Trials with no host at all are therefore not offered. No chip area is reserved for it.
 
 ## Two contexts (version 3, phase 2; rules approved by the owner 2026-12-26 with corrections, built on branch v3)
 
@@ -2414,5 +2417,14 @@ cell `sg13cmos5l_lgcp_1` (a latch and an AND). The generated Verilog with clock 
 - `replay.sh GATED [VECTORS]` replays chip vectors with the PDK's own model of the cell.
 - [Measured 2026-12-25, on the v3 base, 204 gates] equal; both vector sets pass (224,957 and 176,000 cycles); 6 of 6 planted bugs fail the check (wrong
   enable, inverted enable, gate always on, register on the wrong gate, changed reset value, cell without its latch).
+- `mask_buf.py` and `out_buf.py`, called by `gate.sh`, put 16 `sg13cmos5l_buf_8` on the byte masks and one `sg13cmos5l_buf_4` on each of the 160 memory outputs
+  (layout D had a memory output over its capacitance limit). `check.sh` covers them: exchanging two of the 160 fails it.
+- `final.sh GATED SYNTH FINAL` proves the netlist of a **finished layout** equal to the gated chip, so with `check.sh` equal to the RTL. Both sides are cut at every
+  register bit, clock gate and memory; ABC compares next value, clock, reset and reset value of each, every memory input and every pin, with the cell functions of the
+  library's liberty file. The clock and reset trees and all hold cells are therefore part of the proof. What synthesis changed in the registers (duplicates merged, one bit
+  that is always 0 dropped, two state machines stored one-hot, values that reset to 1 stored inverted) is stated as a claim and proved with the rest.
+  It does not look at time: setup, hold and the glitch-free gate are the sign-off's.
+  [Measured 2026-12-26, on layout C, the prototype] equal: 19,914 signals, 4,639 flip-flops. `BUGS=1` plants six bugs in the netlist (another cell, two next values, two clocks, two
+  gate enables exchanged, a register without reset, two memory inputs exchanged): the comparison finds all six.
 - The library marks the cell `dont_use` and has one size of it. Tools do not pick it by themselves; the netlist names it. Hold, skew and the gate's own
   setup check are unknown until a layout.

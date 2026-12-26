@@ -9,4 +9,5 @@ yosys -q -p "read_verilog -lib $D/cellbox.v; read_verilog $1; hierarchy -top ${3
 # parts of one register behind different gates: Verilator calls that several drivers. Every bit has one (check -assert above), so only this rule is off
 sed -i '1i /* verilator lint_off MULTIDRIVEN */' "$2"
 python3 "$D/mask_buf.py" "$2"
+python3 "$D/out_buf.py" "$2"
 echo "$2: $(grep -c 'sg13cmos5l_lgcp_1' "$2") clock gates"

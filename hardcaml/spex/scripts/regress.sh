@@ -39,6 +39,7 @@ step vectors     ./_build/default/test/vectors/vectors.exe "$PWD/out"
 step engine_replay engine_replay
 step chip_replay chip_replay
 step g1_replay   bash -c './_build/default/test/vectors/vectors_g1.exe "$PWD/out" && synth/gl_replay.sh rtl out/vectors_g1.txt'
+step pair_replay  bash -c './_build/default/test/vectors/vectors_pair.exe "$PWD/out" && synth/gl_replay.sh rtl out/vectors_pair.txt'
 step reset_sync  synth/reset_sync/run.sh
 step root_sync   root_check
 step images      python3 -B scripts/build_images.py --check

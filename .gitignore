@@ -19,6 +19,7 @@ hardcaml/spex/out/vectors.txt
 hardcaml/spex/out/vectors_chip.txt
 hardcaml/spex/out/vectors_lanepush.txt
 hardcaml/spex/out/vectors_g1.txt
+hardcaml/spex/out/vectors_pair.txt
 hardcaml/spex/out/spex_host_spi.v
 hardcaml/spex/synth/ihp/*.log
 hardcaml/spex/synth/net.json

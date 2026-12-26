@@ -208,6 +208,9 @@ finished wires]
 | Standard cells (um2) | 525,799 | 561,061 | |
 | Wire length (um) | 1,460,852 | 1,653,848 (+13 %) | |
 
+**All hold figures here already include the 0.25 ns target** (`set_clock_uncertainty 0.25`, both in place-and-route and in the sign-off) and the 5 % timing derate. Without the target D's worst hold slack is **+0.015 ns** (-0.235 + 0.250; the
+path from `_30937_` to `_31237_`), and none of the 67 paths is negative; C's would be +0.335 ns. So D as drawn would hold in the fast corner by the tool's figures, with almost nothing left for clock jitter and for what the model misses. It still fails: the target is part of the rule.
+
 Hold does not depend on the clock period, so a slower clock does not help. Its cause: two nets of the clock tree for the ungated flip-flops were routed with large detours, 2,055 um instead of 840 and 2,509 um instead of 845,
 although their buffers stand almost where they do in C. In the fast corner this tree reaches its flip-flops at 0.91 ns on average (C: 0.61), the gated ones at 0.54 ns (C: 0.60). All these are faults of the layout; nothing
 in them points to a fault in the logic. Not repeated and not repaired: another layout needs the owner's yes.

@@ -21,6 +21,6 @@ assert used == set(gates), f"{len(gates) - len(used)} gates drive no register fo
 for g in gates:
     left = [l for l in re.findall(r"[^\n]*(?<![\w$])" + re.escape(g) + r"(?![\w$])[^\n]*", s) if not l.lstrip().startswith("wire")]
     assert not left, left[:2]
-s, bufs = re.subn(r"  sg13cmos5l_buf_8 \S+ \(\.A\((\S+?)\), \.X\((\S+?)\)\);", r"  assign \2 = \1;", s)  # mask_buf.py; the library's function: X = A
+s, bufs = re.subn(r"  sg13cmos5l_buf_[48] \S+ \(\.A\((\S+?)\), \.X\((\S+?)\)\);", r"  assign \2 = \1;", s)  # mask_buf.py, out_buf.py; the library's function: X = A
 open(sys.argv[2], "w").write(s)
-print(f"{len(gates)} gates folded back, {bufs} mask buffers replaced by wires")
+print(f"{len(gates)} gates folded back, {bufs} buffers replaced by wires")
