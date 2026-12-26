@@ -8,10 +8,10 @@ usage: python3 formal/vacuity.py      (from the repo root, with opam env loaded)
 """
 import subprocess, pathlib, sys, re, os
 sys.path.insert(0, "mutation")
-from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4
+from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4, TWO_SPI_MUTANTS
 MUTANTS = CORE_MUTANTS + TWO_MUTANTS
 LANE_MUTANTS = LANE_BASE + TWO_LANE_MUTANTS
-SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4
+SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4 + TWO_SPI_MUTANTS
 
 SRC = pathlib.Path("src/engine.ml")
 LANE = pathlib.Path("src/lane.ml")
@@ -192,6 +192,8 @@ TARGETS = {
 # bank aliases the CSRs at 0x00". "TX FIFO byte pushed without its data" leaves tx_data with no
 # driver, which bin/gen.exe refuses (the mutation run's tests catch it).
 SPI_TARGETS = {
+    "two: dual changes while running (rule 19)": "S8 (the registers of two contexts)",
+    "two: own changes while running (rule 19)": "S8 (the registers of two contexts)",
     "table CSR: writes decode address bits 5:0 only (rule 5)": "S7 (the table registers; no other address reaches a register)",
     "table CSR: the base changes while running (rule 5)": "S7 (the table registers; no other address reaches a register)",
     "table CSR: tbl_ctl changes while running (rule 5)": "S7 (the table registers; no other address reaches a register)",

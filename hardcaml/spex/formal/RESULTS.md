@@ -43,14 +43,15 @@ P34 was proved again (15 groups, the same limits) after its input assumption was
 | P46, P49 | every coverage update is written once at its own address or counted as lost (21, 22) | PDR, 89 s |
 | P47 | with `cov_wait` and no context taking edges in two turns in a row, no update is lost (21) | PDR |
 | P48 | with `cov_wait` = 0 exactly the updates of before are dropped (21) | PDR |
-| P41, 15 groups | no store lost, no load too early, the host's limit, at the compiler's distances 6/7, 10/12, 18/22 (24), 0 to 2 lanes in packet mode; one start at any time | P41_TODO |
+| P41, 15 groups | no store lost, no load too early, the host's limit, at the compiler's distances 6/7, 10/12, 18/22 (24), 0 to 2 lanes in packet mode; one start at any time | PDR for 00, 10_4, 10_5, 11_4; k-induction for 10_3, 11_3, 11_5 (k = 24 to 30) and 20, 21 (k = 48); the base of 21 by bmc3, 50 clocks P41_TODO |
+| S7, S8 | S7 now takes "running" as either context (11). S8: mode and owners change only by a write to their own address while no context runs, and each try is reported; B's two locations follow their writes (19) | PDR, 34 s and 0.1 s |
 | L10 | a lane's flags last 2 clocks or more (19a). Assumes strobes 4 or more clocks apart, no 1-bit CRC, `crc_ok` with a residual set | PDR |
 
 **P41's distances are safe, not the least possible.** They were set for a `start` of one context alone, which this chip does not have (rule 12). A bounded search (60 clocks, bmc3) with one of them
 made smaller finds a counterexample at 6 turns after a store with one lane, at 6 after a load with one lane that may ask twice, and after a `start` at 6 without lanes and at 13 with two lanes. It finds none without lanes at 3 after a
 load or 4 after a store (a change of location takes 6 anyway), nor with one lane at 9 after a load or 11 after a `start`.
 The host's limits (11, 21, 35 clocks) fail one clock tighter without lanes, with one lane that may ask twice and with two; with one lane that may not, 20 clocks also held for 60 clocks.
-14 planted bugs in `vacuity.py` each break their property.
+16 planted bugs in `vacuity.py` each break their property. All older groups were proved again on this core, the lane and the host port.
 
 **Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
 the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;
