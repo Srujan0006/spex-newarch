@@ -1972,7 +1972,7 @@ That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked o
     The last column is larger because a context that runs alone uses a slot every clock. The compiler can only count the spec's own cycles, so that column is the rule for a chip
     with two contexts. For lanes it is stricter than rule 23; bit 4 of header byte 14 says which rule was used.
     **With a store that still waits at a `start`** [searched 2026-12-26, the `start` coming from either context or both, in either order]: after a `start` 8 / 19 / 32 slots with no, one and two
-    lanes. So the distance after a store covers a `start` too, and rule 23's exception (31) has no counterpart here. Proposed rules, and shorter distances if the turns are fixed: TWO_CONTEXTS.md.
+    lanes. So the distance after a store covers a `start` too, and rule 23's exception (31) has no counterpart here. The owner has since decided for fixed turns, with shorter distances: TWO_CONTEXTS.md, rule 24.
 
 **A host read still arrives in time after 53 cycles** (SCK at its limit, clk / 8: 64 cycles per byte)
 
