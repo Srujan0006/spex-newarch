@@ -18,6 +18,7 @@ let create ?(running = false) () =
   (* every status input 1: a register that answers outside its address shows *)
   Engine.Status.iter i.st ~f:(fun r -> r := B.ones (B.width !r));
   i.st.running := B.of_bool running;
+  i.st.busy := B.of_bool running;
   i.st.lane_active := B.of_int ~width:2 0;
   i.cs_n := B.vdd;
   let changed = Hashtbl.create (module String) in
@@ -56,7 +57,7 @@ let open_ byte rw a = List.iter [ rw; a lsr 8; a land 0xFF ] ~f:(fun v -> ignore
 (* one eighth of the addresses each, so that the eight tests can run at once *)
 let part k =
   let frame, take = create () in
-  let from = max (k * 0x2000) 0x4B and upto = ((k + 1) * 0x2000) - 1 in
+  let from = max (k * 0x2000) 0x58 and upto = ((k + 1) * 0x2000) - 1 in
   let nonzero = ref 0 in
   frame (fun byte -> open_ byte 0x80 from; for _ = from to upto do if byte 0 <> 0 then Int.incr nonzero done);
   ignore (take () : string list);
@@ -65,7 +66,7 @@ let part k =
   printf "0x%04X to 0x%04X: %d addresses read not 0; outputs moved by writes of FF: %s\n" from upto !nonzero (String.concat ~sep:" " (take ()))
 ;;
 
-let%expect_test "0" = part 0; [%expect {| 0x004B to 0x1FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
+let%expect_test "0" = part 0; [%expect {| 0x0058 to 0x1FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
 let%expect_test "1" = part 1; [%expect {| 0x2000 to 0x3FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
 let%expect_test "2" = part 2; [%expect {| 0x4000 to 0x5FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
 let%expect_test "3" = part 3; [%expect {| 0x6000 to 0x7FFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
@@ -74,8 +75,8 @@ let%expect_test "5" = part 5; [%expect {| 0xA000 to 0xBFFF: 0 addresses read not
 let%expect_test "6" = part 6; [%expect {| 0xC000 to 0xDFFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
 let%expect_test "7" = part 7; [%expect {| 0xE000 to 0xFFFF: 0 addresses read not 0; outputs moved by writes of FF: host_cov_addr |}]
 
-let%expect_test "0x00 to 0x4A: what each address reads with every status input 1, and what a write moves" =
-  for a = 0 to 0x4A do
+let%expect_test "0x00 to 0x57: what each address reads with every status input 1, and what a write moves" =
+  for a = 0 to 0x57 do
     let frame, take = create () in
     let v = ref 0 and w = ref 0 in
     frame (fun byte -> open_ byte 0x80 a; v := byte 0);

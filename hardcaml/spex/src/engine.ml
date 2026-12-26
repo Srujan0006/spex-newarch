@@ -14,6 +14,40 @@ open! Hardcaml
 open Signal
 open Layout
 
+(** Hardcaml's [Always], with registers whose value may be read somewhere else than where it is written: a context's state goes
+    through two registers in series (ENGINE.md, Two contexts). [other] is the other context's value; for a plain register the same as [value]. *)
+module Always = struct
+  module A = Hardcaml.Always
+
+  module Variable = struct
+    type t =
+      { value : Signal.t
+      ; other : Signal.t
+      ; d : A.Variable.t
+      }
+
+    let reg spec ~width =
+      let d = A.Variable.reg spec ~width in
+      { value = d.value; other = d.value; d }
+    ;;
+
+    (** [next] is what the block assigns, [value] when it assigns nothing. *)
+    let read_as ~value ~make =
+      let d = A.Variable.wire ~default:value in
+      { value; other = make d.value; d }
+    ;;
+  end
+
+  let ( <-- ) (v : Variable.t) x = A.( <-- ) v.d x
+  let ( <--. ) (v : Variable.t) x = A.( <--. ) v.d x
+  let compile = A.compile
+  let if_ = A.if_
+  let elif = A.elif
+  let when_ = A.when_
+  let switch = A.switch
+  let proc = A.proc
+end
+
 (** A lane's packet-mode settings (ENGINE.md, Packet mode; lane CSR bytes 24..27). *)
 module Pkt_cfg = struct
   type 'a t =
@@ -93,6 +127,15 @@ module Host_in = struct
     ; tbl_size : 'a [@bits 4] (** CSR 0x49 bits 3:0: log2 of the size; 0 to 3 act as 4, 12 to 15 as 11 *)
     ; tbl_base : 'a [@bits 8] (** CSR 0x48: start / 16 *)
     ; tbl_we : 'a (** the host writes CSR 0x48 or 0x49 this cycle (refused while running) *)
+    ; dual : 'a (** two contexts, A and B, on alternate clocks (ENGINE.md, Two contexts): CSR 0x50 bit 7. This and the next ones change only while Idle *)
+    ; halt_both : 'a (** a halt in one context stops the other *)
+    ; cov_wait : 'a (** a coverage update that finds the memory busy may wait (rule 21) *)
+    ; role_b : 'a [@bits 2]
+    ; start_loc_b : 'a [@bits 6]
+    ; recover_loc_b : 'a [@bits 6]
+    ; own : 'a [@bits 8] (** CSR 0x51: 1 = the pin is B's *)
+    ; owners : 'a [@bits 6] (** CSR 0x52, 1 = B's: TX FIFO 0, RX FIFO 1, lane 0 2, lane 1 3, table 4, byte CRC 5 *)
+    ; two_we : 'a (** the host writes CSR 0x50 to 0x52 this clock (refused while running) *)
     }
   [@@deriving hardcaml]
 end
@@ -150,6 +193,14 @@ module Status = struct
     ; trace_wrapped : 'a (** more than 256 (CSR 0x3D bit 6) *)
     ; tbl_late : 'a (** the data table: a load came too early, or a store was dropped or refused (CSR 0x4A bit 7) *)
     ; tbl_drops : 'a [@bits 4] (** stores dropped or refused since start, stops at 15 *)
+    ; busy : 'a (** a context runs ([running], [in_entry], [cur_loc], [accepting] and [halted_viol] are A's) *)
+    ; running_b : 'a (** B's status, 0 with one context: CSRs 0x55 and 0x56 *)
+    ; halted_viol_b : 'a
+    ; accepting_b : 'a
+    ; in_entry_b : 'a
+    ; cur_loc_b : 'a [@bits 6]
+    ; own_err : 'a (** sticky: a spec used something it does not own (CSR 0x57) *)
+    ; own_err_what : 'a [@bits 4] (** the first case: {context, part 3} *)
     }
   [@@deriving hardcaml]
 end
@@ -285,6 +336,52 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let spec = Reg_spec.create ~clock:i.clock ~reset:i.clear () in
   let open Always in
   let rv w = Variable.reg spec ~width:w in
+  (* ---- two contexts (ENGINE.md, Two contexts) ----
+     With [dual] = 1 the state of a context goes round two registers in series, so each context finds its own in its turn and the
+     logic between them is used by both. With [dual] = 0 the second register is not read. *)
+  let dual = h.dual in
+  let slot = (dual &: reg_fb spec ~width:1 ~f:(fun x -> dual &: ~:x)) -- "f_slot" in
+  let regc2 d =
+    let first = reg spec d in
+    mux2 dual (reg spec first) first, first
+  in
+  let regc d = fst (regc2 d) in
+  let rvc w =
+    let value = wire w in
+    let v =
+      Variable.read_as ~value ~make:(fun next ->
+        let mine, other = regc2 next in
+        value <== mine;
+        other)
+    in
+    v
+  in
+  (* a register per context, for what the outside sees in every clock: [bank], A's and B's *)
+  let rvb w =
+    let value = wire w in
+    let a = wire w and b = wire w in
+    let v =
+      Variable.read_as ~value ~make:(fun next ->
+        a <== reg spec ~enable:~:slot next;
+        b <== reg spec ~enable:slot next;
+        value <== mux2 slot b a;
+        a)
+    in
+    v, a, b
+  in
+  let of_a (v : Variable.t) = mux2 slot v.other v.value in
+  let of_b (v : Variable.t) = mux2 slot v.value v.other in
+  (* the part (or its bit of [owners]) belongs to the context whose turn it is *)
+  let owns part = ~:(dual &: (h.owners.:(part) ^: slot)) in
+  let own_tx = owns 0 and own_rx = owns 1 and own_tbl = owns 4 and own_crc = owns 5 in
+  let own_lane l = owns (2 + l) in
+  let my_pins = ~:(repeat dual 8 &: (h.own ^: repeat slot 8)) in
+  (* the lane's owner has the FIFO too *)
+  let lane_has part l = ~:(dual &: (h.owners.:(part) ^: h.owners.:(2 + l))) in
+  let halt_now = wire 1 in
+  let stop_now = h.stop |: (dual &: reg spec h.stop) in
+  let halted_last = dual &: reg spec halt_now in
+  let stop_me = (stop_now |: (halted_last &: h.halt_both)) -- "f_stop_me" in
   (* ---- pin input stage: 2-flop synchroniser and change detect ---- *)
   let sync1 = reg spec i.pins_in in
   let pins_s = reg spec sync1 in
@@ -292,23 +389,26 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      their data pin from both) *)
   let hsync = reg spec i.pins_hn in
   let pins_q = reg spec pins_s in
-  let chg_now = pins_s ^: pins_q in
+  let chg_clk = pins_s ^: pins_q in
+  (* a context compares with the pins of its own last turn (rule 2a) *)
+  let chg_now = pins_s ^: mux2 dual (reg spec pins_q) pins_q in
   (* ---- state ---- *)
-  let phase = rv 2 in
-  let beat = rv 3 in
-  let cur_loc = rv 6 in
-  let role = rv 2 in
-  let rec_b = List.init beats ~f:(fun _ -> rv beat_bits) in
-  let changed = rv 8 in
-  let clocks = List.init 3 ~f:(fun _ -> rv clock_bits) in
-  let pout = rv 8 in
-  let poe = rv 8 in
-  let tx_sr = rv 8 in
-  let rx_sr = rv 8 in
-  let prev_rx = rv 8 in (* V3: the byte of the last engine RX push *)
-  let rx_n = rv 4 in
-  let rx_msb = rv 1 in
-  let cnt = rv 8 in
+  let phase = rvc 2 in
+  let beat = rvc 3 in
+  let cur_loc = rvc 6 in
+  (* a register per context like the pins, so that tripwire 0 always compares a role with its own pins *)
+  let role, _, _ = rvb 2 in
+  let rec_b = List.init beats ~f:(fun _ -> rvc beat_bits) in
+  let changed = rvc 8 in
+  let clocks = List.init 3 ~f:(fun _ -> rvc clock_bits) in
+  let pout, pout_a, pout_b = rvb 8 in
+  let poe, poe_a, poe_b = rvb 8 in
+  let tx_sr = rvc 8 in
+  let rx_sr = rvc 8 in
+  let prev_rx = rvc 8 in (* V3: the byte of the last engine RX push *)
+  let rx_n = rvc 4 in
+  let rx_msb = rvc 1 in
+  let cnt = rvc 8 in
   (* R7: the byte CRC unit (ENGINE.md, Byte CRC / checksum unit) *)
   let crc_reg = rv 16 in
   let crc_good = rv 1 in
@@ -316,16 +416,19 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let lfsr =
     Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:16 0xACE1)) ~width:16
   in
-  let to_logged = rv 1 in
-  let halted_viol = rv 1 in
+  let to_logged = rvc 1 in
+  let halted_viol, halted_a, halted_b = rvb 1 in
   let irq_flag = rv 1 in
   let rx_ovf = rv 1 in
   let vlog_ovf = rv 1 in
   let cov_ovr = rv 1 in
   let timestamp = reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg" in
-  let in_idle = phase.value ==:. phase_idle in
+  (* the chip is Idle when both contexts are *)
+  let in_idle = phase.value ==:. phase_idle &: (~:dual |: (phase.other ==:. phase_idle)) in
   let in_fetch = phase.value ==:. phase_fetch in
   let in_eval = phase.value ==:. phase_eval in
+  (* the store's word comes one clock after the read, in the other context's turn: it is held for one more *)
+  let rec_rd = mux2 dual (reg spec i.ram.rec_rdata) i.ram.rec_rdata in
   (* ---- the active record (flops) ---- *)
   let record = concat_lsb (List.map rec_b ~f:(fun v -> v.value)) in
   ignore (record -- "f_rec" : Signal.t);
@@ -353,9 +456,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ~d:(mux2 br_push (concat_msb [ gnd; br_d ]) (concat_msb [ h.tx_mark; h.tx_data ]))
   in
   let tx_q = select tx_q9 7 0 in
-  let tx_last = rv 1 in
+  let tx_last = rvc 1 in
   (* names for formal P20 *)
-  let tx_head_mark = tx_q9.:(8) -- "f_tx_head_mark" in
+  ignore (tx_q9.:(8) -- "f_tx_head_mark" : Signal.t);
+  (* the FIFO as this context sees it: a Check context without it as it was one clock before, the others empty (rule 8) *)
+  let seen_empty = reg (Reg_spec.override spec ~reset_to:vdd) tx_empty in
+  let my_empty = mux2 own_tx tx_empty (role.value <>:. Role.check |: seen_empty) in
+  let my_head = mux2 own_tx tx_q9 (reg spec tx_q9) in
   ignore (tx_empty -- "f_tx_empty" : Signal.t);
   let rx_push = wire 1 in
   let rx_push_d = wire 8 in
@@ -376,6 +483,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let lane_cmd = wire 3 in
   ignore (lane_cmd -- "f_lane_cmd" : Signal.t);
   let cmd_is k = lane_cmd ==:. k in
+  (* a command reaches only the lanes of the context that gives it; a halted context's lanes are reset in the clock after (rule 15a) *)
+  let lane_go l = own_lane l &: cmd_is (Lane_cmd.go l) in
+  let lane_end l = own_lane l &: cmd_is (Lane_cmd.end_ l) in
+  let lane_crc l = own_lane l &: cmd_is (Lane_cmd.crc l) in
+  let lane_reset l =
+    own_lane l &: cmd_is Lane_cmd.reset |: stop_now |: (halted_last &: (h.halt_both |: ~:(own_lane l)))
+  in
   (* packet mode (ENGINE.md, Packet mode): per lane, the head register a TX lane loads
      from, and whether it may start; assigned by the packet unit below *)
   let pkt_cfg l = if l = 0 then h.pkt0 else h.pkt1 in
@@ -403,14 +517,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         { Lane.I.clock = i.clock
         ; clear = i.clear
         ; cfg = (if l = 0 then h.lane0 else h.lane1)
-        ; go = cmd_is (Lane_cmd.go l)
-        ; end_ = cmd_is (Lane_cmd.end_ l)
-        ; crc_cmd = cmd_is (Lane_cmd.crc l)
-        ; reset = cmd_is Lane_cmd.reset |: h.stop
+        ; go = lane_go l
+        ; end_ = lane_end l
+        ; crc_cmd = lane_crc l
+        ; reset = lane_reset l
         ; sync1
         ; hsync
         ; tx_head = mux2 (pkt_tx l) (List.nth_exn pkt_head l) tx_q
-        ; tx_empty = mux2 (pkt_tx l) ~:(List.nth_exn pkt_hv l) tx_empty
+        ; tx_empty = mux2 (pkt_tx l) ~:(List.nth_exn pkt_hv l) (tx_empty |: ~:(lane_has 0 l))
         ; pkt_tx = pkt_tx l
         ; pkt_ready = List.nth_exn pkt_ready l
         ; samp =
@@ -420,17 +534,17 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   strobe_now <== reduce ~f:( |: ) (List.mapi lanes ~f:(fun l o -> o.Lane.O.strobe -- Printf.sprintf "f_strobe%d" l));
   strobe_drop
-  <== (cmd_is Lane_cmd.reset
-       |: h.stop
+  <== (lane_reset 0
+       |: lane_reset 1
        |: reduce
             ~f:( |: )
             (List.init num_lanes ~f:(fun l ->
                let c = if l = 0 then h.lane0 else h.lane1 in
-               cmd_is (Lane_cmd.go l) &: c.Lane_cfg.dir &: c.Lane_cfg.samp_lane)));
+               lane_go l &: c.Lane_cfg.dir &: c.Lane_cfg.samp_lane)));
   let lane_flags =
     List.init 2 ~f:(fun l ->
       match List.nth lanes l with
-      | Some (o : _ Lane.O.t) -> [ o.done_; o.crc_ok; o.sync_hit; o.error ]
+      | Some (o : _ Lane.O.t) -> List.map [ o.done_; o.crc_ok; o.sync_hit; o.error ] ~f:(fun f -> f &: own_lane l)
       | None -> [ gnd; gnd; gnd; gnd ])
     |> List.concat
   in
@@ -445,8 +559,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* par_run (CSR 0x2D bit 3): the running parity of every bit shifted in since the last
      start, crc_init edge or committing push. The last shift's bits wait one cycle in
      par_g, so the group's XOR tree starts at flops, as rx_sr's does *)
-  let par_r = rv 1 in
-  let par_g = rv 8 in
+  let par_r = rvc 1 in
+  let par_g = rvc 8 in
   let xor_all v = reduce ~f:( ^: ) (bits_lsb v) in
   let par_now = par_r.value ^: xor_all par_g.value in
   let rx_parity = mux2 h.par_run par_now (xor_all rx_sr.value) in
@@ -469,15 +583,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cnt.value ==:. 0
     ; tx_sr.value.:(0)
     ; rx_sr.value.:(0)
-    ; tx_empty
-    ; rx_full
+    ; my_empty
+    ; rx_full &: own_rx
     ; flag6
     ; match_a -- "f_match_a"
     ]
     @ List.mapi lane_flags ~f:(fun k f ->
       (* R7: flag 14 reads the byte CRC unit's check while it is on *)
       if k = 6
-      then mux2 (select h.crc_cfg 1 0 <>:. 0) crc_good.value f
+      then mux2 (select h.crc_cfg 1 0 <>:. 0) (crc_good.value &: own_crc) f
       else if k = 5
       then mux2 h.match8 match_inv f -- "f_flag13"
       else if k = 7
@@ -491,7 +605,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let is_stress = role.value ==:. Role.stress in
   (* prescaler: a free-running 9-bit counter, 0 at start; with /N the clocks count in
      cycles where its low log2 N bits are all 1 *)
-  let pre = rv 9 in
+  let pre = rvc 9 in
   let tick =
     mux
       hdr.prescale
@@ -502,9 +616,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ]
   in
   (* each pin keeps the age of its latched change (cycles since it was seen) *)
-  let ages = List.init 8 ~f:(fun _ -> rv 3) in
+  let ages = List.init 8 ~f:(fun _ -> rvc 3) in
   (* and its tick age: the clock increments since then (R1, 2026-12-06; = age at /1) *)
-  let tages = List.init 8 ~f:(fun _ -> rv 3) in
+  let tages = List.init 8 ~f:(fun _ -> rvc 3) in
   (* pre_entry (CSR 0x2D bit 4): the cycle in which FETCH starts to count at the new
      record's rate (beat 2), if that has a prescaler. The ages of
      changes already latched restart there, as the clocks the entering edge reset do *)
@@ -540,7 +654,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     let k = lsb / beat_bits and o = lsb % beat_bits in
     assert (o + width <= beat_bits);
     let sel s = select s (o + width - 1) o in
-    mux2 (in_fetch &: (beat.value ==:. k + 1)) (sel i.ram.rec_rdata) (sel (List.nth_exn rec_b k).value)
+    mux2 (in_fetch &: (beat.value ==:. k + 1)) (sel rec_rd) (sel (List.nth_exn rec_b k).value)
   in
   let edge_field_lsb name =
     let rec go acc = function
@@ -562,9 +676,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         List.mapi taged_next ~f:(fun p a -> mux2 chg_mask.:(p) a (zero 3)) |> max3
       in
       let a17 = uresize age_next (clock_bits + 1) in
-      ( reg spec age_next
-      , reg spec (uresize lo (clock_bits + 1) +: a17)
-      , reg spec (uresize hi (clock_bits + 1) +: a17) ))
+      ( regc age_next
+      , regc (uresize lo (clock_bits + 1) +: a17)
+      , regc (uresize hi (clock_bits + 1) +: a17) ))
   in
   (* R3: flag 0 inverted reads tx_last; input 0 is ~(that code & tx_last), from
      registers, so the flag mux and its inversion stay as they were *)
@@ -575,6 +689,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     mux e.flag flags_e ^: e.flag_inv
   in
   let dat_oks = List.map edges ~f:dat_ok_of in
+  (* Stress 3: B draws from other bits of the one LFSR, the same sequence 33,091 clocks away (rule 2c) *)
+  let draw = mux2 slot (select lfsr.value 15 12 ^: select lfsr.value 7 4) (select lfsr.value 3 0) in
   let fire_of (e : Signal.t Edge.t) dat_ok (age, lo_adj, hi_adj) =
     let c = clk_of e.clk in
     let c17 = uresize c (clock_bits + 1) in
@@ -593,7 +709,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
            [ vdd
            ; v_eq e.lo lo_adj
            ; v_eq e.hi hi_adj
-           ; select lfsr.value 3 0 ==:. 0 |: v_eq e.hi hi_adj
+           ; draw ==:. 0 |: v_eq e.hi hi_adj
            ]
     in
     e.valid &: pin_ok &: chg_ok &: win_ok &: dat_ok &: str_ok
@@ -602,9 +718,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      EVAL. multi is set in FETCH; a change in the first EVAL cycle on a pin whose change
      is already latched counts too. Edges waiting on such a pin cannot fire; with any
      ambiguity only the continue policy lets an edge fire. *)
-  let multi = rv 8 in
+  let multi = rvc 8 in
   (* age of each pin's second change (the AMBIGUOUS timestamp) *)
-  let ages2 = List.init 8 ~f:(fun _ -> rv 3) in
+  let ages2 = List.init 8 ~f:(fun _ -> rvc 3) in
   let multi_eff = multi.value |: (changed.value &: chg_now) in
   (* named here and used below, so the f_valid probes stay in the netlist (N27) *)
   let valids = List.mapi edges ~f:(fun k e -> e.valid -- Printf.sprintf "f_valid%d" k) in
@@ -647,15 +763,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* a store's edge, without any_fire: only used where act_en is *)
   let tb_push = h.tbl_en &: we.rx_pin.:(2) &: (we.rx_op ==:. Rx_op.push) in
   let tb_store = (tb_push &: any_fire) -- "f_tb_store" in
-  let tb_op = tb_home |: tb_addr |: tb_load |: tb_store in
+  (* the operation counts only for the table's owner; another context's load gives 0xFF and its store nothing *)
+  let tb_any = tb_home |: tb_addr |: tb_load |: tb_store in
+  let tb_op = tb_any &: own_tbl in
   let tb_ptr = rv 11 in
   let tb_q = rv 8 in
   let tb_ok = rv 1 in
   let self_loop = we.target ==: cur_loc.value in
   let kept_used = mux2 any_fire we.chg_mask (zero 8) in
   kept
-  <== reg
-        spec
+  <== regc
         (mux2
            (in_eval &: h.keep_chg)
            (changed_all &: ~:(hdr.watch) &: ~:kept_used)
@@ -688,11 +805,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       mux2 (changed.value.:(p) &: hdr.watch.:(p)) a.value (zero 3))
     |> max3
   in
-  (* timestamp - age without a 32-bit subtract: a 3-bit subtract on the low bits,
-     and a register that always holds timestamp[31:3] - 1 for the borrow case *)
+  (* timestamp - age without a 32-bit subtract: a 4-bit subtract on the low bits,
+     and a register that always holds timestamp[31:4] - 1 for the borrow case *)
   let ts_hi_m1 =
     (* held complemented, so it clears to 0: ~(x + 1) = ~x - 1 *)
-    ~:(reg_fb spec ~width:29 ~f:(fun x -> mux2 (select timestamp 2 0 ==:. 7) (x -:. 1) x) -- "ts_hi_m1_n")
+    ~:(reg_fb spec ~width:28 ~f:(fun x -> mux2 (select timestamp 3 0 ==:. 15) (x -:. 1) x) -- "ts_hi_m1_n")
     -- "ts_hi_m1"
   in
   (* AMBIGUOUS: the second change on the lowest ambiguous pin (age 0 if it is seen in
@@ -704,17 +821,20 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ~default:(zero 3)
   in
   let age = mux2 amb_now amb_age (mux2 unexp_now watched_age (zero 3)) in
-  let ts_lo = select timestamp 2 0 in
+  (* an age counts turns: 2 clocks each with two contexts (rule 16) *)
+  let age = mux2 dual (concat_msb [ age; gnd ]) (concat_msb [ gnd; age ]) in
+  let ts_lo = select timestamp 3 0 in
   let log_ts =
     concat_msb
-      [ mux2 (ts_lo <: age) ts_hi_m1 (select timestamp 31 3); ts_lo -: age ]
+      [ mux2 (ts_lo <: age) ts_hi_m1 (select timestamp 31 4); ts_lo -: age ]
   in
   vlog_d <== reg spec (concat_msb [ log_ts; cur_loc.value; viol_kind_now; pins_s ]);
   (* ---- the action: entry actions (last fetch beat) or the winning edge ---- *)
   let entry_now = in_fetch &: (beat.value ==:. beats) in
   let act_en = entry_now |: any_fire in
   let pick a b = mux2 entry_now a b in
-  let a_mask = pick hdr.drive_mask we.drive_mask in
+  let a_mask_all = pick hdr.drive_mask we.drive_mask in
+  let a_mask = a_mask_all &: my_pins in
   let a_val = pick hdr.out_val we.out_val in
   let a_oe = pick hdr.out_oe we.out_oe in
   let a_tx_en = ~:entry_now &: we.tx_pin_en in
@@ -772,7 +892,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     let sum = uresize rx_n.value 5 +: mux a_rw (List.map [ 1; 2; 4; 8 ] ~f:(of_int ~width:5)) in
     mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)
   in
-  let tmask = mux2 a_tx_en (log_shift sll (wmask a_tw) we.tx_pin) (zero 8) in
+  let tmask_all = mux2 a_tx_en (log_shift sll (wmask a_tw) we.tx_pin) (zero 8) in
+  let tmask = tmask_all &: my_pins in
   let p2 = p1 &: ~:tmask |: (log_shift sll tx_sr.value we.tx_pin &: tmask) in
   let o2 = o1 |: tmask in
   let is_load = a_tx_op ==:. Tx_op.load |: (a_tx_op ==:. Tx_op.load_rev) in
@@ -782,12 +903,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     reduce ~f:( |: ) (gnd :: List.mapi lanes ~f:(fun l o -> o.Lane.O.pop &: ~:(pkt_tx l)))
   in
   (* a table load takes the byte read ahead and leaves the TX FIFO alone *)
-  let fifo_load = act_en &: is_load &: ~:tb_load in
+  let fifo_load = act_en &: is_load &: ~:tb_load &: own_tx in
   tx_pop <== (fifo_load |: lane_pop);
   let tx_collision_now = fifo_load &: lane_pop in
   (* lane commands: the winning edge's tx_pin field when tx_pin_en = 0 *)
   lane_cmd <== mux2 (any_fire &: ~:(we.tx_pin_en)) we.tx_pin (zero 3);
-  let loaded = mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value) 8) (mux2 tx_empty (ones 8) tx_q) in
+  let loaded = mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8) (mux2 my_empty (ones 8) (select my_head 7 0)) in
   let tx_next =
     mux
       a_tx_op
@@ -819,12 +940,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let push_now = act_en &: (a_rx_op ==:. Rx_op.push) &: ~:tb_store in
   let push_byte = push_now &: (~:partial |: (rx_n.value <>:. 0)) in
   let eng_push =
-    reg spec push_byte -- "f_eng_push"
+    reg spec (push_byte &: own_rx) -- "f_eng_push"
   in
   let eng_byte = mux2 partial aligned rx_sr.value in
   let eng_d = reg spec eng_byte in
   (* R5: the push commits (with or without a byte), staged with it *)
-  let eng_commit = reg spec (push_now &: ~:entry_now &: we.rx_pin.:(1)) in
+  let commit_now = push_now &: ~:entry_now &: we.rx_pin.:(1) in
+  let eng_commit = reg spec (commit_now &: own_rx) in
+  (* the byte CRC takes its own owner's pushes, whoever has the RX FIFO *)
+  let crc_push = reg spec (push_byte &: own_crc) in
+  let crc_commit = reg spec (commit_now &: own_crc) in
   (* names for formal P19 *)
   ignore (rx_n.value -- "f_rx_n" : Signal.t);
   ignore (rx_msb.value -- "f_rx_msb" : Signal.t);
@@ -833,7 +958,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (partial -- "f_partial" : Signal.t);
   let lane_push l =
     match List.nth lanes l with
-    | Some (o : _ Lane.O.t) -> o.push &: ~:(pkt_rx l), o.push_data
+    | Some (o : _ Lane.O.t) -> o.push &: ~:(pkt_rx l) &: mux2 h.rx_to_tx (lane_has 0 l) (lane_has 1 l), o.push_data
     | None -> gnd, zero 8
   in
   let l0_push, l0_data = lane_push 0 in
@@ -885,7 +1010,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   and sc = eng_commit in
   rx_commit_now
   <== ((~:bv2 &: sc &: (~:sv |: acc2)) |: (bv2 &: acc2 &: (bc.value |: (sc &: ~:sv))));
-  rx_rewind <== (vlog_push &: h.rx_commit);
+  (* only a violation of the FIFO's owner drops its bytes (rule 15a) *)
+  rx_rewind <== (vlog_push &: h.rx_commit &: reg spec own_rx);
+  let crc_rewind = vlog_push &: h.rx_commit &: reg spec own_crc in
   Always.(
     compile
       [ if_
@@ -950,7 +1077,18 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let s2_min = mux2 (s2_two.value &: (s2_off2.value <: s2_off1.value)) s2_off2.value s2_off1.value in
   let s2_max = mux2 (s2_two.value &: (s2_off2.value >: s2_off1.value)) s2_off2.value s2_off1.value in
   let merge_now = cov_fire &: s1_v.value &: (cov_addr_now ==: s1_addr.value) in
-  let drop_now = cov_fire &: s1_v.value &: (cov_addr_now <>: s1_addr.value) in
+  (* rule 21: one update of either context may wait. S1 takes the waiting one first, else a new one *)
+  let wt_v = rv 1 in
+  let wt_d = rv 25 in
+  let wt_pop = wt_v.value &: ~:(s1_v.value) in
+  let wt_want = cov_fire &: ~:merge_now &: (s1_v.value |: wt_v.value) in
+  let wt_put = wt_want &: h.cov_wait &: (~:(wt_v.value) |: wt_pop) in
+  let drop_now = wt_want &: ~:wt_put in
+  (* names for formal P46 to P49 *)
+  List.iter
+    [ cov_fire, "f_cov_fire"; cov_addr_now, "f_cov_addr"; drop_now, "f_cov_drop"; wt_v.value, "f_wt_v"; wt_d.value, "f_wt_d"; s1_v.value, "f_s1_v"
+    ; s2_v.value, "f_s2_v"; s2_two.value, "f_s2_two"; s1_addr.value, "f_s1_addr"; s2_addr.value, "f_s2_addr" ]
+    ~f:(fun (x, n) -> ignore (x -- n : Signal.t));
   let old = i.ram.cov_rdata in
   let old_cnt = select old 31 24 in
   let old_min = select old 23 12 in
@@ -992,15 +1130,19 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let sweep_abort = sweeping.value &: (h.start |: h.rec_we |: h.crc_expect_we |: spec_we) in
   let store_we = h.rec_we &: in_idle &: ~:(sweeping.value) in
   let locs_ok =
-    (uresize h.start_loc 7 <: spec_locs.value) &: (uresize h.recover_loc 7 <: spec_locs.value)
+    let inside l = uresize l 7 <: spec_locs.value in
+    inside h.start_loc &: inside h.recover_loc &: (~:dual |: (inside h.start_loc_b &: inside h.recover_loc_b))
   in
-  let start_ok = h.start &: image_valid.value &: locs_ok &: ~:(h.trace_en &: h.cover_en) in
+  let start_go = h.start &: image_valid.value &: locs_ok &: ~:(h.trace_en &: h.cover_en) in
+  (* rule 12: A starts in its next turn, B in the clock after. [start_ok] is the start of the context whose turn it is *)
+  let start_chip = ~:slot &: (start_go |: reg spec (start_go &: slot)) in
+  let start_ok = start_chip |: (slot &: reg spec (start_chip &: dual)) in
   (* R7: the byte CRC unit. Its byte is last cycle's engine push (staged, src 0) or load
      (src 1), so the unrolled byte step runs from flops into flops, off the EVAL path *)
   let crc_mode = select h.crc_cfg 1 0 in
-  let tx_ld = reg spec (act_en &: is_load) in
+  let tx_ld = reg spec (act_en &: is_load &: own_crc) in
   let tx_ld_d = reg spec loaded in
-  let crc_v = mux2 h.crc_cfg.:(2) tx_ld eng_push in
+  let crc_v = mux2 h.crc_cfg.:(2) tx_ld crc_push in
   let crc_b = mux2 h.crc_cfg.:(2) tx_ld_d eng_d in
   let crc_init = mux2 (crc_mode ==:. 2) (ones 16) (zero 16) in
   let c0 = mux2 crc_fresh.value crc_init crc_reg.value in
@@ -1031,12 +1173,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   Always.(compile [ if_ start_ok [ prev_rx <--. 0 ] [ when_ push_byte [ prev_rx <-- eng_byte ] ] ]);
   ignore (prev_rx.value -- "f_prev_rx" : Signal.t);
   let good_new = mux2 (crc_mode ==:. 3) (select c0 7 0 ==: crc_b) (crc_new ==:. 0) in
-  let crc_init_edge = any_fire &: (we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) in
-  let crc_fresh_set = eng_commit |: rx_rewind |: crc_init_edge in
+  let crc_init_edge = own_crc &: any_fire &: (we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) in
+  let crc_fresh_set = crc_commit |: crc_rewind |: crc_init_edge in
   Always.(
     compile
       [ if_
-          (start_ok |: (crc_mode ==:. 0))
+          (start_ok &: own_crc |: (crc_mode ==:. 0))
           [ crc_reg <-- mux2 (crc_mode ==:. 0) (zero 16) crc_init; crc_good <--. 0; crc_fresh <--. 0 ]
           [ when_ crc_v [ crc_reg <-- crc_new; crc_good <-- good_new; crc_fresh <--. 0 ]
           ; when_ crc_fresh_set [ crc_fresh <--. 1 ]
@@ -1058,7 +1200,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tr_full = rv 1 in
   let tr_wrapped = rv 1 in
   let tr_live = tr_on.value &: ~:in_idle in
-  let tr_change = tr_live &: ~:(tr_first.value) &: (chg_now &: h.trace_mask <>:. 0) in
+  let tr_change = tr_live &: ~:(tr_first.value) &: (chg_clk &: h.trace_mask <>:. 0) in
   let tr_due = tr_live &: (tr_first.value |: tr_change |: (tr_gap.value ==: ones 24)) in
   let tr_write = tr_due &: (~:(tr_full.value) |: h.trace_wrap) in
   let tr_lost = tr_change &: tr_full.value &: ~:(h.trace_wrap) in
@@ -1077,7 +1219,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ; when_ tr_full.value [ tr_wrapped <--. 1 ]
         ]
     ; when_
-        start_ok
+        start_chip
         [ tr_on <-- h.trace_en; tr_first <--. 1; tr_ptr <--. 0; tr_full <--. 0; tr_wrapped <--. 0 ]
     ];
   ignore (tr_gap.value -- "tr_gap" : Signal.t);
@@ -1087,11 +1229,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (tr_first.value -- "f_tr_first" : Signal.t);
   ignore (tr_gap.value -- "f_tr_gap" : Signal.t);
   let host_cov_we =
-    h.cov_we &: in_idle &: ~:(s2_v.value) &: ~:(s1_v.value) &: ~:(tw_v.value) &: ~:(sweeping.value)
+    h.cov_we &: in_idle &: ~:(s2_v.value) &: ~:(s1_v.value) &: ~:(wt_v.value) &: ~:(tw_v.value) &: ~:(sweeping.value)
   in
   ignore (host_cov_we -- "f_host_cov_we" : Signal.t);
   (* host access rules: refused accesses set host_err; the first cause is kept *)
-  let recover_lat = rv 6 in
+  let recover_lat = rvc 6 in
   let host_err = rv 1 in
   let host_err_cause = rv 3 in
   let tx_collision = rv 1 in
@@ -1104,10 +1246,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let lane_active l = match List.nth lanes l with Some o -> o.Lane.O.active | None -> gnd in
   let err_cause =
     priority_select_with_default
-      [ { With_valid.valid = (h.rec_we |: h.spec_locs_we |: h.tbl_we) &: ~:in_idle; value = of_int ~width:3 1 }
+      [ { With_valid.valid = (h.rec_we |: h.spec_locs_we |: h.tbl_we |: h.two_we) &: ~:in_idle; value = of_int ~width:3 1 }
       ; { With_valid.valid =
             (h.cov_we |: h.cov_re) &: ~:in_idle
-            |: (h.cov_we &: in_idle &: (s1_v.value |: s2_v.value))
+            |: (h.cov_we &: in_idle &: (s1_v.value |: s2_v.value |: wt_v.value))
             |: ((h.cov_we |: h.cov_re) &: tw_v.value)
         ; value = of_int ~width:3 2
         }
@@ -1155,7 +1297,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      until the new header is in. A clock the entering edge (or start) reset is set back to 0
      then, so into a /N location it counts /N ticks only. ent_rst: the clocks reset by the
      edge that began this FETCH *)
-  let ent_rst = rv 3 in
+  let ent_rst = rvc 3 in
   ignore (ent_rst.value -- "f_ent_rst" : Signal.t);
   compile
     [ if_
@@ -1188,7 +1330,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; (* R3: an engine load takes the head's mark (0 from an empty FIFO) *)
       when_
         (act_en &: ((a_tx_op ==:. Tx_op.load) |: (a_tx_op ==:. Tx_op.load_rev)))
-        [ tx_last <-- (~:tb_load &: ~:tx_empty &: tx_head_mark) ]
+        [ tx_last <-- (~:tb_load &: ~:my_empty &: my_head.:(8)) ]
     ; when_
         act_en
         [ switch
@@ -1207,11 +1349,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_ vlog_drop [ vlog_ovf <--. 1 ]
     ; when_ (drop_now |: tr_lost) [ cov_ovr <--. 1 ]
     ; (* coverage pipeline *)
-      s1_v <-- (cov_fire &: ~:(s1_v.value))
-    ; s1_addr <-- cov_addr_now
-    ; s1_raw <-- clip 13 c_w
-    ; s1_sat <-- (c_w ==:. 0xFFFF)
-    ; s1_age <-- a_w
+      s1_v <-- ((cov_fire |: wt_v.value) &: ~:(s1_v.value))
+    ; s1_addr <-- mux2 wt_pop (select wt_d.value 24 17) cov_addr_now
+    ; s1_raw <-- mux2 wt_pop (select wt_d.value 16 4) (clip 13 c_w)
+    ; s1_sat <-- mux2 wt_pop wt_d.value.:(3) (c_w ==:. 0xFFFF)
+    ; s1_age <-- mux2 wt_pop (select wt_d.value 2 0) a_w
+    ; wt_v <-- (wt_put |: (wt_v.value &: ~:wt_pop))
+    ; when_ wt_put [ wt_d <-- concat_msb [ cov_addr_now; clip 13 c_w; c_w ==:. 0xFFFF; a_w ] ]
     ; s2_v <-- s1_v.value
     ; s2_addr <-- s1_addr.value
     ; s2_two <-- merge_now
@@ -1240,7 +1384,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ; proc (List.map2_exn tages tage_fetch ~f:(fun a n -> a <-- n))
             ; proc
                 (List.mapi rec_b ~f:(fun k b ->
-                   when_ (beat.value ==:. k + 1) [ b <-- i.ram.rec_rdata ]))
+                   when_ (beat.value ==:. k + 1) [ b <-- rec_rd ]))
             ; when_ entry_now [ phase <--. phase_eval ]
             ] )
         ; ( c2 phase_eval
@@ -1273,7 +1417,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
             ] )
         ; c2 3, [ phase <--. phase_idle ]
         ]
-    ; when_ h.stop [ phase <--. phase_idle; poe <--. 0 ]
+    ; when_ stop_me [ phase <--. phase_idle; poe <--. 0 ]
     ; (* image check *)
       when_ (store_we |: h.crc_expect_we |: spec_we) [ image_valid <--. 0 ]
     ; when_
@@ -1302,18 +1446,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         start_ok
         [ phase <--. phase_fetch
         ; beat <--. 0
-        ; cur_loc <-- h.start_loc
-        ; recover_lat <-- h.recover_loc
-        ; role <-- h.role
+        ; cur_loc <-- mux2 slot h.start_loc_b h.start_loc
+        ; recover_lat <-- mux2 slot h.recover_loc_b h.recover_loc
+        ; role <-- mux2 slot h.role_b h.role
         ; pout <--. 0
         ; poe <--. 0
         ; changed <--. 0
         ; multi <--. 0
         ; halted_viol <--. 0
-        ; irq_flag <--. 0
-        ; rx_ovf <--. 0
-        ; vlog_ovf <--. 0
-        ; cov_ovr <--. 0
+        ; when_ start_chip [ irq_flag <--. 0; rx_ovf <--. 0; vlog_ovf <--. 0; cov_ovr <--. 0 ]
         ; proc (List.map clocks ~f:(fun c -> c <--. 0))
         ; pre <--. 0
         ]
@@ -1431,9 +1572,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           ; u.wd <-- pd
           ; u.p <-- u.p.value +:. 1
           ]
-      ; when_ (cmd_is (Lane_cmd.go l)) [ u.p <--. 0; u.on <--. 1; u.hv <--. 0; u.infl <--. 0 ]
+      ; when_ (lane_go l) [ u.p <--. 0; u.on <--. 1; u.hv <--. 0; u.infl <--. 0 ]
       ; when_
-          (cmd_is (Lane_cmd.end_ l) |: cmd_is Lane_cmd.reset |: h.stop)
+          (lane_end l |: lane_reset l)
           [ u.on <--. 0; u.hv <--. 0; u.infl <--. 0 ]
         (* a spec_locs write discards a waiting byte (checked against the old region) *)
       ; when_ spec_we [ u.wv <--. 0 ]
@@ -1461,11 +1602,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tb_late = rv 1 in
   let tb_drops = rv 4 in
   let tb_room = uresize tb_addr_now 13 >=: spec_end in
-  let tb_st = tb_store &: ~:(h.tbl_ro) in
+  let tb_st = tb_store &: own_tbl &: ~:(h.tbl_ro) in
   let tb_acc = (tb_st &: tb_room &: (~:(tb_wv.value) |: g_tw)) -- "f_tb_acc" in
   let tb_lost = (tb_st &: ~:tb_acc) -- "f_tb_lost" in
   (* any way into Idle: a stop, or a violation with a halting policy *)
-  let halt_now = in_eval &: ~:any_fire &: viol_now &: ~:((hdr.policy ==:. Policy.continue) |: (hdr.policy ==:. Policy.recover)) in
+  halt_now <== (in_eval &: ~:any_fire &: viol_now &: ~:((hdr.policy ==:. Policy.continue) |: (hdr.policy ==:. Policy.recover)));
   let ptr_inc = tb_ptr.value +:. 1 in
   Always.(
     compile
@@ -1481,12 +1622,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           ; tb_infl <--. 0
           ; tb_rv <--. 1
           ]
-      ; when_ (h.stop |: halt_now) [ tb_rv <--. 0; tb_infl <--. 0 ]
+      ; when_ (own_tbl &: (stop_me |: halt_now)) [ tb_rv <--. 0; tb_infl <--. 0 ]
       ; when_ spec_we [ tb_wv <--. 0 ]
-      ; when_ (tb_load &: ~:(tb_ok.value) |: tb_lost) [ tb_late <--. 1 ]
+      ; when_ (tb_load &: own_tbl &: ~:(tb_ok.value) |: tb_lost) [ tb_late <--. 1 ]
       ; when_ (tb_lost &: (tb_drops.value <>:. 15)) [ tb_drops <-- tb_drops.value +:. 1 ]
       ; when_
-          start_ok
+          (start_ok &: own_tbl)
           [ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en; tb_late <--. 0; tb_drops <--. 0 ]
       ]);
   (* names for formal P37 to P41 *)
@@ -1541,8 +1682,43 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- proof tripwires (ENGINE.md): properties proved in formal/ (P27), so a flag set on
      silicon means a fault or a broken assumption. Sticky until err_clear ---- *)
   let pins_val = wire 8 in
+  (* a pin shows its owner's registers in every clock (rule 6) *)
+  let of_owner a b = let m = h.own &: repeat dual 8 in (m &: b) |: (~:m &: a) in
+  let pins_en = of_owner poe_a poe_b in
+  (* ---- the first use of something the context does not own (rule 9) ---- *)
+  let own_err = rv 1 in
+  let own_what = rv 4 in
+  let not_checking = role.value <>:. Role.check in
+  let tb_shift = (tb_home |: tb_addr) &: (we.tx_op ==:. Tx_op.shift) in
+  let of_lane l k = any_fire &: (lane_cmd ==:. k) &: ~:(own_lane l) in
+  let own_cmd l = reduce ~f:( |: ) (List.map [ Lane_cmd.go l; Lane_cmd.end_ l; Lane_cmd.crc l ] ~f:(of_lane l)) in
+  let mine =
+    [ act_en &: drive &: ((a_mask_all |: tmask_all) &: ~:my_pins <>:. 0), 0
+    ; act_en &: is_load &: ~:tb_load &: ~:own_tx &: not_checking, 1
+    ; push_byte &: ~:own_rx &: not_checking, 2
+    ; of_lane 1 Lane_cmd.reset &: ~:(own_lane 0) |: own_cmd 0, 3
+    ; own_cmd 1, 4
+    ; tb_any &: ~:own_tbl &: ~:tb_shift, 5
+    ]
+    |> List.map ~f:(fun (valid, k) -> { With_valid.valid; value = concat_msb [ slot; of_int ~width:3 k ] })
+  in
+  let lanes_use =
+    List.concat_mapi lanes ~f:(fun l (o : _ Lane.O.t) ->
+      let who k = concat_msb [ h.owners.:(2 + l); of_int ~width:3 k ] in
+      [ { With_valid.valid = o.under &: ~:(pkt_tx l) &: ~:(lane_has 0 l); value = who 1 }
+      ; { With_valid.valid = o.push &: ~:(pkt_rx l) &: ~:(mux2 h.rx_to_tx (lane_has 0 l) (lane_has 1 l)); value = who 2 }
+      ])
+  in
+  let first_use = priority_select (mine @ lanes_use) in
+  Always.(
+    compile
+      [ if_
+          h.err_clear
+          [ own_err <--. 0; own_what <--. 0 ]
+          [ when_ (first_use.valid &: ~:(own_err.value)) [ own_err <--. 1; own_what <-- first_use.value ] ]
+      ]);
   let po_q = reg spec (pins_val &: ~:(h.open_drain)) in
-  let oe_q = reg spec (poe.value &: ~:(h.open_drain &: pins_val)) in
+  let oe_q = reg spec (pins_en &: ~:(h.open_drain &: pins_val)) in
   let od_q = reg spec h.open_drain in
   let trip_now =
     concat_lsb
@@ -1563,11 +1739,22 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           [ when_ (taken_q |: viol_q) [ digest <-- dig_next ] ]
       ; if_ h.err_clear [ trip <--. 0 ] [ trip <-- (trip.value |: trip_now) ]
       ]);
+  let accepts of_ =
+    (Header.Of_signal.unpack (select (concat_lsb (List.map rec_b ~f:of_)) (header_bits - 1) 0)).accepting
+  in
   let status : _ Status.t =
-    { running = ~:in_idle
-    ; in_entry = in_fetch
-    ; cur_loc = cur_loc.value
-    ; accepting = in_eval &: hdr.accepting
+    { running = of_a phase <>:. phase_idle
+    ; in_entry = of_a phase ==:. phase_fetch
+    ; cur_loc = of_a cur_loc
+    ; accepting = of_a phase ==:. phase_eval &: accepts of_a
+    ; busy = ~:in_idle
+    ; running_b = dual &: (of_b phase <>:. phase_idle)
+    ; in_entry_b = dual &: (of_b phase ==:. phase_fetch)
+    ; cur_loc_b = repeat dual 6 &: of_b cur_loc
+    ; accepting_b = dual &: (of_b phase ==:. phase_eval) &: accepts of_b
+    ; halted_viol_b = dual &: halted_b
+    ; own_err = own_err.value
+    ; own_err_what = own_what.value
     ; taken = taken_q
     ; taken_edge = taken_edge_q
     ; viol = viol_q
@@ -1584,9 +1771,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         rx_used >=: uresize (mux2 (h.rx_wm ==:. 0) (of_int ~width:5 1) h.rx_wm) (width rx_used)
         |: (h.tx_wm_en &: (tx_used <=: uresize h.tx_wm (width tx_used)))
         |: ~:vlog_empty
-        |: halted_viol.value
+        |: halted_a
+        |: (dual &: halted_b)
         |: irq_flag.value
-    ; halted_viol = halted_viol.value
+    ; halted_viol = halted_a
     ; rx_overflow = rx_ovf.value
     ; vlog_overflow = vlog_ovf.value
     ; cov_overrun = cov_ovr.value
@@ -1611,7 +1799,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; pkt_busy
     ; pkt_rdata = pkt_rdata.value
     ; pkt_cnt
-    ; cnt = cnt.value
+    ; cnt = of_a cnt
     ; crc = crc_reg.value
     ; spec_locs = spec_locs.value
     ; trace_ptr = tr_ptr.value
@@ -1626,11 +1814,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* named for formal L4 (formal/lane_props.sv): prove.sh cuts the lane outputs there *)
   let l0 = lane_out 0 -- "f_lane0_out"
   and l1 = lane_out 1 -- "f_lane1_out"
-  and pout_v = pout.value -- "f_pout" in
+  and pout_v = of_owner pout_a pout_b -- "f_pout" in
   let ck l name = (match List.nth lanes l with Some (o : _ Lane.O.t) -> o.ck | None -> gnd) -- name in
   let ck0 = ck 0 "f_lane0_ck"
   and ck1 = ck 1 "f_lane1_ck" in
-  ignore (poe.value -- "f_poe" : Signal.t);
+  ignore (pins_en -- "f_poe" : Signal.t);
   let pin_val =
     List.init 8 ~f:(fun p ->
       let e = pout_v.:(p) in
@@ -1643,7 +1831,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   pins_val <== pin_val;
   { pins_out = pin_val &: ~:(h.open_drain)
-  ; pins_oe = poe.value &: ~:(h.open_drain &: pin_val)
+  ; pins_oe = pins_en &: ~:(h.open_drain &: pin_val)
   ; status
   ; ram
   }

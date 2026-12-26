@@ -125,12 +125,23 @@ let table_read_cancelled = ref 0
 let table_wraps = ref 0
 let table_settings_refused = ref 0
 
-let run_one ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
+(* version 3: runs with two contexts. Clocks or runs in which each case came up *)
+let two_seen = Hashtbl.create (module String)
+let saw name b = if b then Hashtbl.incr two_seen name
+
+let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create ~internal:trace () in
   let spec = random_spec rs in
   let spec = if table then with_table ~seed spec else spec in
+  (* with two contexts nearly every random action takes a pin that is not owned, and only the first case is kept: half the specs drive no pin *)
+  let quiet (a : Spec.action) = { a with drive_mask = 0; tx_pin = None } in
+  let spec =
+    if two && seed % 2 = 0
+    then { spec with locs = List.map spec.locs ~f:(fun l -> { l with entry = quiet l.entry; edges = List.map l.edges ~f:(fun e -> { e with action = quiet e.action }) }) }
+    else spec
+  in
   (* random specs may load TX while a lane runs: the RTL flags it (tx_collision) *)
   H.load ~lane_check:false t spec;
   let h = t.i.host in
@@ -238,8 +249,28 @@ let run_one ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false)
     if not t.model.image_valid then failwith "packet run: image check failed";
     if packet then List.iter [ 0; 1 ] ~f:(fun l ->
       Test_packet.set_pkt t l ~start:((nlocs * 64) + pint 1024) ~len:(1 + pint 64)));
+  (* two contexts, A and B from any location of the one spec, on their own stream *)
+  let wrs = Random.State.make [| seed; 41 |] in
+  let wint n = Random.State.int wrs n in
+  let two_settings () =
+    H.set h.dual (Bool.to_int (wint 8 <> 0));
+    H.set h.halt_both (Bool.to_int (wint 4 = 0));
+    H.set h.cov_wait (wint 2);
+    H.set h.role_b (wint 3);
+    H.set h.own (wint 256);
+    (* half the time everything belongs to one of them *)
+    H.set h.owners (match wint 4 with 0 -> 0 | 1 -> 63 | _ -> wint 64)
+  in
+  let two_locs () =
+    H.set h.start_loc_b (wint nlocs);
+    H.set h.recover_loc_b (if wint 40 = 0 then wint 64 else wint nlocs)
+  in
+  if two
+  then (
+    two_settings ();
+    two_locs ());
   H.start t ~loc:(int nlocs) ~role:(int 3) ();
-  let active = ref false in
+  let active = ref false and was_idle = ref false in
   for c = 1 to cycles do
     if align
     then
@@ -265,6 +296,15 @@ let run_one ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false)
       H.set h.tbl_we (Bool.to_int write);
       if write && idle then table_settings ();
       if write && not idle then Int.incr table_settings_refused);
+    if two
+    then (
+      (* the port sees Idle in one clock and changes the setting for the next *)
+      let idle = Model.in_idle t.model && !was_idle in
+      was_idle := Model.in_idle t.model;
+      let write = wint 400 = 0 || (idle && wint 30 = 0) in
+      H.set h.two_we (Bool.to_int write);
+      if write && idle then two_settings ();
+      saw "settings refused while running" (write && not idle));
     H.set h.tx_push (Bool.to_int (int 8 = 0));
     (let d = int 256 in
      H.set h.tx_data d;
@@ -322,9 +362,10 @@ let run_one ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false)
     H.set h.rec_waddr (int 4096);
     H.set h.rec_wdata (int 256);
     H.set h.stop (Bool.to_int (int 1500 = 0));
-    if int 700 = 0
+    if int (if two then 300 else 700) = 0
     then (
       H.set h.start 1;
+      if two then two_locs ();
       H.set h.start_loc (int nlocs);
       H.set h.role (int 3);
       H.set h.cover_en (int 2);
@@ -338,7 +379,24 @@ let run_one ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false)
     let m = t.model in
     let host_before = Option.is_some m.host_req in
     let ptr = m.table.ptr and was_running = not (Model.in_idle m) and wanted = m.table.want || Option.is_some m.table.coming in
+    let before = Model.outputs m (H.model_inputs t) in
     H.cycle t;
+    if two && H.get h.dual = 1
+    then (
+      let o = Model.outputs m (H.model_inputs t) in
+      let halted_a = o.halted_viol && not before.halted_viol and halted_b = o.halted_viol_b && not before.halted_viol_b in
+      saw "both run" (o.running && o.running_b);
+      saw "one runs on" (o.running && o.halted_viol_b || (o.running_b && o.halted_viol));
+      saw "A halts" halted_a;
+      saw "B halts" halted_b;
+      saw "a halt stops both" (m.stop_q || (not (o.running || o.running_b)) && (before.running && halted_b || (before.running_b && halted_a)));
+      saw "a halt resets a lane" ((m.halt_q || halted_a || halted_b) && Array.exists m.lanes ~f:Lane_model.active);
+      saw "a coverage update waits" (Option.is_some m.cov_waiting);
+      saw "a start waits for A's turn" m.start_waits;
+      saw "a start refused for B" (H.getb h.start && m.image_valid && H.get h.start_loc < nlocs && H.get h.recover_loc < nlocs && H.get h.recover_loc_b >= m.spec_locs);
+      match o.own_err, before.own_err with
+      | Some w, None -> saw (Printf.sprintf "not owned: part %d" (w land 7)) true
+      | _ -> ());
     if table
     then (
       List.iter table_seen ~f:(fun (e, n) -> if Model.equal_table_event e m.table.event then Int.incr n);
@@ -514,6 +572,42 @@ let%expect_test "V4: random lanes in align mode: RTL and model agree" =
   H.reached "align mode" [ "hunting", align_seen.(0), 50; "pattern found", align_seen.(1), 50; "data after it", align_seen.(2), 50 ];
   printf "lane cycles: hunting %d, pattern found %d, data after it %d\n" align_seen.(0) align_seen.(1) align_seen.(2);
   [%expect {| lane cycles: hunting 344, pattern found 167, data after it 143 |}]
+;;
+
+(* parts, each on its own, so that they can run at the same time *)
+let two_part ?(table = false) ?(compare = false) from =
+  let specs = 100 and cycles = 3000 in
+  Hashtbl.clear two_seen;
+  for seed = from + 1 to from + specs do
+    ignore (run_one ~two:true ~table ~compare ~packet:(seed % 3 = 0) ~trace:(seed % 7 = 0) ~seed ~cycles () : H.t)
+  done;
+  H.reached "two contexts"
+    (List.map
+       ([ "both run", 1000; "one runs on", 1000; "A halts", 5; "B halts", 5; "a halt stops both", 1; "a halt resets a lane", 1; "a coverage update waits", 20
+        ; "a start waits for A's turn", 20; "a start refused for B", 1; "settings refused while running", 100 ]
+        @ List.map (if table then [ 0; 1; 2; 3; 5 ] else [ 0; 1; 2; 3; 4 ]) ~f:(fun k -> Printf.sprintf "not owned: part %d" k, 1))
+       ~f:(fun (n, floor) -> n, Option.value (Hashtbl.find two_seen n) ~default:0, floor));
+  printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles
+;;
+
+let%expect_test "version 3: two contexts in random runs: RTL and model agree (1)" =
+  two_part 6000;
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 3: two contexts in random runs: RTL and model agree (2)" =
+  two_part ~compare:true 6100;
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 3: two contexts and the data table in random runs: RTL and model agree (3)" =
+  two_part ~table:true 6200;
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 3: two contexts and the data table in random runs: RTL and model agree (4)" =
+  two_part ~table:true ~compare:true 6300;
+  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
 (* three parts, each on its own, so that they can run at the same time. *)

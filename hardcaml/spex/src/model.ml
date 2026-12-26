@@ -85,6 +85,15 @@ type inputs =
   ; tbl_size : int (** log2 of the size; 0 to 3 act as 4, 12 to 15 as 11 *)
   ; tbl_base : int (** start / 16 *)
   ; tbl_we : bool (** the host writes one of those CSRs this cycle *)
+  ; dual : bool (** two contexts, on alternate clocks (ENGINE.md, Two contexts): CSR 0x50 bit 7 *)
+  ; halt_both : bool
+  ; cov_wait : bool
+  ; role_b : int
+  ; start_loc_b : int
+  ; recover_loc_b : int
+  ; own : int (** pin p belongs to B if bit p is 1 *)
+  ; owners : int (** CSR 0x52: TX 0, RX 1, lane 0 2, lane 1 3, table 4, CRC 5 *)
+  ; two_we : bool (** the host writes CSR 0x50 to 0x52 this clock *)
   }
 
 let zero_lane_cfg = Lane_cfg.map Lane_cfg.port_widths ~f:(fun _ -> 0)
@@ -157,6 +166,15 @@ let idle_inputs =
   ; tbl_size = 0
   ; tbl_base = 0
   ; tbl_we = false
+  ; dual = false
+  ; halt_both = false
+  ; cov_wait = false
+  ; role_b = 0
+  ; start_loc_b = 0
+  ; recover_loc_b = 0
+  ; own = 0
+  ; owners = 0
+  ; two_we = false
   }
 ;;
 
@@ -207,6 +225,12 @@ type outputs =
   ; trace_wrapped : bool
   ; tbl_late : bool (** CSR 0x4A bit 7 *)
   ; tbl_drops : int (** CSR 0x4A bits 3:0 *)
+  ; running_b : bool (** B's part of the status, 0 with one context *)
+  ; halted_viol_b : bool
+  ; accepting_b : bool
+  ; in_entry_b : bool
+  ; cur_loc_b : int
+  ; own_err : int option (** the first use of something not owned: context * 8 + part *)
   }
 [@@deriving sexp_of, equal]
 
@@ -239,6 +263,36 @@ type phase =
   | Fetch of int
   | Eval
 
+(** The state of one spec (ENGINE.md, Two contexts, rule 2a), while the other context has its turn. *)
+type held =
+  { h_pins_prev : int
+  ; h_phase : phase
+  ; h_cur_loc : int
+  ; h_role : int
+  ; h_beats : Hardcaml.Bits.t array
+  ; h_hdr : int Header.t
+  ; h_edges : int Edge.t array
+  ; h_changed : int
+  ; h_multi : int
+  ; h_kept : int
+  ; h_ages2 : int array
+  ; h_ages : int array
+  ; h_tages : int array
+  ; h_clocks : int array
+  ; h_tx_sr : int
+  ; h_tx_last : bool
+  ; h_rx_sr : int
+  ; h_prev_rx : int
+  ; h_rx_n : int
+  ; h_rx_msb : bool
+  ; h_cnt : int
+  ; h_to_logged : bool
+  ; h_pre : int
+  ; h_recover_lat : int
+  ; h_par : bool
+  ; h_ent_rst : int
+  }
+
 type t =
   { rec_mem : Hardcaml.Bits.t array
   ; cov_mem : int array
@@ -249,21 +303,22 @@ type t =
   ; mutable pins_h : int (* aligned with pins_s *)
   ; mutable pins_s : int
   ; mutable pins_q : int
+  ; mutable pins_prev : int (* the pins at this context's last turn; = pins_q with one context *)
   ; mutable phase : phase
   ; mutable cur_loc : int
   ; mutable role : int
-  ; beats : Hardcaml.Bits.t array
+  ; mutable beats : Hardcaml.Bits.t array
   ; mutable hdr : int Header.t
   ; mutable edges : int Edge.t array
   ; mutable changed : int
   ; mutable multi : int (* pins that changed again before EVAL (AMBIGUOUS) *)
   ; mutable kept : int (* M1: unwatched changes no taken edge used, kept in EVAL *)
-  ; ages2 : int array (* age of each pin's second change *)
-  ; ages : int array
-  ; tages : int array
+  ; mutable ages2 : int array (* age of each pin's second change *)
+  ; mutable ages : int array
+  ; mutable tages : int array
       (* prescaler ticks since each pin's latched change (R1, 2026-12-06): the clock
          increments since the change was seen; equals [ages] at /1 *)
-  ; clocks : int array
+  ; mutable clocks : int array
   ; mutable pout : int
   ; mutable poe : int
   ; mutable tx_sr : int
@@ -337,6 +392,25 @@ type t =
   ; mutable host_inflight : int option (** byte index of a host read granted last cycle *)
   ; mutable pkt_rdata : int
   ; table : table
+  ; (* two contexts (ENGINE.md, Two contexts). The fields above hold the state of the context whose turn was last *)
+    mutable two : bool (** [dual] in the last clock *)
+  ; mutable turn : int (** whose turn the last clock was: 0 A, 1 B *)
+  ; mutable parked : held option (** the other one's state *)
+  ; bank_out : int array (** pin values and enables, a register per context *)
+  ; bank_oe : int array
+  ; halted : bool array
+  ; mutable rec_rdata_q : Hardcaml.Bits.t (** the store's word one clock later *)
+  ; mutable start_waits : bool (** a start came in B's turn *)
+  ; mutable start_b : bool (** A started in the last clock *)
+  ; mutable stop_q : bool
+  ; mutable halt_q : bool (** a context halted in the last clock *)
+  ; mutable tx_seen : int option (** the TX FIFO's head in the last clock *)
+  ; mutable viol_rx : bool (** last clock's violation came from the RX FIFO's owner *)
+  ; mutable viol_crc : bool
+  ; mutable crc_rx_stage : int option (** last clock's push, if the byte CRC's owner made it *)
+  ; mutable crc_commit : bool
+  ; mutable cov_waiting : (int * int) option (** rule 21: address, offset *)
+  ; mutable own_err : int option
   }
 
 (* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
@@ -364,6 +438,7 @@ let create () =
     ; pins_h = 0
     ; pins_s = 0
     ; pins_q = 0
+    ; pins_prev = 0
     ; phase = Idle
     ; cur_loc = 0
     ; role = 0
@@ -443,6 +518,24 @@ let create () =
     ; host_req = None
     ; host_inflight = None
     ; pkt_rdata = 0
+    ; two = false
+    ; turn = 0
+    ; parked = None
+    ; bank_out = [| 0; 0 |]
+    ; bank_oe = [| 0; 0 |]
+    ; halted = [| false; false |]
+    ; rec_rdata_q = Hardcaml.Bits.zero beat_bits
+    ; start_waits = false
+    ; start_b = false
+    ; stop_q = false
+    ; halt_q = false
+    ; tx_seen = None
+    ; viol_rx = false
+    ; viol_crc = false
+    ; crc_rx_stage = None
+    ; crc_commit = false
+    ; cov_waiting = None
+    ; own_err = None
     ; table = { ptr = 0; ahead = None; want = false; coming = None; waiting = None; late = false; lost = 0; event = Nothing }
     }
   in
@@ -452,14 +545,91 @@ let create () =
 
 let bit v k = (v lsr k) land 1 = 1
 let b2i b = if b then 1 else 0
-let in_idle t = match t.phase with Idle -> true | _ -> false
+let is_idle = function Idle -> true | _ -> false
+
+(** The context whose turn it is, does nothing. *)
+let turn_idle t = is_idle t.phase
+
+let hold t =
+  { h_pins_prev = t.pins_prev
+  ; h_phase = t.phase
+  ; h_cur_loc = t.cur_loc
+  ; h_role = t.role
+  ; h_beats = Array.copy t.beats
+  ; h_hdr = t.hdr
+  ; h_edges = t.edges
+  ; h_changed = t.changed
+  ; h_multi = t.multi
+  ; h_kept = t.kept
+  ; h_ages2 = Array.copy t.ages2
+  ; h_ages = Array.copy t.ages
+  ; h_tages = Array.copy t.tages
+  ; h_clocks = Array.copy t.clocks
+  ; h_tx_sr = t.tx_sr
+  ; h_tx_last = t.tx_last
+  ; h_rx_sr = t.rx_sr
+  ; h_prev_rx = t.prev_rx
+  ; h_rx_n = t.rx_n
+  ; h_rx_msb = t.rx_msb
+  ; h_cnt = t.cnt
+  ; h_to_logged = t.to_logged
+  ; h_pre = t.pre
+  ; h_recover_lat = t.recover_lat
+  ; h_par = t.par
+  ; h_ent_rst = t.ent_rst
+  }
+;;
+
+let take t (h : held) =
+  t.pins_prev <- h.h_pins_prev;
+  t.phase <- h.h_phase;
+  t.cur_loc <- h.h_cur_loc;
+  t.role <- h.h_role;
+  t.beats <- h.h_beats;
+  t.hdr <- h.h_hdr;
+  t.edges <- h.h_edges;
+  t.changed <- h.h_changed;
+  t.multi <- h.h_multi;
+  t.kept <- h.h_kept;
+  t.ages2 <- h.h_ages2;
+  t.ages <- h.h_ages;
+  t.tages <- h.h_tages;
+  t.clocks <- h.h_clocks;
+  t.tx_sr <- h.h_tx_sr;
+  t.tx_last <- h.h_tx_last;
+  t.rx_sr <- h.h_rx_sr;
+  t.prev_rx <- h.h_prev_rx;
+  t.rx_n <- h.h_rx_n;
+  t.rx_msb <- h.h_rx_msb;
+  t.cnt <- h.h_cnt;
+  t.to_logged <- h.h_to_logged;
+  t.pre <- h.h_pre;
+  t.recover_lat <- h.h_recover_lat;
+  t.par <- h.h_par;
+  t.ent_rst <- h.h_ent_rst
+;;
+
+(** The chip is Idle: with two contexts, both. *)
+let in_idle t =
+  turn_idle t && ((not t.two) || Option.for_all t.parked ~f:(fun h -> is_idle h.h_phase))
+;;
+
+(** What the status shows of context [k] (0 A, 1 B): phase, location, accepting. *)
+let view t k =
+  let ph, loc, (hdr : int Header.t) =
+    match t.parked with
+    | Some h when t.two && k <> t.turn -> h.h_phase, h.h_cur_loc, h.h_hdr
+    | _ -> t.phase, t.cur_loc, t.hdr
+  in
+  ph, loc, match ph with Eval -> hdr.accepting = 1 | _ -> false
+;;
 
 let lane_out t l = if l < num_lanes then t.lanes.(l).Lane_model.out else 1
 
 (** ENGINE.md, Pins: the value of each pin by its source select. *)
 let pin_values t (i : inputs) =
   List.init 8 ~f:(fun p ->
-    let e = (t.pout lsr p) land 1
+    let e = (t.bank_out.(if i.dual then (i.own lsr p) land 1 else 0) lsr p) land 1
     and l0 = lane_out t 0
     and l1 = lane_out t 1 in
     let v =
@@ -498,12 +668,22 @@ let lane_status t =
 
 let outputs t (i : inputs) =
   let v = pin_values t i in
+  let poe = if i.dual then (t.bank_oe.(1) land i.own) lor (t.bank_oe.(0) land lnot i.own) else t.bank_oe.(0) in
+  let phase_a, loc_a, acc_a = view t 0 in
+  let phase_b, loc_b, acc_b = if i.dual then view t 1 else Idle, 0, false in
+  let halted_b = i.dual && t.halted.(1) in
   { pins_out = v land lnot i.open_drain land 0xFF
-  ; pins_oe = t.poe land lnot (i.open_drain land v) land 0xFF
-  ; running = not (in_idle t)
-  ; in_entry = (match t.phase with Fetch _ -> true | _ -> false)
-  ; cur_loc = t.cur_loc
-  ; accepting = (match t.phase with Eval -> t.hdr.accepting = 1 | _ -> false)
+  ; pins_oe = poe land lnot (i.open_drain land v) land 0xFF
+  ; running = not (is_idle phase_a)
+  ; in_entry = (match phase_a with Fetch _ -> true | _ -> false)
+  ; cur_loc = loc_a
+  ; accepting = acc_a
+  ; running_b = not (is_idle phase_b)
+  ; in_entry_b = (match phase_b with Fetch _ -> true | _ -> false)
+  ; cur_loc_b = loc_b
+  ; accepting_b = acc_b
+  ; halted_viol_b = halted_b
+  ; own_err = t.own_err
   ; taken = t.taken
   ; taken_edge = t.taken_edge
   ; viol = t.viol
@@ -523,9 +703,10 @@ let outputs t (i : inputs) =
       t.rx_rc >= max 1 i.rx_wm
       || (i.tx_wm_en && Queue.length t.tx_fifo <= i.tx_wm)
       || (not (Queue.is_empty t.vlog_fifo))
-      || t.halted_viol
+      || t.halted.(0)
+      || halted_b
       || t.irq_flag
-  ; halted_viol = t.halted_viol
+  ; halted_viol = t.halted.(0)
   ; rx_overflow = t.rx_ovf
   ; vlog_overflow = t.vlog_ovf
   ; cov_overrun = t.cov_ovr
@@ -545,7 +726,7 @@ let outputs t (i : inputs) =
   ; pkt_busy = Option.is_some t.host_req || Option.is_some t.host_inflight
   ; pkt_rdata = t.pkt_rdata
   ; pkt_cnt = t.pkt_p.(0) lor (t.pkt_p.(1) lsl 12)
-  ; cnt = t.cnt
+  ; cnt = (match t.parked with Some h when t.two && t.turn = 1 -> h.h_cnt | _ -> t.cnt)
   ; crc = t.crc
   ; spec_locs = t.spec_locs
   ; trace_ptr = t.tr_n % 256
@@ -608,7 +789,34 @@ let trace_gap_max = (1 lsl 24) - 1
 
 (** Advance one clock cycle with inputs [i]. *)
 let step t (i : inputs) =
-  let chg_now = t.pins_s lxor t.pins_q in
+  (* whose turn: A in the first clock with two contexts, then each in turn *)
+  (match i.dual, t.two with
+   | true, false ->
+     t.parked <- Some (hold t);
+     t.turn <- 0
+   | true, true ->
+     let other = Option.value_exn t.parked in
+     t.parked <- Some (hold t);
+     take t other;
+     t.turn <- 1 - t.turn
+   | false, _ -> t.turn <- 0);
+  t.two <- i.dual;
+  let me = t.turn in
+  t.pout <- t.bank_out.(me);
+  t.poe <- t.bank_oe.(me);
+  t.halted_viol <- t.halted.(me);
+  let owner part = (i.owners lsr part) land 1 in
+  let owns part = (not i.dual) || owner part = me in
+  let my_pins = if not i.dual then 0xFF else if me = 1 then i.own else lnot i.own land 0xFF in
+  let own_tx = owns 0 and own_rx = owns 1 and own_table = owns 4 and own_crc = owns 5 in
+  let check = t.role = Role.check in
+  (* rule 8: a Check context without the TX FIFO sees it as it was in the clock before *)
+  let tx_view =
+    if own_tx then Queue.peek t.tx_fifo else if check then t.tx_seen else None
+  in
+  let chip_idle = in_idle t in
+  let tx_seen_next = Queue.peek t.tx_fifo in
+  let chg_now = t.pins_s lxor t.pins_prev in
   let in_eval = match t.phase with Eval -> true | _ -> false in
   (* M1: kept changes count only in EVAL (ENGINE.md, Kept changes) *)
   let changed_all = t.changed lor chg_now lor (if in_eval then t.kept else 0) in
@@ -627,16 +835,16 @@ let step t (i : inputs) =
     | 1 -> t.cnt = 0
     | 2 -> bit t.tx_sr 0
     | 3 -> bit t.rx_sr 0
-    | 4 -> tx_empty
-    | 5 -> rx_full
+    | 4 -> Option.is_none tx_view
+    | 5 -> own_rx && rx_full
     | 6 -> if i.par_run then t.par else Int.popcount (t.rx_sr land 0xFF) % 2 = 1
     | 7 -> (t.rx_sr lsr 1) land 0x7F = i.match_addr land 0x7F
     (* R7: flag 14 reads the byte CRC unit's check while it is on *)
-    | 14 when i.crc_cfg land 3 <> 0 -> t.crc_good
+    | 14 when i.crc_cfg land 3 <> 0 -> own_crc && t.crc_good
     | f ->
       (* lane (f - 8) / 4: done, crc_ok, sync_hit, error *)
       let l = (f - 8) / 4 in
-      l < num_lanes && List.nth_exn lane_flags_now.(l) ((f - 8) % 4)
+      l < num_lanes && owns (2 + l) && List.nth_exn lane_flags_now.(l) ((f - 8) % 4)
   in
   let stress = t.role = Role.stress in
   (* ENGINE.md: a pin change is judged against the clocks as they were when it was
@@ -672,7 +880,10 @@ let step t (i : inputs) =
         | 0 -> true
         | 1 -> c = e.lo
         | 2 -> c = e.hi
-        | _ -> t.lfsr land 0xF = 0 || c = e.hi)
+        | _ ->
+          (* rule 2c: B draws from other bits *)
+          let draw = if me = 1 then (t.lfsr lsr 12) lxor (t.lfsr lsr 4) else t.lfsr in
+          draw land 0xF = 0 || c = e.hi)
   in
   let winner =
     (* ENGINE.md, Pins: a relevant pin that changed more than once before EVAL is
@@ -733,6 +944,27 @@ let step t (i : inputs) =
   in
   let table_load = match table_op with `Load -> true | _ -> false in
   let table_store = match table_op with `Store -> true | _ -> false in
+  let is_load = act_en && (a_tx_op = Tx_op.load || a_tx_op = Tx_op.load_rev) in
+  (* rule 9: what this turn uses without owning it; the number is the part's *)
+  let lane_command = if any_fire && we.tx_pin_en = 0 then we.tx_pin else 0 in
+  let not_owned =
+    if not i.dual
+    then None
+    else (
+      let sent = match a_tx_pin with Some k -> ((1 lsl (if we.rx_op <> Rx_op.none then 1 else 1 lsl (we.rx_pin land 3))) - 1) lsl k | None -> 0 in
+      let commands l = lane_command <> 0 && (lane_command - 1) / 4 = l && lane_command <> Lane_cmd.reset in
+      let home_or_addr_shift = (match table_op with `Home | `Addr -> true | _ -> false) && we.tx_op = Tx_op.shift in
+      List.find_map
+        [ act_en && drive && (a_mask lor sent) land 0xFF land lnot my_pins <> 0, 0
+        ; is_load && (not table_load) && (not own_tx) && not check, 1
+        ; act_en && a_rx_op = Rx_op.push && (not table_store) && ((entry_now || we.rx_pin land 1 = 0) || t.rx_n > 0) && (not own_rx) && not check, 2
+        ; commands 0 && not (owns 2) || (lane_command = Lane_cmd.reset && not (owns 2 || owns 3)), 3
+        ; commands 1 && not (owns 3), 4
+        ; (match table_op with `None -> false | _ -> not (own_table || home_or_addr_shift)), 5
+        ]
+        ~f:(fun (b, k) -> if b then Some ((8 * me) + k) else None))
+  in
+  let table_op = if own_table then table_op else `None in
   (* ---- compute next state ---- *)
   (* R8 (2026-12-08): an edge with no RX op takes its send_bit / shift width from rx_pin
      bits 1:0 (1, 2, 4 or 8 pins); the RX group from CSR rx_group *)
@@ -747,6 +979,7 @@ let step t (i : inputs) =
     else if rx_base = i.rx_group land 7 then width_of (i.rx_group lsr 3)
     else 1
   in
+  let a_mask = a_mask land my_pins in
   let n_pout, n_poe =
     if act_en && drive
     then (
@@ -756,20 +989,20 @@ let step t (i : inputs) =
       | None -> p, o
       | Some k ->
         (* R8: pins k .. k + w - 1 (not past pin 7) take tx_sr[w - 1 .. 0] *)
-        let m = ((1 lsl tx_w) - 1) lsl k land 0xFF in
+        let m = ((1 lsl tx_w) - 1) lsl k land 0xFF land my_pins in
         let v = (t.tx_sr lsl k) land m in
         p land lnot m lor v, o lor m)
     else t.pout, t.poe
   in
-  let tx_pop = act_en && (a_tx_op = Tx_op.load || a_tx_op = Tx_op.load_rev) && not table_load in
+  let tx_pop = is_load && (not table_load) && own_tx in
   let loaded =
     if table_load
-    then Option.value t.table.ahead ~default:0xFF
-    else Option.value (Queue.peek t.tx_fifo) ~default:0xFF land 0xFF
+    then if own_table then Option.value t.table.ahead ~default:0xFF else 0xFF
+    else Option.value tx_view ~default:0xFF land 0xFF
   in
   let n_tx_last =
     if table_load then false
-    else if tx_pop then Option.value_map (Queue.peek t.tx_fifo) ~default:false ~f:(fun v -> v lsr 8 = 1) else t.tx_last
+    else if is_load then Option.value_map tx_view ~default:false ~f:(fun v -> v lsr 8 = 1) else t.tx_last
   in
   let n_tx_sr =
     if not act_en
@@ -800,8 +1033,8 @@ let step t (i : inputs) =
     let k = 8 - t.rx_n in
     if t.rx_msb then (t.rx_sr lsl k) land 0xFF else t.rx_sr lsr k
   in
-  let rx_push = act_en && a_rx_op = Rx_op.push && (not table_store) && ((not partial) || t.rx_n > 0) in
-  let rx_byte_pushed = rx_push in
+  let rx_byte_pushed = act_en && a_rx_op = Rx_op.push && (not table_store) && ((not partial) || t.rx_n > 0) in
+  let rx_push = rx_byte_pushed && own_rx in
   (* R5: a push with rx_pin bit 1 commits (with or without a byte) *)
   let rx_commit_act =
     act_en && a_rx_op = Rx_op.push && (not entry_now) && (not table_store) && we.rx_pin land 2 <> 0
@@ -855,21 +1088,34 @@ let step t (i : inputs) =
       else if c = 0xFFFF || not tick then c else c + 1)
   in
   (* ENGINE.md, Host access rules: a refused access sets host_err, first cause kept *)
-  let running = not (in_idle t) in
+  let running = not chip_idle in
   let lane_active l = l < num_lanes && Lane_model.active t.lanes.(l) in
   (* ENGINE.md, Packet mode: the spec region is locations 0 .. spec_locs - 1 *)
   let spec_end = 64 * t.spec_locs in
-  let locs_ok = i.start_loc < t.spec_locs && i.recover_loc < t.spec_locs in
-  let start_ok = i.start && t.image_valid && locs_ok && not (i.trace_en && i.cover_en) in
+  let locs_ok =
+    i.start_loc < t.spec_locs && i.recover_loc < t.spec_locs
+    && ((not i.dual) || (i.start_loc_b < t.spec_locs && i.recover_loc_b < t.spec_locs))
+  in
+  let start_go = i.start && t.image_valid && locs_ok && not (i.trace_en && i.cover_en) in
+  (* rule 12: A starts in its next turn, B in the clock after; [start_ok] is this context's start, [start_chip] A's *)
+  let start_chip = me = 0 && (start_go || t.start_waits) in
+  let start_ok = start_chip || (me = 1 && t.start_b) in
+  t.start_waits <- start_go && me = 1;
+  t.start_b <- start_chip && i.dual;
+  (* rules 14 and 15 *)
+  let stop_now = i.stop || (i.dual && t.stop_q) in
+  t.stop_q <- i.stop;
+  let halted_last = i.dual && t.halt_q in
+  let stop_me = stop_now || (halted_last && i.halt_both) in
   let pkt_busy_now = pkt_busy t in
   let pkt_refused =
     i.pkt_req && (pkt_busy_now || (i.pkt_we && i.pkt_addr land 0xFFF < spec_end))
   in
   let err_cause =
-    if (i.rec_we || i.spec_locs_we || i.tbl_we) && running
+    if (i.rec_we || i.spec_locs_we || i.tbl_we || i.two_we) && running
     then 1
     else if ((i.cov_we || i.cov_re) && running)
-            || (i.cov_we && (Option.is_some t.s1 || Option.is_some t.s2))
+            || (i.cov_we && (Option.is_some t.s1 || Option.is_some t.s2 || Option.is_some t.cov_waiting))
             || ((i.cov_we || i.cov_re) && Option.is_some t.tr_stage)
     then 2 (* also a write while the coverage pipeline drains after stop, or any access while the last
               trace entry is written *)
@@ -895,8 +1141,11 @@ let step t (i : inputs) =
     t.host_err_cause <- err_cause);
   if i.err_clear then t.tx_collision <- false;
   (* bit lanes: the winning edge's tx_pin field is the command when tx_pin_en = 0 *)
-  let cmd = if any_fire && we.tx_pin_en = 0 then we.tx_pin else 0 in
+  let cmd l = if owns (2 + l) then lane_command else 0 in
   let tx_head = Option.map (Queue.peek t.tx_fifo) ~f:(fun v -> v land 0xFF) in
+  (* rule 8: a lane whose owner does not own its FIFO finds it empty, or its bytes go nowhere *)
+  let lane_has part l = (not i.dual) || owner part = owner (2 + l) in
+  let lane_dest = if i.rx_to_tx then 0 else 1 in
   (* packet mode: per lane, a TX lane reads its next byte into its head register, an RX
      lane's byte waits in its write register (ENGINE.md, Packet mode) *)
   let lane_cfg l = if l = 0 then i.lane0 else i.lane1 in
@@ -907,10 +1156,13 @@ let step t (i : inputs) =
   let pkt_room l = t.pkt_p.(l) < (pkt l).len && pkt_addr l <= 0xFFF && pkt_addr l >= spec_end in
   let lane_cmds =
     Array.init num_lanes ~f:(fun l : Lane_model.cmd ->
-      { go = cmd = Lane_cmd.go l
-      ; end_ = cmd = Lane_cmd.end_ l
-      ; crc = cmd = Lane_cmd.crc l
-      ; reset = cmd = Lane_cmd.reset || i.stop
+      { go = cmd l = Lane_cmd.go l
+      ; end_ = cmd l = Lane_cmd.end_ l
+      ; crc = cmd l = Lane_cmd.crc l
+      ; reset =
+          cmd l = Lane_cmd.reset || stop_now
+          (* rule 15a: this clock is the other context's, so the one that halted is [1 - me] *)
+          || (halted_last && (i.halt_both || owner (2 + l) = 1 - me))
       })
   in
   (* store requests, from the state at the start of the cycle *)
@@ -936,7 +1188,7 @@ let step t (i : inputs) =
         Lane_model.step
           ~pkt_ready:(Option.is_some t.pkt_head.(l) || not (pkt_room l))
           lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head:t.pkt_head.(l)
-      else Lane_model.step ~samp lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head)
+      else Lane_model.step ~samp lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head:(if lane_has 0 l then tx_head else None))
   in
   (* V2: the strobes move on; GO of a lane that samples by them, reset or stop drops them *)
   (let now = b2i (Array.exists lane_steps ~f:(fun s -> s.Lane_model.strobe)) in
@@ -949,19 +1201,43 @@ let step t (i : inputs) =
     Array.existsi lane_steps ~f:(fun l s -> s.Lane_model.pop && not (pkt_tx l))
   in
   let lane_push l =
-    if l < num_lanes && not (pkt_rx l) then lane_steps.(l).Lane_model.push else None
+    if l < num_lanes && (not (pkt_rx l)) && lane_has lane_dest l then lane_steps.(l).Lane_model.push else None
   in
+  let not_owned_lane l =
+    let s = lane_steps.(l) in
+    let who = 8 * owner (2 + l) in
+    if (not (lane_has 0 l)) && s.Lane_model.under && not (pkt_tx l)
+    then Some (who + 1)
+    else if (not (lane_has lane_dest l)) && Option.is_some s.Lane_model.push && not (pkt_rx l)
+    then Some (who + 2)
+    else None
+  in
+  if i.err_clear
+  then t.own_err <- None
+  else if Option.is_none t.own_err
+  then t.own_err <- Option.first_some not_owned (Option.first_some (not_owned_lane 0) (not_owned_lane 1));
   (* coverage *)
   (* V1: no coverage in a traced run, nor in the cycle of a start that begins one *)
-  let cov_fire = any_fire && i.cover_en && (not t.tr_on) && not (start_ok && i.trace_en) in
+  let cov_fire = any_fire && i.cover_en && (not t.tr_on) && not (start_chip && i.trace_en) in
   let cov_addr_now = (t.cur_loc lsl 2) lor w in
   let off_now = min 4095 (clock_seen we) in
   let merge_now, drop_now =
     match t.s1 with
-    | Some (a, _) when cov_fire -> a = cov_addr_now, a <> cov_addr_now
-    | _ -> false, false
+    | Some (a, _) when cov_fire && a = cov_addr_now -> true, false
+    | s1 ->
+      (* rule 21: an update that finds the memory busy, or another one waiting, waits if the place is free *)
+      let must_wait = cov_fire && (Option.is_some s1 || Option.is_some t.cov_waiting) in
+      let room = Option.is_none t.cov_waiting || Option.is_none s1 in
+      false, must_wait && not (i.cov_wait && room)
   in
-  let n_s1 = if cov_fire && Option.is_none t.s1 then Some (cov_addr_now, off_now) else None in
+  let fresh = if cov_fire && (not merge_now) && not drop_now then Some (cov_addr_now, off_now) else None in
+  let n_s1, n_waiting =
+    match t.s1, t.cov_waiting with
+    | None, None -> fresh, None
+    | None, (Some _ as w) -> w, fresh
+    | Some _, None -> None, fresh
+    | Some _, (Some _ as w) -> None, w
+  in
   let n_s2 =
     Option.map t.s1 ~f:(fun (a, off) ->
       if merge_now then a, 2, min off off_now, max off off_now else a, 1, off, off)
@@ -973,7 +1249,7 @@ let step t (i : inputs) =
     | _ -> None
   in
   let host_cov_we =
-    i.cov_we && in_idle t && Option.is_none t.s2 && Option.is_none t.s1 && Option.is_none t.tr_stage
+    i.cov_we && chip_idle && Option.is_none t.s2 && Option.is_none t.s1 && Option.is_none t.cov_waiting && Option.is_none t.tr_stage
     && not t.sweeping
   in
   let n_rec_rdata =
@@ -984,7 +1260,7 @@ let step t (i : inputs) =
   in
   (* this cycle's sweep state: t.sweeping changes below, in the sweep's first and last cycle *)
   let sweeping_now = t.sweeping in
-  let store_we = i.rec_we && in_idle t && not t.sweeping in
+  let store_we = i.rec_we && chip_idle && not t.sweeping in
   let write_byte a b = t.rec_mem.(a lsr 4) <- set_byte t.rec_mem.(a lsr 4) (a land 15) b in
   if store_we then write_byte i.rec_waddr i.rec_wdata;
   (* the store port: the engine (FETCH, the sweep, a record write), then lane 0, lane 1,
@@ -1041,9 +1317,9 @@ let step t (i : inputs) =
    | `None -> ());
   (* ENGINE.md, Image validation: a sweep over the whole store (256 words, 16 bytes
      each, little-endian) computes CRC-32; only a match sets image_valid *)
-  let verify_go = i.verify && in_idle t && not t.sweeping in
+  let verify_go = i.verify && chip_idle && not t.sweeping in
   (* a spec_locs write is taken while Idle (also during the sweep, which it aborts) *)
-  let spec_we = i.spec_locs_we && in_idle t in
+  let spec_we = i.spec_locs_we && chip_idle in
   let sweep_abort = t.sweeping && (i.start || i.rec_we || i.crc_expect_we || spec_we) in
   if store_we || i.crc_expect_we || spec_we then t.image_valid <- false;
   if verify_go
@@ -1092,7 +1368,7 @@ let step t (i : inputs) =
   if running && t.tr_on
   then (
     let first = t.tr_first in
-    let change = (not first) && chg_now land i.trace_mask <> 0 in
+    let change = (not first) && (t.pins_s lxor t.pins_q) land i.trace_mask <> 0 in
     let marker = (not first) && t.tr_gap = trace_gap_max in
     if first || change || marker
     then (
@@ -1136,7 +1412,7 @@ let step t (i : inputs) =
     | None -> 0
   in
   let age = if amb_now then amb_age else if unexp_now then watched_age else 0 in
-  let log_ts = (t.timestamp - age) land 0xFFFF_FFFF in
+  let log_ts = (t.timestamp - if i.dual then 2 * age else age) land 0xFFFF_FFFF in
   let vlog_word =
     (log_ts lsl 16) lor (t.cur_loc lsl 10) lor (viol_kind_now lsl 8) lor t.pins_s
   in
@@ -1150,7 +1426,7 @@ let step t (i : inputs) =
   let news = [| lane_push 1; t.rx_stage |] in
   let stage_c = t.rx_stage_c in
   t.rx_stage <- (if rx_push then Some (if partial then aligned else t.rx_sr) else None);
-  t.rx_stage_c <- rx_commit_act;
+  t.rx_stage_c <- rx_commit_act && own_rx;
   let reqs = Array.mapi news ~f:(fun s n -> if Option.is_some t.rx_wait.(s) then t.rx_wait.(s) else n) in
   let accepted =
     match lane_push 0 with
@@ -1219,7 +1495,10 @@ let step t (i : inputs) =
   let rx_push = Option.is_some accepted in
   (* R5: in the cycle a violation entry is written, the uncommitted RX bytes go, this
      cycle's RX push and the engine's waiting byte with them *)
-  let rewind = vlog_push && i.rx_commit in
+  let rewind = vlog_push && i.rx_commit && t.viol_rx in
+  let rewind_crc = vlog_push && i.rx_commit && t.viol_crc in
+  t.viol_rx <- own_rx;
+  t.viol_crc <- own_crc;
   if rx_pop_now then t.rx_rc <- t.rx_rc - 1;
   Option.iter accepted ~f:(fun (b, _) ->
     if (not dest_full) && not (rewind && not bridged)
@@ -1237,8 +1516,11 @@ let step t (i : inputs) =
      (src 1); a commit, a rewind or an init edge then marks it fresh *)
   let mode = i.crc_cfg land 3 in
   let crc_init = if mode = 2 then 0xFFFF else 0 in
-  let crc_in = if i.crc_cfg land 4 = 0 then news.(1) else t.crc_tx_stage in
-  t.crc_tx_stage <- (if tx_pop || table_load then Some loaded else None);
+  let crc_in = if i.crc_cfg land 4 = 0 then t.crc_rx_stage else t.crc_tx_stage in
+  let crc_commit = t.crc_commit in
+  t.crc_tx_stage <- (if is_load && own_crc then Some loaded else None);
+  t.crc_rx_stage <- (if rx_byte_pushed && own_crc then Some (if partial then aligned else t.rx_sr) else None);
+  t.crc_commit <- rx_commit_act && own_crc;
   if mode = 0
   then (
     t.crc <- 0;
@@ -1266,8 +1548,8 @@ let step t (i : inputs) =
       t.crc_good <- (if mode = 3 then c0 land 0xFF = b else c = 0);
       t.crc <- c;
       t.crc_fresh <- false);
-    let init_edge = act_en && (not entry_now) && a_rx_op = Rx_op.none && we.rx_pin land 4 <> 0 in
-    if stage_c || rewind || init_edge then t.crc_fresh <- true);
+    let init_edge = own_crc && act_en && (not entry_now) && a_rx_op = Rx_op.none && we.rx_pin land 4 <> 0 in
+    if crc_commit || rewind_crc || init_edge then t.crc_fresh <- true);
   if vlog_pop_now then ignore (Queue.dequeue_exn t.vlog_fifo : int);
   (* the staged entry is always written, whatever stop or start do this cycle *)
   Option.iter t.vlog_stage ~f:(fun w ->
@@ -1324,12 +1606,13 @@ let step t (i : inputs) =
   if entry_now && h.irq_on_entry = 1 then t.irq_flag <- true;
   if i.irq_ack then t.irq_flag <- false;
   t.s1 <- n_s1;
+  t.cov_waiting <- n_waiting;
   t.s2 <- n_s2;
   (match t.phase with
    | Idle -> t.kept <- 0
    | Fetch b ->
      t.kept <- 0;
-     if b >= 1 then t.beats.(b - 1) <- t.rec_rdata;
+     if b >= 1 then t.beats.(b - 1) <- (if i.dual then t.rec_rdata_q else t.rec_rdata);
      for p = 0 to 7 do
        if bit chg_now p && not (bit t.changed p)
        then t.ages.(p) <- 1
@@ -1386,7 +1669,8 @@ let step t (i : inputs) =
          | _ ->
            t.phase <- Idle;
            t.halted_viol <- true)));
-  if i.stop
+  t.halt_q <- in_eval && viol_now && (not any_fire) && (h.policy = Policy.halt || h.policy = 3);
+  if stop_me
   then (
     t.phase <- Idle;
     t.poe <- 0);
@@ -1394,25 +1678,29 @@ let step t (i : inputs) =
   if start_ok
   then (
     t.phase <- Fetch 0;
-    t.cur_loc <- i.start_loc;
-    t.recover_lat <- i.recover_loc;
-    t.role <- i.role;
+    t.cur_loc <- (if me = 1 then i.start_loc_b else i.start_loc);
+    t.recover_lat <- (if me = 1 then i.recover_loc_b else i.recover_loc);
+    t.role <- (if me = 1 then i.role_b else i.role);
     t.pout <- 0;
     t.poe <- 0;
     t.changed <- 0;
     t.multi <- 0;
     t.halted_viol <- false;
-    t.irq_flag <- false;
-    t.rx_ovf <- false;
-    t.vlog_ovf <- false;
-    t.cov_ovr <- false;
-    t.tr_on <- i.trace_en;
-    t.tr_first <- true;
-    t.tr_n <- 0;
+    if start_chip
+    then (
+      t.irq_flag <- false;
+      t.rx_ovf <- false;
+      t.vlog_ovf <- false;
+      t.cov_ovr <- false;
+      t.tr_on <- i.trace_en;
+      t.tr_first <- true;
+      t.tr_n <- 0);
     Array.fill t.clocks ~pos:0 ~len:3 0;
-    t.crc <- (if i.crc_cfg land 3 = 2 then 0xFFFF else 0);
-    t.crc_good <- false;
-    t.crc_fresh <- false;
+    if own_crc
+    then (
+      t.crc <- (if i.crc_cfg land 3 = 2 then 0xFFFF else 0);
+      t.crc_good <- false;
+      t.crc_fresh <- false);
     t.par <- false;
     t.prev_rx <- 0;
     t.digest <- 0;
@@ -1504,12 +1792,12 @@ let step t (i : inputs) =
         b.waiting <- Some (a, t_rx_sr));
       moved_to (b.ptr + 1));
    (* 6: no read outside a run; a waiting store stays *)
-   if in_idle t
+   if turn_idle t && own_table
    then (
      b.want <- false;
      b.coming <- None);
    if spec_we then b.waiting <- None;
-   if start_ok
+   if start_ok && own_table
    then (
      b.ptr <- 0;
      b.ahead <- None;
@@ -1517,6 +1805,12 @@ let step t (i : inputs) =
      b.want <- i.tbl_en;
      b.late <- false;
      b.lost <- 0));
+  t.bank_out.(me) <- t.pout;
+  t.bank_oe.(me) <- t.poe;
+  t.halted.(me) <- t.halted_viol;
+  t.tx_seen <- tx_seen_next;
+  t.pins_prev <- t.pins_s;
+  t.rec_rdata_q <- t.rec_rdata;
   t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;
   t.pins_q <- t.pins_s;

@@ -9,8 +9,8 @@
     Image file, format version 4 (version 3 of the chip: byte 14; 3 since the end of version 2's group 1; the frozen chip has 2) (all little-endian):
     - bytes 0..3 "SPEX"; 4 format version; 5 the chip's locations; 6 caps required
       {lanes 7:4, edges per location 3:0}; 7 record bits / 16; 8..11 CRC-32 of the spec
-      region; 12 spec_locs (1..locations); 13 and 15 zero (byte 13 bit 0 said
-      "tested with fetch-ahead" before version 3 of the chip; nothing reads it); 14 the data table's spacing (ENGINE.md, Data table, rule 24): bits 1:0 0 no table
+      region; 12 spec_locs (1..locations); 13 for how many contexts it was
+      compiled, 1 or 2 (ENGINE.md, Two contexts, rule 24a; 0 = not marked, refused); 15 the first location of context B, 0 with one context; 14 the data table's spacing (ENGINE.md, Data table, rule 24): bits 1:0 0 no table
       operation, else 1 + the most packet lanes the spec is safe for; bit 4 the distance rule, 0 one context, 1 two; other bits 0;
     - bytes 16.. the spec region: [spec_locs * beats] words of 16 bytes, in address order,
       byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC), zero records after
@@ -49,9 +49,9 @@ let lanes_needed (t : Spec.t) =
 
 (** [spec_locs] defaults to the spec's own location count (at least 1); a spec with more
     locations than [spec_locs] is refused by the compiler. *)
-let of_spec ?rx_lanes ?spec_locs ?host (t : Spec.t) =
+let of_spec ?rx_lanes ?spec_locs ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.t) =
   let spec_locs = Option.value spec_locs ~default:(max 1 (List.length t.locs)) in
-  let words = Spec.store_image ?rx_lanes ?host ~spec_locs t in
+  let words = Spec.store_image ?rx_lanes ?host ~contexts ~spec_locs t in
   let store =
     Array.to_list words
     |> List.concat_map ~f:(fun w ->
@@ -65,7 +65,7 @@ let of_spec ?rx_lanes ?spec_locs ?host (t : Spec.t) =
       ; Layout.record_bits / 16
       ]
     @ le32 (crc32 store)
-    @ [ spec_locs; 0; Spec.table_level t; 0 ]
+    @ [ spec_locs; contexts; Spec.table_level ~contexts t lor (if contexts = 2 then 0x10 else 0); start_b ]
   in
   { header; store }
 ;;
@@ -76,6 +76,12 @@ let spec_locs (i : image) = List.nth_exn i.header 12
 
 (** Header byte 14: the most lanes that may run in packet mode with this spec (2 if it has no table operation). *)
 let max_packet_lanes (i : image) = match List.nth_exn i.header 14 land 3 with 0 -> 2 | n -> n - 1
+
+(** Header byte 13: compiled for one context or for two. *)
+let contexts (i : image) = List.nth_exn i.header 13
+
+(** The first location of context B. *)
+let start_b (i : image) = List.nth_exn i.header 15
 
 let uses_table (i : image) = List.nth_exn i.header 14 land 3 <> 0
 
@@ -143,6 +149,10 @@ let check (i : image) (c : chip) =
   then Error (Printf.sprintf "needs %d lanes, chip has %d" need_lanes c.lanes)
   else if h.(14) land lnot 0x13 <> 0
   then Error (Printf.sprintf "header byte 14 is 0x%02x: a table rule this loader does not know" h.(14))
+  else if h.(13) <> 1 && h.(13) <> 2
+  then Error (Printf.sprintf "header byte 13 is %d: the image does not say for how many contexts it was compiled" h.(13))
+  else if not (Bool.equal (h.(14) land 0x10 <> 0) (h.(13) = 2)) || (if h.(13) = 2 then h.(15) < 1 || h.(15) >= h.(12) else h.(15) <> 0)
+  then Error (Printf.sprintf "header bytes 13 to 15 do not agree: %d contexts, table rule 0x%02x, context B from %d" h.(13) h.(14) h.(15))
   else Ok ()
 ;;
 
@@ -159,10 +169,29 @@ let frames (i : image) =
     ]
 ;;
 
+(** Rule 24a: the image and the chip's mode ([dual], CSR 0x50 bit 7) agree. Made at every load and start, so the mode is set first. *)
+let check_mode (i : image) ~dual =
+  match contexts i, dual with
+  | 1, false | 2, true -> Ok ()
+  | n, _ -> Error (Printf.sprintf "the image was compiled for %d context%s, the chip is set to %d" n (if n = 1 then "" else "s") (if dual then 2 else 1))
+;;
+
+let read_dual transport = List.hd_exn (read_csr transport 0x50 1) land 0x80 <> 0
+
+(** CSRs 0x50 to 0x54 (Two contexts, rule 19), chip stopped first. [cov_wait] is on with two contexts unless told otherwise (rule 21).
+    Needed before [load] of an image for two contexts, and with [dual = false] before one for one context. *)
+let set_contexts ?cov_wait ?(halt_both = false) ?(role_b = Layout.Role.drive) ?(own = 0) ?(owners = 0) transport ~dual =
+  let cov_wait = Option.value cov_wait ~default:dual in
+  let v = Bool.to_int dual lsl 7 lor (Bool.to_int halt_both lsl 6) lor (Bool.to_int cov_wait lsl 5) lor role_b in
+  ignore (transport [ Host_spi.Space.csr; 0; 0; 0x02 ] : int list);
+  ignore (transport [ Host_spi.Space.csr; 0; 0x50; v; own; owners ] : int list);
+  if List.equal Int.equal (read_csr transport 0x50 3) [ v; own; owners ] then Ok () else Error "two contexts: the settings were not taken"
+;;
+
 (** Check, write, verify. [Ok ()] only when the chip reports [image_valid] after the
     sweep; [polls] bounds the wait for [verify_busy] to clear. *)
 let load ?(polls = 1000) transport (i : image) =
-  match check i (read_chip transport) with
+  match Result.bind (check i (read_chip transport)) ~f:(fun () -> check_mode i ~dual:(read_dual transport)) with
   | Error _ as e -> e
   | Ok () ->
     List.iter (frames i) ~f:(fun f -> ignore (transport f : int list));
@@ -185,9 +214,12 @@ let start ?(loc = 0) ?(recover = 0) ?(role = Layout.Role.drive) ?(cover = false)
   ignore (transport [ Host_spi.Space.csr; 0; 0; 0x01 ] : int list)
 ;;
 
-(** [start] behind rule 24's check. *)
+(** [start] behind rule 24's and rule 24a's checks; B starts and recovers at the image's own first location. *)
 let start_checked ?loc ?recover ?role ?cover ?bridge ~packet_lanes transport (i : image) =
-  Result.map (check_spacing i ~packet_lanes) ~f:(fun () -> start ?loc ?recover ?role ?cover ?bridge transport)
+  Result.bind (check_spacing i ~packet_lanes) ~f:(fun () -> check_mode i ~dual:(read_dual transport))
+  |> Result.map ~f:(fun () ->
+    if contexts i = 2 then ignore (transport [ Host_spi.Space.csr; 0; 0x53; start_b i; start_b i ] : int list);
+    start ?loc ?recover ?role ?cover ?bridge transport)
 ;;
 
 (** Packet regions (ENGINE.md, Packet mode): [(lane, start, len)] byte regions of the

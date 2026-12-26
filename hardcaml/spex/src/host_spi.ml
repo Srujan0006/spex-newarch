@@ -65,6 +65,11 @@
     both written only while Idle (host_err cause 1), 0x4A (read) {tbl_late, 0, 0, 0, tbl_drops 4}. Since then every CSR access checks
     all 16 address bits: any other address reads 0 and ignores writes (before, only bits 5:0 counted).
 
+    Version 3, two contexts (ENGINE.md, Two contexts): 0x50 (read/write) {dual 7, halt_both 6, cov_wait 5, 0, 0, 0, role of B 1:0}, 0x51
+    (read/write) own, the pins of B, 0x52 (read/write) {0, 0, CRC, table, lane 1, lane 0, RX FIFO, TX FIFO}, 1 = B's: these three written only
+    while Idle (host_err cause 1); 0x53 / 0x54 (read/write) start / recover location of B; 0x55 (read) B {running, halted_viol, accepting,
+    in_entry, 0, 0, 0, 0}; 0x56 (read) location of B; 0x57 (read) {own_err, context, 0, 0, 0, part 3}, cleared by CTRL bit 3.
+
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
     select, 3 bits per pin, pin 0 in bits 2:0 of 0x10 (little-endian 24 bits).
@@ -265,6 +270,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tbl_base = rv 8 in
   let tbl_ctl = rv 6 in (* {tbl_en, tbl_ro, tbl_size 4} *)
   let tbl_we_p = rv 1 in
+  let two = rv 5 in (* {dual, halt_both, cov_wait, role_b 2} *)
+  let own = rv 8 in
+  let owners = rv 6 in
+  let start_loc_b = rv 6 in
+  let recover_loc_b = rv 6 in
+  let two_we_p = rv 1 in
   let pf = rv 12 in
   let pkt_first = rv 1 in
   let byte = concat_msb [ in_sr.value; mosi ] in
@@ -363,7 +374,21 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     mux2 a_low csr_rd
       (mux2 (a_is 0x48) tbl_base.value
          (mux2 (a_is 0x49) (concat_msb [ select tbl_ctl.value 5 4; zero 2; select tbl_ctl.value 3 0 ])
-            (mux2 (a_is 0x4A) (concat_msb [ st.tbl_late; zero 3; st.tbl_drops ]) (zero 8))))
+            (mux2 (a_is 0x4A) (concat_msb [ st.tbl_late; zero 3; st.tbl_drops ])
+               (mux2
+                  (select a 15 3 ==:. 0x50 lsr 3)
+                  (mux
+                     (select a 2 0)
+                     [ concat_msb [ select two.value 4 2; zero 3; select two.value 1 0 ]
+                     ; own.value
+                     ; uresize owners.value 8
+                     ; uresize start_loc_b.value 8
+                     ; uresize recover_loc_b.value 8
+                     ; concat_msb [ st.running_b; st.halted_viol_b; st.accepting_b; st.in_entry_b; zero 4 ]
+                     ; uresize st.cur_loc_b 8
+                     ; concat_msb [ st.own_err; st.own_err_what.:(3); zero 3; select st.own_err_what 2 0 ]
+                     ])
+                  (zero 8)))))
   in
   let data_rd =
     mux
@@ -400,6 +425,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; spec_we_p <--. 0
     ; pkt_req_p <--. 0
     ; tbl_we_p <--. 0
+    ; two_we_p <--. 0
     ; (* receive *)
       when_ rise [ bitn <-- bitn.value +:. 1; in_sr <-- select byte 6 0 ]
     ; when_
@@ -438,8 +464,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_ (wr_low &: (select a 5 0 ==:. 0x3D)) [ match_b <-- byte ]
     ; when_ (wr_low &: (select a 5 0 ==:. 0x3F)) [ match_mask <-- byte ]
     ; when_ (wr_csr &: (a_is 0x48 |: a_is 0x49)) [ tbl_we_p <--. 1 ]
-    ; when_ (wr_csr &: a_is 0x48 &: ~:(st.running)) [ tbl_base <-- byte ]
-    ; when_ (wr_csr &: a_is 0x49 &: ~:(st.running)) [ tbl_ctl <-- concat_msb [ select byte 7 6; select byte 3 0 ] ]
+    ; when_ (wr_csr &: a_is 0x48 &: ~:(st.busy)) [ tbl_base <-- byte ]
+    ; when_ (wr_csr &: a_is 0x49 &: ~:(st.busy)) [ tbl_ctl <-- concat_msb [ select byte 7 6; select byte 3 0 ] ]
+    ; when_ (wr_csr &: (a_is 0x50 |: a_is 0x51 |: a_is 0x52)) [ two_we_p <--. 1 ]
+    ; when_ (wr_csr &: a_is 0x50 &: ~:(st.busy)) [ two <-- concat_msb [ select byte 7 5; select byte 1 0 ] ]
+    ; when_ (wr_csr &: a_is 0x51 &: ~:(st.busy)) [ own <-- byte ]
+    ; when_ (wr_csr &: a_is 0x52 &: ~:(st.busy)) [ owners <-- select byte 5 0 ]
+    ; when_ (wr_csr &: a_is 0x53) [ start_loc_b <-- select byte 5 0 ]
+    ; when_ (wr_csr &: a_is 0x54) [ recover_loc_b <-- select byte 5 0 ]
     ; when_
         (wr_data &: sp Space.lanes)
         [ proc
@@ -585,6 +617,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; tbl_size = select tbl_ctl.value 3 0
     ; tbl_base = tbl_base.value
     ; tbl_we = tbl_we_p.value
+    ; dual = two.value.:(4)
+    ; halt_both = two.value.:(3)
+    ; cov_wait = two.value.:(2)
+    ; role_b = select two.value 1 0
+    ; start_loc_b = start_loc_b.value
+    ; recover_loc_b = recover_loc_b.value
+    ; own = own.value
+    ; owners = owners.value
+    ; two_we = two_we_p.value
     }
   in
   { host; miso = active &: out_sr.value.:(7); dbg_sel = select config.value 5 4 }

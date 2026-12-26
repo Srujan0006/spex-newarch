@@ -9,7 +9,7 @@ open Spec
 
 (** The window that keeps any two table operations far enough apart when each resets the window's clock, whatever they wait on:
     the largest distance, less 1 (the clock reads 0 one cycle after its reset), plus the age a pin change can give the clock. *)
-let gap ~lanes = table_start_distance ~lanes - 1 + max_change_age
+let gap ~lanes = table_start_distance ~lanes () - 1 + max_change_age
 
 (** I2C target with its memory in the table: a 24C02 class EEPROM ([`Eeprom], 256 bytes, one address byte) or a sensor with 16-bit
     registers ([`Registers], register n at bytes 2n and 2n + 1, high byte first). The 7-bit address is the host's [match_addr]. SCL is never held.
@@ -74,7 +74,7 @@ let i2c_memory_host ?(lanes = 2) () = { Host.default with tbl = true; pkt_lanes 
 let spi_flash ?(lanes = 0) ~cs ~sck ~mosi ~miso () =
   (* no operation here resets the clock on a pin change but [tbl_home]. Every location could be the start location, and a [start] needs the
      distance of a store *)
-  let g = table_start_distance ~lanes - 1 in
+  let g = table_start_distance ~lanes () - 1 in
   let spaced e = after ~clk:2 g e in
   let desel = edge ~goto:"idle" (always |> rises cs) (nop |> release miso) in
   (* SCK is watched everywhere: a change that no edge takes is a violation. An edge that ends a wait also looks at SCK's level, because

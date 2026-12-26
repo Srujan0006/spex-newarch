@@ -617,9 +617,16 @@ let lane_conflicts ?(rx_lanes = []) (t : t) =
 
 (* ---- the least distance between two table operations (ENGINE.md, Data table, rules 23 and 24) ---- *)
 
-(** Cycles needed after home, addr and load, and after a store, with 0, 1 and 2 lanes in packet mode. *)
-let table_distance ~lanes op =
+(** Cycles needed after home, addr and load, and after a store, with 0, 1 and 2 lanes in packet mode. With two contexts the owner's
+    turns are counted (ENGINE.md, Two contexts, rule 24). *)
+let table_distance ?(contexts = 1) ~lanes op =
   match lanes, op = Tbl_op.store with
+  | 0, false when contexts = 2 -> 6
+  | 0, true when contexts = 2 -> 7
+  | 1, false when contexts = 2 -> 10
+  | 1, true when contexts = 2 -> 12
+  | _, false when contexts = 2 -> 18
+  | _, true when contexts = 2 -> 22
   | 0, false -> 7
   | 0, true -> 8
   | 1, false -> 13
@@ -629,7 +636,7 @@ let table_distance ~lanes op =
 
 (** Cycles needed after a [start]: like a store's, but with two lanes a store of the run before may still wait and the lanes may ask again
     before both it and the read are served (29 cycles, then 2). *)
-let table_start_distance ~lanes = if lanes >= 2 then 31 else table_distance ~lanes Tbl_op.store
+let table_start_distance ?(contexts = 1) ~lanes () = if lanes >= 2 && contexts = 1 then 31 else table_distance ~contexts ~lanes Tbl_op.store
 
 (** A clock that an edge resets starts at the age of the pin change the edge waited on (R1b): at most this. *)
 let max_change_age = 5
@@ -640,7 +647,7 @@ let max_change_age = 5
     [t] = cycles since the operation; [off.(c)] = the largest value clock c can have, minus [t] (None: not reset since, so unknown).
     An edge that needs clock c >= lo fires at [lo - off.(c)] or later. Firing as early as possible gives the smallest [t] and the
     largest offsets, so later firings need no search of their own. Pins, flags and upper limits are ignored: they can only delay an edge. *)
-let table_spacing ~lanes (t : t) =
+let table_spacing ?(contexts = 1) ~lanes (t : t) =
   let locs = Array.of_list t.locs in
   let errors = ref [] in
   let name k j = Printf.sprintf "location %s edge %d" locs.(k).name j in
@@ -684,14 +691,14 @@ let table_spacing ~lanes (t : t) =
     Array.iteri locs ~f:(fun k l ->
       search
         ~from:(Printf.sprintf "a start at location %s" l.name)
-        ~need:(table_start_distance ~lanes)
+        ~need:(table_start_distance ~contexts ~lanes ())
         ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1))));
       List.iteri l.edges ~f:(fun j e ->
         if e.action.tbl <> Tbl_op.none
         then
           search
             ~from:(name k j)
-            ~need:(table_distance ~lanes e.action.tbl)
+            ~need:(table_distance ~contexts ~lanes e.action.tbl)
             ~add_first:(fun ~enter:_ ~fire -> fire k e 0 (Array.create ~len:3 None)))));
   (* the shortest way per pair *)
   List.sort !errors ~compare:Poly.compare
@@ -702,13 +709,43 @@ let table_spacing ~lanes (t : t) =
 ;;
 
 (** Header byte 14 of the image: 0 no table operation, else 1 + the most packet lanes the spec is safe for (-1: not even none). *)
-let table_level (t : t) =
+let table_level ?(contexts = 1) (t : t) =
   if not (List.exists (all_actions t) ~f:(fun (_, _, a) -> a.tbl <> Tbl_op.none))
   then 0
   else (
-    match List.find [ 2; 1; 0 ] ~f:(fun lanes -> List.is_empty (table_spacing ~lanes t)) with
+    match List.find [ 2; 1; 0 ] ~f:(fun lanes -> List.is_empty (table_spacing ~contexts ~lanes t)) with
     | Some lanes -> lanes + 1
     | None -> -1)
+;;
+
+(** Ways to take edges in two evaluations in a row (ENGINE.md, Two contexts, rule 21): then a coverage update can be lost even with [cov_wait].
+    A self loop is taken, and an edge of the same location can be true one turn later; an edge is ruled out if its clock window cannot be open yet.
+    [gap]: the shortest time between two changes of the pins the spec reads, in turns (1 = not known): with 2 or more, a second edge that needs a pin
+    change or another level is ruled out too. On the safe side: flags are not looked at. *)
+let fires_twice ?(gap = 1) (t : t) =
+  List.concat_map t.locs ~f:(fun l ->
+    List.concat_mapi l.edges ~f:(fun i e ->
+      if not (String.equal e.goto l.name)
+      then []
+      else
+        List.filter_mapi l.edges ~f:(fun j f ->
+          let g = e.guard and h = f.guard in
+          let closed =
+            if List.mem e.action.reset h.clk ~equal:Int.equal
+            then h.lo > (if g.changed <> 0 then max_change_age else 0)
+            else g.clk = h.clk && l.prescale = 0 && (h.lo > g.hi + 1 || h.hi <= g.lo)
+          in
+          let pins = h.changed <> 0 || g.mask land h.mask land (g.value lxor h.value) <> 0 in
+          if closed || (pins && gap >= 2)
+          then None
+          else
+            Some
+              (Printf.sprintf "%s: location %s takes edge %d and can take edge %d one turn later%s: a coverage update can be lost" t.name l.name i j
+                 (if pins
+                  then
+                    Printf.sprintf " (only if pins 0x%02x change on two turns in a row: state the shortest time between changes to rule it out)"
+                      (h.changed lor (g.mask land h.mask land (g.value lxor h.value)))
+                  else "")))))
 ;;
 
 (** Compile to one 512-bit record per location. Entry-time warnings go to [warn]
@@ -720,6 +757,7 @@ let compile
   ?(lane_check = true)
   ?rx_lanes
   ?host
+  ?(contexts = 1)
   (t : t)
   : Bits.t array
   =
@@ -740,7 +778,7 @@ let compile
   if lane_check
   then (
     let lanes = match host with Some (h : Host.t) -> h.pkt_lanes | None -> 2 in
-    match table_spacing ~lanes t with
+    match table_spacing ~contexts ~lanes t with
     | [] -> ()
     | errs -> raise_s [%message "table operations too close" (errs : string list)]);
   records t
@@ -749,11 +787,11 @@ let compile
 (** The spec region as the loader writes it: the spec's records, then zero records (no
     valid edges) up to [spec_locs] (default [num_locs], the whole store), 4 words each.
     The image check (CRC-32 over the spec region) needs every word of it written. *)
-let store_image ?lane_check ?rx_lanes ?host ?(spec_locs = num_locs) (t : t) =
+let store_image ?lane_check ?rx_lanes ?host ?contexts ?(spec_locs = num_locs) (t : t) =
   if spec_locs < 1 || spec_locs > num_locs then raise_s [%message "spec_locs out of range" (spec_locs : int)];
   if List.length t.locs > spec_locs
   then raise_s [%message "more locations than spec_locs" t.name (spec_locs : int)];
-  let records = compile ~warn:ignore ?lane_check ?rx_lanes ?host t in
+  let records = compile ~warn:ignore ?lane_check ?rx_lanes ?host ?contexts t in
   Array.init (spec_locs * beats) ~f:(fun a ->
     let loc = a / beats
     and b = a % beats in

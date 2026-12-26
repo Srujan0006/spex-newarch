@@ -188,6 +188,15 @@ let model_inputs (t : t) : Model.inputs =
   ; tbl_size = get h.tbl_size
   ; tbl_base = get h.tbl_base
   ; tbl_we = getb h.tbl_we
+  ; dual = getb h.dual
+  ; halt_both = getb h.halt_both
+  ; cov_wait = getb h.cov_wait
+  ; role_b = get h.role_b
+  ; start_loc_b = get h.start_loc_b
+  ; recover_loc_b = get h.recover_loc_b
+  ; own = get h.own
+  ; owners = get h.owners
+  ; two_we = getb h.two_we
   }
 ;;
 
@@ -238,6 +247,12 @@ let rtl_outputs (t : t) : Model.outputs =
   ; trace_wrapped = getb s.trace_wrapped
   ; tbl_late = getb s.tbl_late
   ; tbl_drops = get s.tbl_drops
+  ; running_b = getb s.running_b
+  ; halted_viol_b = getb s.halted_viol_b
+  ; accepting_b = getb s.accepting_b
+  ; in_entry_b = getb s.in_entry_b
+  ; cur_loc_b = get s.cur_loc_b
+  ; own_err = (if getb s.own_err then Some (get s.own_err_what) else None)
   }
 ;;
 
@@ -439,7 +454,7 @@ let preload_timestamp t ts =
     | None -> failwith ("no register " ^ name)
   in
   Cyclesim.Reg.of_int (reg "ts_reg") ts;
-  Cyclesim.Reg.of_int (reg "ts_hi_m1_n") (lnot ((ts lsr 3) - 1) land 0x1FFF_FFFF)  (* held complemented *);
+  Cyclesim.Reg.of_int (reg "ts_hi_m1_n") (lnot ((ts lsr 4) - 1) land 0xFFF_FFFF)  (* held complemented *);
   t.model.timestamp <- ts
 ;;
 

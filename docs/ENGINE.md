@@ -1938,41 +1938,13 @@ That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked o
     - A window on the load's own edge, on a clock that the operation before it resets, satisfies all of this.
     - **It assumes two packet lanes** unless the spec's host options say none or one. It refuses a spec that can be too fast and names the two edges.
     - **The image carries the result.** The format version goes from 3 to 4, so older chips and loaders refuse the image and this chip refuses older images. Header byte 14: bits 1:0 what the spec is
-      safe for (0 no table operation, 1 no packet lane, 2 one, 3 two); **bit 4 the distance rule: 0 one context (rule 23), 1 two contexts (rule 26)**; the other bits 0. A loader refuses
-      an image with another bit set. This chip takes both rules: rule 26's distances are nowhere shorter.
+      safe for (0 no table operation, 1 no packet lane, 2 one, 3 two); **bit 4 the distance rule: 0 one context (rule 23), 1 two contexts (Two contexts, rule 24)**; the other bits 0. A loader refuses
+      an image with another bit set. The rule must match `dual` (Two contexts, rule 24a).
     - **The loader refuses** to start a spec when the host has switched on more packet lanes than that, and refuses to switch on a lane that would. It checks at both
       moments, because lanes can be set before or after the image. A host program that goes round the library gets 0xFF and `tbl_late`, never an old byte; its own port
       requests can then wait without limit. The lanes are not affected.
 
-**Two contexts** (T2.2 decides which context owns the table; here one context owns it. Not part of phase 1)
-
-25. The contexts take turns, so one slot is 2 clocks while both run, and a change of location costs 6 slots = 12 clocks. If one is idle, the other gets every clock (plan T2.1).
-    The other context may stop at any time, and may be started once during a wait; the owner's own `start` begins a new request. A host request never meets a `start` (S6).
-    [Exhaustive search over both contexts, both modes and the change between them; not proved on RTL, which does not exist yet]
-
-    | Lanes in packet mode | Table read, clocks: no `start` | one `start` of the other context | Read after a store: no `start` | one `start` | Host, no table | Host with the table |
-    |---|---|---|---|---|---|---|
-    | None | 9 | 10 | 10 | 12 | 9 | 15 |
-    | One | 10 / 15 | 12 / 19 | 15 / 16 | 20 / 26 | 10 / 11 | 16 / 21 |
-    | Two | 15 / 21 | 25 / 36 | 16 / 34 | 26 / 44 | 11 / 21 | 27 / 39 |
-
-    Second number: a lane may ask again 2 cycles later. "Host, no table" is for two contexts that both keep their turns. The limits to design for are those with a `start`.
-
-    **Against the owner's independent search** (a program outside the repository): the two now agree. Table read 10 and read after a store 12 with no lanes, 19 and 26 with one. Host 16 / 21, once no
-    `start` is allowed in the 63 clocks before the request (S6). [Correction 2026-12-26: this table first said 13 and 14 with no lanes, 14 with one lane without second requests and 35 with two. BUGS 47.]
-
-26. **Least distance with two contexts** (second requests included; after home, addr or load / after a store):
-
-    | Lanes in packet mode | Both always run: clocks | Both always run: slots | Rule: slots, also when the other context starts or stops |
-    |---|---|---|---|
-    | None | 12 / 14 | 6 / 7 | **7 / 8** |
-    | One | 19 / 24 | 10 / 12 | **13 / 20** |
-    | Two | 36 / 38 | 18 / 19 | **27 / 38** |
-
-    The last column is larger because a context that runs alone uses a slot every clock. The compiler can only count the spec's own cycles, so that column is the rule for a chip
-    with two contexts. For lanes it is stricter than rule 23; bit 4 of header byte 14 says which rule was used.
-    **With a store that still waits at a `start`** [searched 2026-12-26, the `start` coming from either context or both, in either order]: after a `start` 8 / 19 / 32 slots with no, one and two
-    lanes. So the distance after a store covers a `start` too, and rule 23's exception (31) has no counterpart here. The owner has since decided for fixed turns, with shorter distances: TWO_CONTEXTS.md, rule 24.
+25. and 26. (two contexts: the waits and the least distances) are now rules 25 and 24 of Two contexts, for turns that always alternate. What stood here was for the plan's first turns.
 
 **A host read still arrives in time after 53 cycles** (SCK at its limit, clk / 8: 64 cycles per byte)
 
@@ -1988,7 +1960,7 @@ That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked o
 
 So 8 cycles are left, 7 if the samples of an unsynchronised SCK move by one. The first byte has more: it is asked for at the end of the address and loaded after a dummy byte, 68 cycles
 later. A write asked for in cycle 1 is done by cycle 54, and the next one comes in 65. [Rows 1 to 56 from the RTL's registers; the last row simulated on the real port
-(the host port alone, 20 bytes): a byte that is ready in cycle 64 is read correctly, one in 65 is wrong.] With two contexts and the distances of rule 26 the longest host wait is 39 cycles, so there is more room.
+(the host port alone, 20 bytes): a byte that is ready in cycle 64 is read correctly, one in 65 is wrong.] With two contexts the longest host wait is 35 clocks (Two contexts, rule 25), so there is more room.
 
 **Worked examples** (one context, no packet lanes unless named; R = a FETCH read, T = a table read, W = a table write, 0/1 = lane 0/1, . = free)
 
@@ -2058,6 +2030,314 @@ address bit) and the time MISO needs. Real flash chips run far faster than both.
   Sigrok's decoders read the same waveforms. On the flash the coverage counters overran (edges closer than their update), so its counts can be low.
 
 **The finder (phase 3)** starts as a program on the host (T3.0; owner, 2026-12-25). No chip area is reserved for it.
+
+## Two contexts (version 3, phase 2; rules approved by the owner 2026-12-26 with corrections, built on branch v3)
+
+Two specs at the same time on one chip. Covers T2.2 to T2.4 of the version 3 plan. Labels: *searched* = exhaustive search over all states of a model of the store port; *simulated* and *proved, prototype* =
+on a throwaway prototype's RTL, which is not the chip; *measured* = synthesis or timing analysis; *estimated* = arithmetic.
+
+A **context** is one running spec: A or B. A **slot** is a clock in which a context is evaluated. "Clock" is always the chip's clock, 25 ns at 40 MHz.
+
+**Turns**
+
+1. **`dual` is a mode, written only while both contexts are Idle.** With `dual` = 0 the chip is the phase 1 chip, cycle for cycle; A is the only context.
+2. **With `dual` = 1 the turns always alternate:** A, B, A, B. A context that is Idle leaves its slots unused; the other does not get them.
+   This replaces T2.1's "with one running, it has every cycle" (owner, D1). With that rule a spec's clocks would count twice as fast from the moment the other stops: a UART would change its bit
+   time in the middle of a byte, and a halt in B would break A.
+   **One spec alone runs at full speed only with `dual` = 0.** With `dual` = 1 it runs at half speed even if the other context is halted or has nothing to do. The spec guide, the datasheet and the host
+   library's text say so.
+
+2a. **State per context.** Each context has its own copy of everything a spec can see change by its own doing:
+    - location, phase and FETCH beat, role, recover location, the record registers (the store's word is held one clock longer in one shared register, so that each context finds its own);
+    - **the previous pin sample** and what follows from it: `changed`, `multi`, `kept`, the age of each pin's change in slots and in ticks, the age of its second change;
+    - the three clocks, the prescaler counter, the clocks reset by the edge that began this FETCH, the edges' age-adjusted limits;
+    - `tx_sr`, `tx_last`, `rx_sr`, `rx_n`, the last shift's direction, the last pushed byte (byte compares), `cnt`, the running parity;
+    - "timeout already logged", `halted_viol`, and the pin values and enables.
+
+    Shared: pin synchroniser, FIFOs, lanes, table, byte CRC, log, coverage, trace, digest, LFSR, timestamp, `irq_flag`, the overflow flags, the drop counters.
+    CSR 0x29 (`cnt`) and 0x07 (`CUR_LOC`) show A's.
+
+    A write that changes `dual` (both Idle) moves no state on purpose: from 0 to 1 both contexts begin with what the one context held, from 1 to 0 the one context begins with what the context of the last
+    slot held. A `start` clears what it clears today. The rest (`tx_sr`, `rx_sr`, `rx_n`, `cnt`, `tx_last`) a spec must set before it reads it, as after any `start`.
+2b. **Short pulses.** With `dual` = 1 a context looks at the pins every second clock.
+    - **A context is sure to see a pulse longer than 2 clocks (50 ns at 40 MHz).** With one context it is 1 clock (25 ns).
+    - A pulse of 1 to 2 clocks is always seen by at least one context; **the other may miss it**. The one that misses it sees no change: no edge, no UNEXPECTED, nothing in the log.
+    - A pulse shorter than 1 clock can be missed by both, as today. The bit lanes look every clock and are not affected.
+    - So a pair can disagree about a glitch. "B logged nothing" means "nothing longer than 50 ns".
+2c. **Stress.** The LFSR is one for the chip and moves every clock, as today, also when nothing runs. A looks at its bits [3:0], as today; **B at bits [15:12] XOR [7:4]**. That is the same sequence
+    33,091 clocks away (of a period of 65,535), so B repeats a choice of A at the earliest 32,444 clocks (0.8 ms) later.
+    With both in Stress, "fire now" comes in A's slot and in B's next slot together in 255 of 65,535 states: 1 in 257, as for two independent draws of 1 in 16 [computed over the whole period].
+    With the same bits for both it would be 2,047, 1 in 32: half of A's choices repeated by B one clock later. Stress at `lo` or `hi` is no draw: there two equal specs do the same, as written.
+3. **Each spec behaves as on a chip with half the clock:** 20 MHz, resolution 50 ns. Every window, prescaler and divider of the engine counts slots. The bit lanes, the table unit, the host port
+   and the pins' synchroniser keep the full clock. The compiler takes the chip's clock and `dual`, and halves the clock itself.
+
+   *Example 1: a change of location (6 slots, as today).*
+
+   | Clock | 100 | 101 | 102 | 103 | ... | 110 | 111 | 112 |
+   |---|---|---|---|---|---|---|---|---|
+   | Turn | A | B | A | B | | A | B | A |
+   | A | edge fires | - | loads the new location | - | | last loading slot | - | first evaluation |
+   | B | - | evaluates | - | evaluates | | - | evaluates | - |
+
+   A is away for 12 clocks (300 ns) instead of 6. B is not disturbed.
+
+**Pins**
+
+4. **`own` mask, 8 bits:** pin p belongs to A (0) or B (1). Written only while Idle.
+5. In Drive and Stress an action on a pin the context does not own changes nothing, also not in the hidden register, and sets `own_err` (rule 9). Both contexts read all pins.
+   **In Check, pin actions are not a use of the pin.** They do nothing, as today, and never set `own_err`, whoever owns it. So one spec can run as A in Drive and as B in Check.
+6. Values and enables are held in one register per context. A pin shows its owner's register in every clock, so it never moves with the turns.
+7. A pin driven by a lane, or by "lane AND engine", must belong to the context that owns the lane. The loader checks this.
+
+   *Example 2.* `own` = 0b00000100. In clock 200 A sets pin 0 low: pin 0 falls after clock 200, as today, and stays low in B's slots. In clock 201 B's action sets pin 0 high:
+   pin 0 stays low, `own_err` = 1.
+
+**Shared parts**
+
+8. Each part has one owner bit, written only while Idle. What the other context gets:
+
+   | Part | Not the owner, Drive or Stress | Not the owner, **Check** |
+   |---|---|---|
+   | TX FIFO | a load takes no byte and gives 0xFF; `tx_empty` reads 1; `own_err` | **it follows the owner** (below); no `own_err` |
+   | RX FIFO | a push goes nowhere and is not counted as a drop; **`rx_full` reads 0**; `own_err` | the same, but no `own_err` |
+   | Lane 0, lane 1 (a bit each) | the command is ignored, the lane's four flags read 0; `own_err` | the same, with `own_err` |
+   | Data table | no operation, a load gives 0xFF; `own_err` | the same, with `own_err` |
+   | Byte CRC | no update, `crc_good` reads 0; no `own_err` | the same |
+
+   - **Following the TX FIFO.** In Check without the TX FIFO a context sees `tx_empty` and the head byte with its mark **as they were in the clock before**, and a load takes that byte without
+     popping it. The clock before is the owner's slot. So with the same spec in both, B loads the very byte A has just popped, and both stay in step. It needs 10 flip-flops (head, mark, empty).
+     A may follow B only if it is never late; A's slot comes before B's, so the loader accepts following only for B. [Added with the build, 2026-12-26: with `tx_empty` = 1
+     as in the first table, a controller spec in Check would wait in its first location for ever and cover nothing.]
+   - A push in Check still ends the byte: `rx_n` goes to 0 and the last-byte compare takes it. If the context owns the byte CRC, the CRC takes it too, whoever owns the RX FIFO.
+   - Lanes and table act on a bus or change state for the other context, so Check needs to own them, like Drive.
+   - `reset both lanes` reaches the lanes the context owns; it sets `own_err` only if it owns neither.
+   - **A lane belongs with its FIFO.** A lane whose owner does not own the FIFO it needs finds the TX FIFO empty (0xFF, `tx_underrun`) and its received bytes go nowhere; `own_err` is set for the lane's
+     owner. The loader refuses it. With `rx_to_tx` the received bytes need the TX FIFO.
+
+   Shared by both without an owner: the violation log, coverage, the trace, the digest, the 64 locations.
+9. **The loader refuses** a pair in which a spec uses a part or a pin it does not own, **looking at the role as well as the spec**: in Check it ignores pin actions and pushes, and B's loads. It also refuses a
+   follower as A, lanes that share a strobe (`samp_lane`) but not an owner, a lane without its FIFO, and a flag of a part that is not owned.
+   If a host program goes round the library, the hardware does as in rule 8 and sets the sticky bit `own_err`, with the context and the part of the first case: 0 pin, 1 TX FIFO, 2 RX FIFO, 3 lane 0,
+   4 lane 1, 5 table (in one clock: the spec's own case first, lowest number first, then lane 0's, then lane 1's). `err_clear` clears it. Reading a flag never sets it.
+10. **Settings and conflicts** (owner, D2). The joint compiler refuses a pair only when both specs depend on the same shared setting and need different values; it names the setting and both values.
+    A spec depends on a setting only if one of its edges uses it.
+
+    | Kind | Settings | Rule |
+    |---|---|---|
+    | Per context | role, start location, recover location | each has its own |
+    | Per pin | open drain, pin source select (4 bits a pin), the RX group of a pin (`rx_map` entry, `rx_group`) | the pin's owner decides |
+    | With a part | `rx_commit` (RX FIFO); `crc_mode` and its source (byte CRC); table base, size, `tbl_ro` (table); lane configuration and packet settings (lane) | the part's owner decides |
+    | **Shared** | `cnt_a`, `cnt_b`, `cnt_updown`, `match8`, `match_a` (also the I2C address), `match_b`, `match_mask`, `rx_inv`, `keep_chg`, `par_run`, `pre_entry` | **refused if both use it with different values** |
+    | Tools, no spec depends on them | coverage, trace and its pin mask, watermarks, `rx_to_tx` | one for the chip |
+
+    A context may read a pin it does not own. If it shifts that pin in and needs another group width than the owner set, that is a real conflict too, and is refused.
+
+    **Demo pairs refused: 0 of 5** (the four of T2.5 and T4.1's sensor with a checker), and 0 of 2 with the repository's own SMBus monitor as the checker. Over all 861 pairs of the 42 images: 79 have a real
+    conflict, all in the counter settings (`cnt_a`, `cnt_b`, `cnt_updown`) or the byte compares; a rule that refuses every difference would refuse 453. [computed from the specs; pins and parts are not
+    looked at here]
+11. **Store:** the joint compiler puts B's locations after A's and renames them. More than 64 together is refused with the count.
+
+**Start, stop, halt**
+
+12. **One `start` command starts both, one `stop` stops both** (owner, D5). There is no way to start or stop one of them alone. The `start` takes effect in A's next slot, so 0 or 1 clock later than today. B's first slot is the clock after A's.
+    The chip's flags, the digest and the trace start with A; the table and the byte CRC with their owner. **A `start` is refused (`host_err` cause 4) if any of the four locations is outside the store:**
+    A's start and recover location as today and, with `dual` = 1, B's.
+13. A `start` while they run restarts both (today's rule for one). It drops nothing that waits: a table store that waits is still written.
+14. **`stop`** stops both: the context of that clock in its slot, the other in the next clock. Lanes are reset in both clocks, so a command in the last slot does not start one.
+15. **A halt is per context and does not stop the other.** The halted context goes Idle, its flag is set, its pins do what a halt does today, and its table read is cancelled if it owns the table. The other context is not touched.
+    With `halt_both` = 1 the other one stops in its next slot, as by a `stop`; only the first has `halted_viol`.
+15a. **What the halted context leaves behind** (`dual` = 1; with `dual` = 0 a halt does what it does today, also to a lane that runs):
+    - **Its lanes are reset in the clock after the halt**, as by a `stop`: a lane that sends stops in the middle of its bit and its output goes to 1, the idle level; one that receives drops a partial byte and counts it.
+      The other context's lanes run on. In a push-pull pin the idle level stays driven, like every pin of a halted context today. The host sees the halt by IRQ, `halted_viol` and the log.
+    - **TX FIFO:** its bytes stay; nobody takes them until the next `start`. A Check context that follows it sees no change and waits.
+    - **RX FIFO:** a byte pushed in or before the halting slot still arrives, and the host can read all of them. With `rx_commit` a violation drops the uncommitted bytes **only if the RX FIFO's
+      owner had it**; a violation of the other context does not touch them.
+    - **A waiting coverage update is still written**, and so is a waiting table store. Its table read is cancelled.
+
+    *Example 3: start and halt.*
+
+    | Clock | 301 (B's slot) | 302 (A) | 303 (B) | ... | 351 (B) | 352 (A) | 353 (B) | 354 (A) |
+    |---|---|---|---|---|---|---|---|---|
+    | A | the `start` comes | loads its first location | | | | evaluates | | evaluates |
+    | B | | | loads its first location | | violation, policy halt | | Idle | |
+
+    A runs on as if B had never been there.
+    With `halt_both`, A evaluates in 352 for the last time.
+
+**Log, trace, status**
+
+16. **Log times stay in clocks.** The time is the clock of the slot minus the age of the change; ages count slots, so they are doubled. A change that arrives in the other context's slot is seen
+    one clock later, so **a time can be up to 1 clock (25 ns) late**. It is never early.
+17. A and B never log in the same clock. The log's 4 entries and its drop counter are shared; the location number says which context it was.
+
+    *Example 4.* A watched pin's change comes out of the synchroniser in clock 405, B's slot, while B loads a location. B's first evaluation is clock 411: 3 slots later, age 3.
+    Logged time: 411 - 2 x 3 = 405. Without the doubling it would be 408. The same change in clock 404 (A's slot) is first seen by B in 405 and logged as 405.
+18. **Trace** records the pins in every clock, not every slot. Trace and coverage still share one memory: one or the other.
+19. **Status.** All new settings are 0 at reset. STATUS and CUR_LOC keep their meaning for A, except `irq`, `rx_avail`, `vlog_avail` and `tx_full`, which are the chip's. New CSRs (free addresses in v3):
+
+    | Address | Content |
+    |---|---|
+    | 0x50 (read/write, Idle) | {`dual` 7, `halt_both` 6, `cov_wait` 5 (rule 21), 0, 0, 0, role of B 1:0} |
+    | 0x51 (read/write, Idle) | `own`, pin mask |
+    | 0x52 (read/write, Idle) | owners {0, 0, CRC, table, lane 1, lane 0, RX, TX} |
+    | 0x53 / 0x54 (read/write) | start / recover location of B |
+    | 0x55 (read) | B: {running, `halted_viol`, accepting, `in_entry`, 0, 0, 0, 0} |
+    | 0x56 (read) | current location of B |
+    | 0x57 (read) | {`own_err`, context, 0, 0, 0, part 3} |
+
+    A write to 0x50 to 0x52 while a context runs is refused with `host_err` cause 1, like the table's settings. 0x53 and 0x54 behave like 0x02 and 0x03.
+
+    **Outputs:** IRQ is for the chip (also when B halts); VIOL pulses for a violation of either context; ENTRY follows A only. The debug nibble shows A, except `taken`, the edge number and the kind of violation,
+    which are of either.
+19a. **Flags of a lane last at least 2 clocks**, so a context, which looks every second clock, cannot miss one. [from the lane's rules; proved with the RTL]
+    `done`, `sync_hit` and `error`, once 1, stay until a command of the owner or a `stop`; `crc_ok` too, except with `crc_resid`, where every byte gives a new result, at least 8 bit times later. A command
+    comes in the owner's slot, so a flag that rises in the other's slot has been looked at once before the owner can clear it.
+
+**Coverage (T2.3)**
+
+20. A and B have different locations, so they never share a counter. But one update needs the memory for two clocks, and the neighbour can fire in the next clock. Today that second update is dropped and counted.
+
+    **Measured on the prototype's RTL, `cov_wait` = 0 [simulated].** Updates and losses of one run; "all phases" = total over 6 or 12 start offsets. The RTL's drop counter and a separate count from
+    the recorded fire times agreed in every run.
+
+    | Pair | Alone: A / B lose | Both: updates, lost in the worst run | All phases | All phases with `cov_wait` = 1 |
+    |---|---|---|---|---|
+    | I2C controller + I2C checker, 100, 384, 555 kHz | 0 / 0 | 280, 0 | 0 | 0 [computed] |
+    | SPI controller + SPI checker, 1.00, 2.50, 3.33 MHz | 0 / 0 | 275, 0 | 0 of 3,300 at each speed | 0 [computed] |
+    | **EEPROM from the table + I2C checker, 100 and 400 kHz** | 0 / 0 | 302, **105 (35 %)** | 630 of 1,812 | 0 (400 kHz simulated, 100 kHz computed) |
+    | I2C controller 384 kHz + UART receiver 115,200 baud | 0 / 0 | 195, 4 (2 %) | 24 of 2,340 | 0 [computed] |
+    | The same, UART 1 Mbaud | 0 / 0 | 391, 26 (7 %) | 238 of 4,694 | 0 of 2,347 |
+    | *Not a demo pair:* SPI flash from the table + SPI checker, 0.50 and 1.00 MHz | **10 of 174** / 0 | 336, 162 (48 %) | 972 and 963 of 2,016 | 0 of 2,016 |
+
+    Why: a loss needs both contexts to fire in neighbouring clocks. When both wait for the same outside edge, they do so every time. When one drives the edge and the other
+    sees it come back, they do not. A target that stretches SCL would make both wait for the same edge again (not run). Two pairs failed at half the clock, so they are not demo speeds:
+    the UART receiver at 2 Mbaud and the flash at 2.00 MHz (logged violations, not silent).
+21. **One waiting register, shared by both contexts** (owner, D3; 25 bits: address, clock value, age), in front of the update's first step, **with its own enable bit `cov_wait`, 0 at reset** (owner, D4).
+    - The bit works with one context or two. It is written only while Idle.
+    - **`cov_wait` = 0 and `dual` = 0: the chip equals phase 1.** [proved on the prototype for the coverage part: the register is never used and exactly today's updates are dropped. The proof for the whole chip
+      comes with the RTL, as for the table.]
+    - An update takes the memory if it is free, else it merges with the update that is being read (same location and edge, as today), else it takes the register if that is empty or is just being
+      emptied, else it is lost and counted.
+    - **No update is lost if neither context fires on two of its own turns in a row** [proved on the prototype's RTL, unbounded, every fire pattern and address free]. The same holds for one
+      context with `dual` = 0. Without the condition, and with the bit at 0, the same proof fails.
+    - **Every loss is counted** [proved on the prototype's RTL, no condition on the fires]: every fire is written, still on its way, or counted as lost, and it is written to its own address.
+      Two planted bugs (a full register overwritten; a waiting update forgotten when another fires) break this proof.
+    - Up to 3 fires in 3 neighbouring clocks are kept in any case; a 4th is lost and counted.
+    - The host's coverage writes are refused while the register is full, as they are today while an update is under way.
+    - **The host library turns `cov_wait` on whenever it sets `dual` = 1**, unless the caller says otherwise.
+    - **Size: 1,954 um2**, against 4,024 for one register per context [measured, synthesis of the register alone, before clock gating].
+
+    **SPI flash from the table, one context (`dual` = 0), one read of 6 bytes [simulated]:**
+
+    | SCK | Edges taken | `cov_wait` = 0: in the memory / lost | `cov_wait` = 1: in the memory / lost |
+    |---|---|---|---|
+    | 0.50 MHz | 174 | 164 / 10 | **174 / 0** |
+    | 1.00 MHz | 174 | 164 / 10 | **174 / 0** |
+    | 2.00 MHz | 174 | 164 / 10 | **174 / 0** |
+
+    The flash does take edges on two turns in a row (a bit's edge, then the byte's end), so the guarantee above does not cover it; its runs are never longer than 3. With the checker as second context at 0.50 and
+    1.00 MHz: 336 of 336 in the memory, 0 lost, in all 6 start phases (162 and 161 lost without the bit). The EEPROM with its checker at 400 kHz: 302 of 302 (105 lost without). The I2C controller with a
+    1 Mbaud UART: 0 lost of 2,347.
+
+    **Compiler warning** when a spec can break the condition: a self loop is taken and an edge of the same location can be true one turn later. An edge is ruled out if its clock window cannot be open yet.
+    - *By the engine alone* (the second edge needs no pin change): a warning with the location and both edges. In the 42 images: 5 specs (`spi_flash`, `lpc_monitor`, `can_uart`, `eth10_rx`, `eth10_tx`).
+    - *Only if pins change on two turns in a row* (faster than 100 ns with two contexts, 50 ns with one): a warning with the pin and that time; the spec's author can state the shortest time between two changes of
+      its pins, and then it is silent. 15 more images.
+    - The warning is on the safe side: it looks at windows and pins, not at whether the flags can really be true. [computed with a trial version of the check]
+    - The demo pairs give no warning of the first kind.
+
+    *Example 5: both react to one SCL edge.*
+
+    | Clock | 500 (A) | 501 (B) | 502 | 503 | 504 |
+    |---|---|---|---|---|---|
+    | Fires | A | B | | | |
+    | Memory, `cov_wait` = 0 | | reads A's counter | writes it | | |
+    | | | B's update dropped, counter + 1 | | | |
+    | Memory, `cov_wait` = 1 | | reads A's counter; B's update goes into the register | writes it | reads B's counter | writes it |
+
+22. **A lost update is always counted and shown** (agreed). The count (0 to 254, 255 = "255 or more") and `cov_overrun` stay as they are, one for both contexts. Today `read_coverage` in the host library
+    says nothing about them. New: `read_coverage` returns `lost`, the number of lost updates since the drop counters were cleared, with every counter; and every report that prints coverage begins with
+    "N coverage updates lost", also when N is 0. When N is not 0 it adds that counts, least and greatest times are bounds only. Planted bugs: a report without the line; `lost` read from another drop counter.
+
+**Memory port (T2.4)**
+
+23. Order as in phase 1: location loading, lane 0, lane 1, table, host.
+24. **Least distance between two table operations**, in the owner's slots, fixed turns **(approved)**; a `start` counts as a store:
+
+    | Lanes in packet mode | After home, addr, load / after a store | Without a `start` of the other context alone |
+    |---|---|---|
+    | None | **6 / 7** | 6 / 6 |
+    | One | **10 / 12** | 7 / 7 |
+    | Two | **18 / 22** | 12 / 17 |
+
+    **What makes them larger is not a store that waits at a `start`.** It is a `start` of the *other* context while the table's owner runs on: the other one loads its location again, up to 4 more
+    reads in neighbouring turns just while the request waits, and the lanes that waited go first. Without that case my search gives 6/6, 7/7 and 12/17, the same as the owner's independent
+    search. A store that waits at a `start` matters only for the distance *after* that `start`: 6, 12 and 18 slots, all within the approved numbers.
+
+    **By rule 12 the case cannot happen on this chip:** one command restarts both, so the owner's own request is cancelled or counted from the `start`. With both restarted the distance after a `start` is 7, 12 and 14.
+    So the approved numbers have room to spare. They stay as approved: they remain right if a `start` of one context alone is ever added. [searched 2026-12-26]
+
+    They replace the numbers for the plan's turns (7/8, 13/20, 27/38).
+    They are shorter than the distances for one context (Data table, rule 23), so:
+24a. **Every image says for how many contexts it was compiled**, with or without a table: header byte 13 is 1 or 2. **The loader refuses an image marked 2 with `dual` = 0, one marked 1 with `dual` = 1, and one
+    without a mark (0).** Byte 14 bit 4 (the distance rule) must agree. Byte 15 is B's first location in an image for two, else 0. A spec compiled for one context would run at half speed with `dual` = 1.
+25. **Longest waits in clocks** [searched, fixed turns, with a `start` of either context; the host's without one within 63 clocks, because a host request never meets a `start`, proof S6]:
+
+    | Lanes in packet mode | Table read | Read after a store | Host |
+    |---|---|---|---|
+    | None | 10 | 12 | 11 |
+    | One | 17 | 22 | 21 |
+    | Two | 34 | 41 | 35 |
+
+    All are below the 53 cycles after which a host read would come too late.
+26. **Lanes** (the table is below them, so it changes nothing): a byte is never dropped if lane 0's bytes are 17 clocks apart and lane 1's 20 [proved for the port alone, P34]. The divider gives at least 32.
+26a. **The start of a packet can be a few clocks later than with one context.** A sending packet lane waits after GO until its first byte has come from the memory, and that read goes behind the FETCH of
+    both contexts. If the other context changes location just then, the first bit leaves some clocks later; every later bit keeps its distance. A spec that needs an exact time from an edge to a
+    packet's first bit uses the TX FIFO instead. [found by the random pairs, 2026-12-26]
+27. **10BASE-T.** With one context (`dual` = 0) nothing changes. With two, the lane's bytes are 32 clocks apart, so the port is fast enough [estimated from rule 26]. Whether its specs keep up at half the clock is
+    **not tested, so it is not claimed**; T2.5 has to run it.
+
+**Timing**
+
+28. **Correction: layout C's slowest path does not start at the turn flip-flop.** It starts at `dual`, the mode bit, which drives the multiplexers of all context registers. It cannot change during a run.
+    [measured on C's routed netlist and wires, slow corner, 20.8 ns]
+
+    | | Slack (ns) |
+    |---|---|
+    | As laid out, all paths | -0.81 |
+    | Without paths from `dual` | **+1.98**, no path below 0 |
+    | Worst path from the turn flip-flop | **+16.36** |
+
+    So the turn needs no copies. (In the prototype it only selects the pins' registers; the owner checks of rules 5 to 9 will add load to it, so this must be measured again with the RTL.)
+
+    **No timing exception** (owner, D6). Phase 2 is signed off at **25 ns with every path counted, those from `dual` too**; layout C had +3.392 ns there. If 48 MHz is wanted later, the proposal is a
+    **bounded multicycle path** from `dual`, not a false path, and only together with:
+    - a reset of both contexts that the hardware holds for several clocks after `dual` changes, longer than the path's bound;
+    - a proof that no register behind `dual` takes a new value within that time;
+    - a gate-level replay with the layout's delays at 48 MHz, with `dual` changing in both directions.
+
+    **Copies measured anyway**, of the critical select `dual`, each copy a register of its own for 32 bits of context state in turn. Core of the prototype, recipe of area-timing.md
+    [measured, synthesis, slow corner, 20.8 ns, **no wires**]:
+
+    | Copies | none (straight from the host port) | 1 | 4 | 16 |
+    |---|---|---|---|---|
+    | Slack (ns) | 13.203 | 12.888 | 13.221 | 13.203 |
+    | Core area (um2) | 374,374 | 375,780 | 376,466 | 378,667 |
+
+    No clear gain: the differences are as large as the tool's own scatter. Without wires this recipe cannot show the 3.3 ns that the select's tree costs in layout C, so only a layout could show what copies are worth.
+
+**Decisions (owner, 2026-12-26)**
+
+| | Question | Decision |
+|---|---|---|
+| D1 | Turns | fixed; full speed for one spec only with `dual` = 0 (rule 2) |
+| D2 | Two specs, one setting | refuse only a real conflict; settings of a pin follow its owner (rule 10) |
+| D3 | Waiting registers for coverage | one, shared (rule 21) |
+| D4 | Waiting register with one context | its own enable bit, 0 at reset, for one context or two (rule 21) |
+| D5 | Start and stop | both together; a halt stops one, unless `halt_both` (rules 12 to 15) |
+| D6 | Timing exception on `dual` | none; sign-off at 25 ns (rule 28) |
+| | Distances | 6/7, 10/12, 18/22 (rule 24) |
+| | Lost updates | shown by `read_coverage` and every report (rule 22) |
 
 ## Clock gates (version 3; layout only, no rule of the engine changes)
 

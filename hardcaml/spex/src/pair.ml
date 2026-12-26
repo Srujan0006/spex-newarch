@@ -1,0 +1,262 @@
+(** Two specs for one chip, contexts A and B (ENGINE.md, Two contexts, rules 5 and 7 to 11, 24): their own checks with two-context rules, who owns
+    what, the shared settings, then one spec whose locations are A's followed by B's. Nothing is refused that the hardware could run: a setting only
+    if both specs depend on it with different values, a part or pin only if a spec uses it, looking at its role as well. *)
+
+open! Base
+open Layout
+
+type side =
+  { spec : Spec.t
+  ; host : Spec.Host.t
+  ; role : int
+  ; rx_lanes : int list
+  ; lane_pins : (int * int) list (** pins that show a lane (their pin source): pin, lane *)
+  ; strobe : (int * int) list (** lanes that sample on another lane's strobe ([samp_lane]): lane, that lane *)
+  ; address : int option (** the 7-bit I2C address (CSR 0x05), if the spec compares with it *)
+  ; gap : int (** shortest time between two changes of its pins, in turns; 1 = not known. For the warning of rule 21 *)
+  }
+
+let side ?(host = Spec.Host.default) ?(role = Role.drive) ?(rx_lanes = []) ?(lane_pins = []) ?(strobe = []) ?address ?(gap = 1) spec =
+  { spec; host; role; rx_lanes; lane_pins; strobe; address; gap }
+;;
+
+(** Bits of [owners] (CSR 0x52). *)
+let tx = 0
+let rx = 1
+let lane l = 2 + l
+let table = 4
+let crc = 5
+let part_name = [| "the TX FIFO"; "the RX FIFO"; "lane 0"; "lane 1"; "the data table"; "the byte CRC" |]
+
+type t =
+  { spec : Spec.t
+  ; host : Spec.Host.t (** the settings for both *)
+  ; start_b : int
+  ; role_a : int
+  ; role_b : int
+  ; own : int
+  ; owners : int
+  ; rx_lanes : int list
+  ; address : int option
+  ; warnings : string list
+  }
+
+let actions (s : Spec.t) = List.map (Spec.all_actions s) ~f:(fun (_, _, a) -> a)
+let flags (s : Spec.t) = List.concat_map s.locs ~f:(fun l -> List.map l.edges ~f:(fun e -> e.guard.flag))
+let mem l x = List.mem l x ~equal:Int.equal
+let shifts (a : Spec.action) = a.rx_op = Rx_op.shift_lsb || a.rx_op = Rx_op.shift_msb
+
+(** The pins a spec's actions touch. *)
+let pins (s : side) =
+  List.fold (actions s.spec) ~init:0 ~f:(fun m a ->
+    let sent =
+      match a.tx_pin with
+      | Some p -> ((1 lsl if a.rx_op = Rx_op.none then 1 lsl (a.rx_pin land 3) else 1) - 1) lsl p land 0xFF
+      | None -> 0
+    in
+    m lor a.drive_mask lor sent)
+;;
+
+(** The parts a spec uses, with [`Must]: it needs to own them, or [`Follow]: a load or [tx_empty] in Check, which B may follow (rule 8). *)
+let parts (s : side) : (int * [ `Must | `Follow ]) list =
+  let acts = actions s.spec and fl = flags s.spec in
+  let any f = List.exists acts ~f in
+  let check = s.role = Role.check in
+  let lane_used l =
+    any (fun a -> Option.is_none a.tx_pin && a.lane_cmd <> 0 && a.lane_cmd <> Lane_cmd.reset && (a.lane_cmd - 1) / 4 = l)
+    || List.exists fl ~f:(fun f -> f >= 8 + (4 * l) && f < 12 + (4 * l) && not (f = Flag.crc_good && s.host.crc_mode <> 0))
+    || List.exists s.lane_pins ~f:(fun (_, k) -> k = l)
+  in
+  let on c x = if c then [ x ] else [] in
+  let load (a : Spec.action) = (a.tx_op = Tx_op.load || a.tx_op = Tx_op.load_rev) && a.tbl <> Tbl_op.load in
+  let push (a : Spec.action) = a.rx_op = Rx_op.push && a.tbl <> Tbl_op.store in
+  on (any load || mem fl Flag.tx_empty) (tx, if check then `Follow else `Must)
+  @ on ((any push && not check) || mem fl Flag.rx_full) (rx, `Must)
+  @ List.concat_map [ 0; 1 ] ~f:(fun l ->
+    if lane_used l
+    then [ lane l, `Must; ((if mem s.rx_lanes l then rx else tx), `Must) ]
+    else [])
+  @ on (any (fun a -> a.tbl <> Tbl_op.none)) (table, `Must)
+  @ on (s.host.crc_mode <> 0 && (mem fl Flag.crc_good || any (fun a -> a.rx_op = Rx_op.none && a.rx_pin land 4 <> 0))) (crc, `Must)
+;;
+
+(** The shared settings a spec depends on (rule 10), as names and values. *)
+let settings (s : side) : (string * string) list =
+  let h = s.host and acts = actions s.spec and fl = flags s.spec in
+  let edges = List.concat_map s.spec.locs ~f:(fun l -> List.map l.edges ~f:(fun e -> l, e)) in
+  let any f = List.exists acts ~f in
+  let on c k v = if c then [ k, v ] else [] in
+  let i = Int.to_string and b = Bool.to_string in
+  let op2 = any (fun a -> a.cnt_op = 2) in
+  let compares = mem fl Flag.match_a || mem fl Flag.match_b || mem fl Flag.match_inv in
+  let into_prescaled ((l : Spec.loc), (e : Spec.edge)) =
+    (not (List.is_empty e.action.reset))
+    && (not (String.equal e.goto l.name))
+    && List.exists s.spec.locs ~f:(fun m -> String.equal m.name e.goto && m.prescale <> 0)
+  in
+  on op2 "cnt_updown" (b h.cnt_updown)
+  @ on (op2 && not h.cnt_updown) "cnt_a" (i h.cnt_a)
+  @ on (any (fun a -> a.cnt_op = 3)) "cnt_b" (i h.cnt_b)
+  @ on (any shifts) "rx_inv" (b h.rx_inv)
+  @ on compares "match8" (b h.match8)
+  @ on (compares && h.match8) "match_mask" (i h.match_mask)
+  @ on (mem fl Flag.match_a && h.match8) "match_a" (i h.match_a)
+  @ (match s.address with
+     | Some a when mem fl Flag.addr_match && not h.match8 -> [ "address", i a ]
+     | _ -> [])
+  @ on (mem fl Flag.match_b) "match_b" (i h.match_b)
+  @ on (mem fl Flag.rx_parity) "par_run" (b h.par_run)
+  @ on (List.exists edges ~f:(fun (_, e) -> e.guard.changed <> 0)) "keep_chg" (b h.keep_chg)
+  @ on (List.exists edges ~f:into_prescaled) "pre_entry" (b h.pre_entry)
+  @ (List.filter acts ~f:shifts
+     |> List.map ~f:(fun a -> a.rx_pin)
+     |> List.dedup_and_sort ~compare:Int.compare
+     |> List.map ~f:(fun p ->
+       ( Printf.sprintf "rx group of pin %d" p
+       , match List.find h.rx_map ~f:(fun (r, _, _) -> r = p), h.rx_group with
+         | Some (_, w, base), _ -> Printf.sprintf "%d from %d" w base
+         | None, Some (w, base) when base = p -> Printf.sprintf "%d from %d" w base
+         | None, _ -> Printf.sprintf "1 from %d" p )))
+;;
+
+let conflicts (a : side) (b : side) =
+  let ub = settings b in
+  List.filter_map (settings a) ~f:(fun (k, v) ->
+    match List.Assoc.find ub k ~equal:String.equal with
+    | Some w when not (String.equal v w) -> Some (Printf.sprintf "both specs use %s: A needs %s, B needs %s" k v w)
+    | _ -> None)
+;;
+
+(** Everything wrong with an ownership ([own], [owners]) for the two specs (rules 5, 7, 8 and 9). *)
+let ownership (a : side) (b : side) ~own ~owners =
+  let owner k = (owners lsr k) land 1 in
+  let side_errors ctx (s : side) =
+    let who = if ctx = 0 then "A" else "B" in
+    let mine = if ctx = 0 then lnot own land 0xFF else own in
+    let foreign = if s.role = Role.check then 0 else pins s land lnot mine in
+    (if foreign <> 0 then [ Printf.sprintf "%s drives pins it does not own: 0x%02x" who foreign ] else [])
+    @ List.filter_map s.lane_pins ~f:(fun (p, l) ->
+      if (mine lsr p) land 1 = 0 then Some (Printf.sprintf "pin %d shows lane %d of %s and belongs to the other context" p l who) else None)
+    @ (parts s
+       |> List.dedup_and_sort ~compare:Poly.compare
+       |> List.filter_map ~f:(fun (k, need) ->
+         match need with
+         | _ when owner k = ctx -> None
+         | `Follow when ctx = 1 -> None
+         | `Follow -> Some (Printf.sprintf "%s in Check would follow %s of B: only B can follow" who part_name.(k))
+         | `Must -> Some (Printf.sprintf "%s uses %s and does not own it" who part_name.(k))))
+    @ List.filter_map s.strobe ~f:(fun (l, m) ->
+      if owner (lane l) <> owner (lane m) then Some (Printf.sprintf "lane %d samples on lane %d's strobe and they have different owners" l m) else None)
+  in
+  side_errors 0 a @ side_errors 1 b
+;;
+
+(** Who should own what: B what only B needs, else A. *)
+let suggest (a : side) (b : side) =
+  let drives (s : side) =
+    (if s.role = Role.check then 0 else pins s) lor List.fold s.lane_pins ~init:0 ~f:(fun m (p, _) -> m lor (1 lsl p))
+  in
+  let must s : int list = List.filter_map (parts s) ~f:(function k, `Must -> Some k | _ -> None) in
+  let a_must = must a in
+  ( drives b land lnot (drives a)
+  , List.fold (must b) ~init:0 ~f:(fun m k -> if mem a_must k then m else m lor (1 lsl k)) )
+;;
+
+let rename pre (s : Spec.t) =
+  { s with
+    locs = List.map s.locs ~f:(fun l -> { l with name = pre ^ l.name; edges = List.map l.edges ~f:(fun e -> { e with goto = pre ^ e.goto }) })
+  }
+;;
+
+(** Both specs' settings in one record. A setting that both use is equal in both here, one that neither uses is A's. *)
+let merge_host (a : side) (b : side) ~own ~owners =
+  let ha = a.host and hb = b.host in
+  let ua = settings a and ub = settings b in
+  let uses u k = List.Assoc.mem u k ~equal:String.equal in
+  let pick : type v. string -> v -> v -> v = fun k va vb -> if uses ub k && not (uses ua k) then vb else va in
+  let of_part : type v. int -> v -> v -> v = fun k va vb -> if (owners lsr k) land 1 = 1 then vb else va in
+  let group (h : Spec.Host.t) p =
+    match List.find h.rx_map ~f:(fun (r, _, _) -> r = p), h.rx_group with
+    | Some (_, w, base), _ -> Some (p, w, base)
+    | None, Some (w, base) when base = p -> Some (p, w, base)
+    | _ -> None
+  in
+  let rx_map =
+    List.filter_map (List.range 0 8) ~f:(fun p ->
+      let k = Printf.sprintf "rx group of pin %d" p in
+      match uses ua k, uses ub k with
+      | true, _ -> group ha p
+      | false, true -> group hb p
+      | false, false -> group (if (own lsr p) land 1 = 1 then hb else ha) p)
+  in
+  { Spec.Host.rx_commit = of_part rx ha.rx_commit hb.rx_commit
+  ; cnt_updown = pick "cnt_updown" ha.cnt_updown hb.cnt_updown
+  ; cnt_a = pick "cnt_a" ha.cnt_a hb.cnt_a
+  ; cnt_b = pick "cnt_b" ha.cnt_b hb.cnt_b
+  ; crc_mode = of_part crc ha.crc_mode hb.crc_mode
+  ; rx_group = None
+  ; keep_chg = pick "keep_chg" ha.keep_chg hb.keep_chg
+  ; rx_inv = pick "rx_inv" ha.rx_inv hb.rx_inv
+  ; par_run = pick "par_run" ha.par_run hb.par_run
+  ; pre_entry = pick "pre_entry" ha.pre_entry hb.pre_entry
+  ; rx_map
+  ; match8 = pick "match8" ha.match8 hb.match8
+  ; match_a = pick "match_a" ha.match_a hb.match_a
+  ; match_b = pick "match_b" ha.match_b hb.match_b
+  ; match_mask = pick "match_mask" ha.match_mask hb.match_mask
+  ; tbl = of_part table ha.tbl hb.tbl
+  ; pkt_lanes = max ha.pkt_lanes hb.pkt_lanes
+  ; pkt_rx_clock = ha.pkt_rx_clock @ hb.pkt_rx_clock
+  }
+;;
+
+(** [own] and [owners] default to [suggest]. *)
+let join ?own ?owners (a : side) (b : side) =
+  let own', owners' = suggest a b in
+  let own = Option.value own ~default:own'
+  and owners = Option.value owners ~default:owners' in
+  let warnings = ref [] in
+  let alone who (s : side) =
+    match
+      Or_error.try_with (fun () ->
+        Spec.compile ~warn:(fun w -> warnings := (who ^ ": " ^ w) :: !warnings) ~rx_lanes:s.rx_lanes ~host:s.host ~contexts:2 s.spec)
+    with
+    | Ok _ ->
+      warnings := List.rev_map (Spec.fires_twice ~gap:s.gap s.spec) ~f:(fun w -> who ^ ": " ^ w) @ !warnings;
+      []
+    | Error e -> [ who ^ ": " ^ Error.to_string_hum e ]
+  in
+  let na = List.length a.spec.locs and nb = List.length b.spec.locs in
+  let size =
+    if na + nb > num_locs then [ Printf.sprintf "%d + %d = %d locations, the chip has %d" na nb (na + nb) num_locs ] else []
+  in
+  let ea = alone "A" a in
+  let eb = alone "B" b in
+  match size @ ea @ eb @ conflicts a b @ ownership a b ~own ~owners with
+  | _ :: _ as e -> Error e
+  | [] ->
+    Ok
+      { spec = { name = a.spec.name ^ " + " ^ b.spec.name; locs = (rename "a:" a.spec).locs @ (rename "b:" b.spec).locs }
+      ; host = merge_host a b ~own ~owners
+      ; start_b = na
+      ; role_a = a.role
+      ; role_b = b.role
+      ; own
+      ; owners
+      ; rx_lanes = List.dedup_and_sort (a.rx_lanes @ b.rx_lanes) ~compare:Int.compare
+      ; address = Option.first_some (if mem (flags a.spec) Flag.addr_match then a.address else None) b.address
+      ; warnings = List.rev !warnings
+      }
+;;
+
+(** The image for two contexts. The pair's checks were made in [join]. *)
+let image (p : t) =
+  Loader.of_spec ~rx_lanes:p.rx_lanes ~host:p.host ~contexts:2 ~start_b:p.start_b p.spec
+;;
+
+(** Set the chip to two contexts with the pair's owners, then load its image. The host settings of [p.host] are the caller's to write, as for one spec. *)
+let load ?cov_wait ?halt_both ?polls transport (p : t) =
+  Result.bind
+    (Loader.set_contexts ?cov_wait ?halt_both ~role_b:p.role_b ~own:p.own ~owners:p.owners transport ~dual:true)
+    ~f:(fun () -> Loader.load ?polls transport (image p))
+;;
