@@ -657,10 +657,12 @@ def test_packet_lanes_and_table_spacing():
     s.start()
     assert s.status() & sh.ST_RUNNING
     s.stop()
-    for byte14, ok in ((0x11, True), (0x04, False), (0x81, False), (0x20, False)):
+    for byte14 in (0x04, 0x81, 0x20):
         other = sh.Image(img.header[:14] + bytes([byte14]) + img.header[15:] + img.store)
-        r = refused(lambda: s.load(other))
-        assert r is None if ok else "byte 14" in r, byte14
+        assert "byte 14" in refused(lambda: s.load(other)), byte14
+    # bit 4, the distances for two contexts, must agree with the image's mark (Two contexts, rule 24a; before phase 2 it was accepted alone)
+    other = sh.Image(img.header[:14] + bytes([0x11]) + img.header[15:] + img.store)
+    assert "do not agree" in refused(lambda: s.load(other))
     old = sh.Image(img.header[:4] + b"\x03" + img.header[5:] + img.store)
     assert "format version 3" in refused(lambda: s.load(old))
     b.close()
