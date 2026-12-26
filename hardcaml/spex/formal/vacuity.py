@@ -8,7 +8,9 @@ usage: python3 formal/vacuity.py      (from the repo root, with opam env loaded)
 """
 import subprocess, pathlib, sys, re, os
 sys.path.insert(0, "mutation")
-from mutate import MUTANTS, LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4
+from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4
+MUTANTS = CORE_MUTANTS + TWO_MUTANTS
+LANE_MUTANTS = LANE_BASE + TWO_LANE_MUTANTS
 SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4
 
 SRC = pathlib.Path("src/engine.ml")
@@ -16,6 +18,18 @@ LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    "two: the turns do not alternate (rule 1)": "P43 (two contexts: a pin changes only in its owner's turn)",
+    "two: A's pin registers take B's turn too (rule 6)": "P43 (two contexts: a pin changes only in its owner's turn)",
+    "two: A takes B's role (rule 12)": "P44a (two contexts: A in Check drives no pin)",
+    "two: B takes A's role (rule 12)": "P44b (two contexts: B in Check drives no pin)",
+    "two: a stop reaches one context (rule 14)": "P45 (two contexts: a stop stops both)",
+    "two: Idle looks at one context (rule 11)": "P45 (two contexts: a stop stops both)",
+    "two: a waiting update is overwritten (rule 21)": "P46 (the coverage waiting register: every update once, at its own address)",
+    "two: a stop drops the waiting update (rule 21)": "P46 (the coverage waiting register: every update once, at its own address)",
+    "two: cov_wait does nothing (rule 21)": "P47 (cov_wait: nothing lost)",
+    "two: updates wait with cov_wait 0 (rule 21)": "P48 (cov_wait 0: as before)",
+    "two: a lost update is not counted (rule 22)": "P49 (a lost update is counted)",
+    "two: a lost update does not set cov_overrun (rule 22)": "P49 (a lost update is counted)",
     "table: a store commits the frame's bits as a push (rule 11)": "P16 (flag 6: parity of rx_sr, or of every bit since the last clear)",
     "table: tbl_en ignored (rule 1, 8)": "P37 (the data table: operations, pointer, the byte a load takes)",
     "table: a store with tbl_en = 0 (rule 1, 8)": "P37 (the data table: operations, pointer, the byte a load takes)",
@@ -216,6 +230,8 @@ SPI_TARGETS = {
 }
 # bit-lane mutants (src/lane.ml) -> property
 LANE_TARGETS = {
+    "two: crc_ok lasts one clock (rule 19a)": "L10 (a flag stays for 2 clocks)",
+    "two: done lasts one clock (rule 19a)": "L10 (a flag stays for 2 clocks)",
     "V4: a hunting lane stores bytes": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
     "V4: a hunting lane goes Done": "L9 (V4: align mode: hunting, the half-bit correction, END and GO)",
     "V4: the pattern compared a bit late": "L5 (RX skip and length field match the reference)",
@@ -300,7 +316,7 @@ def main():
             g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
             if g.returncode != 0:
                 rows.append((name, TARGETS[name], "BUILD FAILED")); continue
-            group = re.match(r"(P40_\d\d_\d|[PL]\d+[a-j]?)", TARGETS[name]).group(1)
+            group = re.match(r"(P4[01]_\d\d_\d|[PL]\d+[a-j]?)", TARGETS[name]).group(1)
             group = "CHECK_ROLE" if group == "P2" else group
             # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit
@@ -326,7 +342,7 @@ def main():
                 rows.append((name, LANE_TARGETS[name], "BUILD FAILED")); continue
             group = re.match(r"(L\d+)", LANE_TARGETS[name]).group(1)
             # L2, L3: a BMC counterexample to the property itself (lemmas left out)
-            bmc = "" if group == "L1" else "BMC=40 "
+            bmc = "" if group in ("L1", "L10") else "BMC=40 "
             # these two need a whole byte or two to pass: no answer in 900 s with every configuration free (2026-12-20)
             if name in NARROW: bmc = "NARROW=1 BMC=50 "
             if name in NARROW2: bmc = "NARROW=2 BMC=50 "

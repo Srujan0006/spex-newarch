@@ -1193,5 +1193,33 @@ module spex_props (
         if (`P40_SEL == 4) assert (!f_tb_lost || !(({1'b0, t_now} >= {st_spec_locs, 6'd0})));
         if (`P40_SEL == 5 && f_tb_load) assert (f_tb_ok || nl);
     end
+    // the waits themselves (rule 25), and with P41_KIND lemmas for the k-induction as in P40: a request that waits is younger than the last
+    // operation, all limits at once, the lanes' own limits (P34i, P34j)
+    reg after_st = 1'b0; always @(posedge clock) if (init) after_st <= 1'b0; else if (t_op || ost) after_st <= f_tb_store || (ost && f_tb_wv && !f_tb_wr);
+    reg [6:0] nr, nw;
+    always @(posedge clock) begin
+        nr <= init || !f_tb_rv || f_tb_rd || t_op || ost ? 7'd0 : nr + 7'd1;
+        nw <= init || !f_tb_wv || f_tb_wr ? 7'd0 : nw + 7'd1;
+    end
+    always @* if (!init) begin
+        if ((`P40_SEL == 0 || `P41_K) && f_tb_rv && !f_tb_rd) assert (nr < (after_st ? 7'd`P40_LS : 7'd`P40_LR) - 7'd1);
+        if ((`P40_SEL == 1 || `P41_K) && f_tb_wv && !f_tb_wr) assert (nw < 7'd`P40_LW - 7'd1);
+        if (`P41_K) begin
+            if (!`P40_RST) assert (!bud && !rs1);
+            if (f_tb_wv) assert ({1'b0, gap} + nw >= 7'd`P40_DS - 7'd1 || after_st);
+            if (f_tb_wv) assert (after_st);
+            if (f_tb_rv) assert ({1'b0, gap} + nr >= 7'd`P40_D - 7'd1);
+            if (f_tb_ok || f_tb_infl) assert (!f_tb_rv);
+            if (!nl && !idle && !f_tb_ok && !f_tb_infl) assert (f_tb_rv);
+        end
+    end
+    for (w = 0; w < 2; w = w + 1) begin : wl
+        wire wv = w ? f_pkt_wv1 : f_pkt_wv0;
+        wire up = (wt[w].en && wt[w].dir && wv) || wt[w].txr;
+        reg [5:0] n; always @(posedge clock) n <= (init || !up || wt[w].gnt) ? 6'd0 : n + 6'd1;
+        always @* if (!init && `P41_K && wv) assert (wt[w].en && wt[w].dir);
+        always @* if (!init && `P41_K && up && !(wt[w].txr && !wt[w].txw)) assert ({2'd0, wt[w].c} + {1'b0, n} >= 7'd`P41_C);
+        always @* if (!init && `P41_K && up && !wt[w].gnt) assert (n < (w ? 6'd`P40_L1 : 6'd`P40_L0) - 6'd1);
+    end
 `endif
 endmodule

@@ -59,8 +59,10 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
     P46|P47|P48|P49) D="-DDUAL -DDUAL_FREE -DCOVW -D$g"; CUT="$CUT expose -cut spex_core/f_cov_fire spex_core/f_cov_addr;" ;;
     # distances in the owner's turns (compiler: Spec.table_distance ~contexts:2), here in clocks; the host's limit
     P41_*) q=${g#P41_}; nt=${q%_*}; R=1; case $g in *_3) R=0 ;; esac
-      case $nt in 0?) set -- 6 7 11 ;; 1?) set -- 10 12 21 ;; 2?) set -- 18 22 35 ;; esac
-      D="-DDUAL -DP41 -DP40_SEL=${q#*_} -DP40_N=${nt%?} -DP40_TWO=${nt#?} -DP40_RST=${RST:-$R} -DP41_C=${LANEC:-15} -DP40_LH=$(($3 - ${TIGHT:-0})) -DP40_D=$((2 * ${DIST:-$1})) -DP40_DS=$((2 * ${DISTS:-$2})) -DP40_DR=$((2 * ${DISTR:-$2}))"
+      case $nt in 0?) set -- 6 7 11 10 12 ;; 1?) set -- 10 12 21 17 22 ;; 2?) set -- 18 22 35 34 41 ;; esac
+      # k-induction where PDR is undecided at 900 s; the lanes' own limits: with a start P34j, without P34i
+      KIND=; case ${P41K-$g} in P41_10_3|P41_11_[35]|P41_2*|1) KIND=1 ;; esac; l0=17 l1=20; [ $R = 1 ] || { l0=9; l1=11; }
+      D="-DDUAL -DP41 -DP40_SEL=${q#*_} -DP40_N=${nt%?} -DP40_TWO=${nt#?} -DP40_RST=${RST:-$R} -DP41_C=${LANEC:-15} -DP40_LH=$(($3 - ${TIGHT:-0})) -DP40_D=$((2 * ${DIST:-$1})) -DP40_DS=$((2 * ${DISTS:-$2})) -DP40_DR=$((2 * ${DISTR:-$2})) -DP41_K=${KIND:-0} -DP40_LR=$4 -DP40_LS=$5 -DP40_LW=$5 -DP40_L0=$l0 -DP40_L1=$l1"
       CUT="$CUT expose -cut spex_core/f_fetch_rd spex_core/f_start_ok spex_core/f_tb_home spex_core/f_tb_addr spex_core/f_tb_load spex_core/f_tb_store spex_core/f_pkt_push0 spex_core/f_pkt_push1 spex_core/f_pkt_pd0 spex_core/f_pkt_pd1 spex_core/f_pkt_tx_req0 spex_core/f_pkt_tx_req1;" ;;
   esac
   # P20: the TX FIFO's empty flag and head mark become free inputs. The property reads only them, so a proof covers
@@ -84,7 +86,7 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
     yosys -q -p "read_verilog -formal $V; ${CUT} expose spex_core/f_*; read_verilog -sv -formal $D spex_props.sv; prep -top spex_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; write_smt2 -wires model_$g.smt2" 2> yosys_$g.err || true
     und=$(grep -o 'spex_props\.\\f_[A-Za-z0-9_]*' yosys_$g.err | sed 's/.*\\//' | sort -u | grep -v -E "$CG" | tr '\n' ' ')
     if grep -q "ERROR" yosys_$g.err || [ ! -s model_$g.smt2 ]; then printf "%-11s YOSYS ERROR: %s\n" "$g" "$(grep -m1 'ERROR' yosys_$g.err)"; FAILED="$FAILED $g"; continue; fi
-    if [ $g = P18 ]; then KG=${K:-8}; elif [ $g = P39 ]; then KG=${K:-4}; elif [ "${g#P40}" != $g ]; then case $g in P40_21_3) KG=69 ;; *_3) KG=$4 ;; *) KG=33 ;; esac; KG=${K:-$((KG + 1))}; elif [ $g = P30 ]; then KG=${K:-4}; elif [ $SEL = 2 ]; then KG=${K:-$(($6 + 1))}; else KG=${K:-12}; fi
+    if [ $g = P18 ]; then KG=${K:-8}; elif [ "${g#P41}" != $g ]; then KG=${K:-46}; elif [ $g = P39 ]; then KG=${K:-4}; elif [ "${g#P40}" != $g ]; then case $g in P40_21_3) KG=69 ;; *_3) KG=$4 ;; *) KG=33 ;; esac; KG=${K:-$((KG + 1))}; elif [ $g = P30 ]; then KG=${K:-4}; elif [ $SEL = 2 ]; then KG=${K:-$(($6 + 1))}; else KG=${K:-12}; fi
     W=$KG; [ $g != P40_21_3 ] || W=$KG:$KG  # only the full window: the shorter ones all fail and take long
     base=$(timeout ${T:-900} yosys-smtbmc -s yices -t $KG model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')
     step=$(timeout ${T:-900} yosys-smtbmc -s yices -i -t $W model_$g.smt2 2>/dev/null | grep -oE "Status: [A-Z]+|Assert failed in [^ ]+ [^ ]+" | tr '\n' ' ')

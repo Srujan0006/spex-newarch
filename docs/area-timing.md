@@ -173,3 +173,17 @@ Both columns were made in the same session. [Measured, synthesis]
 The 332,658 um2 given earlier for the gated chip is from before the 16 buffers on the byte-mask nets (377 um2). The chip with two contexts and a log of 4 was 415,045 um2; with one table
 unit per context it would be about 422,000 to 429,000 [estimated], below the 439,981 of version 2. The slack says nothing about a layout: C's own critical path is elsewhere.
 
+### Version 3, phase 2: two contexts (2026-12-26, no layout)
+
+Same recipe as for phase 1. [Measured, synthesis]
+
+| | Phase 1 (2588099) | Two contexts | Change |
+|---|---|---|---|
+| Gated chip, cell area without the memories (um2) | 339,783 | 431,076 | **+91,293 (+26.9 %)** |
+| Clock gates | 221 | 200 | -21 |
+| Core, flip-flops | 2,814 | 3,906 | +1,092 |
+| Core, slack at 20.8 ns, slow corner, no wires (ns) | 13.143 | 13.471 | +0.328 |
+
+431,076 um2 is a little above the 422,000 to 429,000 estimated before the build, and **8,905 um2 (2.0 %) below the 439,981 of version 2**, which was routed at 66.9 % utilisation. For a layout this gives about 65 %
+utilisation [estimated from layouts B and C]. The slack has no wires: layout C, the prototype, had -0.81 ns at 20.8 ns and +3.39 ns at 25 ns, the clock this version is signed off at (owner, D6). No layout of this RTL exists.
+The clock-gated netlist is proved equal to its source (`synth/clock_gate/check.sh`, 29,653 signals compared).

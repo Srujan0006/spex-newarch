@@ -174,6 +174,37 @@ Up to 2,048 bytes of the store, above the spec, can hold a table that the spec r
 
 Speeds in simulation at 40 MHz: SPI flash read 2.00 MHz, fast read 4.00 MHz, I2C 400 kHz.
 
+### Two contexts: two specs at once (version 3)
+
+One chip can run two specs, A and B, on the same or on different pins: a controller and a checker for its bus, or an I2C controller and a UART receiver.
+They take turns, clock by clock: A, B, A, B. Set `dual` = 1 for it. `dual` is 0 after reset, and then the chip behaves as with one context.
+
+**Full speed is only for one spec with `dual` = 0.** With `dual` = 1 each spec runs at half the clock (20 MHz and steps of 50 ns at 40 MHz), **also when the other one
+has halted or has nothing to do**. An image says whether it was compiled for one context or two, and the host library refuses to load it in the other mode.
+
+| CSR | Access | Content |
+|---|---|---|
+| 0x50 | read/write, stopped | bit 7 `dual`, bit 6 `halt_both`, bit 5 `cov_wait`, bits 1:0 the role of B |
+| 0x51 | read/write, stopped | the pins of B (1 = B's) |
+| 0x52 | read/write, stopped | the parts of B: bit 0 TX FIFO, 1 RX FIFO, 2 lane 0, 3 lane 1, 4 data table, 5 byte CRC |
+| 0x53, 0x54 | read/write | start and recover location of B |
+| 0x55, 0x56 | read | B: running, halted, accepting, fetching (bits 7:4); its location. STATUS and CUR_LOC show A |
+| 0x57 | read | bit 7: a spec used something it does not own; bit 6 which (1 = B); bits 2:0 what: 0 pin, 1 TX FIFO, 2 RX FIFO, 3 and 4 lanes, 5 table. CTRL bit 3 clears it |
+
+- **Ownership.** Every pin and part has one owner. A spec cannot change the other's pin or use its part. Trying it in Drive or Stress sets CSR 0x57. In the Check role a pin action does nothing, as always, and is no error.
+  So the same controller spec can run as A in Drive and as B in Check.
+- **Short pulses.** A context looks at the pins every second clock. It is sure to see a pulse **longer than 2 clocks (50 ns at 40 MHz)**; with one context 1 clock is enough. A pulse of 1 to 2 clocks is seen by at
+  least one context, and **the other can miss it**. So "B logged nothing" means "nothing longer than 50 ns". The bit lanes look at every clock.
+- **Start and stop.** One `start` starts both, and one `stop` stops both. A `start` is refused (`host_err`, cause 4) if any of the four locations, B's too, is outside the spec.
+- **Halt.** A violation that halts one context does not stop the other, unless `halt_both` is set. The halted context's pins keep their last level, as with one context, and **its bit lanes
+  are reset**: a lane that was sending stops in the middle of its bit and its output goes to 1, the idle level. IRQ tells the host. The TX FIFO keeps its bytes, and coverage updates on their way are still written.
+- **Outputs.** VIOL is for both contexts and IRQ for the chip. **ENTRY and the current location in the debug nibble follow A only.** The log is shared; the location says whose entry it is.
+- **Coverage.** Both contexts share one memory, and an update needs it for two clocks. With `cov_wait` = 1 one update can wait, so nothing is lost unless a context takes two edges in two of its turns in a row. The host library
+  turns it on whenever `dual` = 1. Every report starts with the number of updates that were lost.
+
+In simulation at 40 MHz, with `cov_wait` = 1, no update was lost in: I2C controller (385 kHz) and checker, SPI controller (2.5 MHz) and checker, I2C EEPROM and checker, I2C sensor and checker (outside controller at 400 kHz), and
+I2C controller and UART receiver (115200 baud).
+
 ### SPI controller with a clock from a lane (version 2)
 
 A sending lane can make the clock next to its data, and the other lane can take its sample points from it. The engine then only
@@ -317,7 +348,7 @@ cycle.
 
 Debug nibble uo[7:4], chosen by CONFIG `dbg_sel`: 0 = current location bits 3:0; 1 = location bits 5:4 and the
 taken edge; 2 = {edge taken, accepting, running, halted on violation}; 3 = {violation kind, RX overflow, coverage
-overrun}. VIOL (uo[2]) pulses for one cycle per violation. ENTRY (uo[3]) is high while a location is fetched.
+overrun}. VIOL (uo[2]) pulses for one cycle per violation. ENTRY (uo[3]) is high while a location is fetched (with two contexts: by A).
 
 ## External hardware
 

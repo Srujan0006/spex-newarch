@@ -856,6 +856,18 @@ CHIP_MUTANTS = [
 
 # version 3, two contexts (2026-12-26; ENGINE.md, Two contexts; test_two.ml, test_two_random.ml, test_lockstep.ml, test_csr_decode.ml)
 TWO_MUTANTS = [
+    ("two: A's pin registers take B's turn too (rule 6)",
+     "a <== reg spec ~enable:~:slot next;",
+     "a <== reg spec next;"),
+    ("two: A takes B's role (rule 12)",
+     "role <-- mux2 slot h.role_b h.role",
+     "role <-- h.role_b"),
+    ("two: a lost update is not counted (rule 22)",
+     "rx_drops @ [ vlog_drop; drop_now |: tr_lost ] in",
+     "rx_drops @ [ vlog_drop; (drop_now &: gnd) |: tr_lost ] in"),
+    ("two: a lost update does not set cov_overrun (rule 22)",
+     "when_ (drop_now |: tr_lost) [ cov_ovr <--. 1 ]",
+     "when_ ((drop_now &: gnd) |: tr_lost) [ cov_ovr <--. 1 ]"),
     ("two: the turns do not alternate (rule 1)",
      "reg_fb spec ~width:1 ~f:(fun x -> dual &: ~:x)",
      "reg_fb spec ~width:1 ~f:(fun x -> dual &: x)"),
@@ -995,6 +1007,14 @@ TWO_MUTANTS = [
      "let of_a (v : Variable.t) = mux2 slot v.other v.value in",
      "let of_a (v : Variable.t) = v.value in"),
 ]
+TWO_LANE_MUTANTS = [
+    ("two: crc_ok lasts one clock (rule 19a)",
+     "  ; crc_ok = crc_ok.value\n",
+     "  ; crc_ok = crc_ok.value &: ~:(reg spec crc_ok.value)\n"),
+    ("two: done lasts one clock (rule 19a)",
+     "  ; done_ = in_done\n",
+     "  ; done_ = in_done &: ~:(reg spec in_done)\n"),
+]
 TWO_SPI_MUTANTS = [
     ("two: dual changes while running (rule 19)",
      "a_is 0x50 &: ~:(st.busy)",
@@ -1098,7 +1118,7 @@ def main():
         + [(LEARN, m) for m in LEARN_MUTANTS]
         + [(CHIP, m) for m in CHIP_MUTANTS]
         + [(LOADER, m) for m in LOADER_MUTANTS]
-        + [(SRC, m) for m in TWO_MUTANTS] + [(SPI, m) for m in TWO_SPI_MUTANTS] + [(SPEC, m) for m in TWO_SPEC_MUTANTS]
+        + [(SRC, m) for m in TWO_MUTANTS] + [(LANE, m) for m in TWO_LANE_MUTANTS] + [(SPI, m) for m in TWO_SPI_MUTANTS] + [(SPEC, m) for m in TWO_SPEC_MUTANTS]
         + [(LOADER, m) for m in TWO_LOADER_MUTANTS] + [(PAIR, m) for m in PAIR_MUTANTS]
     )
     allow_f = pathlib.Path("mutation/allow_skip.txt")

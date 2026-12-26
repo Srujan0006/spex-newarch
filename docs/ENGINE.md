@@ -2215,13 +2215,12 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
     the UART receiver at 2 Mbaud and the flash at 2.00 MHz (logged violations, not silent).
 21. **One waiting register, shared by both contexts** (owner, D3; 25 bits: address, clock value, age), in front of the update's first step, **with its own enable bit `cov_wait`, 0 at reset** (owner, D4).
     - The bit works with one context or two. It is written only while Idle.
-    - **`cov_wait` = 0 and `dual` = 0: the chip equals phase 1.** [proved on the prototype for the coverage part: the register is never used and exactly today's updates are dropped. The proof for the whole chip
-      comes with the RTL, as for the table.]
+    - **`cov_wait` = 0 and `dual` = 0: the chip equals phase 1.** [proved for the whole core, `formal/off_equiv.sh` with `TWO=1`; for the coverage part alone also P48]
     - An update takes the memory if it is free, else it merges with the update that is being read (same location and edge, as today), else it takes the register if that is empty or is just being
       emptied, else it is lost and counted.
-    - **No update is lost if neither context fires on two of its own turns in a row** [proved on the prototype's RTL, unbounded, every fire pattern and address free]. The same holds for one
+    - **No update is lost if neither context fires on two of its own turns in a row** [proved, P47, every other fire pattern and address free]. The same holds for one
       context with `dual` = 0. Without the condition, and with the bit at 0, the same proof fails.
-    - **Every loss is counted** [proved on the prototype's RTL, no condition on the fires]: every fire is written, still on its way, or counted as lost, and it is written to its own address.
+    - **Every loss is counted** [proved, P46 and P49, no condition on the fires]: every fire is written, still on its way, or counted as lost, and it is written to its own address.
       Two planted bugs (a full register overwritten; a waiting update forgotten when another fires) break this proof.
     - Up to 3 fires in 3 neighbouring clocks are kept in any case; a 4th is lost and counted.
     - The host's coverage writes are refused while the register is full, as they are today while an update is under way.
@@ -2326,6 +2325,23 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
     | Core area (um2) | 374,374 | 375,780 | 376,466 | 378,667 |
 
     No clear gain: the differences are as large as the tool's own scatter. Without wires this recipe cannot show the 3.3 ns that the select's tree costs in layout C, so only a layout could show what copies are worth.
+
+**What was checked, and how** (branch `v3`, 2026-12-26; none of it on hardware)
+
+- *Off is off:* with `dual` = 0, `cov_wait` = 0 and no write to CSRs 0x50 to 0x52, all 54 outputs of the core equal those of phase 1 for every input [proved, unbounded]. The new CSRs are new: they read back what is written.
+- *Model and RTL:* 400 random pairs of 3,000 clocks, every output in every clock, with the table, packets, lanes and all settings of this section at random [simulated].
+- *Each context against itself alone:* 120 random pairs of 3,000 clocks against one-context runs at half the clock, and 100 of 2,500 clocks with lanes, packets, FIFOs, byte CRC and table, each against its owner alone [simulated].
+  The only difference is rule 26a.
+- *Rules 2, 5, 6, 12, 14:* P43, P44a, P44b, P45. *Rules 21, 22:* P46 to P49. *Rule 24:* P41. *Rule 19a:* L10. Each fails on planted bugs (`formal/vacuity.py`).
+- *Everything else* by the tests in `test/test_two.ml`, `test/test_two_random.ml` and `host/test_host.py`, with planted bugs "two: ..." in `mutation/mutate.py`.
+
+| Pair, coverage on | Updates | Lost, `cov_wait` = 0 | Lost, `cov_wait` = 1 |
+|---|---|---|---|
+| I2C controller 385 kHz + checker | 235 | 0 | **0** |
+| SPI controller 2.5 MHz + checker | 207 | 0 | **0** |
+| I2C EEPROM, outside controller 400 kHz, + checker | 302 | 105 | **0** |
+| I2C controller 385 kHz + UART receiver 115200 baud | 185 | 2 | **0** |
+| I2C sensor, outside controller 400 kHz, + checker | 304 | 107 | **0** |
 
 **Decisions (owner, 2026-12-26)**
 
