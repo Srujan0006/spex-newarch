@@ -856,6 +856,9 @@ CHIP_MUTANTS = [
 
 # version 3, two contexts (2026-12-26; ENGINE.md, Two contexts; test_two.ml, test_two_random.ml, test_lockstep.ml, test_csr_decode.ml)
 TWO_MUTANTS = [
+    ("two: crc_good of the other's byte CRC is seen (rule 8)",
+     "(crc_good.value &: own_crc) f",
+     "crc_good.value f"),
     ("two: A's pin registers take B's turn too (rule 6)",
      "a <== reg spec ~enable:~:slot next;",
      "a <== reg spec next;"),

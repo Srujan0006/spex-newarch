@@ -169,6 +169,8 @@ def test_two_contexts_over_the_host_port():
     for k, v in ((13, 0), (13, 3), (14, 0), (15, 0), (15, 60)):
         bad = sh.Image(pair.header[:k] + bytes([v]) + pair.header[k + 1:] + pair.store)
         assert "header byte" in refused(lambda: s.check_image(bad))
+    unmarked = sh.Image(single.header[:13] + bytes(1) + single.header[14:] + single.store)
+    assert "does not say for how many contexts" in refused(lambda: s.check_image(unmarked))
     # the pair with coverage on, an outside controller at 200 kHz
     for wait in (True, False):
         spex_setup.load(s, "i2c_eeprom_check", pair, run=False, table=bytes(16))

@@ -405,6 +405,53 @@ let%expect_test "start: both together, refused as a whole; stop stops both" =
 
 (* ---- use without ownership (rules 5, 8 and 9), round the compiler's back ---- *)
 
+let%expect_test "flags of a part are seen by its owner alone" =
+  (* the owner works until the flag is 1 and goes to "hit"; the other context only waits for the same flag (rule 8) *)
+  let owner name f work = { name; locs = [ loc "go" [ edge ~goto:"l" always (snd work) ]; loc "l" ([ edge ~goto:"hit" (always |> flag f) nop ] @ fst work); loc "hit" [] ] } in
+  let other name f = { name; locs = [ loc "l" [ edge ~goto:"hit" (always |> flag f) nop ]; loc "hit" [] ] } in
+  let push = [ edge ~goto:"l" (always |> after 10) (nop |> rx L.Rx_op.push |> reset 0) ], nop in
+  List.iter
+    [ "rx_full", L.Flag.rx_full, push; "lane 0 done", L.Flag.lane_done 0, ([], nop |> lane (L.Lane_cmd.go 0)); "crc_good", L.Flag.crc_good, push ]
+    ~f:(fun (what, f, work) ->
+      List.iter [ `A; `B ] ~f:(fun who ->
+        List.iter [ 0; 1 ] ~f:(fun role ->
+          let t = H.create () in
+          let o = owner "o" f work and x = other "x" f in
+          let a, b = if Poly.equal who `A then o, x else x, o in
+          let start_b = List.length a.locs in
+          Table_env.load ~check:false t { name = "x"; locs = (Pair.rename "a:" a).locs @ (Pair.rename "b:" b).locs } Host.default;
+          let h = t.i.host in
+          H.set h.dual 1;
+          H.set h.owners (if Poly.equal who `A then 0 else 63);
+          H.set h.start_loc_b start_b;
+          H.set h.recover_loc_b start_b;
+          H.set h.role_b role;
+          H.set h.crc_cfg (if f = L.Flag.crc_good then 1 else 0);
+          L.Lane_cfg.iter2 h.lane0 (lane_cfg ~dir:0 ~pin:4) ~f:H.set;
+          H.set h.lane0.frame_bits 8;
+          H.cycles t 2;
+          H.push_tx t [ 0x11 ];
+          H.start t ~role ();
+          H.cycles t 2000;
+          let at_a = H.get t.o.status.cur_loc = start_b - 1 and at_b = H.get t.o.status.cur_loc_b = start_b + List.length b.locs - 1 in
+          let mine, others = if Poly.equal who `A then at_a, at_b else at_b, at_a in
+          printf "%s, %s owns it, %s: the owner sees it %b, the other %b\n" what (if Poly.equal who `A then "A" else "B") (if role = 0 then "Drive" else "Check") mine others)));
+  [%expect {|
+    rx_full, A owns it, Drive: the owner sees it true, the other false
+    rx_full, A owns it, Check: the owner sees it true, the other false
+    rx_full, B owns it, Drive: the owner sees it true, the other false
+    rx_full, B owns it, Check: the owner sees it true, the other false
+    lane 0 done, A owns it, Drive: the owner sees it true, the other false
+    lane 0 done, A owns it, Check: the owner sees it true, the other false
+    lane 0 done, B owns it, Drive: the owner sees it true, the other false
+    lane 0 done, B owns it, Check: the owner sees it true, the other false
+    crc_good, A owns it, Drive: the owner sees it true, the other false
+    crc_good, A owns it, Check: the owner sees it true, the other false
+    crc_good, B owns it, Drive: the owner sees it true, the other false
+    crc_good, B owns it, Check: the owner sees it true, the other false
+    |}]
+;;
+
 let%expect_test "own_err names the context and the part; Check and Drive differ" =
   let one name action = { name; locs = [ loc "l" [ edge ~goto:"m" (always |> after 10) action ]; loc "m" [] ] } in
   let rest = { name = "rest"; locs = [ loc "l" [] ] } in
