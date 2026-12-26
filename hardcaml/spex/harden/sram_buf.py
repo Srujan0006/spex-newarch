@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Places of the 160 memory output buffers (synth/clock_gate/out_buf.py): each in the first free row beside its pin, centred on it. Prints entries for the
-layout setting MANUAL_GLOBAL_PLACEMENTS. Not in gen_config.py yet: that file still describes the version 2 layout. Reads the macros' LEF ($LEF, or the same macros in ~/pdk).
+layout setting MANUAL_GLOBAL_PLACEMENTS. Not in gen_config.py yet: that file still describes the version 2 layout. Reads the macros' LEF: $LEF is the folder
+libs.ref/sg13cmos5l_sram/lef of the PDK.
 The rows (y) and the macros' x belong to the macro places in gen_config.py; change both together."""
 import json, os, re
-LEF = os.environ.get("LEF", os.path.expanduser("~/pdk/ihp/ihp-sg13g2/libs.ref/sg13g2_sram/lef"))
+LEF = os.environ["LEF"]
 W = 3.84  # width of sg13cmos5l_buf_4
 def pins(m):
     t = open(f"{LEF}/{m}.lef").read()
