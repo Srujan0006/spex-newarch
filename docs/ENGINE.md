@@ -2122,7 +2122,7 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
     - **The compiler warns**, for a context in Check, about every edge and entry action that changes a pin and from which the spec can reach that pin's next change, or go round for ever, without an edge that
       confirms the change. An edge confirms it if it tests the pin at the level it was set to; after a `send_bit` or a `release` the level is not known, and any test of the pin counts. The line names
       the place and the pin: "in Check this spec does not check pin 0 there". An outgoing bit that is tested at any level is not warned about, though the test may not depend on the bit.
-    - **29 of the 42 images for one context get the warning** (counted before the margin finder's three), every one that changes a pin; the other 13 change none [computed].
+    - **32 of the 45 images for one context get the warning**, every one that changes a pin; the other 13 change none [computed].
     - The image carries the result (header byte 14, bit 5 for the spec or A, bit 6 for B), and the loader and the host library warn when a context starts in Check with its bit set.
     - `src/checkers.ml` has three specs that listen: I2C, SPI mode 0 and a UART receiver. Every step waits for a change on the pins, and a clock line that stands still is a TIMEOUT after a time the user sets
       (I2C and SPI have no such limit of their own). The UART has no clock line, so it counts the bits after a start edge by the bit time and checks where each further edge falls.
@@ -2426,5 +2426,6 @@ cell `sg13cmos5l_lgcp_1` (a latch and an AND). The generated Verilog with clock 
   It does not look at time: setup, hold and the glitch-free gate are the sign-off's.
   [Measured 2026-12-26, on layout C, the prototype] equal: 19,914 signals, 4,639 flip-flops. `BUGS=1` plants six bugs in the netlist (another cell, two next values, two clocks, two
   gate enables exchanged, a register without reset, two memory inputs exchanged): the comparison finds all six.
+  [Measured 2026-12-26, on layout E, the frozen RTL] equal: 20,462 signals, 4,781 flip-flops; the six planted bugs are found again.
 - The library marks the cell `dont_use` and has one size of it. Tools do not pick it by themselves; the netlist names it. Hold, skew and the gate's own
-  setup check are unknown until a layout.
+  setup check are met in layout E at 25 ns (`docs/area-timing.md`).

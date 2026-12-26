@@ -223,7 +223,7 @@ let%expect_test "the warning for a spec that does not read back the pins it chan
   show "change pins and confirm each change" change;
   show "change no pin" silent;
   [%expect {|
-    29 warned: uart_tx qspi_read dht22 eth10_tx spi_lane i2c_eeprom i2c_sensor spi_flash onewire_sensor uart_tx_115200 spi_ctrl_m0 spi_target_m0 spi_ctrl_m1 spi_target_m1 spi_ctrl_m2 spi_target_m2 spi_ctrl_m3 spi_target_m3 i2c_write_100k i2c_read_100k i2c_write_400k i2c_read_400k i2c_target can_tx_500k can_rx_500k can_uart usb_ls_tx jtag_host swd_host
+    32 warned: uart_tx qspi_read dht22 eth10_tx spi_lane i2c_eeprom i2c_sensor spi_flash onewire_sensor margin_uart margin_i2c margin_onewire uart_tx_115200 spi_ctrl_m0 spi_target_m0 spi_ctrl_m1 spi_target_m1 spi_ctrl_m2 spi_target_m2 spi_ctrl_m3 spi_target_m3 i2c_write_100k i2c_read_100k i2c_write_400k i2c_read_400k i2c_target can_tx_500k can_rx_500k can_uart usb_ls_tx jtag_host swd_host
     0 change pins and confirm each change:
     13 change no pin: timeout keep quadrature modbus_rx smbus lpc_monitor a429_monitor cec_monitor eth10_rx eth10_rx_v2 capture uart_rx_115200 usb_ls_rx
     |}];
@@ -674,7 +674,7 @@ let%expect_test "the warning for two edges on two turns in a row" =
   printf "EEPROM and checker, gap not stated: %d warnings for A, %d for B; the first: %s\n" (List.count w ~f:(String.is_prefix ~prefix:"A: "))
     (List.count w ~f:(String.is_prefix ~prefix:"B: ")) (List.hd_exn w);
   [%expect {|
-    of 42 images, by the engine alone: lpc_monitor:6 eth10_tx:1 eth10_rx:2 spi_flash:9 can_uart:2
+    of 45 images, by the engine alone: lpc_monitor:6 eth10_tx:1 eth10_rx:2 spi_flash:9 can_uart:2
     only if pins change on two turns in a row: keep:2 quadrature:8 modbus_rx:1 a429_monitor:4 cec_monitor:1 eth10_rx_v2:6 i2c_eeprom:18 i2c_sensor:20 onewire_sensor:2 spi_target_m0:11 spi_target_m1:8 spi_target_m2:11 spi_target_m3:8 i2c_target:15 can_tx_500k:1
     spi_check: location xfer takes edge 0 and can take edge 0 one turn later (only if pins 0x02 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
     EEPROM and checker, gap not stated: 18 warnings for A, 6 for B; the first: A: i2c_eeprom: location addr takes edge 1 and can take edge 0 one turn later (only if pins 0x02 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost

@@ -185,7 +185,7 @@ Same recipe as for phase 1. [Measured, synthesis]
 | Core, slack at 20.8 ns, slow corner, no wires (ns) | 13.143 | 13.471 | +0.328 |
 
 431,076 um2 is a little above the 422,000 to 429,000 estimated before the build, and **8,905 um2 (2.0 %) below the 439,981 of version 2**, which was routed at 66.9 % utilisation. For a layout this gives about 65 %
-utilisation [estimated from layouts B and C]. The slack has no wires: layout C, the prototype, had -0.81 ns at 20.8 ns and +3.39 ns at 25 ns, the clock this version is signed off at (owner, D6). The layout of this RTL is layout D, below; it failed.
+utilisation [estimated from layouts B and C]. The slack has no wires: layout C, the prototype, had -0.81 ns at 20.8 ns and +3.39 ns at 25 ns, the clock this version is signed off at (owner, D6). This RTL has two layouts, below: D failed, E passes.
 The clock-gated netlist is proved equal to its source (`synth/clock_gate/check.sh`, 29,653 signals compared).
 
 **After the owner's review (2026-12-26):** without the way for a context in Check to see the other's TX FIFO (10 flip-flops) the gated chip is **429,772 um2** (-1,303), 26.5 % above phase 1 and **10,209 um2 (2.3 %)
@@ -213,7 +213,44 @@ path from `_30937_` to `_31237_`), and none of the 67 paths is negative; C's wou
 
 Hold does not depend on the clock period, so a slower clock does not help. Its cause: two nets of the clock tree for the ungated flip-flops were routed with large detours, 2,055 um instead of 840 and 2,509 um instead of 845,
 although their buffers stand almost where they do in C. In the fast corner this tree reaches its flip-flops at 0.91 ns on average (C: 0.61), the gated ones at 0.54 ns (C: 0.60). All these are faults of the layout; nothing
-in them points to a fault in the logic. Not repeated and not repaired: another layout needs the owner's yes.
+in them points to a fault in the logic. Not repaired by hand; layout E replaces it.
+
+**Layout E (2026-12-26, local, not a submission): PASSES.** Same RTL as D (tag `v3-rtl-freeze`, ca61d84), same pass rule, no timing exception. Only the layout input and settings changed: [Measured on the finished wires]
+
+| Change against D | Why |
+|---|---|
+| One `buf_4` beside each of the 160 memory outputs (netlist, proved equal to the RTL; +1 cell delay on each path from a memory) | D's capacitance violation was a memory output driving a long wire itself |
+| Left edge of the blocked strip at the right side: x 1450 -> 1539.92 um | more room, less density at D's failing spot (routing use of that bin 98 % -> 44 % in the study) |
+| `CTS_APPLY_NDR` = `none`: clock wires at normal width and spacing | the wider rule made clock nets hard to place, so they took detours |
+| `GRT_ADJUSTMENT` 0.15 -> 0.10: global routing holds back less of each layer | fewer detours; the risk was more work for detailed routing |
+
+| | Layout D | Layout E | Pass rule |
+|---|---|---|---|
+| Setup at 25 ns, slow / typical / fast corner (ns) | +2.452 slow | **+3.656** / +7.701 / +7.574 | at least 0: passes |
+| Setup at 20.8 ns, slow corner (ns) | -1.748 | -0.544 (6 paths) | for information: E is a 40 MHz layout, not a 48 MHz one |
+| Hold, slow / typical / fast corner (ns), 0.25 ns target included | +0.492 / +0.044 / -0.235 | +0.543 / +0.231 / **+0.060** | at least 0: passes |
+| The same without the target, fast corner (ns) | +0.015 | +0.310 | for information |
+| Slew / capacitance violations | 0 / 1 | 0 / 0 | 0: passes |
+| Routing errors, LVS errors, antenna violations | 10, 3, 0 | 0, 0, 0 | 0: passes |
+| Foundry deck (KLayout) | 1 | 0 | 0: passes |
+| Utilisation; standard cells (um2) | 66.0 %; 561,061 | 65.3 %; 553,093 | |
+| Wire length (um); detailed routing | 1,653,848; 155 minutes | 1,626,144; 81 minutes | |
+
+The finished power grid is connected ("All shapes on net VPWR / VGND are connected"), worst IR drop 0.23 mV; the flow's 792,828 power-grid violations are counted before the stripes are extended over the memories, as on the
+frozen chip (N28). Weak points: the hold margin in the fast corner is 0.060 ns over the target, less than layout C's 0.085, and none of this has run through the official workflow or Tiny Tapeout's precheck.
+
+**Every attempt for this RTL.** "Study" is placement, clock tree and global routing only (about 13 minutes): estimates, no pass or fail by the rule. [Measured for D and E, estimated for the studies]
+
+| Attempt | Settings | Result |
+|---|---|---|
+| D | as layout C | **failed**: hold -0.235 ns, 1 capacitance violation, 2 shorts, 1 foundry rule |
+| Study b0 | D + 160 buffers | failed: global routing left congestion |
+| Study b1 | b0 + fence 1539.92 | routes; longest clock net 1,267 um (D 2,923), all clock nets 18,935 um (D 18,541) |
+| Study b2 | b1 + `CTS_APPLY_NDR` `none` | routes; longest 1,231 um, all 18,469 um |
+| Study b3 | b1 + `CTS_APPLY_NDR` `root_only` | same result as b1 |
+| Study b4 | b2 + `GRT_ADJUSTMENT` 0.10 | routes; longest 1,087 um, all 11,218 um; chosen for E |
+| Study b5 | b2 with fence 1584.88 | failed: global routing left congestion |
+| E | study b4, full run | **passed**; no further attempt made |
 
 ### Building version 3 in the official workflow (prepared 2026-12-26; nothing pushed, no run started)
 
