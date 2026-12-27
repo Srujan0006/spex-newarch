@@ -1,3 +1,31 @@
+# Formal results (version 4, stage 1: the 256-bit record; branch `v4`, not a finished chip)
+
+[Measured] 2026-12-27, on `out/spex_core.v`, `out/spex_lane.v` and `out/spex_host_spi.v` of the stage 1 sources. The lane RTL is byte for byte version 3's.
+
+| Group | What it says (ENGINE.md, F1) | Proved by |
+|---|---|---|
+| P1 to P33, P35 to P39, P43 to P49, L4, CHECK_ROLE | as before; P3, P7, P13, P17, P18, P24, P25 and P36 restated for the new record and its late cycles | as before |
+| P36 | the engine's read cycles: 2 or 4, the last only if no edge leaves. "An edge leaves" is worked out from the record's bits, not from the RTL's wire (BUGS 64) | PDR, 0.3 s |
+| P50 | late cycles (V6 rules 1, 3, 4): an edge that fires while edges 2 and 3 are read leaves no watched change unseen | PDR |
+| P51 | what can wait at the store port, one cycle at a time: only what was asked for the cycle before, or waited and was not granted | PDR |
+| P34, P40, P41, `_0` to `_3` | the waiting limits of F1.10, on a model of the port that keeps only P51's contract (52 registers) | reachability (BDD) and PDR side by side |
+| P40, P41, `_4` and `_5` | no store lost, no load too early at the compiler's distances, on the whole core | PDR, or k-induction |
+| P52 | a log entry holds the time of the change, all 32 bits, with one context; with two, bit 31 is the context (F1.8). The time is a free input, so times above 2^31 are covered | PDR, 156 s |
+| P53 | what P52 assumes of the timestamp's two registers | PDR, 64 s |
+| `off_equiv.sh`, `SELF=1` | with the table and the second context off, none of their other settings changes any of the 65 outputs. Its control, `dual` on, differs in frame 3 | signal correspondence |
+| S1 to S8, L1 to L10 | host port and lanes | as before |
+
+`off_equiv.sh` against version 3's cores cannot be used here: their record is another one. That a spec behaves as on version 3 except for the entry time is tested, not proved (`scripts/padded.py`).
+
+**Each limit is exact where a proof says so:** the same group one clock tighter must fail, and does for every P34, P40 and P41 limit except the ones listed here.
+- Not proved, but searched: P34j2 (a host request with two contexts that both restart; S6 shows it cannot occur on the chip) and P41_21_3 (the host's 39 clocks, two contexts, two lanes): undecided. `formal/port/port_search.sh` visits every state of the port
+  and gives the same limits; one clock tighter, P41_21_3 has a counterexample.
+- Not shown to be exact: P41_10_1 is 18 for a lane that asks once (27 is for one that asks again), P41_10_3 also holds one clock tighter for the same reason, and P41_20_3 one clock tighter was undecided at 400 s.
+- Slow ones, on an otherwise idle machine: P40_21_3 26 min, P41_21_0 20 min, P41_21_1 18 min (all by reachability), P41_21_4 37 min and P41_21_5 61 min (k-induction, K = 48, base by bmc3 to 50 clocks), P40_21_5 11 min (K = 40; the step fails at 34).
+
+**Planted bugs.** 186 core, 46 lane and 37 host port bugs of `vacuity.py`, and the new ones for P13, P52 and P53, each break their property. Two did not at first: the lane 1 byte bug removed a net that P14 cuts (BUGS 63), and P36 trusted the RTL's wire
+(BUGS 64). `len_max ignored` ran out of time here (900 s, step 19 of 40, busy machine); its lane RTL and properties are unchanged, and GitHub's run on version 3 broke it on 2026-12-27.
+
 # Formal results (frozen chip 6bd1895)
 
 [Measured] 2026-12-22, all 41 groups proved, unbounded: `formal/prove.sh` (30), `formal/prove_lanes.sh` (6) and

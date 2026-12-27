@@ -27,7 +27,6 @@ ALLOW = {
     "fetch_ahead.ml": FA,
     "docs/notes/GROUP2_PROBES.md": G2,
     "experiments/group2/core_timing.sh": G2,
-    "test/test_entry_risk.ml": G2,
     "experiments/macro_floorplan/README.md": V1,
     "experiments/macro_floorplan/gen_variants.py": V1,
     "experiments/rtl_spike/README.md": V1,
