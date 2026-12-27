@@ -35,7 +35,8 @@ TILES = [("u_rec0", M64, 486.68, 3.78, "FS"), ("u_rec1", M64, 486.68, 544.32, "N
 # the record macros' right edge, so no row lies beyond the last stripe.
 # pd/f0a (2026-12-15): the fence 1271.16 -> 1450.00, room for fetch-ahead. Stripes (pitch 44.96) beside the macros up to
 # there: VPWR at 1312.87, 1357.83, 1402.79, 1447.75 and VGND at 1318.49, 1363.45, 1408.41, so those rows need no repair stripes
-FENCE_X = 1450.00
+# version 3 (2026-12-27, layout E): 1450.00 -> 1539.92, two stripe pitches more
+FENCE_X = 1539.92
 CORE = (2.88, 3.78, 1721.28, 706.86)                                # 8x4 die 1724.16 x 710.64 (6x4: x1 1286.40)
 PIN_GAP = 2.6
 
@@ -51,7 +52,8 @@ def macro(name):
 # second synchroniser flop of protocol pins 0..7 (Yosys names in this netlist; harden/pin_cells.py finds them)
 # V4 on branch v2 (2026-12-23): found in gds run 51261995960. The old names still exist there, on other flops, so that run
 # moved the wrong cells without an error: after every RTL change, run pin_cells.py on a new global placement
-PIN_SYNC = ["_42732_", "_42733_", "_42734_", "_42735_", "_42736_", "_42737_", "_42738_", "_42739_"]
+# version 3 (2026-12-27): found in layout E's first global placement, for the harden/src/spex_chip.v of today
+PIN_SYNC = ["_31546_", "_31547_", "_31548_", "_31549_", "_31550_", "_31551_", "_31552_", "_31553_"]
 
 # buffered pin, buf_4 position (free space with 0.48 um clear each side in this layout). Empty on branch v2 (2026-12-23): the
 # frozen chip's list (6bd1895) names cells and gaps of its own layout, and run 51261995960 stopped at the first missing
@@ -93,7 +95,7 @@ def main():
     d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
     # WO-3.1 harden 4 (2026-12-02): harden 3's fresh global route at ResizerTimingPostGRT overflowed by 9 on Metal3
     # (40.36 % total); GRT-0704 suggests a 25 % layer adjustment instead of the flow's 30 %. Placement density unchanged.
-    d["GRT_ADJUSTMENT"] = 0.18  # RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
+    d["GRT_ADJUSTMENT"] = 0.10  # version 3, layout E (2026-12-26). Before: RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
     # WO-3.1 harden 5 (2026-12-02): harden 4 ended with 18 slow-corner slew violations (two nor4_1 drivers, 6-13 % over
     # the limit after final routing). Post-GRT repair_design works with a 30 % slew margin instead of the default 10 %
     # harden 6 (2026-12-03): harden 5 still ended with 17 slow-corner slew + 1 cap violations that only appear with
@@ -154,6 +156,9 @@ def main():
     d["meta"]["substituting_steps"]["+OpenROAD.GlobalPlacement"] = "Odb.ManualGlobalPlacement"
     d["MANUAL_GLOBAL_PLACEMENTS"] = {c: {"location": [850.0 + 16 * (i % 4), 190.0 + 8 * (i // 4)], "orientation": "N"}
                                      for i, c in enumerate(PIN_SYNC)}
+    # version 3 (2026-12-27): the memory output buffers beside their pins (sram_buf.py > sram_buf.json; CI has no PDK to read the pins from)
+    d["MANUAL_GLOBAL_PLACEMENTS"].update(json.load(open(os.path.join(HERE, "sram_buf.json"))))
+    d["CTS_APPLY_NDR"] = "none"  # version 3, layout E: clock wires of normal width and spacing
     for k in ("RUN_LVS", "RUN_MAGIC_STREAMOUT", "RUN_MAGIC_WRITE_LEF", "RUN_IRDROP_REPORT"):
         d[k] = True
     d["FP_OBSTRUCTIONS"] = [[486.68, 544.32 + 118.78, 486.68 + SIZE[M64][0], CORE[3]],   # corridor above u_rec1

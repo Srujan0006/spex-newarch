@@ -157,7 +157,7 @@
       706.86
     ],
     [
-      1450.0,
+      1539.92,
       3.78,
       1721.28,
       706.86
@@ -180,7 +180,7 @@
   "MAX_FANOUT_CONSTRAINT": 16,
   "PL_RESIZER_SETUP_SLACK_MARGIN": 3.0,
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 3.0,
-  "GRT_ADJUSTMENT": 0.18,
+  "GRT_ADJUSTMENT": 0.1,
   "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 60,
   "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 50,
   "PNR_SDC_FILE": "dir::pnr.sdc",
@@ -188,61 +188,1182 @@
   "RT_CLOCK_MIN_LAYER": "Metal3",
   "GRT_OVERFLOW_ITERS": 150,
   "MANUAL_GLOBAL_PLACEMENTS": {
-    "_42732_": {
+    "_31546_": {
       "location": [
         850.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_42733_": {
+    "_31547_": {
       "location": [
         866.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_42734_": {
+    "_31548_": {
       "location": [
         882.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_42735_": {
+    "_31549_": {
       "location": [
         898.0,
         190.0
       ],
       "orientation": "N"
     },
-    "_42736_": {
+    "_31550_": {
       "location": [
         850.0,
         198.0
       ],
       "orientation": "N"
     },
-    "_42737_": {
+    "_31551_": {
       "location": [
         866.0,
         198.0
       ],
       "orientation": "N"
     },
-    "_42738_": {
+    "_31552_": {
       "location": [
         882.0,
         198.0
       ],
       "orientation": "N"
     },
-    "_42739_": {
+    "_31553_": {
       "location": [
         898.0,
         198.0
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_0": {
+      "location": [
+        495.51,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_64": {
+      "location": [
+        495.51,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_1": {
+      "location": [
+        506.75,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_65": {
+      "location": [
+        506.75,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_2": {
+      "location": [
+        517.99,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_66": {
+      "location": [
+        517.99,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_3": {
+      "location": [
+        529.23,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_67": {
+      "location": [
+        529.23,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_4": {
+      "location": [
+        540.47,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_68": {
+      "location": [
+        540.47,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_5": {
+      "location": [
+        551.71,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_69": {
+      "location": [
+        551.71,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_6": {
+      "location": [
+        562.95,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_70": {
+      "location": [
+        562.95,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_7": {
+      "location": [
+        574.19,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_71": {
+      "location": [
+        574.19,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_8": {
+      "location": [
+        585.43,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_72": {
+      "location": [
+        585.43,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_9": {
+      "location": [
+        596.67,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_73": {
+      "location": [
+        596.67,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_10": {
+      "location": [
+        607.91,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_74": {
+      "location": [
+        607.91,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_11": {
+      "location": [
+        619.15,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_75": {
+      "location": [
+        619.15,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_12": {
+      "location": [
+        630.39,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_76": {
+      "location": [
+        630.39,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_13": {
+      "location": [
+        641.63,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_77": {
+      "location": [
+        641.63,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_14": {
+      "location": [
+        652.87,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_78": {
+      "location": [
+        652.87,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_15": {
+      "location": [
+        664.11,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_79": {
+      "location": [
+        664.11,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_16": {
+      "location": [
+        675.35,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_80": {
+      "location": [
+        675.35,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_17": {
+      "location": [
+        686.59,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_81": {
+      "location": [
+        686.59,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_18": {
+      "location": [
+        697.83,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_82": {
+      "location": [
+        697.83,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_19": {
+      "location": [
+        709.07,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_83": {
+      "location": [
+        709.07,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_20": {
+      "location": [
+        720.31,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_84": {
+      "location": [
+        720.31,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_21": {
+      "location": [
+        731.55,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_85": {
+      "location": [
+        731.55,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_22": {
+      "location": [
+        742.79,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_86": {
+      "location": [
+        742.79,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_23": {
+      "location": [
+        754.03,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_87": {
+      "location": [
+        754.03,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_24": {
+      "location": [
+        765.27,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_88": {
+      "location": [
+        765.27,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_25": {
+      "location": [
+        776.51,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_89": {
+      "location": [
+        776.51,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_26": {
+      "location": [
+        787.75,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_90": {
+      "location": [
+        787.75,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_27": {
+      "location": [
+        798.99,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_91": {
+      "location": [
+        798.99,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_28": {
+      "location": [
+        810.23,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_92": {
+      "location": [
+        810.23,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_29": {
+      "location": [
+        821.47,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_93": {
+      "location": [
+        821.47,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_30": {
+      "location": [
+        832.71,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_94": {
+      "location": [
+        832.71,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_31": {
+      "location": [
+        843.95,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_95": {
+      "location": [
+        843.95,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_32": {
+      "location": [
+        910.05,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_96": {
+      "location": [
+        910.05,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_33": {
+      "location": [
+        921.29,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_97": {
+      "location": [
+        921.29,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_34": {
+      "location": [
+        932.53,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_98": {
+      "location": [
+        932.53,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_35": {
+      "location": [
+        943.77,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_99": {
+      "location": [
+        943.77,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_36": {
+      "location": [
+        955.01,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_100": {
+      "location": [
+        955.01,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_37": {
+      "location": [
+        966.25,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_101": {
+      "location": [
+        966.25,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_38": {
+      "location": [
+        977.49,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_102": {
+      "location": [
+        977.49,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_39": {
+      "location": [
+        988.73,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_103": {
+      "location": [
+        988.73,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_40": {
+      "location": [
+        999.97,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_104": {
+      "location": [
+        999.97,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_41": {
+      "location": [
+        1011.21,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_105": {
+      "location": [
+        1011.21,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_42": {
+      "location": [
+        1022.45,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_106": {
+      "location": [
+        1022.45,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_43": {
+      "location": [
+        1033.69,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_107": {
+      "location": [
+        1033.69,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_44": {
+      "location": [
+        1044.93,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_108": {
+      "location": [
+        1044.93,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_45": {
+      "location": [
+        1056.17,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_109": {
+      "location": [
+        1056.17,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_46": {
+      "location": [
+        1067.41,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_110": {
+      "location": [
+        1067.41,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_47": {
+      "location": [
+        1078.65,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_111": {
+      "location": [
+        1078.65,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_48": {
+      "location": [
+        1089.89,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_112": {
+      "location": [
+        1089.89,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_49": {
+      "location": [
+        1101.13,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_113": {
+      "location": [
+        1101.13,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_50": {
+      "location": [
+        1112.37,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_114": {
+      "location": [
+        1112.37,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_51": {
+      "location": [
+        1123.61,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_115": {
+      "location": [
+        1123.61,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_52": {
+      "location": [
+        1134.85,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_116": {
+      "location": [
+        1134.85,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_53": {
+      "location": [
+        1146.09,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_117": {
+      "location": [
+        1146.09,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_54": {
+      "location": [
+        1157.33,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_118": {
+      "location": [
+        1157.33,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_55": {
+      "location": [
+        1168.57,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_119": {
+      "location": [
+        1168.57,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_56": {
+      "location": [
+        1179.81,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_120": {
+      "location": [
+        1179.81,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_57": {
+      "location": [
+        1191.05,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_121": {
+      "location": [
+        1191.05,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_58": {
+      "location": [
+        1202.29,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_122": {
+      "location": [
+        1202.29,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_59": {
+      "location": [
+        1213.53,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_123": {
+      "location": [
+        1213.53,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_60": {
+      "location": [
+        1224.77,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_124": {
+      "location": [
+        1224.77,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_61": {
+      "location": [
+        1236.01,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_125": {
+      "location": [
+        1236.01,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_62": {
+      "location": [
+        1247.25,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_126": {
+      "location": [
+        1247.25,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_63": {
+      "location": [
+        1258.49,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.rec_rdata_buf_127": {
+      "location": [
+        1258.49,
+        536.76
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_0": {
+      "location": [
+        12.19,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_1": {
+      "location": [
+        23.43,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_2": {
+      "location": [
+        34.67,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_3": {
+      "location": [
+        45.91,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_4": {
+      "location": [
+        57.15,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_5": {
+      "location": [
+        68.39,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_6": {
+      "location": [
+        79.63,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_7": {
+      "location": [
+        90.87,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_8": {
+      "location": [
+        102.11,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_9": {
+      "location": [
+        113.35,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_10": {
+      "location": [
+        124.59,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_11": {
+      "location": [
+        135.83,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_12": {
+      "location": [
+        147.07,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_13": {
+      "location": [
+        158.31,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_14": {
+      "location": [
+        169.55,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_15": {
+      "location": [
+        180.79,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_16": {
+      "location": [
+        238.73,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_17": {
+      "location": [
+        249.97,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_18": {
+      "location": [
+        261.21,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_19": {
+      "location": [
+        272.45,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_20": {
+      "location": [
+        283.69,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_21": {
+      "location": [
+        294.93,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_22": {
+      "location": [
+        306.17,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_23": {
+      "location": [
+        317.41,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_24": {
+      "location": [
+        328.65,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_25": {
+      "location": [
+        339.89,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_26": {
+      "location": [
+        351.13,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_27": {
+      "location": [
+        362.37,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_28": {
+      "location": [
+        373.61,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_29": {
+      "location": [
+        384.85,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_30": {
+      "location": [
+        396.09,
+        124.74
+      ],
+      "orientation": "N"
+    },
+    "u_chip.cov_rdata_buf_31": {
+      "location": [
+        407.33,
+        124.74
       ],
       "orientation": "N"
     }
-  }
+  },
+  "CTS_APPLY_NDR": "none"
 }

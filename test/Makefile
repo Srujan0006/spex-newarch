@@ -19,6 +19,7 @@ SIM_BUILD				= sim_build/rtl
 # the SRAM models' timing view reads *_DELAY nets that Icarus never drives (every read X); use the functional view
 COMPILE_ARGS    += -DFUNCTIONAL
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
+VERILOG_SOURCES += $(PWD)/gate_cells.v
 VERILOG_SOURCES += $(SRAM_MODELS)
 
 else

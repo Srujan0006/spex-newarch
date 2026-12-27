@@ -39,6 +39,10 @@ jobs:
           done
           mkdir -p runs/sta_paths && mv sta_paths_*.rpt runs/sta_paths/ || true
 
+      # version 3 is signed off at 25 ns; the build above only warns about setup at its own 20.8 ns
+      - name: Timing at 25 ns
+        run: PDK_ROOT=/home/runner/pdk bash hardcaml/spex/harden/sta25.sh
+
       - name: Upload the LibreLane metrics, netlists, logs and timing
         if: always()
         continue-on-error: true
@@ -50,6 +54,9 @@ jobs:
             runs/wokwi/final/nl/
             runs/wokwi/final/pnl/
             runs/wokwi/final/spef/
+            runs/wokwi/06-yosys-synthesis/*.nl.v
+            runs/p25/*/*.rpt
+            runs/p25.log
             runs/wokwi/*/*.log
             runs/sta_paths/
           retention-days: 30
