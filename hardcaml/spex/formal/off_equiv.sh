@@ -6,13 +6,16 @@
 # TWO=1: the same for two contexts off (Two contexts, rule 1): BASE.v is the core of phase 1 (2588099), dual = 0, cov_wait = 0 and no write to CSRs 0x50
 # to 0x52; the other settings of B are free inputs, and the table's inputs are those of both cores. TBL_EN=1 with TWO=1 frees dual and cov_wait as the control: with IV=1 BMC=20
 # a difference must show.
+# SELF=1 (version 4): the bases above have version 3's record, so version 4 cannot equal them. Instead the core is compared with itself (BASE.v = VERILOG):
+# table and second context are off in both, every other setting of the two is 0 in one and free in the other. So what is off changes nothing.
+# The writes of base_b and main_b are the same free inputs in both. SELF=2 is the control: dual is 1 in both, then B's settings must show (BMC=20 IV=1).
 # Exit code 1 unless proved. TBL_EN=1 leaves the table's inputs free: then it must not be proved. That is a weak control: a real difference needs a loaded
 # spec and a start, which the search does not reach in 40 cycles (undecided). Strong control: with a planted bug in the host's grant (it waits for the
 # table's request) a difference shows in cycle 2 (run without scorr and dc2).
 set -e
 B=$(readlink -f "$1"); V=$(readlink -f "${2:-$(dirname "$0")/../out/spex_core.v}"); cd "$(dirname "$0")"; D=$(mktemp -d); trap '[ -n "$KEEP" ] && cp "$D/m.aig" "$KEEP"; rm -r "$D"' EXIT
 sed 's/\bspex_core\b/spex_base/g' "$B" > "$D/base.v"
-python3 -I - "$D/base.v" "$V" "${TBL_EN:-0}" "${TWO:-0}" > "$D/miter.sv" <<'P'
+python3 -I - "$D/base.v" "$V" "${TBL_EN:-0}" "${TWO:-0}" "${SELF:-0}" > "$D/miter.sv" <<'P'
 import re, sys
 def ports(f, m):
     t = open(f).read(); t = t[t.index(f"module {m} "):]; t = t[:t.index("endmodule")]
@@ -25,6 +28,19 @@ new_in = ("host_dual", "host_halt_both", "host_cov_wait", "host_role_b", "host_s
 new_out = ("st_busy", "st_running_b", "st_halted_viol_b", "st_accepting_b", "st_in_entry_b", "st_cur_loc_b", "st_own_err", "st_own_err_what")
 is_new = lambda x, l, p: x in l or (not two and x.startswith(p))
 assert all(is_new(p[1], new_in, "host_tbl_") for p in extra) and all(is_new(p[1], new_out, "st_tbl_") for p in more), (extra, more)
+self_ = int(sys.argv[5])
+if self_:
+    off = ("host_dual", "host_cov_wait", "host_two_we", "host_tbl_en", "host_tbl_we")
+    of_b = [p for p in n["input"] if p[1] not in off and (p[1] in new_in or p[1].startswith("host_tbl_") or p[1] == "host_stress_mode_b")]
+    ins = [p for p in n["input"] if p[1] not in ("clock", "clear") + off and p not in of_b]
+    print("module miter(input clock" + "".join(f", input {w} {x}" for w, x in ins + of_b) + ");")
+    print("reg init = 1'b1; always @(posedge clock) init <= 1'b0; wire clear = init;")
+    for w, x in n["output"]: print(f"wire {w} b_{x}; wire {w} n_{x};")
+    for m, t, f in (("spex_base", "b", False), ("spex_core", "n", True)):
+        print(f"{m} {t}(" + ", ".join([f".{x}({x})" for _, x in ins] + [".clock(clock), .clear(clear)"] + [f".{x}({x if f else 0})" for _, x in of_b]
+              + [f".{x}({1 if self_ == 2 and x == 'host_dual' else 0})" for x in off] + [f".{x}({t}_{x})" for _, x in n["output"]]) + ");")
+    print("always @* if (!init) assert ({" + ", ".join("b_" + x for _, x in n["output"]) + "} == {" + ", ".join("n_" + x for _, x in n["output"]) + "});")
+    print("endmodule"); print(f"{len(n['output'])} outputs compared; free on one side: {' '.join(x for _, x in of_b)}", file=sys.stderr); sys.exit()
 # tied to 0: what turns the new part on; the rest of its settings are free
 tied = [p for p in extra if not free and (p[1] in ("host_dual", "host_cov_wait", "host_two_we") or p[1].startswith("host_tbl_"))]
 extra_free = [p for p in extra if p not in tied]

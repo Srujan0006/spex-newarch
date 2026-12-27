@@ -1,0 +1,25 @@
+record 3, contexts 1, lanes 0 (gap 16, again after 0), table 7/8/8: | read 5 write 5 read-after-store 6 after-start 6 | host 11
+record 3, contexts 1, lanes 1 (gap 16, again after 2), table 13/14/14: | lane0 9 | read 11 write 11 read-after-store 12 after-start 12 | host 17
+record 3, contexts 1, lanes 2 (gap 16, again after 2), table 25/25/31: | lane0 9 | lane1 15 | read 17 write 17 read-after-store 18 after-start 29 | host 53
+record 3, contexts 2, lanes 0 (gap 16, again after 0), table 6/7/7: | read 10 write 10 read-after-store 12 after-start 12 | host 11
+record 3, contexts 2, lanes 1 (gap 16, again after 2), table 10/12/12: | lane0 17 | read 17 write 17 read-after-store 22 after-start 22 | host 21
+record 3, contexts 2, lanes 2 (gap 16, again after 2): | lane0 17 | lane1 20 | host 21
+record 4, contexts 1, lanes 0 (gap 16, again after 0), last read always made: | host -1
+record 4, contexts 1, lanes 2 (gap 32, again after 2), last read always made: | lane0 -1 | lane1 -1 | host -1
+record 4, contexts 1, lanes 0 (gap 16, again after 0), table 7/12/12: | read 5 write 5 read-after-store 10 after-start 10 | host 25
+record 4, contexts 1, lanes 1 (gap 32, again after 2), table 17/22/22: | lane0 9 | read 15 write 15 read-after-store 20 after-start 20 | host 35
+record 4, contexts 1, lanes 2 (gap 32, again after 2), table 31/36/36: | lane0 9 | lane1 19 | read 25 write 25 read-after-store 30 after-start 30 | host 35
+record 4, contexts 2, lanes 0 (gap 16, again after 0), table 6/10/10: | read 10 write 10 read-after-store 17 after-start 15 | host 19
+record 4, contexts 2, lanes 1 (gap 32, again after 2), table 11/15/15: | lane0 17 | read 20 write 20 read-after-store 27 after-start 25 | host 29
+record 4, contexts 1, lanes 0 (gap 16, again after 0), table 7/7/7, no store in the spec: | read 5 write 0 read-after-store 0 after-start 5 | host 15
+record 4, contexts 1, lanes 1 (gap 32, again after 2), table 17/17/17, no store in the spec: | lane0 9 | read 15 write 0 read-after-store 0 after-start 15 | host 25
+record 4, contexts 1, lanes 2 (gap 32, again after 2), table 31/31/31, no store in the spec: | lane0 9 | lane1 19 | read 25 write 0 read-after-store 0 after-start 25 | host 30
+record 4, contexts 2, lanes 0 (gap 16, again after 0), table 6/6/6, no store in the spec: | read 10 write 0 read-after-store 0 after-start 10 | host 10
+record 4, contexts 2, lanes 1 (gap 32, again after 2), table 11/11/11, no store in the spec: | lane0 17 | read 20 write 0 read-after-store 0 after-start 20 | host 20
+record 4, contexts 1, lanes 1 (gap 16, again after 2): | lane0 9 | host 15
+record 4, contexts 1, lanes 2 (gap 16, again after 2): | lane0 9 | lane1 19 | host -1
+record 4, contexts 1, lanes 2 (gap 20, again after 2): | lane0 9 | lane1 19 | host 25
+record 4, contexts 2, lanes 1 (gap 17, again after 2): | lane0 17 | host 19
+record 4, contexts 2, lanes 2 (gap 28, again after 2): | lane0 17 | lane1 27 | host 29
+record 4, contexts 2, lanes 2 (gap 32, again after 2), table 16/20/26: | lane0 17 | lane1 27 | read 30 write 30 read-after-store 37 after-start 50 | host 39
+record 4, contexts 2, lanes 2 (gap 32, again after 2), table 16/16/16, no store in the spec: | lane0 17 | lane1 27 | read 30 write 0 read-after-store 0 after-start 30 | host 30

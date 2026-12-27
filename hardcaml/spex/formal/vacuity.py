@@ -8,8 +8,8 @@ usage: python3 formal/vacuity.py      (from the repo root, with opam env loaded)
 """
 import subprocess, pathlib, sys, re, os
 sys.path.insert(0, "mutation")
-from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4, TWO_SPI_MUTANTS
-MUTANTS = CORE_MUTANTS + TWO_MUTANTS
+from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4, TWO_SPI_MUTANTS, V4_MUTANTS
+MUTANTS = CORE_MUTANTS + TWO_MUTANTS + V4_MUTANTS
 LANE_MUTANTS = LANE_BASE + TWO_LANE_MUTANTS
 SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4 + TWO_SPI_MUTANTS
 
@@ -18,6 +18,28 @@ LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    "F1.8: the context bit with one context too": "P52 (a log entry's time and context)",
+    "F1.8: no context in the log": "P52 (a log entry's time and context)",
+    "timestamp: the register for the borrow steps one clock early": "P53 (the timestamp's two registers agree)",
+    "store port: the engine's read does not hold the port": "P13 (in a FETCH read cycle the port does the engine's read)",
+    "port contract: a written lane byte stays in its register": "P51 (what may wait at the store port)",
+    "port contract: the table's read is asked for again after its grant": "P51 (what may wait at the store port)",
+    "port contract: a written table byte stays in its register": "P51 (what may wait at the store port)",
+    "port contract: a start reads the table though it is off": "P51 (what may wait at the store port)",
+    "V6 rule 1: a change in a late cycle is dropped": "P3 (first change and its time are kept)",
+    "V6 rule 2: UNEXPECTED is judged in the late cycles": "P3 (first change and its time are kept)",
+    "V6 rule 3: a fast edge hides a waiting watched change": "P50 (late cycles: no watched change is hidden)",
+    "V6 rule 4: a self-loop that waits on a change fires late": "P50 (late cycles: no watched change is hidden)",
+    "F1.5: edges 2 and 3 count while they are read": "P50 (late cycles: no watched change is hidden)",
+    "V6 rule 5: edge 1's target decides when edge 0 fires": "P50 (late cycles: no watched change is hidden)",
+    "F1.5: edges 2 and 3 count one cycle early": "P24 (the evaluated record is the store's)",
+    "V6 rule 5: the last read is made when an edge leaves": "P36 (the engine's read cycles)",
+    "V6 rule 5: the last read is dropped at a self-loop too": "P36 (the engine's read cycles)",
+    "V6 rule 1: a change in a late cycle does not age": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
+    "V6 rule 2: AMBIGUOUS is judged in the late cycles": "P3 (first change and its time are kept)",
+    "V6 rule 3: a fast edge fires beside a double change": "P7 (ambiguous input never selects an edge)",
+    "F1.7: edges 2 and 3 count at the main record": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
+    "F1.7: edge 1 counts as edge 0": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
     "two: the turns do not alternate (rule 1)": "P43 (two contexts: a pin changes only in its owner's turn)",
     "two: A's pin registers take B's turn too (rule 6)": "P43 (two contexts: a pin changes only in its owner's turn)",
     "two: A takes B's role (rule 12)": "P44a (two contexts: A in Check drives no pin)",
@@ -130,9 +152,9 @@ TARGETS = {
     "byte write: the whole word is written": "P35 (the store port: never a read and a write, one mask bit)",
     "byte write: the mask bit of the next byte": "P14 (a lane write lands at its accepted, in-region address)",
     "byte write: lane 1's byte from lane 0's register": "P14 (a lane write lands at its accepted, in-region address)",
-    "byte write: the port rests a cycle after a grant": "P34b (longest wait at the store port, one context)",
-    "byte write: lane 1 wins over lane 0": "P34b (longest wait at the store port, one context)",
-    "byte write: the host wins over lane 1": "P34b (longest wait at the store port, one context)",
+    "byte write: the port rests a cycle after a grant": "P34b0 (longest wait at the store port, one context)",
+    "byte write: lane 1 wins over lane 0": "P34b0 (longest wait at the store port, one context)",
+    "byte write: the host wins over lane 1": "P34b1 (longest wait at the store port, one context)",
     "lane byte dropped although its register is written in that cycle": "P15 (each accepted lane byte is written once)",
     "dropped lane byte not counted": "P15 (each accepted lane byte is written once)",
     "spec_locs write keeps a waiting lane byte": "P8 (nothing written inside the spec region while running)",
@@ -318,7 +340,7 @@ def main():
             g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
             if g.returncode != 0:
                 rows.append((name, TARGETS[name], "BUILD FAILED")); continue
-            group = re.match(r"(P4[01]_\d\d_\d|[PL]\d+[a-j]?)", TARGETS[name]).group(1)
+            group = re.match(r"(P4[01]_\d\d_\d|P34[a-j]\d?|[PL]\d+[a-j]?)", TARGETS[name]).group(1)
             group = "CHECK_ROLE" if group == "P2" else group
             # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit

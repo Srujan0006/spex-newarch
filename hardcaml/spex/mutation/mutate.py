@@ -22,6 +22,7 @@ CHIP = pathlib.Path("src/chip.ml")
 LOADER = pathlib.Path("src/loader.ml")
 PAIR = pathlib.Path("src/pair.ml")
 CHECKERS = pathlib.Path("src/checkers.ml")
+LAYOUT = pathlib.Path("src/layout.ml")
 
 MUTANTS = [
     # version 3, the data table (2026-12-25; ENGINE.md, Data table; test_table.ml, test_table_devices.ml, test_lockstep.ml)
@@ -47,9 +48,8 @@ MUTANTS = [
      "tb_lost"),
     ("table: a lost store does not set tbl_late (rule 4, 18)", "~:(tb_ok.value) |: tb_lost) [ tb_late",
      "~:(tb_ok.value)) [ tb_late"),
-    ("table: a settings write while running not reported (rule 5)",
-     "(h.rec_we |: h.spec_locs_we |: h.tbl_we |: h.two_we) &: ~:in_idle",
-     "(h.rec_we |: h.spec_locs_we |: h.two_we) &: ~:in_idle"),
+    ('table: a settings write while running not reported (rule 5)', 'h.main_b_we |: h.tbl_we |: h.two_we) &: ~:in_idle',
+     'h.main_b_we |: h.two_we) &: ~:in_idle'),
     ("table: start keeps the pointer (rule 6)", "[ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;",
      "[ tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;"),
     ("table: start keeps the byte read ahead (rule 6)", "[ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;",
@@ -159,7 +159,8 @@ MUTANTS = [
      "mux2 f1 (of_int ~width:2 1) (mux2 f0 (of_int ~width:2 0)"),
     ("window lower bound exclusive", "(c17 >=: lo_adj |:", "(c17 >: lo_adj |:"),
     ("window upper bound exclusive", "(c17 <=: hi_adj)", "(c17 <: hi_adj)"),
-    ("pin changes during entry are lost", "; changed <-- changed_all", "; changed <-- chg_now"),
+    ('pin changes during entry are lost', '[ changed <-- changed_all\n',
+     '[ changed <-- chg_now\n'),
     ("Check role drives the pins", "(act_en &: drive)\n        [ pout", "(act_en &: (drive |: vdd))\n        [ pout"),
     ("TIMEOUT logged every cycle, not once per visit",
      "&: (ic >: hdr.inv_hi) &: ~:(to_logged.value)", "&: (ic >: hdr.inv_hi)"),
@@ -194,8 +195,8 @@ MUTANTS = [
     ("no floor at 0 for a clock reset after the change", "|: (e.lo ==:. 0)) &: (c17 <=: hi_adj)",
      "|: gnd) &: (c17 <=: hi_adj)"),
     # AMBIGUOUS (test_ambiguous.ml, formal P7)
-    ("AMBIGUOUS: suppression dropped", "fire_of e d a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire)",
-     "fire_of e d a &: may_fire)"),
+    ('AMBIGUOUS: suppression dropped', '(e.chg_mask &: multi_eff ==:. 0) &: may_fire &: late_ok e)',
+     '(e.chg_mask &: multi_eff ==:. 0) &: (may_fire |: vdd) &: late_ok e)'),
     # WO-1.1 log write stage (test_drops.ml "violation log write stage")
     ("staged log entry dropped by stop", "  vlog_push <== reg spec viol_now;",
      "  vlog_push <== (reg spec viol_now &: ~:(h.stop));"),
@@ -329,12 +330,14 @@ MUTANTS += [
      "let accept = push &: u.room in"),
     ("lane byte written one address on", "; u.wa <-- select u.addr 11 0", "; u.wa <-- select (u.addr +:. 1) 11 0"),
     # version 3, one-cycle byte writes (test_store_port.ml, test_packet.ml, lockstep; formal P14, P34, P35)
-    ("the engine also reads in the last FETCH cycle", "let fetch_rd = in_fetch &: (beat.value <:. beats) in", "let fetch_rd = in_fetch in"),
+    ('the engine also reads in the last FETCH cycle', 'else ovf)) |: (late &:',
+     'else vdd)) |: (late &:'),
     ("byte write: read enable high in the write cycle", "let pkt_re = (g0 |: g1 |: g_tr |: gh) &: ~:wgrant in", "let pkt_re = g0 |: g1 |: g_tr |: gh in"),
     ("byte write: the mask bit of the next byte", "(select h.rec_waddr 3 0) (select pkt_a 3 0))\n", "(select h.rec_waddr 3 0) (select pkt_a 3 0 +:. 1))\n"),
     ("byte write: the whole word is written", "rec_bm = binary_to_onehot (mux2 store_we (select h.rec_waddr 3 0) (select pkt_a 3 0))",
      "rec_bm = mux2 store_we (binary_to_onehot (select h.rec_waddr 3 0)) (ones 16)"),
-    ("byte write: lane 1's byte from lane 0's register", "(mux2 g1 u1.wd.value (mux2 tb_wv", "(mux2 g1 u0.wd.value (mux2 tb_wv"),
+    # exclusive or, so that lane 1's register stays in use, else its nets vanish and P14 refuses to run (NO SUCH NET; seen on GitHub 2026-12-27)
+    ("byte write: lane 1's byte from lane 0's register", "(mux2 g1 u1.wd.value (mux2 tb_wv", "(mux2 g1 (u0.wd.value ^: u1.wd.value) (mux2 tb_wv"),
     ("byte write: the port rests a cycle after a grant", "let free = ~:engine_port in",
      "let rest = wire 1 in\n  rest <== reg spec ((u0.rx_req |: u1.rx_req |: host_v.value) &: ~:engine_port &: ~:rest);\n  let free = ~:engine_port &: ~:rest in"),
     ("byte write: lane 1 wins over lane 0",
@@ -389,11 +392,13 @@ MUTANTS += [
      "then mux2 (select h.crc_cfg 1 0 <>:. 0) (crc_good.value",
      "then mux2 gnd (crc_good.value"),
     # version 3: the entry without fetch-ahead (test_speed_table.ml, test_lockstep.ml; P24)
-    ("V3 entry: the entry runs one beat early", "let entry_now = in_fetch &: (beat.value ==:. beats) in", "let entry_now = in_fetch &: (beat.value ==:. beats - 1) in"),
+    ('V3 entry: the entry runs one beat early', '(beat.value ==:. Layout.entry - 1)',
+     '(beat.value ==:. Layout.entry - 2)'),
     ("V3 entry: the last beat's word is not taken",
      "when_ (beat.value ==:. k + 1) [ b <-- rec_rd ]",
      "when_ (beat.value ==:. k + 1 &: (beat.value <>:. beats)) [ b <-- rec_rd ]"),
-    ("V3 entry: beats 2 and 3 are read swapped", "(concat_msb [ cur_loc.value; select beat.value 1 0 ])", "(concat_msb [ cur_loc.value; beat.value.:(1); beat.value.:(0) ^: beat.value.:(1) ])"),
+    ('V3 entry: beats 2 and 3 are read swapped', '(concat_msb [ mux2 beat.value.:(1) rec_ovf rec_main; beat.value.:(0) ])',
+     '(concat_msb [ mux2 beat.value.:(1) rec_ovf rec_main; beat.value.:(0) ^: beat.value.:(1) ])'),
     # packet mode and the image check sweep (test_lockstep.ml, the packet runs, 2026-12-15)
     ("host packet request taken during the sweep", "let take = h.pkt_req &: ~:pkt_refused &: ~:(sweeping.value) in", "let take = h.pkt_req &: ~:pkt_refused in"),
     # M1 kept changes (test_keep_chg.ml; P23)
@@ -726,28 +731,26 @@ SPEC_MUTANTS = [
     # version 3, the data table's compiler rules (test_table.ml)
     ("table rules: two operations' distance one short, no lanes (rule 23)", "| 0, false -> 7",
      "| 0, false -> 6"),
-    ("table rules: a store's distance one short, no lanes (rule 23)", "| 0, true -> 8",
-     "| 0, true -> 7"),
-    ("table rules: the distance one short, one lane (rule 23)", "| 1, false -> 13",
-     "| 1, false -> 12"),
-    ("table rules: a store's distance one short, one lane (rule 23)", "| 1, true -> 14",
-     "| 1, true -> 13"),
-    ("table rules: two lanes' distance one short (rule 23)", "| _ -> 25\n",
-     "| _ -> 24\n"),
-    ("table rules: a start with two lanes counted as a store (rule 23)",
-     "if lanes >= 2 && contexts = 1 then 31 else",
-     "if lanes >= 2 && contexts = 1 then 25 else"),
+    ("table rules: a store's distance one short, no lanes (rule 23)", '| 0, true -> 12',
+     '| 0, true -> 11'),
+    ('table rules: the distance one short, one lane (rule 23)', '| 1, false -> 17',
+     '| 1, false -> 16'),
+    ("table rules: a store's distance one short, one lane (rule 23)", '| 1, true -> 22',
+     '| 1, true -> 21'),
+    ("table rules: two lanes' distance one short (rule 23)", '| _, false -> 31',
+     '| _, false -> 30'),
+    ('table rules: a start with two contexts and two lanes counted as a store (F1.10)', '  then 26\n',
+     '  then 20\n'),
     ("table rules: the change's age not counted (rule 24)", "let max_change_age = 5",
      "let max_change_age = 0"),
-    ("table rules: a start is no operation (rule 24)",
-     "~need:(table_start_distance ~contexts ~lanes ())",
-     "~need:0"),
+    ('table rules: a start is no operation (rule 24)', '~need:(table_start_distance ~contexts ~stores ~lanes ())',
+     '~need:(if stores then 0 else 0)'),
     ("table rules: the recover jump goes to its own location only (rule 24)", "Array.iteri locs ~f:(fun r _ -> enter r t off)",
      "enter k t off"),
     ("table rules: the recover jump forgotten (rule 24)", "      if locs.(k).policy = Policy.recover then Array.iteri",
      "      if false then Array.iteri"),
-    ("table rules: a change of location costs 7 (rule 24)", "let enter k t off = add k (t + 6)",
-     "let enter k t off = add k (t + 7)"),
+    ('table rules: a change of location costs one more (rule 24)', 'let first = t + first_check 0 in',
+     'let first = t + first_check 0 + 1 in'),
     ("table rules: a table operation with the table off accepted (rule 8)", "if a.tbl <> Tbl_op.none && not h.tbl then",
      "if false then"),
     ("table rules: a TX shift on a table edge accepted (rule 9)", "if a.tbl <> Tbl_op.store && a.tx_op = Tx_op.shift",
@@ -769,9 +772,12 @@ SPEC_MUTANTS = [
     ("rules: commit without rx_commit accepted", "     if commits && not h.rx_commit", "     if false"),
     ("rules: crc_good with CRC off accepted", "     if h.crc_mode = 0\n        && (not lane1)", "     if false\n        && (not lane1)"),
     ("rules: keep_chg TX-flag hazard not warned", "         if e.guard.changed <> 0 && e.guard.flag = Flag.tx_empty", "         if false && e.guard.changed <> 0"),
-    ("rules: lane 1 fast clock warned for lane 0 instead", "if l = 1 && Float.(c < 3.)", "if l = 0 && Float.(c < 3.)"),
-    ("rules: lane 1 fast clock bound at 2 cycles only", "if l = 1 && Float.(c < 3.)", "if l = 1 && Float.(c <= 2.)"),
-    ("rules: lane 1 fast clock warned without an END", "Float.(c < 3.) && uses (fun a -> a.lane_cmd = Lane_cmd.end_ 1)", "Float.(c < 3.)"),
+    ('rules: lane 1 fast clock warned for lane 0 instead', '| 2, _ -> 10. | _, 0 -> 0. | _ -> 7. in',
+     '| 2, _ -> 10. | _, 1 -> 0. | _ -> 7. in'),
+    ('rules: lane 1 fast clock bound as in version 3 (F1.10)', '| _, 0 -> 0. | _ -> 7. in',
+     '| _, 0 -> 0. | _ -> 3. in'),
+    ('rules: lane 1 fast clock warned without an END', 'if Float.(c < least) && uses (fun a -> a.lane_cmd = Lane_cmd.end_ l)',
+     'if Float.(c < least)'),
     ("rules: compile ignores errors", "   if not (List.is_empty errs) then raise_s", "   if false then raise_s"),
     ("compiler ignores END", "        else if c = Lane_cmd.end_ l\n        then a land lnot (bit l)",
      "        else if c = Lane_cmd.end_ l\n        then a"),
@@ -971,12 +977,10 @@ TWO_MUTANTS = [
     ("two: a stop reaches one context (rule 14)",
      "let stop_now = h.stop |: (dual &: reg spec h.stop) in",
      "let stop_now = h.stop in"),
-    ("two: a start with B outside the store is taken (rule 13)",
-     "(~:dual |: (inside h.start_loc_b &: inside h.recover_loc_b))",
-     "(~:dual |: inside h.recover_loc_b)"),
-    ("two: a start with B's recover location outside is taken (rule 13)",
-     "(~:dual |: (inside h.start_loc_b &: inside h.recover_loc_b))",
-     "(~:dual |: inside h.start_loc_b)"),
+    ('two: a start with B outside the store is taken (rule 13)', '(inside h.start_loc_b main_b\n            &: inside',
+     '(vdd\n            &: inside'),
+    ("two: a start with B's recover location outside is taken (rule 13)", '            &: inside h.recover_loc_b main_b\n',
+     ''),
     ("two: B starts at A's location (rule 12)",
      "cur_loc <-- mux2 slot h.start_loc_b h.start_loc",
      "cur_loc <-- h.start_loc"),
@@ -1040,9 +1044,8 @@ TWO_SPEC_MUTANTS = [
     ("two: the compiler takes one context's distances (rule 24)",
      "  | 0, false when contexts = 2 -> 6\n",
      "  | 0, false when contexts = 2 -> 5\n"),
-    ("two: the distance after a store one turn short (rule 24)",
-     "  | _, true when contexts = 2 -> 22\n",
-     "  | _, true when contexts = 2 -> 21\n"),
+    ('two: the distance after a store one turn short (rule 24)', '| _, true when contexts = 2 -> 20',
+     '| _, true when contexts = 2 -> 19'),
     ("two: no warning for two edges in two turns (rule 21)",
      "if closed || (pins && gap >= 2)",
      "if true || closed || (pins && gap >= 2)"),
@@ -1075,9 +1078,8 @@ TWO_LOADER_MUTANTS = [
     ("two: cov_wait stays off with dual (rule 21)",
      "let cov_wait = Option.value cov_wait ~default:dual in",
      "let cov_wait = Option.value cov_wait ~default:false in"),
-    ("two: B's first location outside the image is accepted (rule 24a)",
-     "h.(15) < 1 || h.(15) >= h.(12) else",
-     "h.(15) < 1 else"),
+    ("two: B's records past the region are accepted (F1.11)", 'if misfit last h.(12) then',
+     'if false && misfit last h.(12) then'),
     ("check: the image does not say that a spec is blind (rule 9a)",
      "then 0 else v in",
      "then 0 else v land 0 in"),
@@ -1186,6 +1188,94 @@ CHECKER_MUTANTS = [
 ]
 
 
+# version 4, F1 (256-bit records; ENGINE.md, F1.1 to F1.11 and the V6 rules): at least two per rule
+V4_MUTANTS = [
+    ("F1.1: B's records are read from A's base", "+: mux2 slot base_b.value (zero 7) in", "+: zero 7 in"),
+    ("F1.1: the overflow record comes from A's main count for B too", "rec_main +: mux2 slot main_b.value main_locs.value in", "rec_main +: main_locs.value in"),
+    ("F1.3: a main count above 64 is taken as it is", "((h.main_locs ==:. 0) |: (h.main_locs >:. 64))\n", "(h.main_locs ==:. 0)\n"),
+    ("F1.3: B's main count 0 is taken as it is", "main_b <-- mux2 ((h.main_locs ==:. 0) |: (h.main_locs >:. 64))", "main_b <-- mux2 (h.main_locs >:. 64)"),
+    ("F1.3: more than 128 records are taken as they are", "((h.spec_locs ==:. 0) |: (h.spec_locs >:. 128))", "(h.spec_locs ==:. 0)"),
+    ("F1.3: B's base is taken while running", "when_ (h.base_b_we &: in_idle)", "when_ h.base_b_we"),
+    ("F1.3: a main count write leaves image_valid", "h.spec_locs_we &: in_idle |: main_we in", "h.spec_locs_we &: in_idle |: (main_we &: gnd) in"),
+    ("F1.3: a refused base write is not reported", "h.main_locs_we |: h.base_b_we |: h.main_b_we |: h.tbl_we", "h.main_locs_we |: h.main_b_we |: h.tbl_we"),
+    ("F1.4: a start location above the main records is taken", "    inside h.start_loc main_locs\n    &: inside", "    vdd\n    &: inside"),
+    ("F1.4: a recover location above the main records is taken", "    &: inside h.recover_loc main_locs\n", ""),
+    ("F1.4: main records past the region are taken", "    &: (uresize main_locs.value 8 <=: spec_locs.value)\n", ""),
+    ("F1.4: B's base inside A's main records is taken", "            &: (base_b.value >=: main_locs.value)\n", ""),
+    ("F1.4: B's main records past the region are taken", "uresize base_b.value 8 +: uresize main_b.value 8 <=: spec_locs.value", "uresize base_b.value 8 <=: spec_locs.value"),
+    ("F1.5: edges 2 and 3 count one cycle early", "in_eval &: ovf &: (beat.value <:. 5)", "in_eval &: ovf &: (beat.value <:. 4)"),
+    ("F1.5: edges 2 and 3 count while they are read", "then e.valid &: ovf &: ~:late else", "then e.valid &: ovf else"),
+    ("F1.5: edges 2 and 3 count without ovf", "then e.valid &: ovf &: ~:late else", "then e.valid &: ~:late else"),
+    ("V6 rule 1: a change in a late cycle is dropped", "                [ beat <-- beat.value +:. 1; proc latch ]\n", "                [ beat <-- beat.value +:. 1; proc latch; changed <-- changed.value ]\n"),
+    ("V6 rule 1: a change in a late cycle does not age", "mux2 (loading &: changed_all.:(p)) a (zero 3)", "mux2 (in_fetch &: changed_all.:(p)) a (zero 3)"),
+    ("V6 rule 2: UNEXPECTED is judged in the late cycles", "let unexp_now = in_eval &: ~:late &:", "let unexp_now = in_eval &:"),
+    ("V6 rule 2: TIMEOUT is judged in the late cycles", "in_eval &: ~:late &: ~:any_fire &: hdr.inv_en", "in_eval &: ~:any_fire &: hdr.inv_en"),
+    ("V6 rule 2: AMBIGUOUS is judged in the late cycles", "let amb_now = in_eval &: ~:late &:", "let amb_now = in_eval &:"),
+    ("V6 rule 3: a fast edge hides a waiting watched change", "((changed.value &: hdr.watch &: ~:(e.chg_mask) ==:. 0)", "(vdd"),
+    ("V6 rule 3: a fast edge is held by a change it uses", "((changed.value &: hdr.watch &: ~:(e.chg_mask) ==:. 0)", "((changed.value &: hdr.watch ==:. 0)"),
+    ("V6 rule 3: a fast edge fires beside a double change", "mux2 late (amb_pins ==:. 0) (", "mux2 late vdd ("),
+    ("V6 rule 4: a self-loop that waits on a change fires late", "((e.chg_mask ==:. 0) |: (e.target <>: cur_loc.value))", "vdd"),
+    ("V6 rule 4: every self-loop waits for the whole record", "((e.chg_mask ==:. 0) |: (e.target <>: cur_loc.value))", "(e.target <>: cur_loc.value)"),
+    ("V6 rule 5: the last read is made when an edge leaves", "(late &: (beat.value ==:. 3) &: ~:late_leaves)", "(late &: (beat.value ==:. 3) &: ~:(late_leaves &: gnd))"),
+    ("V6 rule 5: the last read is dropped at a self-loop too", "(mux2 f0 l0 (f1 &: l1))", "((f0 |: f1) |: (l0 &: l1 &: gnd))"),
+    ("V6 rule 5: edge 1's target decides when edge 0 fires", "(mux2 f0 l0 (f1 &: l1))", "(((f0 |: f1) &: l1) |: (l0 &: gnd))"),
+    ("F1.7: edges 2 and 3 count at the main record", "concat_msb [ mux2 winner.:(1) rec_ovf rec_main; winner.:(0) ]", "concat_msb [ rec_main; winner.:(0) ]"),
+    ("F1.7: edge 1 counts as edge 0", "concat_msb [ mux2 winner.:(1) rec_ovf rec_main; winner.:(0) ]", "concat_msb [ mux2 winner.:(1) rec_ovf rec_main; gnd ]"),
+    ("F1.8: no context in the log", "concat_msb [ mux2 dual slot log_ts.:(31);", "concat_msb [ log_ts.:(31);"),
+    ("F1.8: the context bit with one context too", "concat_msb [ mux2 dual slot log_ts.:(31);", "concat_msb [ slot |: (~:dual &: halted_viol.value);"),
+    # P52 and P53 see these; the first needs a time of 2^31 cycles, which no simulation reaches
+    ("timestamp: the register for the borrow steps one clock early", "mux2 (select timestamp 3 0 ==:. 15) (x -:. 1) x", "mux2 (select timestamp 3 0 ==:. 14) (x -:. 1) x"),
+    ("V6 stress: B runs with A's mode", "stress = mux2 slot h.stress_mode_b h.stress_mode;", "stress = h.stress_mode;"),
+    ("V6 stress: A runs with B's mode", "stress = mux2 slot h.stress_mode_b h.stress_mode;", "stress = h.stress_mode_b;"),
+    ("V6: the overflow record's window from the main record's place", "(Compact.edge_lsb k + off)", "(Compact.edge_lsb (k land 1) + off)"),
+    # what may wait at the store port (P51); the limits P34, P40 and P41 build on it
+    ("store port: the engine's read does not hold the port", "let engine_port = fetch_rd |: sweeping.value |: store_we in", "let engine_port = sweeping.value |: store_we in"),
+    ("port contract: a written lane byte stays in its register", "      ; when_ written [ u.wv <--. 0 ]\n", ""),
+    ("port contract: the table's read is asked for again after its grant", "      ; when_ g_tr [ tb_rv <--. 0 ]\n", ""),
+    ("port contract: a written table byte stays in its register", "      ; when_ g_tw [ tb_wv <--. 0 ]\n", ""),
+    ("port contract: a start reads the table though it is off", "tb_rv <-- h.tbl_en; tb_late <--. 0; tb_drops <--. 0 ]", "tb_rv <--. 1; tb_late <--. 0; tb_drops <--. 0 ]"),
+]
+
+# the shared decoder: only a test with its own decoder can see these (test_record.ml)
+V4_LAYOUT_MUTANTS = [
+    ("F1.1 decoder: drive 0 and drive 1 swapped", "per (fun c -> c ==:. 2), per", "per (fun c -> c ==:. 1), per"),
+    ("F1.1 decoder: a released pin is driven", "per (fun c -> c ==:. 1 |: (c ==:. 2))", "per (fun c -> c <>:. 0)"),
+    ("F1.1 decoder: the scale bit ignored", "mux2 scale (concat_msb [ x; gnd ]) (concat_msb [ gnd; x ])", "mux2 (scale &: gnd) (concat_msb [ x; gnd ]) (concat_msb [ gnd; x ])"),
+    ("F1.1 decoder: no upper bound reads 32,767", "mux2 (hi ==: ones 15) (ones 16) (wide hi)", "wide hi"),
+    ("F1.1 decoder: an invariant on clock 2 is none", "inv_en = inv_clk <>:. 3;", "inv_en = inv_clk <:. 2;"),
+    ("F1.1 decoder: location 0 is no target", "valid = nt <>:. 0 }", "valid = (nt <>:. 0) &: (nt <>:. 63) }"),
+    ("F1.1 encoder: a scaled lo is rounded up", "let lo = if scale then e.lo / 2 else e.lo in", "let lo = if scale then (e.lo + 1) / 2 else e.lo in"),
+    ("F1.1 encoder: a scaled hi is rounded down", "min 32766 ((e.hi + 1) / 2)", "min 32766 (e.hi / 2)"),
+]
+V4_SPI_MUTANTS = [
+    ("F1.3: B's base and main count swapped in the read back", "[ st.main_locs; st.base_b; st.main_b; zero 7 ]", "[ st.main_locs; st.main_b; st.base_b; zero 7 ]"),
+    ("F1.3: a main count of 128 and more keeps its low bits", "mux2 spec_locs_r.value.:(7) (zero 7) (select spec_locs_r.value 6 0)", "select spec_locs_r.value 6 0"),
+    ("F1.3: A's stress mode reads back 0", "concat_msb [ stress_mode.value; start_loc.value ]", "concat_msb [ zero 2; start_loc.value ]"),
+    ("F1.3: B's stress mode from the wrong bits", "stress_mode_b = select two.value 3 2", "stress_mode_b = select two.value 1 0"),
+]
+V4_SPEC_MUTANTS = [
+    ("F1.1: an upper limit the record cannot hold is accepted", "e.guard.hi = max_clock - 1 || e.guard.hi = max_clock - 2", "e.guard.hi = max_clock - 1"),
+    ("F1.9: locations with overflow stay where they are", "  | first :: rest when not Layout.padded ->", "  | first :: rest when Layout.padded ->"),
+    ("F1.9: edges 2 and 3 taken to count with edges 0 and 1", "if k >= 2 then 6 else Layout.entry + 1", "if k >= 9 then 6 else Layout.entry + 1"),
+    ("F1.9: a held edge's window is not looked at", "else if held && known && e.hi < full", "else if false && held && known && e.hi < full"),
+    ("F1.9: a held edge whose clock is unknown is accepted", "else if held && not known", "else if false && held && not known"),
+    ("F1.10: a start counts as a load though the spec stores", "let stores = uses (fun op -> op = Tbl_op.store) in", "let stores = false && uses (fun op -> op = Tbl_op.store) in"),
+    ("F1.10: a start always counts as a store", "let stores = uses (fun op -> op = Tbl_op.store) in", "let stores = true || uses (fun op -> op = Tbl_op.store) in"),
+    ("F1.10: a fast lane beside table operations is accepted", "let table_lane_bit = 4.", "let table_lane_bit = 2."),
+]
+V4_LOADER_MUTANTS = [
+    ("F1.11: B may start inside A's overflow records", "if h.(13) = 2 && misfit end_a h.(16)", "if false && misfit end_a h.(16)"),
+    ("F1.11: a count too high is accepted", "else records <> place in", "else records > place in"),
+    ("F1.11: the older format is accepted", "else if List.nth_exn b 4 <> Host_spi.format_version", "else if List.nth_exn b 4 > Host_spi.format_version"),
+    ("F1.11: B's stress mode is not written", "two land 0xF3 lor (snd (stress i) lsl 2)", "two land 0xF3"),
+    ("F1.11: A's stress mode is not written", "loc lor (stress lsl 6); recover", "loc lor (stress * 0); recover"),
+]
+V4_PAIR_MUTANTS = [
+    ("F1.9: a pair past 128 records is accepted", "if n a + n b > 2 * num_locs then", "if n a + n b > 4 * num_locs then"),
+    ("F1.9: the pair is laid out in the specs' own order", "{ s with spec = Spec.overflow_first s.spec }", "{ s with spec = Fn.id s.spec }"),
+]
+
+
 def in_shard(k):
     """SHARD=i/n (GitHub Actions matrix): run only the selected mutants whose running
     index k is i mod n; unset runs all."""
@@ -1211,7 +1301,7 @@ TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER, PAIR, CHECKERS)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER, PAIR, CHECKERS, LAYOUT)}
     mutants = (
         [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
         + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
@@ -1222,6 +1312,8 @@ def main():
         + [(SRC, m) for m in TWO_MUTANTS] + [(LANE, m) for m in TWO_LANE_MUTANTS] + [(SPI, m) for m in TWO_SPI_MUTANTS] + [(SPEC, m) for m in TWO_SPEC_MUTANTS]
         + [(LOADER, m) for m in TWO_LOADER_MUTANTS] + [(PAIR, m) for m in PAIR_MUTANTS]
         + [(CHECKERS, m) for m in CHECKER_MUTANTS]
+        + [(SRC, m) for m in V4_MUTANTS] + [(LAYOUT, m) for m in V4_LAYOUT_MUTANTS] + [(SPI, m) for m in V4_SPI_MUTANTS]
+        + [(SPEC, m) for m in V4_SPEC_MUTANTS] + [(LOADER, m) for m in V4_LOADER_MUTANTS] + [(PAIR, m) for m in V4_PAIR_MUTANTS]
     )
     allow_f = pathlib.Path("mutation/allow_skip.txt")
     allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""} if allow_f.exists() else set()
