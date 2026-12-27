@@ -1,0 +1,46 @@
+Why the output of version 3's tests changes with the 256-bit record, and how that was found
+============================================================================================
+Accepted by the owner 2026-12-27. The two lists below are the stage 0 record (prototype `v4-probe`, record alone, against version 3, commit 95719c3).
+
+Method
+1. Run every expect test of version 3 on the new design and list the files whose printed output differs (49).
+2. Pad: make the new record's entry take version 3's 5 cycles (SPEX_PAD=1: Layout.entry, one switch for model and RTL) and run them again. A file that now
+   prints version 3's text differed only because an edge is first checked 4 cycles after the last one, not 6 (list A).
+3. For each file that still differs, find the cause by hand and prove it by undoing exactly that cause (list B): shift the pins by the shorter load, start at version
+   3's cycle, leave out the values the record cannot hold. Then the output must be version 3's again. A cause that is only plausible does not count.
+
+The padded run is now a permanent test: scripts/padded.py runs every test of version 3 with SPEX_PAD=1 and compares it with version 3's own file.
+scripts/padded_accepted.txt lists the tests that may differ, each with the digest of the one accepted output and its cause. In that run the engine
+also makes version 3's four reads per entry, so the store port is as busy as on version 3.
+
+
+A. 36 files give v3's output exactly when padded. Only cause: the first check comes 4 cycles after an edge, not 6.
+   a429 ambiguous change_age clock dali dmx drops dshot groups hd44780 hr3_spacewire i2c_target knx lane_plus_engine lin lpc microwire
+   midi nec qspi rc5 roles rx_commit sd sdi12 sent sirc spec_guide speed_table spi_i2c spi_target ssi swd uart usb wave
+B. 13 files differ when padded too:
+   ppm            a planted fault's constant was edited in the test (600 us - 4 instead of - 6): +0.25 us. The unplanted cases are equal.
+   loader packet  spec_locs counts records (2 per location); CRC in the header; one more write frame; GO to Run 5 instead of 7 (store port)
+   store_port port_corners table   a location without an overflow part reads 2 words, not 4: the port is free earlier
+   csr_decode     new CSRs 0x40-0x42, stress mode in 0x02 and 0x50, 0x1E is 8 bits
+   spi_host       spec_locs doubled; the load is 96 bytes shorter = 4,608 clocks at 48 clocks a byte, 12,288 at 128: exact
+   batch4         the test's pins run from reset; the load is 6,144 clocks shorter. Pins shifted by 6,144: v3's bytes exactly
+   reset_interrupt  the test read coverage at v3's addresses; with the new ones: equal to v3, padded or not
+   trace          random specs with values the new record cannot hold (stress per edge, a level on a released pin). Without
+                  those: 10,496 entries on both, equal for each of the 60 seeds
+   two_faults     context B numbered from 0 and the context bit in the log's time (3 lines). Stress draws (2 lines): the random generator runs
+                  freely from reset and v3's test loader checked the image twice, the probe's once. Started at v3's cycle (4,871 and 6,791),
+                  padded: v3's output exactly
+   two_random     padded only: leftovers in edges 2 and 3 marked not valid (probe's model; fixed, engine parts then agree); one reach floor
+                  (lanes running 1,924 of 3,000 clocks) in the padded run. Unpadded: all pass
+C. test_two (not among the 49): padded, it differs only in B's numbering and in the first bit of a packet (5 clocks, not 7; store port)
+
+D. The padded run of the finished stage 1 chip (2026-12-27, before the list was accepted: 41 tests differ). Causes proved by undoing them, beside those of B:
+   table, table_devices    give the padded compiler version 3's table distances: version 3's own two files, not edited, print version 3's text (20 of 20 tests)
+   store_port, port_corners  the tests use the absolute clock, and the test loader takes 1 clock more (main_locs) and sweeps fewer words. With version 3's
+                           clocks: version 3's text
+   lockstep                four reasons, all in the random input: specs with values the record cannot hold (as trace in B), random bytes written into the
+                           records, a protected region that ends at another byte, and another clock at the start. Without them, on both versions with the
+                           same seeds, the counts are equal; in packet mode 12 runs of 3,000 clocks are equal in every clock (location, phase, clocks, host port)
+   table in random runs, and the pairs of test_two_random, the same way: equal (300 runs of 3,000 clocks; 120 pairs of 3,000 clocks). The two-context runs
+                           of test_lockstep are not comparable: version 3 ran both contexts on the same records, which version 4 refuses (F1.4)
+   The least counts of the random tests (how often a case came up) belong to version 4's entry time and are not checked in the padded run.

@@ -1,7 +1,7 @@
 #!/bin/bash
 # One regression run (musts plan 1.5, 2026-12-09), in order: build, dune test, generate,
 # vectors (engine replay, chip replay, group 1's features), reset synchronizer test, root sync check, image folder check, document check, proofs
-# (core and lanes), vacuity, mutation. Writes OUT/summary.txt (commit, one line per step)
+# (core and lanes), vacuity, mutation. padded: version 3's tests with version 3's entry time (scripts/padded_causes.txt); port_search: the store port's limits. Writes OUT/summary.txt (commit, one line per step)
 # and each step's log in OUT; exits 1 if any step failed.
 # usage: scripts/regress.sh [OUT]   (default results/<short commit>)
 #   MUT_ONLY=<substring>  run only those mutants (the full run takes about 19 h)
@@ -34,6 +34,8 @@ root_check() {
 }
 step build       dune build
 step test        timeout 3600 dune test
+step padded      bash -c 'python3 -B scripts/padded.py --selftest && python3 -B scripts/padded.py'
+step port_search formal/port/port_search.sh
 step generate    dune exec bin/gen.exe -- out
 step vectors     ./_build/default/test/vectors/vectors.exe "$PWD/out"
 step engine_replay engine_replay

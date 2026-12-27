@@ -1,0 +1,39 @@
+# digest | file | test | cause
+9bb573b78a99d682 | test_align.ml | eth10_rx_v2: size, and the store it leaves | spec_locs counts records: 32 records of 32 bytes, were 16 locations of 64
+d5af68a06c6eca81 | test_align.ml | over SPI: the whole receiver set up and read by the registers alone | image format 5
+c4d616855e3d4e93 | test_batch4.ml | batch 4 options over SPI | the pins run from reset and the load is 6,144 clocks shorter; shifted by that, the bytes are version 3's
+ce21060dd4e7c30e | test_csr_decode.ml | 0x00 to 0x57: what each address reads with every status input 1, and what a write moves | new registers 0x40 to 0x42, format 5 in 0x14, stress mode in 0x02 and 0x50, 0x1E is 8 bits
+54acca3e5fea0dee | test_entry.ml | compiler warns about narrow change windows in entered locations | the warning no longer says "5-cycle"; the sweep over edges and windows is new
+fdc67e095c1cc579 | test_hd44780.ml | HD44780 spec sizes and compiler warnings | the warning no longer says "5-cycle"
+26406ded85281bfd | test_images.ml | named images: compile with their host settings, read back, cover the examples | a header of 20 bytes instead of 16; every image 4 bytes longer, else equal
+547073252959e3e2 | test_loader.ml | image: header, size, zero-filled store | format 5: 20 header bytes, records; the I2C target lines are new
+fcb53509683f28f0 | test_loader.ml | full load over SPI over a larger spec, verify, image_valid, start, run | 4 header bytes more, so one write frame more
+7968918212382f94 | test_loader.ml | refused before any write: version, lanes, corrupted file | image format 5, other CRC
+a29c56d0fc3ab998 | test_loader.ml | header byte 14, and what the loader refuses because of it | format 5 header; version 4's table distances, constants of the compiler
+db54e6a1b2ffc996 | test_loader.ml | the table's region | spec_locs counts records
+15ca9a8a2c75eee9 | test_lockstep.ml | random specs: RTL and model agree on every output, every cycle | random specs: values the record cannot hold, random bytes written into the records, another load time; without the three both versions print the same
+5b59513e6b8d29c4 | test_lockstep.ml | trace mode in random runs: RTL and model agree | as the random specs
+b5f3a482dc3cde85 | test_lockstep.ml | packet mode keeps the store port busy: RTL and model agree | as the random specs, and the protected region ends at another byte; without that every clock is equal
+35add0d85806d280 | test_lockstep.ml | V4: random lanes in align mode: RTL and model agree | as the random specs
+107af68b39541d45 | test_lockstep.ml | version 3: two contexts in random runs: RTL and model agree (1) | 200 specs instead of 100; the text prints the number
+fe2b2d1018d798d7 | test_packet.ml | host packet access: timing, the spec region, image_valid | spec_locs counts records
+798ad120ee680e4b | test_port_corners.ml | a byte write waits for the FETCH and is done in one cycle | the test loader takes 1 clock more (main_locs); without that clock: version 3's output
+ae5a03f992d521d5 | test_spec_rules.ml | END on lane 1 with a fast external clock in packet mode (one-cycle byte writes, rule 10) | version 4's limit for a partial byte, a constant of the compiler (F1.10)
+ff84124880d37537 | test_spi_host.ml | UART spec loaded, started and fed through SPI only; bytes decoded on uio[0] | 4,608 and 12,288 clocks shorter load: 96 bytes
+05ff70b1b3c18726 | test_spi_host.ml | violation log over SPI: UART Check role, low stop bit | the load is 4,608 clocks shorter; the time stamps move by that
+56312aa89333f103 | test_spi_host.ml | drop counters, WATERMARK and tx_collision over SPI | spec_locs 128 records, was 64 locations
+90d0abe54ac437e4 | test_spi_host.ml | lane RX push timing through the pins (vectors for the netlist replay) | the load is 4,608 clocks shorter; every time moves by that
+87c65a78605afba5 | test_store_port.ml | the longest waits with restarts stay inside the limits, and no whole byte is lost | the test loader's clocks (main_locs, sweep length) set the lanes' phase; with version 3's: its output
+91cde163f0a631ea | test_table.ml | rule 24, clock windows: a clock reset on a pin change starts at the change's age | version 4's table distances, constants of the compiler; with version 3's: its own test passes unchanged
+1f37a697f6b6d72e | test_table.ml | rule 24: start is a table operation | version 4's table distances, constants of the compiler; with version 3's: its own test passes unchanged
+85355bbedb5ecdf7 | test_table.ml | rule 24: levels in header byte 14, and the first legal distance is legal in the RTL | version 4's table distances, constants of the compiler; with version 3's: its own test passes unchanged
+3eef7bcc0117d7cc | test_table_devices.ml | SPI flash: how fast read ID works | version 4's table distances, constants of the compiler; with version 3's: its output
+08b16e330bfd0c82 | test_table_devices.ml | SPI flash: how fast read works | version 4's table distances, constants of the compiler; with version 3's: its output
+0cf78355cd820236 | test_trace.ml | trace changes nothing the engine does | random values the record cannot hold; without them the entries of all 60 seeds are equal
+b506f223269a953b | test_two.ml | start: both together, refused as a whole; stop stops both | B is numbered from 0
+0fe62c6b3932211a | test_two.ml | the joint compiler refuses real conflicts only, and names them | spec_locs counts records; version 4's table distances
+53f926d6e2f4af1e | test_two.ml | the least distance between two table operations, one context and two | version 4's table distances, the compiler's constants
+b753303af6f1b310 | test_two.ml | an image runs only with the number of contexts it was compiled for; settings and status over the host port | format 5 header; B is numbered from 0
+835c805a6f99fe75 | test_two_faults.ml | I2C: a controller in Stress with random legal timing gives no violation | Stress draws from a generator that runs from reset and the load is shorter; started at version 3's clock: its output
+94aeb840f8f41fc1 | test_two_faults.ml | SPI: a controller in Stress with random legal timing gives no violation | Stress draws from a generator that runs from reset and the load is shorter; started at version 3's clock: its output
+renamed | test_table.ml | rule 24: recovery can go to every location (one packet lane: 13 cycles, and the way through b takes 12) | the name holds the distances, now 17 and 8; with version 3's distances its own test passes unchanged
