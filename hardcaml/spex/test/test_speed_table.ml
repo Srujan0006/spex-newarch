@@ -130,17 +130,19 @@ let%expect_test "speed table: the fastest passing setting of each controller" =
   let swd_ok hp = String.equal (seen (fun () -> swd hp)) reference in
   let lines =
     List.map
-      [ "UART TX, cycles per bit", uart_tx, 4, 1
-      ; "UART RX, cycles per bit", uart_rx, 10, 1
-      ; "I2C write, quarter bit", i2c_write, 4, 4
-      ; "I2C read, quarter bit", i2c_read, 4, 4
-      ; "SPI controller, half period", spi, 4, 2
-      ; "JTAG host, half period", jtag, 4, 2
-      ; "SWD host, half period", swd_ok, 4, 2
+      [ "UART TX, cycles per bit", uart_tx, 2, 1
+      ; "UART RX, cycles per bit", uart_rx, 6, 1
+      ; "I2C write, quarter bit", i2c_write, 2, 4
+      ; "I2C read, quarter bit", i2c_read, 2, 4
+      ; "SPI controller, half period", spi, 2, 2
+      ; "JTAG host, half period", jtag, 2, 2
+      ; "SWD host, half period", swd_ok, 2, 2
       ]
       ~f:(fun (name, f, from, per_bit) ->
         let ok = List.map (List.range from (from + 5)) ~f:(fun n -> n, try f n with _ -> false) in
         let first = List.find_map_exn ok ~f:(fun (n, p) -> Option.some_if p n) in
+        (* a limit counts only if the setting below it was tried (2026-12-27: UART RX read 10, where the scan began; it is 8) *)
+        if first = from then failwith (name ^ ": the scan begins at the limit");
         let all = List.for_all ok ~f:(fun (n, p) -> Bool.equal p (n >= first)) in
         Printf.sprintf "%-28s %2d (%.2f Mbit/s at 40 MHz); %d fails, all from %d to %d pass: %b" name first
           (40. /. Float.of_int (first * per_bit)) (first - 1) first (from + 4) all)
@@ -148,13 +150,13 @@ let%expect_test "speed table: the fastest passing setting of each controller" =
   ignore [%expect.output];
   List.iter lines ~f:print_endline;
   [%expect {|
-    UART TX, cycles per bit       4 (10.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
-    UART RX, cycles per bit      10 (4.00 Mbit/s at 40 MHz); 9 fails, all from 10 to 14 pass: true
-    I2C write, quarter bit        4 (2.50 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
-    I2C read, quarter bit         4 (2.50 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
-    SPI controller, half period   4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
-    JTAG host, half period        4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
-    SWD host, half period         4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
+    UART TX, cycles per bit       4 (10.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 6 pass: true
+    UART RX, cycles per bit       8 (5.00 Mbit/s at 40 MHz); 7 fails, all from 8 to 10 pass: true
+    I2C write, quarter bit        4 (2.50 Mbit/s at 40 MHz); 3 fails, all from 4 to 6 pass: true
+    I2C read, quarter bit         4 (2.50 Mbit/s at 40 MHz); 3 fails, all from 4 to 6 pass: true
+    SPI controller, half period   4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 6 pass: true
+    JTAG host, half period        4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 6 pass: true
+    SWD host, half period         4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 6 pass: true
     |}]
 ;;
 

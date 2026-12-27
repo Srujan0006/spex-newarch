@@ -25,6 +25,7 @@ the other one is halted or has nothing to do: one spec alone runs at full speed 
 
 # address spaces
 CSR, RECORDS, COVERAGE, VLOG, TX, RX, LANES, PACKET = range(8)
+MIN_BYTE_CLOCKS = 20  # two packet lanes: from 20 clocks per byte on the host waits at most 25 clocks for the store, 29 with two contexts (formal/port)
 
 # CSRs
 CTRL, CONFIG, START_LOC, RECOVER_LOC, OPEN_DRAIN, MATCH_ADDR, FLAGS, CUR_LOC = range(8)
@@ -181,6 +182,8 @@ class Spex:
         self._config = 0  # last CONFIG written (CONFIG is read/write; kept to update fields)
         self._image = None  # the image loaded last
         self._regions = {}  # lane: (start, length) of the packet regions switched on through this object
+        self._lane_clock = {}  # lane: clocks per byte from its own divider, "other" (samples by the other lane's clock) or None (an outside clock)
+        self._byte_clocks = {}  # lane: clocks per byte as the user gave them (set_packet_region)
 
     # ---- frames ----
     def frame(self, data):
@@ -334,7 +337,7 @@ class Spex:
     def start(self, loc=0, recover=0, loc_b=None, recover_b=None, **config):
         """Optional CONFIG fields (see configure), START_LOC with the image's stress mode, RECOVER_LOC, then start. With two contexts
         both start; B at [loc_b] of its own locations, by default 0, where it also recovers unless [recover_b] says otherwise."""
-        self._check_packet_lanes(len(self._regions))
+        self._check_packet_lanes(len(self._regions), at_start=True)
         if self._image:
             self.check_mode(self._image)
             if self._image.contexts == 2:
@@ -559,6 +562,7 @@ class Spex:
                       skip | crc_resid << 6 | len_en << 7])
              + _le(poly, 4) + _le(init, 4) + _le(sync, 2) + _le(sync_mask, 2) + _le(frame_bits, 2)
              + bytes([len_pos, len_max]))
+        self._lane_clock[lane] = None if clk_pin_en else "other" if samp_lane else 8 * div_int
         self.write(LANES, 32 * lane, b)
         self.write(LANES, 32 * lane + 28, bytes([ck_en | cpol << 1 | cpha << 2 | samp_lane << 3 | samp_dly << 4 | align << 7]))
 
@@ -567,14 +571,29 @@ class Spex:
         return {"done": bool(s & 0x80), "crc_ok": bool(s & 0x40), "sync_hit": bool(s & 0x20),
                 "error": bool(s & 0x10), "kind": s & 7}
 
-    def _check_packet_lanes(self, n):
+    def _check_packet_lanes(self, n, at_start=False):
         """The loaded spec's data table operations are spaced for so many lanes in packet mode and no more."""
         if self._image and n > self._image.max_packet_lanes:
             raise SpexError("the spec's table operations are safe with at most %d packet lanes, %d would be on"
                             % (self._image.max_packet_lanes, n))
+        for lane in (0, 1) if n == 2 else ():
+            own = self._lane_clock.get(lane, "not set yet")
+            own = self._lane_clock.get(1 - lane, "not set yet") if own == "other" else own
+            if own == "not set yet":
+                if at_start:
+                    raise SpexError("two packet lanes: lane %d's clock is not known, call set_lane first" % lane)
+                continue  # start() asks again
+            clocks = self._byte_clocks.get(lane) if own is None else own
+            if clocks is None:
+                raise SpexError("lane %d in packet mode runs on an outside clock beside another packet lane: give clocks_per_byte, the fewest chip clocks one of its bytes takes" % lane)
+            if clocks < MIN_BYTE_CLOCKS:
+                raise SpexError("two packet lanes, and a byte on lane %d takes %g clocks: below %d the host can be kept out of the store for ever" % (lane, clocks, MIN_BYTE_CLOCKS))
 
-    def set_packet_region(self, lane, start, length, enable=True):
+    def set_packet_region(self, lane, start, length, enable=True, clocks_per_byte=None):
+        """[clocks_per_byte]: for a lane on an outside clock, the fewest chip clocks one byte takes. Needed when both lanes are in packet mode:
+        below 20 the host's own packet access can wait for ever (docs/ENGINE.md, F1.10), so that is refused."""
         regions = {k: v for k, v in self._regions.items() if k != lane}
+        self._byte_clocks[lane] = clocks_per_byte
         if enable:
             regions[lane] = (start & 0xFFF, length & 0xFFF)
             self._check_packet_lanes(len(regions))

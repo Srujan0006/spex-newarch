@@ -313,8 +313,26 @@ let packet_regions ~records regions =
   | None -> (match overlap () with Some e -> Error e | None -> Ok ())
 ;;
 
-let set_packet_regions transport ~records regions =
-  match packet_regions ~records regions with
+(** Two packet lanes: from 20 clocks per byte on the host waits at most 25 clocks for the store, 29 with two contexts; from 18 down it can wait for ever
+    (ENGINE.md, F1.10; formal/port). *)
+let min_byte_clocks = 20
+
+(** [byte_clocks]: (lane, the fewest chip clocks one of its bytes takes). Asked for when both lanes are in packet mode: the chip cannot tell the speed of an outside clock. *)
+let packet_speed ~byte_clocks regions =
+  match List.dedup_and_sort (List.map regions ~f:(fun (l, _, _) -> l)) ~compare:Int.compare with
+  | [ _; _ ] as lanes ->
+    List.find_map lanes ~f:(fun l ->
+      match List.Assoc.find byte_clocks l ~equal:Int.equal with
+      | None -> Some (Printf.sprintf "two packet lanes: the clocks per byte of lane %d are not given" l)
+      | Some c when c < min_byte_clocks ->
+        Some (Printf.sprintf "two packet lanes, and a byte on lane %d takes %d clocks: below %d the host can be kept out of the store for ever" l c min_byte_clocks)
+      | Some _ -> None)
+    |> (function Some e -> Error e | None -> Ok ())
+  | _ -> Ok ()
+;;
+
+let set_packet_regions ?(byte_clocks = []) transport ~records regions =
+  match Result.bind (packet_regions ~records regions) ~f:(fun () -> packet_speed ~byte_clocks regions) with
   | Error _ as e -> e
   | Ok () ->
     List.iter regions ~f:(fun (l, start, len) ->

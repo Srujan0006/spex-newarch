@@ -1264,6 +1264,8 @@ V4_SPEC_MUTANTS = [
     ("F1.10: a fast lane beside table operations is accepted", "let table_lane_bit = 4.", "let table_lane_bit = 2."),
 ]
 V4_LOADER_MUTANTS = [
+    ("F1.10: two packet lanes, the limit one clock lower", "let min_byte_clocks = 20", "let min_byte_clocks = 19"),
+    ("F1.10: two packet lanes, a missing speed is accepted", "| None -> Some (Printf.sprintf \"two packet lanes: the clocks", "| None when l >= 0 -> None\n      | None -> Some (Printf.sprintf \"two packet lanes: the clocks"),
     ("F1.11: B may start inside A's overflow records", "if h.(13) = 2 && misfit end_a h.(16)", "if false && misfit end_a h.(16)"),
     ("F1.11: a count too high is accepted", "else records <> place in", "else records > place in"),
     ("F1.11: the older format is accepted", "else if List.nth_exn b 4 <> Host_spi.format_version", "else if List.nth_exn b 4 > Host_spi.format_version"),

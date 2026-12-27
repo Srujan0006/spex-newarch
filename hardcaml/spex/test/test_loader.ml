@@ -190,8 +190,15 @@ let%expect_test "packet regions: above the spec region, inside the store, no ove
   let t = S.create () in
   List.iter [ [ 0, 0x123, 0x45; 1, 0x200, 0x10 ]; [ 0, 0x10, 0x45 ] ] ~f:(fun r ->
     let w = ref 0 in
-    let res = Loader.set_packet_regions (transport t w) ~records:6 r in
+    let res = Loader.set_packet_regions ~byte_clocks:[ 0, 20; 1, 32 ] (transport t w) ~records:6 r in
     printf "set %d regions: %s, %d write frames\n" (List.length r) (show res) !w);
+  (* two lanes: the host must not be kept out of the store (F1.10); one lane may be fast *)
+  List.iter
+    [ "lane 1 not given", [ 0, 20 ], 2; "19 clocks", [ 0, 20; 1, 19 ], 2; "one lane, 16 clocks", [ 0, 16 ], 1 ]
+    ~f:(fun (name, byte_clocks, n) ->
+      let w = ref 0 in
+      let res = Loader.set_packet_regions ~byte_clocks (transport t w) ~records:6 (List.take [ 0, 0x123, 0x45; 1, 0x200, 0x10 ] n) in
+      printf "%s: %s, %d write frames\n" name (show res) !w);
   [%expect {|
     two lanes: Ok
     inside the spec region: Error: lane 0: region starts at 176, inside the spec region (ends at 192)
@@ -201,6 +208,9 @@ let%expect_test "packet regions: above the spec region, inside the store, no ove
     lane 2: Error: lane 2: no such lane
     set 2 regions: Ok, 2 write frames
     set 1 regions: Error: lane 0: region starts at 16, inside the spec region (ends at 192), 0 write frames
+    lane 1 not given: Error: two packet lanes: the clocks per byte of lane 1 are not given, 0 write frames
+    19 clocks: Error: two packet lanes, and a byte on lane 1 takes 19 clocks: below 20 the host can be kept out of the store for ever, 0 write frames
+    one lane, 16 clocks: Ok, 1 write frames
     |}]
 ;;
 

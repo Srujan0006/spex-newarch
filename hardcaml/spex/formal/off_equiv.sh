@@ -9,12 +9,19 @@
 # SELF=1 (version 4): the bases above have version 3's record, so version 4 cannot equal them. Instead the core is compared with itself (BASE.v = VERILOG):
 # table and second context are off in both, every other setting of the two is 0 in one and free in the other. So what is off changes nothing.
 # The writes of base_b and main_b are the same free inputs in both. SELF=2 is the control: dual is 1 in both, then B's settings must show (BMC=20 IV=1).
+# SELF=3 (F1.10, the host kept out of the store): BASE.v = VERILOG again, and in one copy the host never gets the store port. Every output but its own packet
+# results and host_err is the same in every cycle, so stop, start, the status registers and the CSRs do not depend on it.
+# CTL=1 with SELF=3 is its control: stop is made to wait while the host's request waits, and a difference must show (IV=1 BMC=30 PRE=strash).
 # Exit code 1 unless proved. TBL_EN=1 leaves the table's inputs free: then it must not be proved. That is a weak control: a real difference needs a loaded
 # spec and a start, which the search does not reach in 40 cycles (undecided). Strong control: with a planted bug in the host's grant (it waits for the
 # table's request) a difference shows in cycle 2 (run without scorr and dc2).
 set -e
 B=$(readlink -f "$1"); V=$(readlink -f "${2:-$(dirname "$0")/../out/spex_core.v}"); cd "$(dirname "$0")"; D=$(mktemp -d); trap '[ -n "$KEEP" ] && cp "$D/m.aig" "$KEEP"; rm -r "$D"' EXIT
 sed 's/\bspex_core\b/spex_base/g' "$B" > "$D/base.v"
+[ "${SELF:-0}" != 3 ] || { grep -q "assign f_pkt_gh = " "$D/base.v" || { echo "no f_pkt_gh"; exit 1; }; sed -i "s/assign f_pkt_gh = .*;/assign f_pkt_gh = 1'b0;/" "$D/base.v"; }
+if [ "${CTL:-0}" = 1 ]; then  # the control: stop waits while the host's request waits, so the outputs do depend on it
+  sed -E "s/(assign _[0-9]+ = )host_stop;/\\1host_stop \& ~f_pkt_host_v;/" "$V" > "$D/ctl.v"; ! cmp -s "$V" "$D/ctl.v" || exit 1; V="$D/ctl.v"
+  sed -i -E "s/(assign _[0-9]+ = )host_stop;/\\1host_stop \& ~f_pkt_host_v;/" "$D/base.v"; fi
 python3 -I - "$D/base.v" "$V" "${TBL_EN:-0}" "${TWO:-0}" "${SELF:-0}" > "$D/miter.sv" <<'P'
 import re, sys
 def ports(f, m):
@@ -30,6 +37,24 @@ is_new = lambda x, l, p: x in l or (not two and x.startswith(p))
 assert all(is_new(p[1], new_in, "host_tbl_") for p in extra) and all(is_new(p[1], new_out, "st_tbl_") for p in more), (extra, more)
 self_ = int(sys.argv[5])
 if self_:
+    if self_ == 3:
+        # the host never gets the store port in one copy (its grant is tied to 0): only its own packet access may show it
+        ins = [p for p in n["input"] if p[1] not in ("clock", "clear")]
+        own = ("st_pkt_busy", "st_pkt_rdata", "st_host_err", "st_host_err_cause"); port = [x for _, x in n["output"] if x.startswith("ram_rec_")]
+        assert len(port) == 5 and all(any(o == x for _, x in n["output"]) for o in own)
+        print("module miter(input clock" + "".join(f", input {w} {x}" for w, x in ins) + ");")
+        print("reg init = 1'b1; always @(posedge clock) init <= 1'b0; wire clear = init;")
+        for w, x in n["output"]: print(f"wire {w} b_{x}; wire {w} n_{x};")
+        for m, t in (("spex_base", "b"), ("spex_core", "n")):
+            print(f"{m} {t}(" + ", ".join([f".{x}({x})" for _, x in ins] + [".clock(clock), .clear(clear)"] + [f".{x}({t}_{x})" for _, x in n["output"]]) + ");")
+        same = [x for _, x in n["output"] if x not in own and x not in port]
+        cat = lambda t, l: "{" + ", ".join(f"{t}_{x}" for x in l) + "}"
+        print(f"always @* if (!init) assert ({cat('b', same)} == {cat('n', same)});")
+        # the engine's, the lanes' and the table's accesses are the same ones; a cycle that the host uses is free in the other copy
+        ctl = ["ram_rec_re", "ram_rec_we", "ram_rec_addr"]; dat = [x for x in port if x not in ctl]; assert len(dat) == 2
+        print(f"always @* if (!init && (b_ram_rec_re || b_ram_rec_we)) assert ({cat('b', ctl)} == {cat('n', ctl)});")
+        print(f"always @* if (!init && b_ram_rec_we) assert ({cat('b', dat)} == {cat('n', dat)});")
+        print("endmodule"); print(f"{len(same)} outputs compared, not {' '.join(own)}", file=sys.stderr); sys.exit()
     off = ("host_dual", "host_cov_wait", "host_two_we", "host_tbl_en", "host_tbl_we")
     of_b = [p for p in n["input"] if p[1] not in off and (p[1] in new_in or p[1].startswith("host_tbl_") or p[1] == "host_stress_mode_b")]
     ins = [p for p in n["input"] if p[1] not in ("clock", "clear") + off and p not in of_b]

@@ -733,6 +733,34 @@ def test_flash_image_answers_with_the_host_away():
     b.close()
 
 
+def test_two_fast_packet_lanes_are_refused():
+    """ENGINE.md F1.10: below 20 clocks per byte on two packet lanes the host's packet access can wait for ever.
+    Planted bugs: mutation/mutate.py, "F1.10: two packet lanes"."""
+    b, s = new()
+    s.load(file_image("uart_tx"))
+    outside = dict(dir=1, clk_pin_en=1, clk_pin=0, data_pin=2, frame_bits=0xFFFF)
+    s.set_lane(0, **outside)
+    s.set_lane(1, **dict(outside, data_pin=3))
+    s.set_packet_region(0, 0x800, 16)  # one lane alone may be as fast as it likes
+    before = s.read(sh.LANES, 32 + 24, 4)
+    assert "give clocks_per_byte" in refused(lambda: s.set_packet_region(1, 0x900, 16, clocks_per_byte=20))  # lane 0's is still missing
+    s.set_packet_region(0, 0x800, 16, clocks_per_byte=20)
+    assert "lane 1 takes 19 clocks" in refused(lambda: s.set_packet_region(1, 0x900, 16, clocks_per_byte=19))
+    assert s.read(sh.LANES, 32 + 24, 4) == before  # nothing was written
+    s.set_packet_region(1, 0x900, 16, clocks_per_byte=20)
+    s.start()
+    s.stop()
+    s.set_lane(1, **dict(outside, clk_pin_en=0, samp_lane=1))  # it samples by lane 0's clock
+    s.start()
+    s.stop()
+    s.set_lane(0, **dict(outside, clk_pin_en=0, div_int=2))  # an own divider changed afterwards: found at the start
+    assert "takes 16 clocks" in refused(s.start)
+    assert not s.status() & sh.ST_RUNNING
+    s.set_lane(0, **dict(outside, clk_pin_en=0, div_int=4))
+    s.start()
+    b.close()
+
+
 def test_spi_controller_refuses_bad_settings():
     b, s = new()
     for bad in (dict(mode=4), dict(div=3), dict(delay=0), dict(delay=9)):
@@ -1166,6 +1194,10 @@ def test_margin_refusals():
 
 
 MUTANTS = [
+    ("F1.10: two packet lanes, the limit one clock lower", "MIN_BYTE_CLOCKS = 20", "MIN_BYTE_CLOCKS = 19", "spex_host.py"),
+    ("F1.10: a lane on an outside clock is not asked for its speed", "            if clocks is None:\n                raise", "            if clocks is None:\n                continue\n                raise", "spex_host.py"),
+    ("F1.10: a clock changed after the region is not looked at", "self._check_packet_lanes(len(self._regions), at_start=True)", "pass", "spex_host.py"),
+    ("F1.10: a lane that samples by the other one's clock is not looked at", 'if own == "other" else own', 'if False else own', "spex_host.py"),
     ("margin: the edge's window is not written", "self.at(e, LO), 15, value >> k)", "self.at(e, LO), 15, old >> k)", "spex_margin.py"),
     ("margin: only the first of the swept edges", "for k, e in self.edges if k == l], value)", "for k, e in self.edges[:1] if k == l] or [0], value)", "spex_margin.py"),
     ("margin: the location's limit stays", "if _bits(rec, INV_CLK, 2) != 3 and value > old:", "if False:", "spex_margin.py"),

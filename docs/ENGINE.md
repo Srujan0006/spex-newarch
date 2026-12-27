@@ -1620,7 +1620,10 @@ The write's limit is for a store with no `start` while it waits. With one `start
 A spec without a store needs after `start` only what it needs after a load: no store of its own can still wait from the run before, and another image's is written long before this one is loaded and checked
 (searched too: a read then waits at most 5, 15 and 25 clocks after `start` with one context, 10, 20 and 30 with two).
 
-*Fast packet lanes.* With two packet lanes on an external clock of 2 cycles per bit (16 clocks per byte) the host can wait without limit; from 20 clocks per byte on it cannot. A partial byte at END can be lost on lane 1 up to 6 cycles
+*Fast packet lanes.* With two packet lanes on an external clock of 2 cycles per bit (16 clocks per byte) the host can wait without limit; from 20 clocks per byte on it waits at most 25 clocks, 29 with two contexts
+[searched over every state, `formal/port`]. The host library and the loader refuse to switch on the second packet lane, and to start, if a byte takes fewer than 20 clocks on either; a lane on an outside clock needs its speed from the user
+(`clocks_per_byte`), as the chip cannot tell. While the host is kept out, only its own packet access waits: `stop`, `start`, every status output, the log, the coverage and the FIFOs are the same in every cycle as with a host that is served
+[proved without a time limit, `off_equiv.sh SELF=3`], so STATUS and the CSRs answer. A second packet access then sets `host_err`. A partial byte at END can be lost on lane 1 up to 6 cycles
 per bit with one context, on lane 0 up to 8 and on lane 1 up to 9 with two; `rx_overflow` and the lane's drop counter show it. The compiler warns below 7, 9 and 10 (END together with a `start` is not counted, and lane 0 is safe with one context).
 
 **F1.11 Image.** Format 5. Header changes: `spec_locs` counts records; `main_a`, `base_b`, `main_b`, stress of A and B are carried. A format 5 loader refuses format 4 and older; v3's loader refuses 5 (it compares

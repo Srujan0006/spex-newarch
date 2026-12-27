@@ -13,6 +13,7 @@
 | P52 | a log entry holds the time of the change, all 32 bits, with one context; with two, bit 31 is the context (F1.8). The time is a free input, so times above 2^31 are covered | PDR, 156 s |
 | P53 | what P52 assumes of the timestamp's two registers | PDR, 64 s |
 | `off_equiv.sh`, `SELF=1` | with the table and the second context off, none of their other settings changes any of the 65 outputs. Its control, `dual` on, differs in frame 3 | signal correspondence |
+| `off_equiv.sh`, `SELF=3` | a host that never gets the store port sees the same 56 outputs in every cycle as one that does: all but `pkt_busy`, `pkt_rdata` and `host_err` with its cause; the other accesses to the store are the same too. Its control, a `stop` that waits for the host's request, differs in frame 4 | signal correspondence, 3 min |
 | S1 to S8, L1 to L10 | host port and lanes | as before |
 
 `off_equiv.sh` against version 3's cores cannot be used here: their record is another one. That a spec behaves as on version 3 except for the entry time is tested, not proved (`scripts/padded.py`).

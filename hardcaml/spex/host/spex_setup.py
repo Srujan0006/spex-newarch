@@ -142,6 +142,8 @@ def apply(s, name, match_addr=None, table=None):
         s.set_match(False)
     s.set_watermarks(rx=cfg.get("rx_wm", 0))
     s.write_csr(sh.TX_WM, 0)
+    for n in (0, 1):  # both off first: a region of the image before must not be judged with a new lane's clock
+        s.set_packet_region(n, 0, 0, enable=False)
     for n in (0, 1):
         _set_lane(s, n, cfg.get("lanes", {}).get(n, {}))
         start, length = cfg.get("regions", {}).get(n, (0, 0))
