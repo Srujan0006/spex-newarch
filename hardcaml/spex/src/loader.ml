@@ -129,6 +129,28 @@ let read_chip transport =
   | _ -> assert false
 ;;
 
+(** Two contexts: an edge that leads from one context's locations into the other's, as (location, edge, target). Both contexts could
+    then be at one location, where the chip can record a coverage time that is too large (BUGS 62): the loader refuses the image. *)
+let crossing (i : image) =
+  let start_b = List.nth_exn i.header 15 in
+  let store = Array.of_list i.store in
+  let field loc lsb width =
+    let v = ref 0 in
+    for k = width - 1 downto 0 do
+      let b = lsb + k in
+      v := (2 * !v) + ((store.((loc * loc_bytes) + (b / 8)) lsr (b % 8)) land 1)
+    done;
+    !v
+  in
+  let open Layout in
+  List.concat_map (List.range 0 (Array.length store / loc_bytes)) ~f:(fun loc ->
+    List.filter_map (List.range 0 num_edges) ~f:(fun k ->
+      (* the edge's last seven bits: target 6, valid 1 *)
+      let at = header_bits + (edge_bits * (k + 1)) - 7 in
+      let target = field loc at 6 in
+      if field loc (at + 6) 1 = 1 && not (Bool.equal (loc < start_b) (target < start_b)) then Some (loc, k, target) else None))
+;;
+
 (** Every check that needs no write: the file's own CRC, the magic, and the header
     against the chip. *)
 let check (i : image) (c : chip) =
@@ -158,7 +180,11 @@ let check (i : image) (c : chip) =
   then Error (Printf.sprintf "header byte 13 is %d: the image does not say for how many contexts it was compiled" h.(13))
   else if not (Bool.equal (h.(14) land 0x10 <> 0) (h.(13) = 2)) || (if h.(13) = 2 then h.(15) < 1 || h.(15) >= h.(12) else h.(15) <> 0)
   then Error (Printf.sprintf "header bytes 13 to 15 do not agree: %d contexts, table rule 0x%02x, context B from %d" h.(13) h.(14) h.(15))
-  else Ok ()
+  else (
+    match if h.(13) = 2 then crossing i else [] with
+    | (l, k, t) :: _ ->
+      Error (Printf.sprintf "contexts A and B overlap: edge %d of location %d leads to %d, and B begins at %d" k l t h.(15))
+    | [] -> Ok ())
 ;;
 
 (** The write frames, in order: stop, SPEC_LOCS (CSR 0x1E; taken while Idle, clears
@@ -231,7 +257,15 @@ let blind_warnings (i : image) ~role ~role_b =
 
 (** [start] behind rule 24's and rule 24a's checks; B starts and recovers at the image's own first location. *)
 let start_checked ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s) ?loc ?recover ?(role = Layout.Role.drive) ?cover ?bridge ~packet_lanes transport (i : image) =
+  let of_a what l =
+    match l with
+    | Some l when contexts i = 2 && l >= start_b i ->
+      Error (Printf.sprintf "contexts A and B overlap: A's %s location is %d, and B begins at %d" what l (start_b i))
+    | _ -> Ok ()
+  in
   Result.bind (check_spacing i ~packet_lanes) ~f:(fun () -> check_mode i ~dual:(read_dual transport))
+  |> Result.bind ~f:(fun () -> of_a "start" loc)
+  |> Result.bind ~f:(fun () -> of_a "recovery" recover)
   |> Result.map ~f:(fun () ->
     if contexts i = 2 then ignore (transport [ Host_spi.Space.csr; 0; 0x53; start_b i; start_b i ] : int list);
     List.iter (blind_warnings i ~role ~role_b:(List.hd_exn (read_csr transport 0x50 1) land 3)) ~f:warn;

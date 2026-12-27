@@ -2290,6 +2290,8 @@ A **context** is one running spec: A or B. A **slot** is a clock in which a cont
     They are shorter than the distances for one context (Data table, rule 23), so:
 24a. **Every image says for how many contexts it was compiled**, with or without a table: header byte 13 is 1 or 2. **The loader refuses an image marked 2 with `dual` = 0, one marked 1 with `dual` = 1, and one
     without a mark (0).** Byte 14 bit 4 (the distance rule) must agree. Byte 15 is B's first location in an image for two, else 0. A spec compiled for one context would run at half speed with `dual` = 1.
+24b. **The loader refuses contexts that overlap** (2026-12-27, BUGS 62): in an image for two, an edge that leads from A's locations into B's or back, and a start or recovery location on the wrong side of header byte 15.
+    Two contexts at one location can record a coverage time that is too large by the age of the pin change; the chip does not check this.
 25. **Longest waits in clocks** [searched, fixed turns, with a `start` of either context; the host's without one within 63 clocks, because a host request never meets a `start`, proof S6]:
 
     | Lanes in packet mode | Table read | Read after a store | Host |

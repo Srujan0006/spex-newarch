@@ -334,7 +334,7 @@ MUTANTS += [
     ("byte write: the mask bit of the next byte", "(select h.rec_waddr 3 0) (select pkt_a 3 0))\n", "(select h.rec_waddr 3 0) (select pkt_a 3 0 +:. 1))\n"),
     ("byte write: the whole word is written", "rec_bm = binary_to_onehot (mux2 store_we (select h.rec_waddr 3 0) (select pkt_a 3 0))",
      "rec_bm = mux2 store_we (binary_to_onehot (select h.rec_waddr 3 0)) (ones 16)"),
-    ("byte write: lane 1's byte from lane 0's register", "(mux2 g1 u1.wd.value (mux2 tb_wv", "(mux2 g1 u0.wd.value (mux2 tb_wv"),
+    ("byte write: lane 1's byte from lane 0's register", "(mux2 g1 u1.wd.value (mux2 tb_wv", "(mux2 g1 (u0.wd.value ^: u1.wd.value) (mux2 tb_wv"),
     ("byte write: the port rests a cycle after a grant", "let free = ~:engine_port in",
      "let rest = wire 1 in\n  rest <== reg spec ((u0.rx_req |: u1.rx_req |: host_v.value) &: ~:engine_port &: ~:rest);\n  let free = ~:engine_port &: ~:rest in"),
     ("byte write: lane 1 wins over lane 0",
@@ -1066,6 +1066,10 @@ TWO_SPEC_MUTANTS = [
      "if sent land bit p <> 0 then None"),
 ]
 TWO_LOADER_MUTANTS = [
+    ("two: an image whose contexts overlap accepted", "match if h.(13) = 2 then crossing i else [] with", "match if h.(13) = 3 then crossing i else [] with"),
+    ("two: only edges out of A are looked at", "not (Bool.equal (loc < start_b) (target < start_b))", "loc < start_b && target >= start_b"),
+    ("two: A may start in B's part", 'of_a "start" loc)', 'of_a "start" None)'),
+    ("two: A may recover in B's part", 'of_a "recovery" recover)', 'of_a "recovery" None)'),
     ("two: an image with no mark is accepted (rule 24a)",
      "  else if h.(13) <> 1 && h.(13) <> 2\n",
      "  else if h.(13) > 2\n"),
@@ -1210,7 +1214,29 @@ TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT", "2400"))
 TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
 
 
+# Bugs that no simulation test notices and a proof does: the property that must fail, checked in formal/vacuity.py's results by the
+# summary job (scripts below). A bug that a test kills is reported as KILLED, listed here or not (BUGS 66, 2026-12-27)
+PROOFS = {
+    "table: a halt does not cancel the read (rule 6)": "P37",
+    "CTRL written from the packet space too": "S6",
+}
+
+
+def check_proofs(vacuity_logs):
+    """BY PROOF counts only if vacuity.py ran the same bug and the property failed."""
+    ok = True
+    text = "".join(open(f).read() for f in vacuity_logs)
+    for name, prop in PROOFS.items():
+        rows = [l for l in text.splitlines() if l.startswith(f"| {name} | {prop} ")]
+        broken = any(k in l for l in rows for k in ("was asserted", "counterexample:", "Assert failed"))
+        print(f"{'PROVED' if broken else 'MISSING'}   {name}: {prop} {'fails on it' if broken else 'was not shown to fail on it'}")
+        ok &= broken
+    return 0 if ok else 1
+
+
 def main():
+    if sys.argv[1:2] == ["--proofs"]:
+        return check_proofs(sys.argv[2:])
     originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER, PAIR, CHECKERS)}
     mutants = (
         [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
@@ -1281,6 +1307,9 @@ def main():
                 killed += bool(files)
                 rows.append((name, "KILLED" if files else "NO TEST"))
                 by = f"  [{', '.join(files)}]" if files else ": failed, but no test is named\n" + r.stdout[-600:]
+            elif name in PROOFS:  # no test fails; the workflow's summary job checks that the named proof does
+                rows.append((name, "BY PROOF"))
+                by = f"  [{PROOFS[name]}: formal/vacuity.py must show that it fails]"
             else:
                 rows.append((name, "SURVIVED"))
             print(f"{rows[-1][1]:9} {name}{by}", flush=True)
@@ -1289,8 +1318,9 @@ def main():
             f.write_text(text)
             os.utime(f, ns=(mtimes[f], mtimes[f]))
         run("dune build 2>&1")
-    tried = sum(1 for _, r in rows if r in ("KILLED", "SURVIVED", "TIMEOUT", "NO TEST"))
-    print(f"\n{killed}/{tried} mutants killed")
+    tried = sum(1 for _, r in rows if r in ("KILLED", "BY PROOF", "SURVIVED", "TIMEOUT", "NO TEST"))
+    proofs = [n for n, r in rows if r == "BY PROOF"]
+    print(f"\n{killed}/{tried} mutants killed by a test, {len(proofs)} left to a proof")
     # Phase 1.1 (2026-12-09): a skipped mutant is a silent hole, so it fails the run unless
     # mutation/allow_skip.txt names it (one mutant name per line, # comments) with a reason
     bad = [n for n, r in rows if r.startswith("SKIPPED") and n not in allow]

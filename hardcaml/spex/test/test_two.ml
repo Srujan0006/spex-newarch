@@ -722,8 +722,19 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
   show "no mark" (Loader.load tr (mark 13 0 two));
   show "mark and table rule disagree" (Loader.load tr (mark 14 0 two));
   show "B from past the end" (Loader.load tr (mark 15 60 two));
+  (* contexts that share a location (BUGS 62): the spec region with one edge's target changed, its CRC right again *)
+  let retarget ~loc ~edge target =
+    let at = (loc * 64) + ((64 + (112 * edge) + 105) / 8) in
+    let store = List.mapi two.store ~f:(fun j b -> if j = at then b land lnot 0x7E lor (target lsl 1) else b) in
+    let crc = Loader.crc32 store in
+    { Loader.store; header = List.mapi two.header ~f:(fun j b -> if j >= 8 && j < 12 then (crc lsr (8 * (j - 8))) land 0xFF else b) }
+  in
+  show "an edge of A leads into B" (Loader.load tr (retarget ~loc:12 ~edge:0 13));
+  show "an edge of B leads into A" (Loader.load tr (retarget ~loc:13 ~edge:0 12));
   show "two-context image, dual 1" (Loader.load tr two);
   printf "cov_wait came with dual: CSR 0x50 = %02x; own %02x, owners %02x\n" (csr 0x50) (csr 0x51) (csr 0x52);
+  show "A starts in B's part" (Loader.start_checked ~loc:13 ~packet_lanes:0 tr two);
+  show "A recovers in B's part" (Loader.start_checked ~recover:13 ~packet_lanes:0 tr two);
   show "start" (Loader.start_checked ~packet_lanes:0 tr two);
   S.ticks t 40;
   printf "status byte %02x, B's status %02x, B at %d (its first location is %d), own_err %02x\n" (csr 0x13 land 0 lor S.status t) (csr 0x55) (csr 0x56) p.start_b (csr 0x57);
@@ -746,8 +757,12 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
     no mark: header byte 13 is 0: the image does not say for how many contexts it was compiled
     mark and table rule disagree: header bytes 13 to 15 do not agree: 2 contexts, table rule 0x00, context B from 13
     B from past the end: header bytes 13 to 15 do not agree: 2 contexts, table rule 0x30, context B from 60
+    an edge of A leads into B: contexts A and B overlap: edge 0 of location 12 leads to 13, and B begins at 13
+    an edge of B leads into A: contexts A and B overlap: edge 0 of location 13 leads to 12, and B begins at 13
     two-context image, dual 1: Ok
     cov_wait came with dual: CSR 0x50 = a1; own 00, owners 00
+    A starts in B's part: contexts A and B overlap: A's start location is 13, and B begins at 13
+    A recovers in B's part: contexts A and B overlap: A's recovery location is 13, and B begins at 13
     start: Ok
     status byte 80, B's status a0, B at 13 (its first location is 13), own_err 00
     own written while running: reads 00, host_err cause 1

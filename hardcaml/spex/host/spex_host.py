@@ -127,6 +127,21 @@ class Image:
             return cls(f.read())
 
 
+def crossing(img):
+    """Edges that lead from one context's locations into the other's, as (location, edge, target). Both contexts could then be at one
+    location, where the chip can record a coverage time that is too large (docs/BUGS.md 62): check_image refuses the image."""
+    if img.contexts != 2:
+        return []
+    r = []
+    for loc in range(img.spec_locs):
+        rec = _of_le(img.store[64 * loc:64 * loc + 64])
+        for e in range(4):
+            top = rec >> (64 + 112 * (e + 1) - 7)  # the edge's last seven bits: target 6, valid 1
+            if top & 0x40 and (loc < img.start_b) != (top & 0x3F < img.start_b):
+                r.append((loc, e, top & 0x3F))
+    return r
+
+
 class Spex:
     def __init__(self, transport):
         self.t = transport
@@ -196,6 +211,8 @@ class Spex:
             raise SpexError("header byte 13 is %d: the image does not say for how many contexts it was compiled" % h[13])
         if bool(h[14] & 0x10) != (h[13] == 2) or not (1 <= h[15] < h[12] if h[13] == 2 else h[15] == 0):
             raise SpexError("header bytes 13 to 15 do not agree: %d contexts, table rule 0x%02x, context B from %d" % (h[13], h[14], h[15]))
+        for loc, e, target in crossing(img):
+            raise SpexError("contexts A and B overlap: edge %d of location %d leads to %d, and B begins at %d" % (e, loc, target, img.start_b))
 
     def check_mode(self, img):
         """An image runs only with the number of contexts it was compiled for."""
@@ -281,6 +298,10 @@ class Spex:
             self.check_mode(self._image)
             if self._image.contexts == 2:
                 first = self._image.start_b
+                for what, l, ok in (("A's start", loc, loc < first), ("A's recovery", recover, recover < first),
+                                    ("B's start", loc_b, loc_b is None or loc_b >= first), ("B's recovery", recover_b, recover_b is None or recover_b >= first)):
+                    if not ok:
+                        raise SpexError("contexts A and B overlap: %s location is %d, and B begins at %d" % (what, l, first))
                 self.write_csr(START_LOC_B, first if loc_b is None else loc_b, first if recover_b is None else recover_b)
         if config:
             self.configure(**config)

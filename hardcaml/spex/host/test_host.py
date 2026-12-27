@@ -173,6 +173,19 @@ def test_two_contexts_over_the_host_port():
         assert "header byte" in refused(lambda: s.check_image(bad))
     unmarked = sh.Image(single.header[:13] + bytes(1) + single.header[14:] + single.store)
     assert "does not say for how many contexts" in refused(lambda: s.check_image(unmarked))
+    # contexts that share a location: an edge from A into B, one from B into A, and a start or recovery on the wrong side
+    first = pair.start_b
+    for loc, target in ((0, first), (first, first - 1)):
+        rec = sh._of_le(pair.store[64 * loc:64 * loc + 64]) & ~(0x3F << 169) | target << 169
+        assert rec >> 175 & 1  # edge 0 is in use
+        store = pair.store[:64 * loc] + bytes(sh._le(rec, 64)) + pair.store[64 * loc + 64:]
+        bad = sh.Image(pair.header[:8] + bytes(sh._le(sh.crc32(store), 4)) + pair.header[12:] + store)
+        assert "overlap: edge 0 of location %d leads to %d, and B begins at %d" % (loc, target, first) in refused(lambda: s.check_image(bad))
+    s.set_contexts(True)
+    s.load(pair, polls=10000)
+    for bad in ({"loc": first}, {"recover": first}, {"loc_b": first - 1}, {"recover_b": 0}):
+        assert "overlap" in refused(lambda: s.start(**bad))
+    assert not s.status() & sh.ST_RUNNING
     # the pair with coverage on, an outside controller at 200 kHz
     for wait in (True, False):
         spex_setup.load(s, "i2c_eeprom_check", pair, run=False, table=bytes(16))
@@ -1234,12 +1247,19 @@ MUTANTS = [
     ('example jtag: BYPASS instead of IDCODE', 'IDCODE_IR = 0x20', 'IDCODE_IR = 0xF0', "../examples/jtag/example.py"),
     ('example swd: reads CTRL/STAT instead', 'READ_DPIDR = [0x01, 0xA5]', 'READ_DPIDR = [0x01, 0x8D]', "../examples/swd/example.py"),
     ('example ethernet: asks for the wrong address', 'MY_IP + bytes(6) + PEER_IP', 'MY_IP + bytes(6) + MY_IP', "../examples/ethernet/example.py"),
+    ("two: an image whose contexts overlap accepted", "(loc < img.start_b) != (top & 0x3F < img.start_b)", "False"),
+    ("two: only edges out of A are looked at", "(loc < img.start_b) != (top & 0x3F < img.start_b)", "loc < img.start_b <= top & 0x3F"),
+    ("two: A may start in B's part", "loc < first), (", "True), ("),
+    ("two: A may recover in B's part", "recover < first)", "True)"),
 ]
 
 
 def run_mutants():
     ok = True
-    for name, old, new_, *where in MUTANTS:
+    i, n = map(int, os.environ.get("SHARD", "0/1").split("/"))  # SHARD=i/n: every n-th bug from i
+    chosen = MUTANTS[i::n]
+    print("%d of %d planted bugs" % (len(chosen), len(MUTANTS)), flush=True)
+    for name, old, new_, *where in chosen:
         src = os.path.join(HERE, where[0] if where else "spex_host.py")
         orig = open(src).read()
         try:
