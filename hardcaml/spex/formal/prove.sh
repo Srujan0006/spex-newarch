@@ -17,7 +17,7 @@ V=${1:-../out/spex_core.v}
 P40="P40_00_0 P40_00_1 P40_00_2 P40_00_3 P40_00_4 P40_00_5 P40_10_0 P40_10_1 P40_10_2 P40_10_3 P40_11_0 P40_11_1 P40_11_2 P40_11_3 P40_11_4 P40_11_5 P40_20_0 P40_20_1 P40_20_2 P40_20_3 P40_21_0 P40_21_1 P40_21_2 P40_21_3 P40_21_4 P40_21_5"
 # P41 (two contexts, rule 24): the same names; 0 read, 1 write, 3 host, 4 no store lost, 5 no load too early
 P41="P41_00_0 P41_00_1 P41_10_0 P41_10_1 P41_11_0 P41_11_1 P41_20_0 P41_20_1 P41_21_0 P41_21_1 P41_00_3 P41_00_4 P41_00_5 P41_10_3 P41_10_4 P41_10_5 P41_11_3 P41_11_4 P41_11_5 P41_20_3 P41_20_4 P41_20_5 P41_21_3 P41_21_4 P41_21_5"
-# P41_21_3 (the host's 35 clocks, two lanes) needs K = 64 (the step fails at 48 and 56) and more than an hour: use T=7000 (2026-12-26)
+# P41_21_3 (the host's 39 clocks, two lanes): undecided at 1800 s by both engines; evidence: formal/port/port_search.sh. P41_21_0 and _1 need 20 minutes each: use T=2400 (2026-12-27)
 for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 P51 P34a P34b0 P34b1 P34b2 P34c0 P34c1 P34c2 P34d0 P34d1 P34d2 P34e0 P34e1 P34e2 P34f P34g0 P34g1 P34g2 P34h0 P34h1 P34h2 P34i0 P34i1 P34i2 P34j0 P34j1 P35 P36 P37 P38 P39 $P40 P43 P44a P44b P45 P46 P47 P48 P49 $P41 P50 P52 P53 L4 CHECK_ROLE}; do
   # P31 (V1): a check of the netlist's wiring, not a model: trace mode reaches no output but its own
   if [ $g = P31 ]; then
@@ -92,7 +92,7 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P1
   # P30 (V1) likewise at K = 4: its 32-bit sums are arithmetic, which PDR on gates handles badly
   # P34e2, i2 (the host, two contexts) likewise, one step deeper than the limit: PDR undecided at 1500 s
   # P40_20_3 and P40_21_0, 1, 2, 3, 5 (the data table with two lanes) likewise: PDR undecided at 1500 s
-  # P40_21_3 (host, 53 cycles) needs K = 70: at 54 the step fails from a state that cannot be reached. It takes long: use T=7000
+  # P40_21_3 is decided by reachability on the port model (26 minutes: use T=2400); K = 70 is for ABS=0, the whole core
   # P34j2 (two contexts, both restart, second requests; host 77) is undecided, so it is not in the default list: its evidence is the search in formal/port
   # a cut of a net the core does not have cuts nothing, and the property would read a free input (P20, 2026-12-26, BUGS 51)
   gone=; for n in $(printf '%s' "$CUT" | grep -oE 'spex_core/f_[A-Za-z0-9_]+' | sed 's/.*\///' | sort -u); do grep -qw "$n" "$V" || gone="$gone $n"; done
