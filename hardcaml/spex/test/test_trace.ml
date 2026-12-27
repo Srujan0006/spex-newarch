@@ -299,7 +299,7 @@ let%expect_test "trace changes nothing the engine does" =
     if go false <> go true then Int.incr differ
   done;
   printf "60 random specs x 1500 cycles: %d differ, %d entries written\n" !differ !entries;
-  [%expect {| 60 random specs x 1500 cycles: 0 differ, 10553 entries written |}]
+  [%expect {| 60 random specs x 1500 cycles: 0 differ, 10236 entries written |}]
 ;;
 
 let%expect_test "over SPI: the options, the pointer and the full and wrapped flags" =
@@ -330,4 +330,43 @@ let%expect_test "over SPI: the options, the pointer and the full and wrapped fla
     255 changes, wrap true: mask 01, trace_ptr 0, 0x3C 80, lost 0
     300 changes, wrap true: mask 01, trace_ptr 45, 0x3C c0, lost 0
     |}]
+;;
+
+(* The same seeds as version 3's, without what the 256-bit record cannot hold (a stress mode per edge, a level under a released pin). With version 3's
+   entry time (SPEX_PAD=1, scripts/padded.py) every seed must write as many entries as it did on version 3 (measured there, commit 95719c3). *)
+let v3_entries =
+  [ 256; 256; 239; 23; 256; 256; 256; 256; 9; 256; 256; 256; 256; 256; 6; 256; 4; 6; 256; 256; 256; 256; 256; 256; 4; 199; 256; 256; 5; 5; 34; 256; 5; 256; 256
+  ; 256; 256; 256; 256; 256; 4; 256; 256; 4; 4; 256; 256; 4; 256; 256; 121; 256; 256; 67; 4; 256; 4; 4; 13; 256 ]
+;;
+
+let entries_per_seed spec_of =
+  List.map (List.range 1 61) ~f:(fun seed ->
+    let rs = Random.State.make [| seed |] in
+    let t = H.create () in
+    H.load ~lane_check:false t (spec_of (Test_lockstep.random_spec rs));
+    let pins = ref 0 in
+    t.device <- (fun ~out ~oe -> if Random.State.int rs 3 = 0 then pins := !pins lxor (1 lsl Random.State.int rs 8); out land oe lor (!pins land lnot oe));
+    H.set t.i.host.trace_en 1;
+    H.start t ~role:(seed % 3) ();
+    for c = 1 to 1500 do
+      H.set t.i.host.tx_push (Bool.to_int (c % 9 = 0));
+      H.set t.i.host.tx_data (c land 255);
+      H.set t.i.host.rx_pop (Bool.to_int (c % 7 = 0));
+      H.cycle t
+    done;
+    t.model.tr_n)
+;;
+
+let%expect_test "padded: version 3's random specs write as many entries per seed as on version 3" =
+  let plain (s : Spec.t) =
+    let act (a : Spec.action) = { a with out_val = a.out_val land a.out_oe land a.drive_mask; out_oe = a.out_oe land a.drive_mask } in
+    { s with
+      locs = List.map s.locs ~f:(fun l -> { l with entry = act l.entry; edges = List.map l.edges ~f:(fun e -> { e with stress = 0; action = act e.action }) })
+    }
+  in
+  let l = entries_per_seed plain in
+  if Layout.padded && not (List.equal Int.equal l v3_entries) then failwith "not version 3's entries";
+  printf "%d entries, version 3 %d; seeds with the same number %d of 60\n" (List.sum (module Int) l ~f:Fn.id) (List.sum (module Int) v3_entries ~f:Fn.id)
+    (List.count (List.zip_exn l v3_entries) ~f:(fun (a, b) -> a = b));
+  [%expect {| 10236 entries, version 3 10496; seeds with the same number 49 of 60 |}]
 ;;

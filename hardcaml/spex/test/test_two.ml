@@ -24,7 +24,7 @@ let run_pair ?cov_wait ?halt_both ?(prep = fun (_ : H.t) -> ()) ?(recover = 0, 0
   prep t;
   let h = t.i.host in
   H.set h.recover_loc (fst recover);
-  H.set h.recover_loc_b (p.start_b + snd recover);
+  H.set h.recover_loc_b (snd recover);
   H.set h.cover_en 1;
   t.device <- dev;
   H.cycles t (8 + lead);
@@ -43,7 +43,7 @@ let run_pair ?cov_wait ?halt_both ?(prep = fun (_ : H.t) -> ()) ?(recover = 0, 0
   H.set h.vlog_pop 0;
   let running = H.getb t.o.status.running, H.getb t.o.status.running_b in
   let sum, hit, all, lost, full = E.coverage t p in
-  t, !taken, running, sum, hit, all, lost, full, List.rev_map !log ~f:(fun w -> { H.ts = w lsr 16; loc = (w lsr 10) land 63; kind = (w lsr 8) land 3; pins = w land 255 })
+  t, !taken, running, sum, hit, all, lost, full, List.rev_map !log ~f:(fun w -> { H.ts = H.log_time t w; loc = H.log_loc t w; kind = (w lsr 8) land 3; pins = w land 255 })
 ;;
 
 (* ---- the demo pairs ---- *)
@@ -105,7 +105,7 @@ let%expect_test "demo pair 2: SPI controller and SPI checker, 2.5 MHz" =
   demo "SPI controller + checker" ~tx:[ 0x9F; 0; 0xA5; 0x7E; 1; 0xFF ] ~dev:(fun () -> Test_two_faults.spi_dev ()) ~n:1500
     (E.join (Pair.side (Protocols.spi_controller_mode ~cpol:0 ~cpha:0 ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:4)) check_spi);
   [%expect {|
-    SPI controller + checker, cov_wait 0: 30 coverage updates lost of 246; edges covered A 7 of 7, B 5 of 5; violations 0
+    SPI controller + checker, cov_wait 0: 35 coverage updates lost of 246; edges covered A 6 of 7, B 5 of 5; violations 0
     SPI controller + checker, cov_wait 1: 0 coverage updates lost of 246; edges covered A 7 of 7, B 5 of 5; violations 0
     |}]
 ;;
@@ -308,6 +308,7 @@ let%expect_test "both contexts in Stress: not the same choices" =
   let p = E.join (Pair.side ~role:L.Role.stress (s "a")) (Pair.side ~role:L.Role.stress (s "b")) in
   let t = H.create () in
   E.load t p;
+  H.set t.i.host.stress_mode_b (H.get t.i.host.stress_mode);
   E.start t p;
   let n = 40_000 in
   let fires = Array.create ~len:(n + 1) false in
@@ -406,8 +407,8 @@ let%expect_test "outputs: ENTRY follows A, VIOL either context, IRQ the chip" =
     done;
     printf "%s changes location and halts: ENTRY high %d clocks (B's own flag %d), VIOL %d, IRQ %b before and %b after\n" who !entry !entry_b !viol irq0 (H.getb st.irq));
   [%expect {|
-    B changes location and halts: ENTRY high 0 clocks (B's own flag 10), VIOL 1, IRQ false before and true after
-    A changes location and halts: ENTRY high 10 clocks (B's own flag 0), VIOL 1, IRQ false before and true after
+    B changes location and halts: ENTRY high 0 clocks (B's own flag 6), VIOL 1, IRQ false before and true after
+    A changes location and halts: ENTRY high 6 clocks (B's own flag 0), VIOL 1, IRQ false before and true after
     |}]
 ;;
 
@@ -440,15 +441,15 @@ let%expect_test "start: both together, refused as a whole; stop stops both" =
   let st = t.o.status and h = t.i.host in
   let show what = printf "%s: running %b %b, at %d and %d, refused %b (cause %d)\n" what (H.getb st.running) (H.getb st.running_b) (H.get st.cur_loc) (H.get st.cur_loc_b)
     (H.getb st.host_err) (H.get st.host_err_cause) in
-  List.iter [ "B's start location", 4, 2; "B's recover location", 2, 4 ] ~f:(fun (what, l, r) ->
+  List.iter [ "B's start location", 2, 0; "B's recover location", 0, 2 ] ~f:(fun (what, l, r) ->
     H.set h.start_loc_b l;
     H.set h.recover_loc_b r;
     E.start t p;
     H.cycles t 4;
     show (what ^ " outside the store");
     H.pulse t h.err_clear 1);
-  H.set h.start_loc_b 2;
-  H.set h.recover_loc_b 3;
+  H.set h.start_loc_b 0;
+  H.set h.recover_loc_b 1;
   (* a start in either turn: A begins in its next turn, B a clock later *)
   List.iter [ 0; 1 ] ~f:(fun turn ->
     while t.model.turn <> turn do H.cycle t done;
@@ -467,11 +468,11 @@ let%expect_test "start: both together, refused as a whole; stop stops both" =
     B's start location outside the store: running false false, at 0 and 0, refused true (cause 4)
     B's recover location outside the store: running false false, at 0 and 0, refused true (cause 4)
     start with the last turn A's: A runs after 2 clocks, B after 3
-    later: running true true, at 1 and 3, refused false (cause 0)
-    stopped: running false false, at 1 and 3, refused false (cause 0)
+    later: running true true, at 1 and 1, refused false (cause 0)
+    stopped: running false false, at 1 and 1, refused false (cause 0)
     start with the last turn B's: A runs after 1 clocks, B after 2
-    later: running true true, at 1 and 3, refused false (cause 0)
-    stopped: running false false, at 1 and 3, refused false (cause 0)
+    later: running true true, at 1 and 1, refused false (cause 0)
+    stopped: running false false, at 1 and 1, refused false (cause 0)
     |}]
 ;;
 
@@ -491,12 +492,12 @@ let%expect_test "flags of a part are seen by its owner alone" =
           let o = owner "o" f work and x = other "x" f in
           let a, b = if Poly.equal who `A then o, x else x, o in
           let start_b = List.length a.locs in
-          Table_env.load ~check:false t { name = "x"; locs = (Pair.rename "a:" a).locs @ (Pair.rename "b:" b).locs } Host.default;
+          Table_env.load ~check:false ~start_b t { name = "x"; locs = (Pair.rename "a:" a).locs @ (Pair.rename "b:" b).locs } Host.default;
           let h = t.i.host in
           H.set h.dual 1;
           H.set h.owners (if Poly.equal who `A then 0 else 63);
-          H.set h.start_loc_b start_b;
-          H.set h.recover_loc_b start_b;
+          H.set h.start_loc_b 0;
+          H.set h.recover_loc_b 0;
           H.set h.role_b role;
           H.set h.crc_cfg (if f = L.Flag.crc_good then 1 else 0);
           L.Lane_cfg.iter2 h.lane0 (lane_cfg ~dir:0 ~pin:4) ~f:H.set;
@@ -505,7 +506,7 @@ let%expect_test "flags of a part are seen by its owner alone" =
           H.push_tx t [ 0x11 ];
           H.start t ~role ();
           H.cycles t 2000;
-          let at_a = H.get t.o.status.cur_loc = start_b - 1 and at_b = H.get t.o.status.cur_loc_b = start_b + List.length b.locs - 1 in
+          let at_a = H.get t.o.status.cur_loc = start_b - 1 and at_b = H.get t.o.status.cur_loc_b = List.length b.locs - 1 in
           let mine, others = if Poly.equal who `A then at_a, at_b else at_b, at_a in
           printf "%s, %s owns it, %s: the owner sees it %b, the other %b\n" what (if Poly.equal who `A then "A" else "B") (if role = 0 then "Drive" else "Check") mine others)));
   [%expect {|
@@ -537,10 +538,10 @@ let%expect_test "own_err names the context and the part; Check and Drive differ"
     let a, b = if user = 0 then one "u" action, rest else rest, one "u" action in
     let spec = { name = "x"; locs = (Pair.rename "a:" a).locs @ (Pair.rename "b:" b).locs } in
     let start_b = List.length a.locs in
-    Table_env.load ~check:false t spec Host.default;
+    Table_env.load ~check:false ~start_b t spec Host.default;
     let h = t.i.host in
     Table_env.set_table t ~base:0xC00 ~size:256;
-    H.set h.dual 1; H.set h.own own; H.set h.owners owners; H.set h.role_b role; H.set h.start_loc_b start_b; H.set h.recover_loc_b start_b;
+    H.set h.dual 1; H.set h.own own; H.set h.owners owners; H.set h.role_b role; H.set h.start_loc_b 0; H.set h.recover_loc_b 0;
     H.cycles t 2;
     H.push_tx t [ 0x11 ];
     H.start t ~role ();
@@ -613,8 +614,8 @@ let%expect_test "the joint compiler refuses real conflicts only, and names them"
   refusals "40 and 24 locations" (long 40) (long 24);
   refusals "40 and 25 locations" (long 40) (long 25);
   let close w = Pair.side ~host:{ d with tbl = true; pkt_lanes = 0 } { name = "t"; locs = [ loc "l" [ edge ~goto:"l" (always |> after w) (nop |> tbl_store |> reset 0) ] ] } in
-  refusals "a store every 7 turns" (close 6) (long 1);
-  refusals "a store every 6 turns" (close 5) (long 1);
+  refusals "a store every 10 turns" (close 9) (long 1);
+  refusals "a store every 9 turns" (close 8) (long 1);
   [%expect {|
     controller and checker: accepted, own 0x00, owners 0x00, B from location 13
     two UART receivers: refused
@@ -646,14 +647,13 @@ let%expect_test "the joint compiler refuses real conflicts only, and names them"
     a load from A's FIFO, in Check: refused
         B uses the TX FIFO and does not own it
     40 and 24 locations: accepted, own 0x00, owners 0x00, B from location 40
-    40 and 25 locations: refused
-        40 + 25 = 65 locations, the chip has 64
-    a store every 7 turns: accepted, own 0x00, owners 0x00, B from location 1
-    a store every 6 turns: refused
+    40 and 25 locations: accepted, own 0x00, owners 0x00, B from location 40
+    a store every 10 turns: accepted, own 0x00, owners 0x00, B from location 1
+    a store every 9 turns: refused
         A: ("table operations too close"
      (errs
-      ("t: location l edge 0 can fire 6 cycles after a start at location l: a table operation needs 7 (0 packet lanes)"
-       "t: location l edge 0 can fire 6 cycles after location l edge 0: a table operation needs 7 (0 packet lanes)")))
+      ("t: location l edge 0 can fire 9 cycles after a start at location l: a table operation needs 10 (0 packet lanes)"
+       "t: location l edge 0 can fire 9 cycles after location l edge 0: a table operation needs 10 (0 packet lanes)")))
     |}]
 ;;
 
@@ -696,12 +696,12 @@ let%expect_test "the least distance between two table operations, one context an
     List.iter [ 0; 1; 2 ] ~f:(fun lanes ->
       printf "%d context%s, %d packet lanes: %d after a load, %d after a store\n" contexts (if contexts = 1 then "" else "s") lanes (least ~contexts ~lanes tbl_load) (least ~contexts ~lanes tbl_store)));
   [%expect {|
-    1 context, 0 packet lanes: 7 after a load, 8 after a store
-    1 context, 1 packet lanes: 13 after a load, 14 after a store
-    1 context, 2 packet lanes: 25 after a load, 25 after a store
-    2 contexts, 0 packet lanes: 6 after a load, 7 after a store
-    2 contexts, 1 packet lanes: 10 after a load, 12 after a store
-    2 contexts, 2 packet lanes: 18 after a load, 22 after a store
+    1 context, 0 packet lanes: 7 after a load, 12 after a store
+    1 context, 1 packet lanes: 17 after a load, 22 after a store
+    1 context, 2 packet lanes: 31 after a load, 36 after a store
+    2 contexts, 0 packet lanes: 6 after a load, 10 after a store
+    2 contexts, 1 packet lanes: 11 after a load, 15 after a store
+    2 contexts, 2 packet lanes: 16 after a load, 20 after a store
     |}]
 ;;
 
@@ -739,17 +739,17 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
   show "two contexts without the wait bit, if told so" (Loader.set_contexts tr ~cov_wait:false ~dual:true);
   printf "CSR 0x50 = %02x\n" (csr 0x50);
   [%expect {|
-    header bytes 12 to 15: one context 3 1 32 0, two 21 2 48 13
+    header bytes 12 to 15: one context 3 1 32 3 0 0 0 0, two 23 2 48 13 13 8 0 0
     two-context image, dual 0: the image was compiled for 2 contexts, the chip is set to 1
     set two contexts: Ok
     one-context image, dual 1: the image was compiled for 1 context, the chip is set to 2
     no mark: header byte 13 is 0: the image does not say for how many contexts it was compiled
-    mark and table rule disagree: header bytes 13 to 15 do not agree: 2 contexts, table rule 0x00, context B from 13
-    B from past the end: header bytes 13 to 15 do not agree: 2 contexts, table rule 0x30, context B from 60
+    mark and table rule disagree: header bytes 13 to 19 do not agree: 2 contexts, table rule 0x00, main records 13, context B 8 from 13, stress 0x00, 0
+    B from past the end: context A's records end at record 75, context B starts at 13
     two-context image, dual 1: Ok
     cov_wait came with dual: CSR 0x50 = a1; own 00, owners 00
     start: Ok
-    status byte 80, B's status a0, B at 13 (its first location is 13), own_err 00
+    status byte 80, B's status a0, B at 0 (its first location is 13), own_err 00
     own written while running: reads 00, host_err cause 1
     mode written while running: reads a1, host_err cause 1
     one context, wait bit off: Ok
@@ -780,9 +780,9 @@ let%expect_test "a packet's first bit: how much later with two contexts" =
     let b = if busy_b then { name = "b"; locs = [ loc "x" [ edge ~goto:"y" always nop ]; loc "y" [ edge ~goto:"x" always nop ] ] } else { name = "b"; locs = [ loc "x" []; loc "y" [] ] } in
     let t = H.create () in
     let spec = { name = "x"; locs = (Pair.rename "a:" a).locs @ (Pair.rename "b:" b).locs } in
-    Table_env.load ~check:false t spec Host.default;
+    Table_env.load ~check:false ~start_b:(if dual then 3 else 0) t spec Host.default;
     let h = t.i.host in
-    H.set h.dual (Bool.to_int dual); H.set h.start_loc_b 3; H.set h.recover_loc_b 3;
+    H.set h.dual (Bool.to_int dual); H.set h.start_loc_b 0; H.set h.recover_loc_b 0;
     List.iter [ h.lane0, h.pkt0, 0x800; h.lane1, h.pkt1, 0xA00 ] ~f:(fun (cfg, pkt, base) ->
       L.Lane_cfg.iter2 cfg { (lane_cfg ~dir:0 ~pin:4) with div_int = 4 } ~f:H.set;
       H.set pkt.start base; H.set pkt.len 64; H.set pkt.en 1);
@@ -814,10 +814,10 @@ let%expect_test "a packet's first bit: how much later with two contexts" =
         (f ~dual:false ~busy_b:false ~stay:false) (f ~dual:false ~busy_b:false ~stay:true) (f ~dual:true ~busy_b:false ~stay:false) (f ~dual:true ~busy_b:true ~stay:false)
         (f ~dual:true ~busy_b:true ~stay:true)));
   [%expect {|
-    lane 0, the other lane is off: one context 7 to 7 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 11 (3 to 4 in the same location)
-    lane 0, the other lane sends: one context 7 to 7 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 11 (3 to 4 in the same location)
-    lane 1, the other lane is off: one context 7 to 7 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 11 (3 to 4 in the same location)
-    lane 1, the other lane sends: one context 7 to 8 (3 to 4 in the same location); two contexts, B still 3 to 3, B busy 3 to 12 (3 to 6 in the same location)
+    lane 0, the other lane is off: one context 5 to 5 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 7 (3 to 4 in the same location)
+    lane 0, the other lane sends: one context 5 to 5 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 7 (3 to 4 in the same location)
+    lane 1, the other lane is off: one context 5 to 5 (3 to 3 in the same location); two contexts, B still 3 to 3, B busy 3 to 7 (3 to 4 in the same location)
+    lane 1, the other lane sends: one context 5 to 6 (3 to 4 in the same location); two contexts, B still 3 to 3, B busy 3 to 8 (3 to 6 in the same location)
     |}]
 ;;
 
@@ -841,5 +841,27 @@ let%expect_test "starting a driving spec in Check warns from the image alone" =
     the pair, B in Check: no warning
     the pair, both in Check: A: in the Check role this spec does not check every pin it changes: it goes on by its own timers there (compile it to see where)
     a driving spec as B in Check: B: in the Check role this spec does not check every pin it changes: it goes on by its own timers there (compile it to see where)
+    |}]
+;;
+
+let%expect_test "F1.9: a pair has 128 records at most, main and overflow together" =
+  (* [n] locations in a ring, the first [o] with a third edge and so an overflow record *)
+  let spec name n o =
+    let to_ k = Printf.sprintf "l%d" (k % n) in
+    { name; locs = List.init n ~f:(fun k ->
+        loc (to_ k)
+          (edge ~goto:(to_ (k + 1)) (always |> at 20) (nop |> reset 0)
+           :: (if k < o then [ edge ~goto:(to_ (k + 1)) (always |> at 30) (nop |> reset 0); edge ~goto:(to_ (k + 1)) (always |> at 40) (nop |> reset 0) ] else []))) }
+  in
+  List.iter [ (60, 4), (60, 4); (60, 4), (60, 5); (40, 24), (40, 24); (40, 25), (40, 24) ] ~f:(fun ((na, oa), (nb, ob)) ->
+    printf "%d + %d and %d + %d: %s\n" na oa nb ob
+      (match Pair.join (Pair.side (spec "a" na oa)) (Pair.side (spec "b" nb ob)) with
+       | Ok p -> Printf.sprintf "accepted, B from record %d" (List.nth_exn (Pair.image p).header 16)
+       | Error e -> "refused: " ^ String.concat ~sep:"; " e));
+  [%expect {|
+    60 + 4 and 60 + 4: accepted, B from record 64
+    60 + 4 and 60 + 5: refused: 64 + 65 = 129 records, the chip has 128
+    40 + 24 and 40 + 24: accepted, B from record 64
+    40 + 25 and 40 + 24: refused: 65 + 64 = 129 records, the chip has 128
     |}]
 ;;

@@ -259,12 +259,12 @@ let flash_speed k =
 
 let%expect_test "SPI flash: how fast read ID works" =
   flash_speed 0;
-  [%expect {| read ID: half period 10 cycles, SCK 2.00 MHz at 40 MHz; faster: 32 runs caught, 0 silently wrong |}]
+  [%expect {| read ID: half period 9 cycles, SCK 2.22 MHz at 40 MHz; faster: 28 runs caught, 0 silently wrong |}]
 ;;
 
 let%expect_test "SPI flash: how fast read works" =
   flash_speed 1;
-  [%expect {| read: half period 10 cycles, SCK 2.00 MHz at 40 MHz; faster: 32 runs caught, 0 silently wrong |}]
+  [%expect {| read: half period 9 cycles, SCK 2.22 MHz at 40 MHz; faster: 28 runs caught, 0 silently wrong |}]
 ;;
 
 let%expect_test "SPI flash: how fast fast read works" =

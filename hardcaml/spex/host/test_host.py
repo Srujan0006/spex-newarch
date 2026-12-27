@@ -42,7 +42,7 @@ def new():
 
 def test_identity_and_reset_values():
     b, s = new()
-    assert s.chip() == {"format_version": 4, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
+    assert s.chip() == {"format_version": 5, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
     assert s.read_csr(sh.CNT_A, 2) == bytes([7, 8])  # R6 reset values
     assert s.read_csr(sh.CONFIG2) == 0 and s.read_csr(sh.RX_GROUP) == 0 and s.read_csr(sh.CRC_CFG) == 0
     b.close()
@@ -130,7 +130,7 @@ def test_timeout_logged_and_decoded():
 def test_coverage_counts_taken_edges():
     b, s = new()
     s.load(b.image("uart_tx"), polls=10000)
-    s.clear_coverage(locations=3)
+    s.clear_coverage(records=3)
     s.start(loc=0, role=sh.DRIVE, cover=True)
     s.push_tx(b"\x01")
     b.ticks(400)
@@ -160,7 +160,7 @@ def i2c_write_bus(b, addr, quarter, data):
 def test_two_contexts_over_the_host_port():
     b, s = new()
     pair, single = b.image("i2c_eeprom_check"), b.image("uart_tx")
-    assert (pair.contexts, single.contexts, single.start_b) == (2, 1, 0) and 0 < pair.start_b < pair.spec_locs
+    assert (pair.contexts, single.contexts, single.base_b, single.main_b) == (2, 1, 0, 0) and pair.main_a < pair.base_b < pair.records
     # an image runs only with the number of contexts it was compiled for
     assert "compiled for 2" in refused(lambda: s.load(pair, polls=10000))
     s.set_contexts(True)
@@ -168,9 +168,14 @@ def test_two_contexts_over_the_host_port():
     assert "compiled for 1" in refused(lambda: s.load(single, polls=10000))
     s.set_contexts(True, cov_wait=False)
     assert s.read_csr(sh.TWO) == 0x80
-    for k, v in ((13, 0), (13, 3), (14, 0), (15, 0), (15, 60)):
+    for k, v in ((13, 0), (13, 3), (14, 0), (15, 0), (15, 65), (17, 0), (18, 16), (19, 1)):
         bad = sh.Image(pair.header[:k] + bytes([v]) + pair.header[k + 1:] + pair.store)
         assert "header byte" in refused(lambda: s.check_image(bad))
+    # the records of A and B may not overlap, and nothing may lie between or after them
+    for k, v, why in ((16, pair.base_b - 1, "context B starts"), (16, pair.base_b + 1, "context B starts"), (15, pair.main_a - 1, "context B starts"),
+                      (17, pair.main_b + 1, "the region has"), (17, pair.main_b - 1, "the region has")):
+        bad = sh.Image(pair.header[:k] + bytes([v]) + pair.header[k + 1:] + pair.store)
+        assert why in refused(lambda: s.check_image(bad)), (k, v)
     unmarked = sh.Image(single.header[:13] + bytes(1) + single.header[14:] + single.store)
     assert "does not say for how many contexts" in refused(lambda: s.check_image(unmarked))
     # the pair with coverage on, an outside controller at 200 kHz
@@ -184,14 +189,34 @@ def test_two_contexts_over_the_host_port():
         assert "only while" in refused(lambda: s.write_csr(sh.OWN, 1) or _raise_if_refused(s))
         i2c_write_bus(b, 0x50, 50, [0x00, 0xA5])
         s.stop()
-        edges = [(loc, e) for loc in range(pair.spec_locs) for e in range(4)]
+        edges = pair.edges("A") + pair.edges("B")
         text = s.coverage_report(edges)
         lost = s.read_coverage(0, 0)["lost"]
         assert lost == s.drops()[4] and (lost == 0) == wait
         assert text[0] == ("0 coverage updates lost" if wait else "%d coverage updates lost: counts, least and greatest times are bounds only" % lost)
-        first = pair.start_b
-        assert sum(s.read_coverage(loc, e)["count"] for loc in range(first, pair.spec_locs) for e in range(4)) > 20
+        assert sum(s.read_coverage(*e)["count"] for e in pair.edges("B")) > 20
+        if wait:  # without it nearly all of A's are lost here: B takes the same pin change one turn later
+            assert sum(s.read_coverage(*e)["count"] for e in pair.edges("A")) > 20
+        assert sum(e[1] >= 2 and s.read_coverage(*e)["count"] > 0 for e in edges) > 0  # an edge of an overflow record
         assert s.own_err() is None and s.read_log() == []
+    # the same controller too fast. At 500 kHz tLOW is 1 us (1.3 us needed): logged by B, with a location of its own, and A still follows. At 1 MHz the pins
+    # change every 10 clocks, and A's record needs up to 12 with two contexts: A must say AMBIGUOUS and not go on wrongly
+    for quarter, want in ((25, []), (20, [("B", 2, "UNEXPECTED")]), (10, [("B", 2, "UNEXPECTED"), ("A", 3, "AMBIGUOUS")])):
+        s.set_contexts(True, role_b=sh.CHECK)
+        spex_setup.start(s, "i2c_eeprom_check", cover=False)
+        i2c_write_bus(b, 0x50, quarter, [0x00])
+        s.stop()
+        log = s.read_log()
+        assert [(e["ctx"], e["loc"], e["kind"]) for e in log] == want and all(e["ts"] < 1 << 30 for e in log), (quarter, log)
+    # the stress modes of the image, byte 18, reach their registers; the role of B beside them stays
+    for a, m in ((1, 2), (2, 3), (3, 0)):
+        s.load(sh.Image(pair.header[:18] + bytes([a | m << 2]) + pair.header[19:] + pair.store), polls=10000)
+        s.start()
+        assert (s.read_csr(sh.START_LOC) >> 6, s.read_csr(sh.TWO) >> 2 & 3, s.read_csr(sh.TWO) & 3) == (a, m, sh.CHECK)
+        s.stop()
+    # another version's image is refused before anything is written
+    for v in (3, 4, 6):
+        assert "image of format version %d" % v in refused(lambda: sh.Image(pair.header[:4] + bytes([v]) + pair.header[5:] + pair.store))
     # both start and stop together; own_err names the first use of what a context does not own
     s.set_contexts(True, role_b=sh.CHECK, own=0xFF)
     pair = b.image("spi_ctrl_check")
@@ -200,7 +225,7 @@ def test_two_contexts_over_the_host_port():
     s.push_tx(b"\x01")
     s.start()
     b.ticks(100)
-    assert s.own_err() == ("A", "pin") and s.status_b()["loc"] == pair.start_b
+    assert s.own_err() == ("A", "pin") and s.status_b()["loc"] == 0
     s.stop()
     assert not s.status_b()["running"] and not s.status() & sh.ST_RUNNING
     s.err_clear()
@@ -603,7 +628,7 @@ def test_table_registers_and_refusals():
     b, s = new()
     img = file_image("i2c_sensor")  # 10 locations or so: the spec region ends below 1024
     s.load(img)
-    end = 64 * img.spec_locs
+    end = sh.RECORD * img.records
     data = bytes(range(100, 120))
     s.load_table(0x800, data)  # 20 bytes: a table of 32
     assert s.read_csr(sh.TBL_BASE, 3) == bytes([0x80, 0x85, 0])
@@ -665,8 +690,8 @@ def test_packet_lanes_and_table_spacing():
     # bit 4, the distances for two contexts, must agree with the image's mark (Two contexts, rule 24a; before phase 2 it was accepted alone)
     other = sh.Image(img.header[:14] + bytes([0x11]) + img.header[15:] + img.store)
     assert "do not agree" in refused(lambda: s.load(other))
-    old = sh.Image(img.header[:4] + b"\x03" + img.header[5:] + img.store)
-    assert "format version 3" in refused(lambda: s.load(old))
+    old = b"".join([img.header[:4], b"\x04", img.header[5:], img.store])
+    assert "format version 4" in refused(lambda: sh.Image(old))
     b.close()
 
 
@@ -754,7 +779,7 @@ def test_setup_table_matches_the_test_settings():
     for name, role, own, owners, first in pairs:
         two = spex_setup.SETUP[name]["two"]
         assert (two.get("role_b", 0), two.get("own", 0), two.get("owners", 0)) == (int(role), int(own, 16), int(owners, 16)), name
-        assert file_image(name).start_b == int(first), name
+        assert file_image(name).main_a == int(first), name
     crc = re.search(r"usb crc init DATA0 (\d+), DATA1 (\d+); sync (\d+)", reference_text())
     assert [int(x) for x in crc.groups()] == [spex_setup.USB_CRC16_INIT[0xC3], spex_setup.USB_CRC16_INIT[0x4B], spex_setup.USB_SYNC]
     bits, fifo = re.search(r"CAN id 123 data deadbeef: (\d+) bits, FIFO ([0-9a-f ]+)", reference_text()).groups()
@@ -933,7 +958,7 @@ def test_spec_guide_pair_sample_runs(capsys):
     exec(code.replace('"i2c_ctrl_check.img"', repr(os.path.join(IMAGES, "i2c_ctrl_check.img"))), {"s": s, "sh": sh})
     assert s.status() & sh.ST_RUNNING and s.status_b()["running"]
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == "[]" and out[1] == "0 coverage updates lost" and out[2].startswith("location 13 edge 0: count ")
+    assert out[0] == "[]" and out[1] == "0 coverage updates lost" and out[2].startswith("B: location 0 edge 0: count ") and out[3].startswith("B: location 1 edge 0: count ")
     b.close()
 
 
@@ -1118,21 +1143,21 @@ def test_margin_a_longer_time_is_the_devices_failure_not_the_specs():
     assert r.rows == [(350, 1, 0), (355, 1, 0), (360, 1, 0)], text
     f = r.f
     loc = f.locs[2].with_windows([0, 1], 360)
-    assert loc.window(0) == loc.window(1) == (360, 360) and sm._bits(loc.rec, 34, 16) == 360
+    assert loc.window(0) == loc.window(1) == (360, 360) and sm._bits(loc.rec, sm.INV_HI, 16) == 360
     assert f.locs[2].with_windows([0], 300).window(1) == (346, 346)  # and no other edge
 
 
 def test_margin_refusals():
     b, s = new()
     f = lambda name, **more: sm.PROBES[name].finder(s, image=file_image(sm.PROBES[name].image), **more)
-    assert "the chip can do 6" in (refused(lambda: f("i2c", last=5)) or "")  # the chip itself misses a window under 6 cycles
+    assert "the chip can do 4" in (refused(lambda: f("i2c", last=3)) or "")  # the chip itself misses a window under 4 cycles
     assert "one and the same" in (refused(lambda: f("i2c", edges=[(3, 0), (2, 0)])) or "")  # two different times
     assert "one and the same" in (refused(lambda: f("i2c", edges=[(4, 0)])) or "")  # a window, not one time
     assert "no edge 1" in (refused(lambda: f("i2c", edges=[(3, 1)])) or "")  # no such edge
     assert "0x01" in (refused(lambda: f("onewire", open_drain=0)) or "")  # drives and releases a push-pull pin
     f("onewire", open_drain=0, allow_shared=True)
     quad = file_image("qspi_read")
-    fixed = next((l, e) for l in range(quad.spec_locs) for e in range(4) for w in [sm.Location(quad.store[64 * l:64 * l + 64])]
+    fixed = next((l, e) for l in range(quad.main_a) for e in range(4) for w in [sm.Location(quad.location(l))]
                  if w.valid(e) and w.window(e)[0] == w.window(e)[1])
     assert "push-pull" in (refused(lambda: sm.Finder(s, quad, [fixed], 0, 1, 1, 20, 10)) or "")  # IO0-3 turn around
     two = file_image("i2c_ctrl_check")
@@ -1141,9 +1166,9 @@ def test_margin_refusals():
 
 
 MUTANTS = [
-    ("margin: the edge's window is not written", "64 + 112 * e + LO, 16, value), 64", "64 + 112 * e + LO, 16, old), 64", "spex_margin.py"),
+    ("margin: the edge's window is not written", "self.at(e, LO), 15, value >> k)", "self.at(e, LO), 15, old >> k)", "spex_margin.py"),
     ("margin: only the first of the swept edges", "for k, e in self.edges if k == l], value)", "for k, e in self.edges[:1] if k == l] or [0], value)", "spex_margin.py"),
-    ("margin: the location's limit stays", "if _bits(rec, 31, 1) and value > old:", "if False:", "spex_margin.py"),
+    ("margin: the location's limit stays", "if _bits(rec, INV_CLK, 2) != 3 and value > old:", "if False:", "spex_margin.py"),
     ("margin: the last value is skipped", "range(first, last - 1, -abs(step))", "range(first, last, -abs(step))", "spex_margin.py"),
     ("margin: no control trial", "                if not self.trial():\n                    r.stuck = value\n                    return r", "                pass", "spex_margin.py"),
     ("margin: the control trial runs at the swept value", "                self.set_value(self.nominal)\n", "", "spex_margin.py"),
@@ -1154,7 +1179,7 @@ MUTANTS = [
     ("margin: no failure gives a limit", 'return "no failure found"', 'return "edge"', "spex_margin.py"),
     ("margin: the offset is left out", "return (value + self.offset) * self.unit_ns", "return value * self.unit_ns", "spex_margin.py"),
     ("margin: shared push-pull pins are not refused", "if self.shared and not allow_shared:", "if False:", "spex_margin.py"),
-    ("margin: a value the chip cannot do is accepted", "if min(self.values) < MIN_VALUE or", "if min(self.values) < 0 or", "spex_margin.py"),
+    ("margin: a value the chip cannot do is accepted", "if min(self.values) < least or", "if min(self.values) < 0 or", "spex_margin.py"),
     ("margin: two contexts accepted", "if image.contexts != 1:", "if False:", "spex_margin.py"),
     ("V4: align bit not written", " | align << 7]))", "]))"),
     ("V4: align accepted on a sending lane", "if align and (not dir or stuff", "if align and (stuff"),
@@ -1203,7 +1228,12 @@ MUTANTS = [
     ("two: cov_wait not turned on with dual", "            cov_wait = dual\n", "            cov_wait = False\n"),
     ("two: a mismatch with dual is loaded", "        self.check_mode(img)\n        self.ctrl(CTRL_STOP)", "        self.ctrl(CTRL_STOP)"),
     ("two: no mark accepted", "        if h[13] not in (1, 2):", "        if h[13] > 2:"),
-    ("two: B starts at 0", "                self.write_csr(START_LOC_B, first if loc_b is None else loc_b,", "                self.write_csr(START_LOC_B, 0 if loc_b is None else loc_b,"),
+    ("two: B's start location not written", "                self.write_csr(START_LOC_B, loc_b or 0, recover_b or 0)\n", ""),
+    ("format 5: records that overlap accepted", "        if two and img.region_end(\"A\") != h[16]:", "        if False:"),
+    ("format 5: a wrong end accepted", "        if last != h[12]:", "        if False:"),
+    ("format 5: base_b and main_b not written", "[img.main_a, img.base_b, img.main_b] if img.contexts == 2 else [img.main_a]", "[img.main_a]"),
+    ("format 5: coverage of edges 2 and 3 read at the main record", "(main if edge >= 2 else 0)", "0"),
+    ("format 5: the log's context bit left in the time", "ts=w >> 16 & 0x7FFFFFFF", "ts=w >> 16"),
     ("two: a report without the line on lost updates", "        return [first] + [", "        return ["),
     ("two: lost read from another drop counter", '"lost": self.drops()[4]}', '"lost": self.drops()[3]}'),
     ("two: the own error's context swapped", '("B" if v & 0x40 else "A"', '("A" if v & 0x40 else "B"'),

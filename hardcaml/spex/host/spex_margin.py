@@ -18,8 +18,10 @@ Runs on CPython and MicroPython. Tested in RTL simulation only.
 """
 import spex_host as sh
 
-LO, HI = 26, 42  # an edge's window in its 112 bits (src/layout.ml)
-MIN_VALUE = 6  # cycles a change of location needs: an earlier window is missed by the chip, not by the device
+# the 256-bit records (src/layout.ml, Compact): a header of 56 bits, then two edges of 100; edges 2 and 3 are in the overflow record
+INV_CLK, INV_HI, PRESCALE_AT = 23, 25, 53
+LO, HI, SCALE, PINS, SEND, TARGET = 8, 23, 38, 62, 78, 94
+MIN_VALUE = 4, 4, 6, 6  # cycles a change of location needs, by edge: an earlier window is missed by the chip, not by the device
 PRESCALE = (1, 8, 64, 512)
 
 
@@ -33,27 +35,35 @@ def _put(rec, at, n, v):
 
 
 class Location:
-    """One location's 64 bytes: the fields the finder needs (src/layout.ml: header 64 bits, then 4 edges of 112)."""
+    """One location's main and overflow record, 64 bytes (Image.location): the fields the finder needs."""
 
     def __init__(self, rec):
         self.rec = bytes(rec)
 
+    @staticmethod
+    def at(e, field=0):
+        return 256 * (e // 2) + 56 + 100 * (e % 2) + field
+
     def window(self, e):
-        return _bits(self.rec, 64 + 112 * e + LO, 16), _bits(self.rec, 64 + 112 * e + HI, 16)
+        """15 bits each and a scale of 2; all ones in [hi] is no limit."""
+        k = _bits(self.rec, self.at(e, SCALE), 1)
+        lo, hi = _bits(self.rec, self.at(e, LO), 15), _bits(self.rec, self.at(e, HI), 15)
+        return lo << k, 0xFFFF if hi == 0x7FFF else hi << k
 
     def valid(self, e):
-        return bool(_bits(self.rec, 64 + 112 * e + 111, 1))
+        return _bits(self.rec, self.at(e, TARGET), 6) != 0  # the target is stored inverted; location 63 cannot be one
 
     def prescale(self):
-        return PRESCALE[_bits(self.rec, 62, 2)]
+        return PRESCALE[_bits(self.rec, PRESCALE_AT, 2)]
 
     def drives(self):
         """(pins driven, pins released) by the entry action and the edges."""
         on = off = 0
-        for at in [0] + [64 + 112 * e + 63 for e in range(4) if self.valid(e)]:
-            mask, oe = _bits(self.rec, at, 8), _bits(self.rec, at + 16, 8)
-            on, off = on | (mask & oe), off | (mask & ~oe)
-        for at in [64 + 112 * e + 87 for e in range(4) if self.valid(e)]:  # an edge that sends a bit
+        for at in [0] + [self.at(e, PINS) for e in range(4) if self.valid(e)]:
+            for p in range(8):  # 0 keep, 1 low, 2 high, 3 release
+                code = _bits(self.rec, at + 2 * p, 2)
+                on, off = on | (code in (1, 2)) << p, off | (code == 3) << p
+        for at in [self.at(e, SEND) for e in range(4) if self.valid(e)]:  # an edge that sends a bit
             if _bits(self.rec, at, 1):
                 on |= 1 << _bits(self.rec, at + 1, 3)
         return on, off
@@ -61,10 +71,13 @@ class Location:
     def with_windows(self, edges, value):
         """The edges fire exactly at [value]; the location's own time limit moves with them, so that the spec does not time out by itself."""
         old, rec = self.window(edges[0])[1], self.rec
+        k = value > 32766
+        if k and value & 1:
+            raise sh.SpexError("margin: %d: above 32766 the chip has even values only" % value)
         for e in edges:
-            rec = _put(_put(rec, 64 + 112 * e + LO, 16, value), 64 + 112 * e + HI, 16, value)
-        if _bits(rec, 31, 1) and value > old:
-            rec = _put(rec, 34, 16, min(0xFFFF, _bits(rec, 34, 16) + value - old))
+            rec = _put(_put(_put(rec, self.at(e, LO), 15, value >> k), self.at(e, HI), 15, value >> k), self.at(e, SCALE), 1, int(k))
+        if _bits(rec, INV_CLK, 2) != 3 and value > old:
+            rec = _put(rec, INV_HI, 16, min(0xFFFF, _bits(rec, INV_HI, 16) + value - old))
         return Location(rec)
 
 
@@ -115,7 +128,7 @@ class Finder:
         self.reps, self.data, self.open_drain, self.rest_us, self.limit_us = reps, data, open_drain, rest_us, limit_us
         self.delay_us = delay_us or (lambda us: None)
         self.limit_ns, self.source, self.trials = protocol_limit_ns, source, 0
-        self.locs = [Location(image.store[64 * k:64 * k + 64]) for k in range(image.spec_locs)]
+        self.locs = [Location(image.location(k)) for k in range(image.main_a)]
         windows, scales = set(), set()
         for l, e in self.edges:
             if l >= len(self.locs) or not self.locs[l].valid(e):
@@ -127,8 +140,9 @@ class Finder:
         self.nominal, self.unit_ns = list(windows)[0][0], list(scales)[0] * cycle_ns
         self.values = list(range(first, last + 1, abs(step))) if last >= first else list(range(first, last - 1, -abs(step)))
         self.step = abs(step)
-        if min(self.values) < MIN_VALUE or max(self.values) > 0xFFFE:
-            raise sh.SpexError("margin: values %d to %d; the chip can do %d to 65534" % (min(self.values), max(self.values), MIN_VALUE))
+        least = max(MIN_VALUE[e] for _, e in self.edges)
+        if min(self.values) < least or max(self.values) > 0xFFFC:
+            raise sh.SpexError("margin: values %d to %d; the chip can do %d to 65532" % (min(self.values), max(self.values), least))
         on = off = 0
         for loc in self.locs:
             a, b = loc.drives()
@@ -146,8 +160,10 @@ class Finder:
         s, store = self.s, bytearray(self.image.store)
         for l in sorted(set(l for l, _ in self.edges)):
             loc = self.locs[l].with_windows([e for k, e in self.edges if k == l], value)
-            store[64 * l:64 * l + 64] = loc.rec
-            s.write(sh.RECORDS, l << 6, loc.rec)
+            for part, record in enumerate([self.image.record(l, 0)] + ([self.image.record(l, 2)] if self.image.has_overflow(l) else [])):
+                at, half = record * sh.RECORD, loc.rec[part * sh.RECORD:(part + 1) * sh.RECORD]
+                store[at:at + sh.RECORD] = half
+                s.write(sh.RECORDS, at, half)
         s.write(sh.CSR, sh.CRC_EXPECT, sh.crc32(bytes(store)).to_bytes(4, "little"))
         s.ctrl(sh.CTRL_VERIFY)
         for _ in range(1000):

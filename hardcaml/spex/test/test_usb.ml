@@ -218,11 +218,11 @@ let%expect_test "USB LS: packets decoded by an independent receiver; EOP timing"
   send ~pid:data0 [ 0xFF; 0xFF; 0xFF ];
   send ~pid:data1 [ 0x80; 0x06; 0x00; 0x01; 0x00; 0x00; 0x40; 0x00 ];
   [%expect {|
-    PID c3 data []: 32 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (842 cycles)
-    PID c3 data [01]: 40 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit J, 1 cycles (21 ns) longer, then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (875 cycles)
-    PID 4b data [01 02 03 04]: 64 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (1102 cycles)
-    PID c3 data [ff ff ff]: 56 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (845 cycles)
-    PID 4b data [80 06 00 01 00 00 40 00]: 96 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (1362 cycles)
+    PID c3 data []: 32 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (844 cycles)
+    PID c3 data [01]: 40 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit J, 1 cycles (21 ns) longer, then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (877 cycles)
+    PID 4b data [01 02 03 04]: 64 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (1104 cycles)
+    PID c3 data [ff ff ff]: 56 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (847 cycles)
+    PID 4b data [80 06 00 01 00 00 40 00]: 96 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.500 Mb/s); last bit K, then J for 1 cycles (21 ns), then SE0; SE0 64 cycles = 1333 ns (1250..1500: ok); J after >= 1 bit (1364 cycles)
     |}]
 ;;
 
@@ -377,15 +377,15 @@ let%expect_test "USB LS at 40 MHz: transmit" =
   send ~pid:data0 [ 0xFF; 0xFF; 0xFF ];
   send ~pid:data1 [ 0x80; 0x06; 0x00; 0x01; 0x00; 0x00; 0x40; 0x00 ];
   [%expect {|
-    PID c3 data []: 32 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.502 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (784 cycles)
+    PID c3 data []: 32 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.502 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (786 cycles)
       lane divider 26 + 171/256, EOP bit 27: worst run error 16.7 ns, worst edge error 33.3 ns
-    PID c3 data [01]: 40 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit J, 1 cycles (25 ns) longer, then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (815 cycles)
+    PID c3 data [01]: 40 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit J, 1 cycles (25 ns) longer, then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (817 cycles)
       lane divider 26 + 171/256, EOP bit 27: worst run error 16.7 ns, worst edge error 33.3 ns
-    PID 4b data [01 02 03 04]: 64 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (1014 cycles)
+    PID 4b data [01 02 03 04]: 64 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (1016 cycles)
       lane divider 26 + 171/256, EOP bit 27: worst run error 16.7 ns, worst edge error 33.3 ns
-    PID c3 data [ff ff ff]: 56 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (797 cycles)
+    PID c3 data [ff ff ff]: 56 bits; SYNC ok PID c3 data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (799 cycles)
       lane divider 26 + 171/256, EOP bit 27: worst run error 16.7 ns, worst edge error 33.3 ns
-    PID 4b data [80 06 00 01 00 00 40 00]: 96 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (1245 cycles)
+    PID 4b data [80 06 00 01 00 00 40 00]: 96 bits; SYNC ok PID 4b data ok CRC ok, stuff ok; cells whole bits (1.501 Mb/s); last bit K, then J for 1 cycles (25 ns), then SE0; SE0 54 cycles = 1350 ns (1250..1500: ok); J after >= 1 bit (1247 cycles)
       lane divider 26 + 171/256, EOP bit 27: worst run error 16.7 ns, worst edge error 33.3 ns
     |}]
 ;;

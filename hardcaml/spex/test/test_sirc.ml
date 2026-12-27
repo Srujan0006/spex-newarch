@@ -115,11 +115,11 @@ let tx_run v2 =
 let%expect_test "SIRC transmitter (Drive), demodulated output: 12, 15 and 20 bits" =
   tx_run false;
   [%expect {|
-    12-bit frame [21 1]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
-    12-bit frame [21 1]: leader 3.92 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
-    12-bit frame [127 31]: leader 3.92 + 1.00 T, marks 2.00..2.00 T, spaces 1.00..1.00 T, then 55.06 T high
-    15-bit frame [0 165]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 57.01 T high
-    20-bit frame [85 26 195]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 40.02 T high
+    12-bit frame [21 1]: leader 3.96 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.05 T high
+    12-bit frame [21 1]: leader 3.95 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.05 T high
+    12-bit frame [127 31]: leader 3.95 + 1.00 T, marks 2.00..2.00 T, spaces 1.00..1.00 T, then 55.06 T high
+    15-bit frame [0 165]: leader 3.96 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 57.01 T high
+    20-bit frame [85 26 195]: leader 3.96 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 40.02 T high
     |}]
 ;;
 
@@ -127,11 +127,11 @@ let%expect_test "SIRC transmitter (Drive), demodulated output: 12, 15 and 20 bit
 let%expect_test "SIRC transmitter v2 (cnt_b = last byte's bits): the same frames" =
   tx_run true;
   [%expect {|
-    12-bit frame [21 1]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
-    12-bit frame [21 1]: leader 3.92 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.08 T high
-    12-bit frame [127 31]: leader 3.92 + 1.00 T, marks 2.00..2.00 T, spaces 1.00..1.00 T, then 55.06 T high
-    15-bit frame [0 165]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 57.01 T high
-    20-bit frame [85 26 195]: leader 3.94 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 40.02 T high
+    12-bit frame [21 1]: leader 3.96 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.05 T high
+    12-bit frame [21 1]: leader 3.95 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 43.05 T high
+    12-bit frame [127 31]: leader 3.95 + 1.00 T, marks 2.00..2.00 T, spaces 1.00..1.00 T, then 55.06 T high
+    15-bit frame [0 165]: leader 3.96 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 57.01 T high
+    20-bit frame [85 26 195]: leader 3.96 + 1.00 T, marks 1.00..2.00 T, spaces 1.00..1.00 T, then 40.02 T high
     |}]
 ;;
 

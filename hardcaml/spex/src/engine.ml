@@ -103,6 +103,8 @@ module Host_in = struct
     ; rx_group : 'a [@bits 5] (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
     ; rx_map : 'a [@bits 40] (** G2: CSRs 0x30..0x37, entry r in bits 5r+4:5r *)
     ; keep_chg : 'a (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
+    ; stress_mode : 'a [@bits 2] (** V6: one stress mode per context, A's: CSR 0x02 bits 7:6 *)
+    ; stress_mode_b : 'a [@bits 2] (** CSR 0x50 bits 3:2 *)
         (** bridge: lane RX bytes go into the TX FIFO instead of the RX FIFO; host TX
             pushes are refused (host_err cause 6) *)
     ; rx_inv : 'a (** CSR 0x2D bit 2: RX shifts take the inverted pin levels *)
@@ -115,7 +117,11 @@ module Host_in = struct
     ; match_b : 'a [@bits 8] (** V3: CSR 0x3D *)
     ; match_mask : 'a [@bits 8] (** V3: CSR 0x3F, 1 = the bit is compared *)
     ; spec_locs_we : 'a (** CSR 0x1E written (value [spec_locs]); taken while Idle *)
-    ; spec_locs : 'a [@bits 7]
+    ; spec_locs : 'a [@bits 8] (** V6: records in the spec region, 1..128 *)
+    ; main_locs_we : 'a (** CSR 0x40 written (value [main_locs]); taken while Idle *)
+    ; main_locs : 'a [@bits 7] (** V6: A's main records, 1..64; the overflow record of location l is record main_locs + l *)
+    ; base_b_we : 'a (** CSR 0x41: B's first record *)
+    ; main_b_we : 'a (** CSR 0x42: B's main records. Both take their value from [main_locs] *)
     ; pkt0 : 'a Pkt_cfg.t [@rtlprefix "pkt0_"]
     ; pkt1 : 'a Pkt_cfg.t [@rtlprefix "pkt1_"]
     ; pkt_req : 'a (** host packet byte access (SPI space 7), one per request *)
@@ -187,7 +193,10 @@ module Status = struct
     ; pkt_cnt : 'a [@bits 24] (** per lane, lane 1 high: bytes moved since GO *)
     ; cnt : 'a [@bits 8] (** R6: the bit counter (CSR 0x29) *)
     ; crc : 'a [@bits 16] (** R7: the byte CRC unit (CSRs 0x2A-0x2B) *)
-    ; spec_locs : 'a [@bits 7] (** 1..64 *)
+    ; spec_locs : 'a [@bits 8] (** 1..128 records *)
+    ; main_locs : 'a [@bits 7] (** 1..64 *)
+    ; base_b : 'a [@bits 7]
+    ; main_b : 'a [@bits 7]
     ; trace_ptr : 'a [@bits 8] (** V1: entries written since start, modulo 256 (CSR 0x2F) *)
     ; trace_full : 'a (** at least 256 (CSR 0x3D bit 7) *)
     ; trace_wrapped : 'a (** more than 256 (CSR 0x3D bit 6) *)
@@ -432,11 +441,19 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- the active record (flops) ---- *)
   let record = concat_lsb (List.map rec_b ~f:(fun v -> v.value)) in
   ignore (record -- "f_rec" : Signal.t);
-  let hdr = Header.Of_signal.unpack (select record (header_bits - 1) 0) in
+  let module Dec = Compact.Dec (Signal) in
+  let hdr = Dec.header record in
+  let ovf = record.:(Compact.ovf_bit) in
+  (* late overflow: a location with an overflow record is entered after 3 cycles like any other; edges 2 and 3
+     are read in its first two EVAL cycles (beats 3 and 4) and count from the third. Until then changes stay
+     latched and age as in FETCH, and nothing is judged a violation *)
+  let late = (if Layout.padded then gnd else in_eval &: ovf &: (beat.value <:. 5)) -- "f_late" in
+  let loading = in_fetch |: late in
   let edges =
     List.init num_edges ~f:(fun k ->
-      let lo = header_bits + (edge_bits * k) in
-      Edge.Of_signal.unpack (select record (lo + edge_bits - 1) lo))
+      let lo = Compact.edge_lsb k in
+      let e = Dec.edge (select record (lo + Compact.edge_bits - 1) lo) in
+      { e with stress = mux2 slot h.stress_mode_b h.stress_mode; valid = (if k >= 2 then e.valid &: ovf &: ~:late else e.valid) })
   in
   let clock_v = List.map clocks ~f:(fun c -> c.value) in
   let clk_of sel = mux sel (clock_v @ [ List.nth_exn clock_v 2 ]) in
@@ -499,8 +516,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let pkt_ready = List.init num_lanes ~f:(fun _ -> wire 1) in
   let pkt_drop = List.init 2 ~f:(fun _ -> wire 1) in
   let pkt_busy = wire 1 in
-  let spec_locs = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:7 64)) ~width:7 in
-  let spec_end = concat_msb [ spec_locs.value; zero 6 ] in
+  let spec_locs = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:8 128)) ~width:8 in
+  let main_locs = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:7 64)) ~width:7 in
+  let spec_end = concat_msb [ spec_locs.value; zero 5 ] in
+  (* each context has its own records: A's from 0, B's from [base_b] *)
+  let base_b = rv 7 in
+  let main_b = Variable.reg (Reg_spec.override spec ~reset_to:(of_int ~width:7 64)) ~width:7 in
+  let rec_main = uresize cur_loc.value 7 +: mux2 slot base_b.value (zero 7) in
+  let rec_ovf = rec_main +: mux2 slot main_b.value main_locs.value in
   (* V2: the clock strobes on their way to the lane that samples by them; bit k is from
      k + 1 cycles ago (ENGINE.md, Lane clock output) *)
   let strobe_now = wire 1 in
@@ -652,22 +675,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     let k = lsb / beat_bits and o = lsb % beat_bits in
     assert (o + width <= beat_bits);
     let sel s = select s (o + width - 1) o in
-    mux2 (in_fetch &: (beat.value ==:. k + 1)) (sel rec_rd) (sel (List.nth_exn rec_b k).value)
-  in
-  let edge_field_lsb name =
-    let rec go acc = function
-      | [] -> failwith name
-      | (n, w) :: r -> if String.equal n name then acc else go (acc + w) r
-    in
-    go 0 (Edge.to_list Edge.port_names_and_widths)
+    mux2 (loading &: (beat.value ==:. k + 1)) (sel rec_rd) (sel (List.nth_exn rec_b k).value)
   in
   let edges_next =
     List.init num_edges ~f:(fun k ->
-      let f name width = field_next ~lsb:(header_bits + (edge_bits * k) + edge_field_lsb name) ~width in
-      f "chg_mask" 8, f "lo" clock_bits, f "hi" clock_bits)
+      let f off width = field_next ~lsb:(Compact.edge_lsb k + off) ~width in
+      let lo, hi = Dec.window ~lo:(f 8 15) ~hi:(f 23 15) ~scale:(f 38 1) in
+      f 0 8, lo, hi)
   in
   (* in FETCH a latched change ages, a new one starts; EVAL clears them *)
-  let taged_next = List.mapi tage_fetch ~f:(fun p a -> mux2 (in_fetch &: changed_all.:(p)) a (zero 3)) in
+  let taged_next = List.mapi tage_fetch ~f:(fun p a -> mux2 (loading &: changed_all.:(p)) a (zero 3)) in
   let adj =
     List.map edges_next ~f:(fun (chg_mask, lo, hi) ->
       let age_next =
@@ -702,6 +719,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     in
     let str_ok =
       ~:is_stress
+      |: (e.hi ==:. 0xFFFF)
       |: mux
            e.stress
            [ vdd
@@ -726,13 +744,26 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     reduce ~f:( |: ) (hdr.watch :: List.map2_exn edges valids ~f:(fun e v -> mux2 v e.chg_mask (zero 8)))
   in
   let amb_pins = multi_eff &: relevant in
-  let amb_now = in_eval &: (amb_pins <>:. 0) in
-  let may_fire = ~:amb_now |: (hdr.policy ==:. Policy.continue) in
+  let amb_now = in_eval &: ~:late &: (amb_pins <>:. 0) in
+  let may_fire = mux2 late (amb_pins ==:. 0) (~:amb_now |: (hdr.policy ==:. Policy.continue)) in
+  (* in the late cycles an edge may not hide a watched change that it does not use, and a self-loop that
+     waits on a change is judged when the record is complete *)
+  let late_ok (e : Signal.t Edge.t) =
+    ~:late
+    |: ((changed.value &: hdr.watch &: ~:(e.chg_mask) ==:. 0)
+        &: ((e.chg_mask ==:. 0) |: (e.target <>: cur_loc.value)))
+  in
   let fires =
     List.map3_exn edges dat_oks adj ~f:(fun e d a ->
-      in_eval &: fire_of e d a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire)
+      in_eval &: fire_of e d a &: (e.chg_mask &: multi_eff ==:. 0) &: may_fire &: late_ok e)
   in
   let any_fire = reduce ~f:( |: ) fires in
+  (* a late cycle's edge leaves the location (edges 0 and 1 alone count there; each target is compared before the winner is known) *)
+  let late_leaves =
+    match fires, List.map edges ~f:(fun e -> e.Edge.target <>: cur_loc.value) with
+    | f0 :: f1 :: _, l0 :: l1 :: _ -> (mux2 f0 l0 (f1 &: l1)) -- "f_late_leaves"
+    | _ -> assert false
+  in
   let winner =
     match fires with
     | [ f0; f1; f2; _ ] ->
@@ -779,9 +810,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- violations ---- *)
   let ic = clk_of hdr.inv_clk in
   let timeout_now =
-    in_eval &: ~:any_fire &: hdr.inv_en &: (ic >: hdr.inv_hi) &: ~:(to_logged.value)
+    in_eval &: ~:late &: ~:any_fire &: hdr.inv_en &: (ic >: hdr.inv_hi) &: ~:(to_logged.value)
   in
-  let unexp_now = in_eval &: ~:any_fire &: (changed_all &: hdr.watch <>:. 0) in
+  let unexp_now = in_eval &: ~:late &: ~:any_fire &: (changed_all &: hdr.watch <>:. 0) in
   ignore (unexp_now -- "f_unexp_now" : Signal.t);
   ignore (amb_now -- "f_amb_now" : Signal.t);
   ignore (multi_eff -- "f_multi_eff" : Signal.t);
@@ -826,9 +857,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     concat_msb
       [ mux2 (ts_lo <: age) ts_hi_m1 (select timestamp 31 4); ts_lo -: age ]
   in
-  vlog_d <== reg spec (concat_msb [ log_ts; cur_loc.value; viol_kind_now; pins_s ]);
+  vlog_d <== reg spec (concat_msb [ mux2 dual slot log_ts.:(31); select log_ts 30 0; cur_loc.value; viol_kind_now; pins_s ]);
   (* ---- the action: entry actions (last fetch beat) or the winning edge ---- *)
-  let entry_now = in_fetch &: (beat.value ==:. beats) in
+  let entry_now = in_fetch &: (beat.value ==:. Layout.entry - 1) in
   let act_en = entry_now |: any_fire in
   let pick a b = mux2 entry_now a b in
   let a_mask_all = pick hdr.drive_mask we.drive_mask in
@@ -1041,13 +1072,13 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      that begins one needs cover_en = 0, so its own cycle updates none either *)
   let tr_on = rv 1 in
   let cov_fire = any_fire &: h.cover_en &: ~:(tr_on.value) in
-  let cov_addr_now = concat_msb [ cur_loc.value; winner ] in
+  let cov_addr_now = concat_msb [ mux2 winner.:(1) rec_ovf rec_main; winner.:(0) ] in
   (* the fired edge's clock and age; the subtract happens in S1 -> S2, off the EVAL path *)
   let c_w = clk_of we.clk in
   let a_w = mux winner (List.map adj ~f:(fun (a, _, _) -> a)) in
   let clip w v = mux2 (v >:. (1 lsl w) - 1) (ones w) (select v (w - 1) 0) in
-  (* a fire in the cycle after another one is never a first EVAL cycle, so its age is
-     0 and the raw clock is its offset *)
+  (* only a merge uses this: a fire of the same edge in the cycle after another one is never a first EVAL cycle, so its age is
+     0 and the raw clock is its offset. The other context is never at the same address (F1.4; on version 3 it could be, BUGS 62) *)
   let off_now = clip 12 c_w in
   let s1_v = rv 1 in
   let s1_addr = rv 8 in
@@ -1123,13 +1154,23 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let sw_last = sw_cnt.value ==: spec_end in
   let sw_match = sw_crc_next ^: ones 32 ==: h.crc_expect in
   let verify_go = h.verify &: in_idle &: ~:(sweeping.value) in
-  let spec_we = h.spec_locs_we &: in_idle in
+  let main_we = (h.main_locs_we |: h.base_b_we |: h.main_b_we) &: in_idle in
+  let spec_we = h.spec_locs_we &: in_idle |: main_we in
   ignore (spec_we -- "f_spec_we" : Signal.t);
   let sweep_abort = sweeping.value &: (h.start |: h.rec_we |: h.crc_expect_we |: spec_we) in
   let store_we = h.rec_we &: in_idle &: ~:(sweeping.value) in
   let locs_ok =
-    let inside l = uresize l 7 <: spec_locs.value in
-    inside h.start_loc &: inside h.recover_loc &: (~:dual |: (inside h.start_loc_b &: inside h.recover_loc_b))
+    (* a start or recover location is a main record; both main regions lie in the spec region and do not overlap. The hardware does not
+       know how many overflow records there are: the loader checks those *)
+    let inside l m = uresize l 7 <: m.Always.Variable.value in
+    inside h.start_loc main_locs
+    &: inside h.recover_loc main_locs
+    &: (uresize main_locs.value 8 <=: spec_locs.value)
+    &: (~:dual
+        |: (inside h.start_loc_b main_b
+            &: inside h.recover_loc_b main_b
+            &: (base_b.value >=: main_locs.value)
+            &: (uresize base_b.value 8 +: uresize main_b.value 8 <=: spec_locs.value)))
   in
   let start_go = h.start &: image_valid.value &: locs_ok &: ~:(h.trace_en &: h.cover_en) in
   (* rule 12: A starts in its next turn, B in the clock after. [start_ok] is the start of the context whose turn it is *)
@@ -1244,7 +1285,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let lane_active l = match List.nth lanes l with Some o -> o.Lane.O.active | None -> gnd in
   let err_cause =
     priority_select_with_default
-      [ { With_valid.valid = (h.rec_we |: h.spec_locs_we |: h.tbl_we |: h.two_we) &: ~:in_idle; value = of_int ~width:3 1 }
+      [ { With_valid.valid = (h.rec_we |: h.spec_locs_we |: h.main_locs_we |: h.base_b_we |: h.main_b_we |: h.tbl_we |: h.two_we) &: ~:in_idle; value = of_int ~width:3 1 }
       ; { With_valid.valid =
             (h.cov_we |: h.cov_re) &: ~:in_idle
             |: (h.cov_we &: in_idle &: (s1_v.value |: s2_v.value |: wt_v.value))
@@ -1312,6 +1353,28 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ c <-- uresize (pre_fix &: tick) clock_bits ]
         [ when_ (tick &: (c.value <>:. 0xFFFF)) [ c <-- c.value +:. 1 ] ])
   in
+  (* FETCH and the late cycles: changes latch and age, the record's words land *)
+  let latch =
+    [ changed <-- changed_all
+    ; multi <-- (multi.value |: (changed.value &: chg_now))
+            ; proc
+                (List.mapi ages2 ~f:(fun p a ->
+                   if_
+                     (chg_now.:(p) &: changed.value.:(p) &: ~:(multi.value.:(p)))
+                     [ a <--. 1 ]
+                     [ when_ (multi.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))
+            ; proc
+                (List.mapi ages ~f:(fun p a ->
+                   if_
+                     (chg_now.:(p) &: ~:(changed.value.:(p)))
+                     [ a <--. 1 ]
+                     [ when_ (changed.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))
+            ; proc (List.map2_exn tages tage_fetch ~f:(fun a n -> a <-- n))
+            ; proc
+                (List.mapi rec_b ~f:(fun k b ->
+                   when_ (beat.value ==:. k + 1) [ b <-- rec_rd ]))
+    ]
+  in
   compile
     [ lfsr
       <-- concat_msb
@@ -1365,36 +1428,23 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ c2 phase_idle, []
         ; ( c2 phase_fetch
           , [ beat <-- beat.value +:. 1
-            ; changed <-- changed_all
-            ; multi <-- (multi.value |: (changed.value &: chg_now))
-            ; proc
-                (List.mapi ages2 ~f:(fun p a ->
-                   if_
-                     (chg_now.:(p) &: changed.value.:(p) &: ~:(multi.value.:(p)))
-                     [ a <--. 1 ]
-                     [ when_ (multi.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))
-            ; proc
-                (List.mapi ages ~f:(fun p a ->
-                   if_
-                     (chg_now.:(p) &: ~:(changed.value.:(p)))
-                     [ a <--. 1 ]
-                     [ when_ (changed.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))
-            ; proc (List.map2_exn tages tage_fetch ~f:(fun a n -> a <-- n))
-            ; proc
-                (List.mapi rec_b ~f:(fun k b ->
-                   when_ (beat.value ==:. k + 1) [ b <-- rec_rd ]))
+            ; proc latch
             ; when_ entry_now [ phase <--. phase_eval ]
             ] )
         ; ( c2 phase_eval
-          , [ changed <--. 0
-            ; multi <--. 0
-            ; proc (List.map ages ~f:(fun a -> a <--. 0))
-            ; proc (List.map tages ~f:(fun a -> a <--. 0))
+          , [ if_
+                late
+                [ beat <-- beat.value +:. 1; proc latch ]
+                [ changed <--. 0
+                ; multi <--. 0
+                ; proc (List.map ages ~f:(fun a -> a <--. 0))
+                ; proc (List.map tages ~f:(fun a -> a <--. 0))
+                ]
             ; if_
                 any_fire
                 [ when_
                     ~:self_loop
-                    [ cur_loc <-- we.target; phase <--. phase_fetch; beat <--. 0 ]
+                    [ cur_loc <-- we.target; phase <--. phase_fetch; beat <--. 0; changed <--. 0; multi <--. 0 ]
                 ]
                 [ when_ (timeout_now &: ~:amb_now) [ to_logged <--. 1 ]
                 ; when_
@@ -1458,7 +1508,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ]
     ];
   (* ---- SRAM ports ---- *)
-  let fetch_rd = in_fetch &: (beat.value <:. beats) in
+  let fetch_rd = in_fetch &: (beat.value <:. 2 |: (if Layout.padded then beat.value <:. 4 else ovf)) |: (late &: (beat.value ==:. 3) &: ~:late_leaves) in
   ignore (beat.value -- "f_beat" : Signal.t);
   (* ---- packet mode (ENGINE.md, Packet mode): the store port goes to the engine (FETCH,
      the sweep, a record write), then lane 0, lane 1, the data table, the host; one access per cycle ---- *)
@@ -1586,13 +1636,23 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           [ host_v <--. 1; host_we <-- h.pkt_we; host_a <-- h.pkt_addr; host_d <-- h.pkt_wdata ]
       ; when_ spec_we [ host_v <--. 0 ]
       ; when_
-          spec_we
+          (h.spec_locs_we &: in_idle)
           [ spec_locs
             <-- mux2
-                  ((h.spec_locs ==:. 0) |: (h.spec_locs >:. 64))
-                  (of_int ~width:7 64)
+                  ((h.spec_locs ==:. 0) |: (h.spec_locs >:. 128))
+                  (of_int ~width:8 128)
                   h.spec_locs
           ]
+      ; when_
+          (h.main_locs_we &: in_idle)
+          [ main_locs
+            <-- mux2
+                  ((h.main_locs ==:. 0) |: (h.main_locs >:. 64))
+                  (of_int ~width:7 64)
+                  h.main_locs
+          ]
+      ; when_ (h.base_b_we &: in_idle) [ base_b <-- h.main_locs ]
+      ; when_ (h.main_b_we &: in_idle) [ main_b <-- mux2 ((h.main_locs ==:. 0) |: (h.main_locs >:. 64)) (of_int ~width:7 64) h.main_locs ]
       ]
   in
   Always.compile pkt_logic;
@@ -1640,7 +1700,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     { rec_addr =
         mux2
           fetch_rd
-          (concat_msb [ cur_loc.value; select beat.value 1 0 ])
+          (concat_msb [ mux2 beat.value.:(1) rec_ovf rec_main; beat.value.:(0) ])
           (mux2
              sweeping.value
              (select sw_cnt.value 11 4)
@@ -1738,7 +1798,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ; if_ h.err_clear [ trip <--. 0 ] [ trip <-- (trip.value |: trip_now) ]
       ]);
   let accepts of_ =
-    (Header.Of_signal.unpack (select (concat_lsb (List.map rec_b ~f:of_)) (header_bits - 1) 0)).accepting
+    (Dec.header (concat_lsb (List.map rec_b ~f:of_))).accepting
   in
   let status : _ Status.t =
     { running = of_a phase <>:. phase_idle
@@ -1800,6 +1860,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; cnt = of_a cnt
     ; crc = crc_reg.value
     ; spec_locs = spec_locs.value
+    ; main_locs = main_locs.value
+    ; base_b = base_b.value
+    ; main_b = main_b.value
     ; trace_ptr = tr_ptr.value
     ; trace_full = tr_full.value
     ; trace_wrapped = tr_wrapped.value

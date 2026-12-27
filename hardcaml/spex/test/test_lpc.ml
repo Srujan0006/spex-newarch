@@ -229,16 +229,11 @@ let%expect_test "LPC host v2 (4 LAD pins per edge): the same cycles, then half p
     target: I/O write 0080 <- 5a; I/O read 0080 -> 5a; I/O read 0013 -> f7; I/O write 03f8 <- c3; I/O read 03f8 -> c3
       host read 5a f7 c3; cycles with two drivers on LAD: 0
     -- v2, hp 10
-    target: abort (LFRAME# low); abort (LFRAME# low); abort (LFRAME# low); abort (LFRAME# low)
-      host read ; cycles with two drivers on LAD: 0
-      TIMEOUT in tar_w
-      TIMEOUT in tar_r
-      TIMEOUT in tar_r
-      TIMEOUT in tar_w
-      TIMEOUT in tar_r
+    target: I/O write 0080 <- 5a; I/O read 0080 -> 5a; I/O read 0013 -> f7; I/O write 03f8 <- c3; I/O read 03f8 -> c3
+      host read 5a f7 c3; cycles with two drivers on LAD: 0
     -- v1, hp 14
     target: I/O write 0080 <- 5a; I/O read 0080 -> 5a; abort (LFRAME# low); I/O write 03f8 <- c3; I/O read 03f8 -> c3
-      host read ; cycles with two drivers on LAD: 85
+      host read ; cycles with two drivers on LAD: 71
       TIMEOUT in rd_h
       TIMEOUT in sync_err
       TIMEOUT in rd_h
@@ -330,9 +325,9 @@ let%expect_test "LPC monitor v2 (4 LAD pins per shift, commit): the same lines, 
     read  0014 04
       monitor drove the pins: false
     -- v2, half period 6
+    write 0080 5a
+    read  0013 f7
     read  0014 04
-      TIMEOUT in fast
-      TIMEOUT in fast
       monitor drove the pins: false
     |}]
 ;;

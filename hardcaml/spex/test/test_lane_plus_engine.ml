@@ -107,9 +107,9 @@ let%expect_test "servo PPM on the engine, 115,200 baud UART on the lane, at 40 M
   [%expect {|
     channels: 1000.000 1994.500 us
     UART: 48 bytes sent back to back, 48 received, all right true
-    UART traffic: from cycle 1000 to 167560, PPM from 19946 to 151726
+    UART traffic: from cycle 1000 to 167560, PPM from 19954 to 151734
     PPM line with and without UART traffic, every cycle equal: true (0 bytes without)
-    against ppm_tx alone: every edge shifted by the same -40 cycles: true
+    against ppm_tx alone: every edge shifted by the same -32 cycles: true
     |}]
 ;;
 
@@ -152,7 +152,7 @@ let%expect_test "the fastest UART: half a stop bit against the longest busy stre
     done;
     printf "%d cycles per bit (%d baud at 40 MHz): bytes wrong in %d of 29 phases, PPM changed in %d\n" n (40_000_000 / n) !lost !moved);
   [%expect {|
-    110 cycles per bit (363636 baud at 40 MHz): bytes wrong in 3 of 29 phases, PPM changed in 0
+    110 cycles per bit (363636 baud at 40 MHz): bytes wrong in 0 of 29 phases, PPM changed in 0
     130 cycles per bit (307692 baud at 40 MHz): bytes wrong in 0 of 29 phases, PPM changed in 0
     150 cycles per bit (266666 baud at 40 MHz): bytes wrong in 0 of 29 phases, PPM changed in 0
     |}]

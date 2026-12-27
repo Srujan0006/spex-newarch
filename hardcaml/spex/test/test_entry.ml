@@ -97,12 +97,28 @@ let%expect_test "compiler warns about narrow change windows in entered locations
     | w -> List.iter w ~f:print_endline
   in
   show spec;
+  (* the last window that warns and the first that does not, for edges that count 4 and 6 cycles after the entering edge *)
+  let open Spec in
+  let narrow k hi =
+    let e = edge ~goto:"b" (always |> falls 1 |> window 0 hi) nop and other = edge ~goto:"b" (always |> pin_hi 7) nop in
+    { name = Printf.sprintf "edge %d, window 0 to %d" k hi
+    ; locs = [ loc "a" [ edge ~goto:"w" always (nop |> reset 0) ]; loc "w" (List.init k ~f:(Fn.const other) @ [ e ]); loc "b" [] ] }
+  in
+  List.iter [ 0, 2; 0, 3; 1, 2; 1, 3; 2, 4; 2, 5; 3, 4; 3, 5 ] ~f:(fun (k, hi) -> show (narrow k hi));
   show (Protocols.uart_tx ~pin:0 ~n:32 ());
   show (Protocols.uart_rx ~pin:0 ~n:32);
   show (Protocols.spi_controller ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:4);
   show (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q:8);
   [%expect {|
-    entry: location w edge 0 waits on a pin change with a 4-cycle window [0, 3] on clock 0; a change during the 5-cycle entry fires up to 5 cycles late
+    entry: no warnings
+    edge 0, window 0 to 2: location w edge 0 waits on a pin change with a 3-cycle window [0, 2] on clock 0; a change during the entry fires up to 3 cycles late
+    edge 0, window 0 to 3: no warnings
+    edge 1, window 0 to 2: location w edge 1 waits on a pin change with a 3-cycle window [0, 2] on clock 0; a change during the entry fires up to 3 cycles late
+    edge 1, window 0 to 3: no warnings
+    edge 2, window 0 to 4: location w edge 2 waits on a pin change with a 5-cycle window [0, 4] on clock 0; a change during the entry fires up to 5 cycles late
+    edge 2, window 0 to 5: no warnings
+    edge 3, window 0 to 4: location w edge 3 waits on a pin change with a 5-cycle window [0, 4] on clock 0; a change during the entry fires up to 5 cycles late
+    edge 3, window 0 to 5: no warnings
     uart_tx: no warnings
     uart_rx: no warnings
     spi_ctrl_mode0: no warnings

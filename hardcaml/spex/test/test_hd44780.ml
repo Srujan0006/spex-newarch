@@ -207,7 +207,7 @@ let%expect_test "HD44780 writer (Drive): instructions and text, polling the busy
     set DDRAM address 0x40
     line 1 [Hello, SPEX!    ]
     line 2 [held-out 6/6    ]
-    min tAS 6, PWEH 12, tcycE 42, tDSW 18, tH 36 cycles; busy-flag reads: 1164 busy, 27 free
+    min tAS 4, PWEH 12, tcycE 42, tDSW 16, tH 34 cycles; busy-flag reads: 1205 busy, 27 free
     |}]
 ;;
 
@@ -220,7 +220,7 @@ let%expect_test "HD44780 writer v2 (4 data pins per edge): the same instructions
     set DDRAM address 0x40
     line 1 [Hello, SPEX!    ]
     line 2 [held-out 6/6    ]
-    min tAS 6, PWEH 12, tcycE 42, tDSW 18, tH 36 cycles; busy-flag reads: 1164 busy, 27 free
+    min tAS 4, PWEH 12, tcycE 42, tDSW 16, tH 34 cycles; busy-flag reads: 1205 busy, 27 free
     |}]
 ;;
 
@@ -350,7 +350,7 @@ let%expect_test "HD44780 monitor (Check): writes, busy-flag reads, then planted 
       monitor drove the pins: false
     RS and data set 1 cycles before E rises:
     RX FIFO: 00 80 80 5a
-      TIMEOUT at cycle 1973 in bad_as
+      TIMEOUT at cycle 1971 in bad_as
       monitor drove the pins: false
     RS and data set 2 cycles before E rises:
     RX FIFO: 00 80 80 41 80 5a
@@ -422,8 +422,7 @@ let%expect_test "HD44780 monitor v2 (4 data pins per shift): writes and faults, 
 let%expect_test "HD44780 monitor v1 with E low 20 cycles" =
   monitor (fun s -> write s ~rsv:1 0x5A ~lo:20; hold s 2000; write s ~rsv:1 (Char.to_int 'Z'));
   [%expect {|
-    RX FIFO: 80 40 80 5a
-      UNEXPECTED at cycle 254 in lo2
+    RX FIFO: 80 5a 80 5a
       monitor drove the pins: false
     |}]
 ;;
@@ -440,8 +439,8 @@ let%expect_test "HD44780 spec sizes and compiler warnings" =
       printf "%s: %d locations, warnings [%s]\n" s.name (List.length s.locs) (String.concat ~sep:"; " (Spec.warnings s)));
   [%expect {|
     hd44780_writer: 17 locations, warnings []
-    hd44780_monitor: 20 locations, warnings [hd44780_monitor: location setup edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor: location setup2 edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor: location setupb edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late]
+    hd44780_monitor: 20 locations, warnings [hd44780_monitor: location setup edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the entry fires up to 3 cycles late; hd44780_monitor: location setup2 edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the entry fires up to 3 cycles late; hd44780_monitor: location setupb edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the entry fires up to 3 cycles late]
     hd44780_writer_v2: 14 locations, warnings []
-    hd44780_monitor_v2: 17 locations, warnings [hd44780_monitor_v2: location setup edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor_v2: location setup2 edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late; hd44780_monitor_v2: location setupb edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the 5-cycle entry fires up to 5 cycles late]
+    hd44780_monitor_v2: 17 locations, warnings [hd44780_monitor_v2: location setup edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the entry fires up to 3 cycles late; hd44780_monitor_v2: location setup2 edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the entry fires up to 3 cycles late; hd44780_monitor_v2: location setupb edge 1 waits on a pin change with a 1-cycle window [0, 0] on clock 2; a change during the entry fires up to 3 cycles late]
     |}]
 ;;

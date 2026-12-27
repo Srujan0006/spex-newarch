@@ -150,7 +150,7 @@ let%expect_test "NEC transmitter (Drive), demodulated output at /8: two frames p
   [%expect {|
     frame 04 fb 08 f7; bursts 1.00 T
     frame 00 ff a5 5a; bursts 1.00 T
-    idle between frames: [72.09] T
+    idle between frames: [72.06] T
     |}]
 ;;
 
@@ -237,7 +237,7 @@ let%expect_test "NEC receiver (Check): frames and a repeat, a short leader, a ba
     (s2 + bit_start 30 f2 + (4 * tc) + (tol * 8) + 2);
   [%expect {|
     RX [04 fb 08 f7 00 ff 16 e9]
-      repeat IRQs at [11848]; engine drove the pins: false
+      repeat IRQs at [11846]; engine drove the pins: false
     RX [04 fb 08 f7 04 fb 08 f7]
       UNEXPECTED at line cycle 11458 in lead
       repeat IRQs at []; engine drove the pins: false
@@ -287,7 +287,7 @@ let%expect_test "NEC receiver v2 (Check): whole frames with good inverses only" 
   monitor ~inverse:`Command [ wave wide; wave [ 0x04; 0x12; 0x08; 0xF6 ]; wave f1 ];
   [%expect {|
     RX [04 fb 08 f7 00 ff 16 e9]
-      repeat IRQs at [11848]; engine drove the pins: false
+      repeat IRQs at [11846]; engine drove the pins: false
     RX [04 fb 08 f7 04 fb 08 f7]
       UNEXPECTED at line cycle 11458 in lead
       repeat IRQs at []; engine drove the pins: false

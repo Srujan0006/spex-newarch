@@ -304,12 +304,12 @@ end
 module Pack_header = Pack (Header)
 module Pack_edge = Pack (Edge)
 
-(** Entry-time warning. A location entered from another location spends 5 cycles in
-    FETCH. A pin change seen then is judged at the clock it was seen (ENGINE.md), but
-    its edge can only fire in the first EVAL cycle, up to 5 cycles later. For a window
-    narrower than 6 cycles that delay is as long as the window: the edge's action lands
-    outside the window it was judged in. *)
-let entry_window_cycles = 6
+(** Cycles from an edge into a location to the first cycle in which its edge [k] counts (ENGINE.md, F1.5). *)
+let first_check k = if k >= 2 then 6 else Layout.entry + 1
+
+(** Entry-time warning. A pin change seen while a location is loaded is judged at the clock it was seen (ENGINE.md), but its edge can fire
+    only when it counts: 3 cycles after the earliest change for edges 0 and 1, 5 for edges 2 and 3. For a window not wider than that the
+    edge's action lands outside the window it was judged in. *)
 
 let warnings (t : t) =
   let entered =
@@ -326,12 +326,13 @@ let warnings (t : t) =
       List.filter_mapi l.edges ~f:(fun j e ->
         let g = e.guard in
         let width = g.hi - g.lo + 1 in
-        if g.changed <> 0 && g.hi < max_clock && width < entry_window_cycles
+        let late = first_check j - 1 in
+        if g.changed <> 0 && g.hi < max_clock && width <= late
         then
           Some
             (Printf.sprintf
                "%s: location %s edge %d waits on a pin change with a %d-cycle window \
-                [%d, %d] on clock %d; a change during the 5-cycle entry fires up to 5 \
+                [%d, %d] on clock %d; a change during the entry fires up to %d \
                 cycles late"
                t.name
                l.name
@@ -339,7 +340,8 @@ let warnings (t : t) =
                width
                g.lo
                g.hi
-               g.clk)
+               g.clk
+               late)
         else None))
 ;;
 
@@ -379,19 +381,85 @@ module Host = struct
   ;;
 end
 
+(** Cycles per bit that a packet lane needs beside a table operation, for the distances above (32 cycles per byte; every divider gives that). *)
+let table_lane_bit = 4.
+
+(** V6 (ENGINE.md, 256-bit records): what each edge can lose to the entry. For an edge without a pin change (one with a change
+    is judged by the clock as it was when seen) and with an upper bound: the largest value its clock can have when the edge first
+    counts, if every way into the location resets it. Kinds: [`Never]: the window is closed before the edge counts at all;
+    [`Held]: edge 0 or 1 can be held (rule 3) until edges 2 and 3 count, and its window closes before that;
+    [`Unproved]: the same, but the clock is not reset on every way in. The 5-cycle entry would evaluate a held edge in the same cycle
+    as the end of the hold, so it saves a [`Held] edge only if the entry action resets the clock. *)
+let entry_risks (t : t) =
+  let clk c = if c = 3 then 2 else c in
+  List.concat_map t.locs ~f:(fun l ->
+    let edges = List.map l.edges ~f:(edge_of t) in
+    let ovf = List.length edges > 2 in
+    let hdr = header_of l in
+    let index = index_of t l.name in
+    let into =
+      List.concat_map t.locs ~f:(fun m -> List.map m.edges ~f:(edge_of t)
+        |> List.filter ~f:(fun e -> e.Edge.target = index && not (String.equal m.name l.name)))
+    in
+    (* from a location with a prescaler the clock may count one cycle only until the new header is in *)
+    let slow_from =
+      List.exists t.locs ~f:(fun m ->
+        (header_of m).Header.prescale <> 0 && List.exists m.edges ~f:(fun e -> (edge_of t e).Edge.target = index))
+    in
+    let chg k = match List.nth edges k with Some e -> e.Edge.chg_mask | None -> 0 in
+    List.filter_mapi edges ~f:(fun k e ->
+      if e.Edge.hi = 0xFFFF || e.chg_mask <> 0
+      then None
+      else (
+        let b = 1 lsl clk e.clk in
+        let at_entry = hdr.Header.clk_reset land b <> 0 in
+        let at_edge = (not (List.is_empty into)) && List.for_all into ~f:(fun i -> i.Edge.clk_reset land b <> 0) in
+        let first, full = if at_entry then 0, 2 else 3, 5 in
+        let counts = if k >= 2 then full else first in
+        let held = ovf && k < 2 && hdr.watch lor chg 0 lor chg 1 <> 0 in
+        let known = at_entry || at_edge in
+        if known && e.hi < (if at_entry || not slow_from then counts else counts - 2) && hdr.prescale = 0
+        then Some (l.name, k, `Never, at_entry)
+        else if held && known && e.hi < full
+        then Some (l.name, k, `Held, at_entry)
+        else if held && not known
+        then Some (l.name, k, `Unproved, at_entry)
+        else None)))
+;;
+
+(** F1.9: an order of location [name]'s edges in which none of them loses its window to the entry, if there is one: the one that moves the
+    fewest edges. Only said, never applied: the order is also the priority. *)
+let fitting_order (t : t) name =
+  let rec orders = function
+    | [] -> [ [] ]
+    | l -> List.concat_map l ~f:(fun x -> List.map (orders (List.filter l ~f:(fun y -> y <> x))) ~f:(fun r -> x :: r))
+  in
+  let n = List.length (List.find_exn t.locs ~f:(fun l -> String.equal l.name name)).edges in
+  let fits order =
+    let s =
+      { t with locs = List.map t.locs ~f:(fun l -> if String.equal l.name name then { l with edges = List.map order ~f:(List.nth_exn l.edges) } else l) }
+    in
+    not (List.exists (entry_risks s) ~f:(fun (l, _, _, _) -> String.equal l name))
+  in
+  let moved = List.counti ~f:(fun k x -> k <> x) in
+  orders (List.range 0 n) |> List.filter ~f:fits |> List.min_elt ~compare:(fun a b -> Int.compare (moved a) (moved b))
+;;
+
 (** One 512-bit record per location. *)
 let records (t : t) =
   List.map t.locs ~f:(fun l ->
     if List.length l.edges > num_edges
     then raise_s [%message "too many edges" (l.name : string)];
-    let hdr = Pack_header.pack (header_of l) in
-    let edges =
-      List.init num_edges ~f:(fun k ->
-        match List.nth l.edges k with
-        | Some e -> Pack_edge.pack (edge_of t e)
-        | None -> Bits.zero edge_bits)
+    ignore (Pack_header.pack (header_of l) : Bits.t);
+    let hdr = Compact.enc_header ~ovf:(List.length l.edges > 2) (header_of l) in
+    let edge k =
+      match List.nth l.edges k with
+      | Some e ->
+        ignore (Pack_edge.pack (edge_of t e) : Bits.t);
+        Compact.enc_edge (edge_of t e)
+      | None -> Bits.zero Compact.edge_bits
     in
-    Bits.concat_lsb (hdr :: edges))
+    Bits.concat_lsb [ hdr; edge 0; edge 1; Bits.zero Compact.hdr_bits; edge 2; edge 3 ])
   |> Array.of_list
 ;;
 
@@ -419,8 +487,8 @@ let all_actions (t : t) =
     off, lane 1's error or crc_ok with it on, match8 with mask 0, a value over 8 bits. Warnings (with [~host]): the RX group's base pin never shifted, rx_commit on
     with no commit, crc_init with the CRC unit off, a counter load of 0, and with keep_chg an edge waiting on a pin change and the TX
     FIFO flag (a change from before the byte would fire it: ENGINE.md, Kept changes);
-    END on lane 1 with [pkt_rx_clock] below 3 cycles per bit (ENGINE.md, One-cycle byte writes, rule 10). *)
-let check_rules ?host (t : t) =
+    END on a lane whose [pkt_rx_clock] is too fast for the last partial byte (ENGINE.md, F1.10). *)
+let check_rules ?host ?(contexts = 1) (t : t) =
   let errors = ref [] and warns = ref [] in
   let err fmt = Printf.ksprintf (fun s -> errors := (t.name ^ ": " ^ s) :: !errors) fmt in
   let warn fmt = Printf.ksprintf (fun s -> warns := (t.name ^ ": " ^ s) :: !warns) fmt in
@@ -444,6 +512,24 @@ let check_rules ?host (t : t) =
     | Some p when a.rx_op = Rx_op.none && p + width (a.rx_pin land 3) > 8 ->
       err "location %s %s: TX group of %d pins from pin %d runs past pin 7" l w (width (a.rx_pin land 3)) p
     | _ -> ());
+  (* F1.1: over 32,766 a time is stored halved, 32,767 means no upper bound. So these two limits cannot be stored, and 65,532 would be narrower than asked *)
+  List.iter t.locs ~f:(fun l ->
+    List.iteri l.edges ~f:(fun j e ->
+      if e.guard.hi = max_clock - 1 || e.guard.hi = max_clock - 2
+      then err "location %s edge %d: an upper limit of %d does not fit the record: at most %d, or none" l.name j e.guard.hi (max_clock - 3)));
+  (* V6 rule 2: an edge that a hold can push past its window is refused *)
+  List.iter (entry_risks t) ~f:(fun (l, k, w, _) ->
+    let order =
+      match fitting_order t l with
+      | Some o -> Printf.sprintf "; the edge order %s would fit, if that priority is right too" (String.concat ~sep:", " (List.map o ~f:Int.to_string))
+      | None -> ""
+    in
+    match w with
+    | `Never -> warn "location %s edge %d: its window closes before the edge counts (3 cycles after entry, 5 for edges 2 and 3)%s" l k order
+    | `Held ->
+      err "location %s edge %d: a watched or double change can hold it until edges 2 and 3 count, past its window; widen the window or put the edge in a location with at most two edges%s" l k order
+    | `Unproved ->
+      err "location %s edge %d: a watched or double change can hold it for two cycles and its clock is not reset on every way in, so its window may be missed; reset the clock or leave at most two edges%s" l k order);
   (match host with
    | None -> ()
    | Some (h : Host.t) ->
@@ -490,14 +576,19 @@ let check_rules ?host (t : t) =
      then warn "cnt op 2 loads cnt_a = 0: cnt_zero is true at once";
      if h.cnt_b = 0 && uses (fun a -> a.cnt_op = Cnt_op.load_b)
      then warn "cnt op 3 loads cnt_b = 0: cnt_zero is true at once";
-     (* one context loses the byte at 2 cycles; an average below 3 has bits of 2 *)
+     (* searched, formal/port and ENGINE.md F1.10: one context can lose the byte on lane 1 up to 6 cycles per bit, two on lane 0 up to 8, on lane 1 up to 9 *)
      List.iter h.pkt_rx_clock ~f:(fun (l, c) ->
-       if l = 1 && Float.(c < 3.) && uses (fun a -> a.lane_cmd = Lane_cmd.end_ 1)
+       let least = match contexts, l with 2, 0 -> 9. | 2, _ -> 10. | _, 0 -> 0. | _ -> 7. in
+       if Float.(c < least) && uses (fun a -> a.lane_cmd = Lane_cmd.end_ l)
        then
          warn
-           "END on lane 1 with an external clock of %g cycles per bit (below 3): in packet mode the last, partial byte can be \
-            lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock"
-           c);
+           "END on lane %d with an external clock of %g cycles per bit (below %g): in packet mode the last, partial byte can be \
+            lost (rx_overflow and the lane's drop counter show it); use %sa slower clock"
+           l c least (if l = 1 && contexts = 1 then "lane 0 or " else ""));
+     if h.tbl
+     then List.iter h.pkt_rx_clock ~f:(fun (l, c) ->
+       if Float.(c < table_lane_bit) && uses (fun a -> a.tbl <> Tbl_op.none)
+       then err "lane %d's external clock of %g cycles per bit is too fast beside table operations: at least %g" l c table_lane_bit);
      List.iter acts ~f:(fun (l, w, a) ->
        if a.tbl <> Tbl_op.none && not h.tbl then err "location %s %s: a table operation with the table off" l w;
        if a.tbl = Tbl_op.none && h.tbl
@@ -618,28 +709,39 @@ let lane_conflicts ?(rx_lanes = []) (t : t) =
 (* ---- the least distance between two table operations (ENGINE.md, Data table, rules 23 and 24) ---- *)
 
 (** Cycles needed after home, addr and load, and after a store, with 0, 1 and 2 lanes in packet mode. With two contexts the owner's
-    turns are counted (ENGINE.md, Two contexts, rule 24). *)
+    turns are counted. Searched over all states of the store port: formal/port, ENGINE.md, F1.10. *)
 let table_distance ?(contexts = 1) ~lanes op =
   match lanes, op = Tbl_op.store with
   | 0, false when contexts = 2 -> 6
-  | 0, true when contexts = 2 -> 7
-  | 1, false when contexts = 2 -> 10
-  | 1, true when contexts = 2 -> 12
-  | _, false when contexts = 2 -> 18
-  | _, true when contexts = 2 -> 22
+  | 0, true when contexts = 2 -> 10
+  | 1, false when contexts = 2 -> 11
+  | 1, true when contexts = 2 -> 15
+  | _, false when contexts = 2 -> 16
+  | _, true when contexts = 2 -> 20
   | 0, false -> 7
-  | 0, true -> 8
-  | 1, false -> 13
-  | 1, true -> 14
-  | _ -> 25
+  | 0, true -> 12
+  | 1, false -> 17
+  | 1, true -> 22
+  | _, false -> 31
+  | _, true -> 36
 ;;
 
-(** Cycles needed after a [start]: like a store's, but with two lanes a store of the run before may still wait and the lanes may ask again
-    before both it and the read are served (29 cycles, then 2). *)
-let table_start_distance ?(contexts = 1) ~lanes () = if lanes >= 2 && contexts = 1 then 31 else table_distance ~contexts ~lanes Tbl_op.store
+(** Cycles needed after a [start]: like a store's, but with two contexts and two lanes the other context's own [start] can come between a store
+    of the run before and the read (50 clocks, then 2). [stores] = false: the spec has no store, so none can wait from the run before (another
+    image's is written long before this one is loaded and checked), and the distance is a load's. *)
+let table_start_distance ?(contexts = 1) ?(stores = true) ~lanes () =
+  if not stores
+  then table_distance ~contexts ~lanes Tbl_op.load
+  else if lanes >= 2 && contexts = 2
+  then 26
+  else table_distance ~contexts ~lanes Tbl_op.store
+;;
 
 (** A clock that an edge resets starts at the age of the pin change the edge waited on (R1b): at most this. *)
 let max_change_age = 5
+
+(** The same in one location: 3 where only edges 0 and 1 exist, since they count 3 cycles after the earliest change; else 5, as they can be held. *)
+let change_age (l : loc) = if List.length l.edges > 2 then max_change_age else Layout.entry
 
 (** Every way to reach a table operation too soon after another one or after a [start], one message per pair of edges.
 
@@ -655,43 +757,47 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
   let search ~from ~need ~add_first =
     let seen = Array.map locs ~f:(fun _ -> ref []) in
     let todo = Queue.create () in
-    let covers (t1, o1) (t2, o2) =
-      t1 <= t2 && Array.for_all2_exn o1 o2 ~f:(fun a b -> match a, b with None, _ -> true | Some _, None -> false | Some a, Some b -> a >= b)
+    let covers (t1, w1, o1) (t2, w2, o2) =
+      t1 <= t2 && w1 <= w2 && Array.for_all2_exn o1 o2 ~f:(fun a b -> match a, b with None, _ -> true | Some _, None -> false | Some a, Some b -> a >= b)
     in
-    let add k t off =
-      if t < need && not (List.exists !(seen.(k)) ~f:(fun s -> covers s (t, off)))
+    (* [w]: the cycle from which edges 2 and 3 count *)
+    let add k t w off =
+      if t < need && not (List.exists !(seen.(k)) ~f:(fun s -> covers s (t, w, off)))
       then (
-        seen.(k) := (t, off) :: !(seen.(k));
-        Queue.enqueue todo (k, t, off))
+        seen.(k) := (t, w, off) :: !(seen.(k));
+        Queue.enqueue todo (k, t, w, off))
     in
-    (* a change of location in cycle [t]: FETCH and the entry action, first EVAL 6 cycles later; an entry reset reads 0 then *)
-    let enter k t off = add k (t + 6) (reset off locs.(k).entry.reset (-(t + 6))) in
-    let fire k (e : edge) t off =
-      let age = if e.guard.changed <> 0 then max_change_age else 0 in
+    (* a change of location in cycle [t]: FETCH and the entry action, then the first EVAL; an entry reset reads 0 then *)
+    let enter k t off = let first = t + first_check 0 in add k first (t + first_check 2) (reset off locs.(k).entry.reset (-first)) in
+    let fire k (e : edge) t w off =
+      let age = if e.guard.changed <> 0 then change_age locs.(k) else 0 in
       let off = reset off e.action.reset (age - t - 1) in
       let target = index_of { name = ""; locs = Array.to_list locs } e.goto in
-      if target = k then add k (t + 1) off else enter target t off
+      if target = k then add k (t + 1) w off else enter target t off
     in
     add_first ~enter ~fire;
     while not (Queue.is_empty todo) do
-      let k, t, off = Queue.dequeue_exn todo in
+      let k, t, w, off = Queue.dequeue_exn todo in
       List.iteri locs.(k).edges ~f:(fun j e ->
         let g = e.guard in
+        let t = if j >= 2 then max t w else t in
         let at = match off.(min g.clk 2) with Some o when g.lo > 0 -> max t (g.lo - o) | _ -> t in
         if at < need
         then
           if e.action.tbl <> Tbl_op.none
           then errors := (from, name k j, at, need) :: !errors
-          else fire k e at off);
+          else fire k e at w off);
       if locs.(k).policy = Policy.recover then Array.iteri locs ~f:(fun r _ -> enter r t off)
     done
   in
-  if List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl <> Tbl_op.none))
+  let uses f = List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> f e.action.tbl)) in
+  let stores = uses (fun op -> op = Tbl_op.store) in
+  if uses (fun op -> op <> Tbl_op.none)
   then (
     Array.iteri locs ~f:(fun k l ->
       search
         ~from:(Printf.sprintf "a start at location %s" l.name)
-        ~need:(table_start_distance ~contexts ~lanes ())
+        ~need:(table_start_distance ~contexts ~stores ~lanes ())
         ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1))));
       List.iteri l.edges ~f:(fun j e ->
         if e.action.tbl <> Tbl_op.none
@@ -699,7 +805,7 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
           search
             ~from:(name k j)
             ~need:(table_distance ~contexts ~lanes e.action.tbl)
-            ~add_first:(fun ~enter:_ ~fire -> fire k e 0 (Array.create ~len:3 None)))));
+            ~add_first:(fun ~enter:_ ~fire -> fire k e 0 0 (Array.create ~len:3 None)))));
   (* the shortest way per pair *)
   List.sort !errors ~compare:Poly.compare
   |> List.group ~break:(fun (a, b, _, _) (a', b', _, _) -> not (String.equal a a' && String.equal b b'))
@@ -732,7 +838,7 @@ let fires_twice ?(gap = 1) (t : t) =
           let g = e.guard and h = f.guard in
           let closed =
             if List.mem e.action.reset h.clk ~equal:Int.equal
-            then h.lo > (if g.changed <> 0 then max_change_age else 0)
+            then h.lo > (if g.changed <> 0 then change_age l else 0)
             else g.clk = h.clk && l.prescale = 0 && (h.lo > g.hi + 1 || h.hi <= g.lo)
           in
           let pins = h.changed <> 0 || g.mask land h.mask land (g.value lxor h.value) <> 0 in
@@ -815,7 +921,7 @@ let compile
   =
   if List.length t.locs > num_locs then raise_s [%message "too many locations" t.name];
   (* [lane_check = false] (tests of the RTL with random specs) skips the rules too *)
-  (let errs, ws = if lane_check then check_rules ?host t else [], [] in
+  (let errs, ws = if lane_check then check_rules ?host ~contexts t else [], [] in
    List.iter ws ~f:warn;
    if not (List.is_empty errs) then raise_s [%message "spec check" (errs : string list)]);
   (match List.find_a_dup (List.map t.locs ~f:(fun l -> l.name)) ~compare:String.compare with
@@ -836,21 +942,83 @@ let compile
   records t
 ;;
 
-(** The spec region as the loader writes it: the spec's records, then zero records (no
-    valid edges) up to [spec_locs] (default [num_locs], the whole store), 4 words each.
-    The image check (CRC-32 over the spec region) needs every word of it written. *)
-let store_image ?lane_check ?rx_lanes ?host ?contexts ?(spec_locs = num_locs) (t : t) =
-  if spec_locs < 1 || spec_locs > num_locs then raise_s [%message "spec_locs out of range" (spec_locs : int)];
-  if List.length t.locs > spec_locs
-  then raise_s [%message "more locations than spec_locs" t.name (spec_locs : int)];
-  let records = compile ~warn:ignore ?lane_check ?rx_lanes ?host ?contexts t in
-  Array.init (spec_locs * beats) ~f:(fun a ->
-    let loc = a / beats
-    and b = a % beats in
-    if loc < Array.length records
-    then Bits.select records.(loc) (((b + 1) * beat_bits) - 1) (b * beat_bits)
-    else Bits.zero beat_bits)
+(** More than two edges: the location has an overflow record. *)
+let has_overflow (l : loc) = List.length l.edges > 2
+
+(** The locations with overflow first, so that the overflow records leave no gaps; location 0 stays the start (ENGINE.md, F1.9). The order of the
+    edges is not touched. For whoever makes an image: every location number (log, CUR_LOC, recover location) is then a place in the spec returned
+    here. A spec in another order also works, its region is only larger. *)
+let overflow_first (t : t) =
+  match t.locs with
+  | first :: rest when not Layout.padded ->
+    let ovf, others = List.partition_tf rest ~f:has_overflow in
+    { t with locs = (first :: ovf) @ others }
+  | _ -> t
 ;;
+
+(** Overflow records a spec's region needs: up to its last location with overflow. *)
+let overflow_records (t : t) =
+  if Layout.padded
+  then List.length t.locs
+  else List.foldi t.locs ~init:0 ~f:(fun k n l -> if has_overflow l then k + 1 else n)
+;;
+
+(** The layout of the spec region (F1.1): main counts, B's first record and the number of records. [start_b] = 0: one context. *)
+type region =
+  { main_a : int
+  ; base_b : int
+  ; main_b : int
+  ; records : int
+  }
+
+let parts (t : t) ~start_b =
+  let a, b = List.split_n t.locs start_b in
+  { t with locs = a }, { t with locs = b }
+;;
+
+(** [main]: at least so many main records (one context). *)
+let region ?(main = 1) ?(start_b = 0) (t : t) =
+  if start_b = 0
+  then (
+    let main_a = max main (List.length t.locs) in
+    { main_a; base_b = 0; main_b = 0; records = main_a + overflow_records t })
+  else (
+    let a, b = parts t ~start_b in
+    let main_b = List.length b.locs in
+    let base_b = start_b + overflow_records a in
+    { main_a = start_b; base_b; main_b; records = base_b + main_b + overflow_records b })
+;;
+
+(** V6: the store's word address of word [b] of location [loc], with [main] main records from record [base] on. *)
+let word_addr ?(base = 0) ~main loc b = ((base + if b < 2 then loc else main + loc) lsl 1) lor (b land 1)
+
+(** The words of the spec region in address order: A's main records, A's overflow records, then B's. [main] as in [region]. [whole]: the whole store,
+    with 64 main records, as after reset (one context). *)
+let store_image ?lane_check ?rx_lanes ?host ?contexts ?(start_b = 0) ?(whole = false) ?main (t : t) =
+  let main = if whole then Some num_locs else main in
+  let r = region ?main ~start_b t in
+  let r = if whole then { r with records = 2 * num_locs } else r in
+  if r.main_a > num_locs || r.main_b > num_locs then raise_s [%message "more locations than the chip has" t.name];
+  if r.records > 2 * num_locs then raise_s [%message "more records than the store has" t.name (r.records : int)];
+  let compile = compile ~warn:ignore ?lane_check ?rx_lanes ?host ?contexts in
+  let words = Array.create ~len:(2 * r.records) (Bits.zero beat_bits) in
+  let put (t : t) ~records ~base ~main =
+    List.iteri t.locs ~f:(fun loc l ->
+      for b = 0 to if has_overflow l then 3 else 1 do
+        words.(word_addr ~base ~main loc b) <- Bits.select records.(loc) (((b + 1) * beat_bits) - 1) (b * beat_bits)
+      done)
+  in
+  if start_b = 0
+  then put t ~records:(compile t) ~base:0 ~main:r.main_a
+  else (
+    let a, b = parts t ~start_b in
+    put a ~records:(compile a) ~base:0 ~main:r.main_a;
+    put b ~records:(compile b) ~base:r.base_b ~main:r.main_b);
+  words
+;;
+
+(** The run's stress mode (one per context): the highest any edge asks for. *)
+let stress_mode (t : t) = List.fold t.locs ~init:0 ~f:(fun a l -> List.fold l.edges ~init:a ~f:(fun a e -> max a e.stress))
 
 (** Split a record into the 128-bit words written to the location store at
     address {loc, beat}. *)
@@ -861,11 +1029,14 @@ let beats_of record =
 (* ---- decoder (for the model, listings and round-trip tests) ---- *)
 
 let decode record : int Header.t * int Edge.t array =
-  let hdr = Header.Of_bits.unpack (Bits.select record (header_bits - 1) 0) |> Header.map ~f:Bits.to_int in
+  let module D = Compact.Dec (Bits) in
+  let hdr = D.header record |> Header.map ~f:Bits.to_int in
+  let ovf = Bits.to_bool (Bits.bit record Compact.ovf_bit) in
   let edges =
     Array.init num_edges ~f:(fun k ->
-      let lo = header_bits + (edge_bits * k) in
-      Edge.Of_bits.unpack (Bits.select record (lo + edge_bits - 1) lo) |> Edge.map ~f:Bits.to_int)
+      let lo = Compact.edge_lsb k in
+      let e = D.edge (Bits.select record (lo + Compact.edge_bits - 1) lo) |> Edge.map ~f:Bits.to_int in
+      if k >= 2 && not ovf then { e with valid = 0 } else e)
   in
   hdr, edges
 ;;

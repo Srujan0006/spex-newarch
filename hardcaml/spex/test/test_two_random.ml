@@ -58,7 +58,7 @@ let engine_pair ~seed ~cycles =
   let a = make () in
   let b = make () in
   let t = H.create () in
-  H.load ~lane_check:false t (join a b);
+  H.load ~lane_check:false ~start_b:(List.length a.locs) t (join a b);
   let h = t.i.host in
   let na = List.length a.locs and nb = List.length b.locs in
   let own = int 256 in
@@ -77,17 +77,18 @@ let engine_pair ~seed ~cycles =
   h.rx_map := H.map_bits (List.init 8 ~f:(fun r -> if int 2 = 0 then r else int 32));
   let roles = [| int 3; int 3 |] in
   let recover = [| int na; int nb |] and first = [| int na; int nb |] in
+  H.set h.stress_mode_b (int 4);
   H.set h.role_b roles.(1);
   H.set h.recover_loc recover.(0);
-  H.set h.recover_loc_b (na + recover.(1));
-  H.set h.start_loc_b (na + first.(1));
+  H.set h.recover_loc_b recover.(1);
+  H.set h.start_loc_b first.(1);
   let pins = ref (int 256) and rate = 1 + int 12 in
   (* the pins come from outside alone, so what one context does cannot reach the other *)
   t.device <- (fun ~out:_ ~oe:_ -> if int rate = 0 then pins := !pins lxor (1 lsl int 8); !pins);
   let solo =
     Array.map [| a; b |] ~f:(fun s ->
       let m = Model.create () in
-      List.iteri (words s) ~f:(fun k w -> m.rec_mem.(k) <- w);
+      List.iteri (words s) ~f:(fun k w -> m.rec_mem.(Spec.word_addr ~main:64 (k / 4) (k % 4)) <- w);
       m.image_valid <- true;
       m)
   in
@@ -107,24 +108,23 @@ let engine_pair ~seed ~cycles =
     let k = c land 1 in
     H.set h.start (Bool.to_int (c = 0));
     let m = t.model and s = solo.(k) in
-    let i = { base with dual = false; start = c = k; start_loc = first.(k); recover_loc = recover.(k); role = roles.(k); own = 0; owners = 0; vlog_pop = true; rx_pop = true } in
+    let i = { base with dual = false; start = c = k; start_loc = first.(k); recover_loc = recover.(k); role = roles.(k); own = 0; owners = 0; vlog_pop = true; rx_pop = true; stress_mode = (if k = 0 then base.stress_mode else base.stress_mode_b) } in
     s.pins_s <- m.pins_s;
     if c = k then (s.pins_q <- m.pins_s; s.pins_prev <- m.pins_s; s.changed <- 0);
     (* rule 2c: B's draw is made of other bits of the same LFSR *)
     s.lfsr <- (if k = 0 then m.lfsr else (m.lfsr / 4096 % 16) lxor (m.lfsr / 16 % 16) lxor 0x8000);
     if c = k then (s.timestamp <- 0; origin.(k) <- m.timestamp);
     Option.iter (log_of (Model.outputs m (H.model_inputs t))) ~f:(fun w ->
-      let ctx = if (w lsr 10) land 63 >= na then 1 else 0 in
-      Queue.enqueue logs.(ctx) (((w lsr 16) - origin.(ctx)) / 2, ((w lsr 10) land 63) - (ctx * na), w land 0x3FF));
+      let ctx = (w lsr 47) land 1 in
+      Queue.enqueue logs.(ctx) ((H.log_time t w - origin.(ctx)) / 2, (w lsr 10) land 63, w land 0x3FF));
     Option.iter (log_of (Model.outputs s i)) ~f:(fun w -> Queue.enqueue solo_logs.(k) (w lsr 16, (w lsr 10) land 63, w land 0x3FF));
     H.cycle t;
     Model.step s i;
-    let shift (st : Model.held) = { st with h_cur_loc = st.h_cur_loc - (k * na); h_recover_lat = st.h_recover_lat - (k * na) } in
     let bare (st : Model.held) = { st with h_edges = Array.map st.h_edges ~f:(fun e -> { e with target = 0 }); h_beats = [||] } in
     let mine, out, oe, halted = Two_env.own_state t.model k in
     let its = Model.hold s in
     let mask = if k = 1 then own else 255 - own in
-    if not (Poly.equal (bare (shift mine)) (bare its)) then fail seed t (Printf.sprintf "context %d: %s in its turn %d" k (Two_env.differ (bare (shift mine)) (bare its)) ((t.cycle - start_at) / 2));
+    if not (Poly.equal (bare mine) (bare its)) then fail seed t (Printf.sprintf "context %d: %s in its turn %d" k (Two_env.differ (bare mine) (bare its)) ((t.cycle - start_at) / 2));
     if out <> s.bank_out.(0) land mask || oe <> s.bank_oe.(0) land mask then fail seed t (Printf.sprintf "context %d: pins" k);
     if not (Bool.equal halted s.halted.(0)) then fail seed t (Printf.sprintf "context %d: halt" k);
     saw "turns compared while running" (match its.h_phase with Idle -> false | _ -> true);
@@ -200,7 +200,7 @@ let parts_pair ~seed ~cycles =
   let t = H.create () in
   let h = t.i.host in
   let na = List.length a.locs and n = List.length spec.locs in
-  Table_env.load ~check:false t spec Spec.Host.default;
+  Table_env.load ~check:false ~start_b:na t spec Spec.Host.default;
   let owner = Array.init 6 ~f:(fun _ -> int 2) in
   (* a lane goes with its FIFO: lane 0 sends, lane 1 receives *)
   owner.(2) <- owner.(0);
@@ -229,9 +229,9 @@ let parts_pair ~seed ~cycles =
   H.set h.owners (Array.foldi owner ~init:0 ~f:(fun k acc o -> acc lor (o lsl k)));
   let role_a = int 3 in
   H.set h.role_b (int 3);
-  H.set h.start_loc_b (na + int (n - na));
+  H.set h.start_loc_b (int (n - na));
   H.set h.recover_loc (int na);
-  H.set h.recover_loc_b (na + int (n - na));
+  H.set h.recover_loc_b (int (n - na));
   let pins = ref (int 256) and rate = 4 + int 12 in
   t.device <- (fun ~out:_ ~oe:_ -> if int rate = 0 then pins := !pins lxor (1 lsl int 8); !pins);
   H.cycles t (6 + int 2);
@@ -240,7 +240,8 @@ let parts_pair ~seed ~cycles =
     Array.init 2 ~f:(fun k ->
       let m = copy t.model in
       (* the other context's locations have no edges: it waits for ever *)
-      for w = 0 to (4 * n) - 1 do if Bool.equal (w >= 4 * na) (k = 0) then m.rec_mem.(w) <- Hardcaml.Bits.zero L.beat_bits done;
+      let r = Spec.region ~start_b:na spec in
+      for w = 0 to (2 * r.records) - 1 do if Bool.equal (w >= 2 * r.base_b) (k = 0) then m.rec_mem.(w) <- (if w % 2 = 0 then List.hd_exn (words { name = "idle"; locs = [ Spec.loc "i" [] ] }) else Hardcaml.Bits.zero L.beat_bits) done;
       m)
   in
   let start_loc = int na in
@@ -259,7 +260,7 @@ let parts_pair ~seed ~cycles =
     H.set h.vlog_pop 1;
     H.set h.stop (Bool.to_int (c > cycles - 200 && int 100 = 0));
     let i = H.model_inputs t in
-    let entry which m = Option.iter (log_of (Model.outputs m i)) ~f:(fun w -> let k = if (w lsr 10) land 63 >= na then 1 else 0 in logs.(k).(which) <- w :: logs.(k).(which)) in
+    let entry which m = Option.iter (log_of (Model.outputs m i)) ~f:(fun w -> let k = (w lsr 47) land 1 in logs.(k).(which) <- w :: logs.(k).(which)) in
     entry 0 t.model;
     Array.iteri solo ~f:(fun k m -> Option.iter (log_of (Model.outputs m i)) ~f:(fun w -> logs.(k).(1) <- w :: logs.(k).(1)));
     H.cycle t;

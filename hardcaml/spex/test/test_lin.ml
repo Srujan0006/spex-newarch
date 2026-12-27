@@ -260,10 +260,10 @@ let%expect_test "LIN monitor (Check): good frames, two bad sync bytes, a 10-bit 
     RX [55 50 01 02 ac 55 61 ab f2]
       engine drove the pins: false
     RX [55 50 01 02 ac]
-      TIMEOUT at bus cycle 9135 in s_ok
+      TIMEOUT at bus cycle 9133 in s_ok
       engine drove the pins: false
     RX [55 50 01 02 ac]
-      TIMEOUT at bus cycle 9128 in s_stop
+      TIMEOUT at bus cycle 9126 in s_stop
       engine drove the pins: false
     RX [55 50 01 02 ac 55 61 ab f2]
       UNEXPECTED at bus cycle 8258 in brk

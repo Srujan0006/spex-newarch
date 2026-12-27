@@ -148,13 +148,13 @@ let%expect_test "speed table: the fastest passing setting of each controller" =
   ignore [%expect.output];
   List.iter lines ~f:print_endline;
   [%expect {|
-    UART TX, cycles per bit       6 (6.67 Mbit/s at 40 MHz); 5 fails, all from 6 to 8 pass: true
-    UART RX, cycles per bit      12 (3.33 Mbit/s at 40 MHz); 11 fails, all from 12 to 14 pass: true
-    I2C write, quarter bit        6 (1.67 Mbit/s at 40 MHz); 5 fails, all from 6 to 8 pass: true
-    I2C read, quarter bit         6 (1.67 Mbit/s at 40 MHz); 5 fails, all from 6 to 8 pass: true
-    SPI controller, half period   6 (3.33 Mbit/s at 40 MHz); 5 fails, all from 6 to 8 pass: true
-    JTAG host, half period        6 (3.33 Mbit/s at 40 MHz); 5 fails, all from 6 to 8 pass: true
-    SWD host, half period         6 (3.33 Mbit/s at 40 MHz); 5 fails, all from 6 to 8 pass: true
+    UART TX, cycles per bit       4 (10.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
+    UART RX, cycles per bit      10 (4.00 Mbit/s at 40 MHz); 9 fails, all from 10 to 14 pass: true
+    I2C write, quarter bit        4 (2.50 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
+    I2C read, quarter bit         4 (2.50 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
+    SPI controller, half period   4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
+    JTAG host, half period        4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
+    SWD host, half period         4 (5.00 Mbit/s at 40 MHz); 3 fails, all from 4 to 8 pass: true
     |}]
 ;;
 
@@ -192,7 +192,7 @@ let%expect_test "every entry takes the same time, and CONFIG2 bit 1 (fetch-ahead
     S.write t ~space:S.Space.csr ~addr:0x2D [ v ];
     printf "CONFIG2 written %02x, reads %02x\n" v (List.hd_exn (S.read t ~space:S.Space.csr ~addr:0x2D 1)));
   [%expect {|
-    edge to first EVAL, by dwell 0 to 8: 6 6 6 6 6 6 6 6 6
+    edge to first EVAL, by dwell 0 to 8: 4 4 4 4 4 4 4 4 4
     CONFIG2 written 02, reads 00
     CONFIG2 written ff, reads fd
     CONFIG2 written 00, reads 00

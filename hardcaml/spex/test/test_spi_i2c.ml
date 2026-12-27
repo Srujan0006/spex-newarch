@@ -259,21 +259,21 @@ let%expect_test "SPI controller, modes 0 to 3, 1 MHz and hp 8" =
     done);
   [%expect {|
     mode 0 hp 20: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 20 x 60; byte gaps 32 x 3; CS lead 26 x 1, lag 25 x 1; MOSI setup 20, hold 20
+      half periods 20 x 60; byte gaps 28 x 3; CS lead 24 x 1, lag 23 x 1; MOSI setup 20, hold 20
     mode 1 hp 20: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 20 x 60; byte gaps 32 x 3; CS lead 20 x 1, lag 31 x 1; MOSI setup 20, hold 20
+      half periods 20 x 60; byte gaps 28 x 3; CS lead 20 x 1, lag 27 x 1; MOSI setup 20, hold 20
     mode 2 hp 20: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 20 x 60; byte gaps 32 x 3; CS lead 26 x 1, lag 25 x 1; MOSI setup 20, hold 20
+      half periods 20 x 60; byte gaps 28 x 3; CS lead 24 x 1, lag 23 x 1; MOSI setup 20, hold 20
     mode 3 hp 20: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 20 x 60; byte gaps 32 x 3; CS lead 20 x 1, lag 31 x 1; MOSI setup 20, hold 20
+      half periods 20 x 60; byte gaps 28 x 3; CS lead 20 x 1, lag 27 x 1; MOSI setup 20, hold 20
     mode 0 hp 8: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 8 x 60; byte gaps 20 x 3; CS lead 14 x 1, lag 13 x 1; MOSI setup 8, hold 8
+      half periods 8 x 60; byte gaps 16 x 3; CS lead 12 x 1, lag 11 x 1; MOSI setup 8, hold 8
     mode 1 hp 8: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 8 x 60; byte gaps 20 x 3; CS lead 8 x 1, lag 19 x 1; MOSI setup 8, hold 8
+      half periods 8 x 60; byte gaps 16 x 3; CS lead 8 x 1, lag 15 x 1; MOSI setup 8, hold 8
     mode 2 hp 8: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 8 x 60; byte gaps 20 x 3; CS lead 14 x 1, lag 13 x 1; MOSI setup 8, hold 8
+      half periods 8 x 60; byte gaps 16 x 3; CS lead 12 x 1, lag 11 x 1; MOSI setup 8, hold 8
     mode 3 hp 8: MOSI 00 ff a5 01, MISO a5 01 00 ff, pulses 32 x 1, idle level ok true, violations 0
-      half periods 8 x 60; byte gaps 20 x 3; CS lead 8 x 1, lag 19 x 1; MOSI setup 8, hold 8
+      half periods 8 x 60; byte gaps 16 x 3; CS lead 8 x 1, lag 15 x 1; MOSI setup 8, hold 8
     |}]
 ;;
 
@@ -460,7 +460,7 @@ let%expect_test "I2C: nobody at the address -> NACK is a TIMEOUT, then STOP" =
   run_i2c ~addr_on_bus:0x51 ~stretch:0 [];
   [%expect {|
     bus: START A:a2- STOP
-    TIMEOUT in ack_hi at cycle 5904
+    TIMEOUT in ack_hi at cycle 5902
     longest SCL low: 75 cycles
     |}]
 ;;

@@ -214,10 +214,10 @@ let%expect_test "QSPI 1-1-4 monitor (Check): a read, CS cut short, SCK too fast 
       monitor drove the pins: false
     flash: 1a 3f 64 89 / 0b 30 55
     transaction: 6b 6b 00 02 00 ff 0b 30 55
-      TIMEOUT at cycle 1138 in cut
+      TIMEOUT at cycle 1136 in cut
       monitor drove the pins: false
     transaction: 6b 00 01 23 ff 6b 00 02 00 ff 0b 30 55
-      TIMEOUT at cycle 890 in fast
+      TIMEOUT at cycle 888 in fast
       monitor drove the pins: false
     |}]
 ;;
@@ -255,7 +255,7 @@ let%expect_test "QSPI controller v2 (R8 groups): the same reads, then SCK half p
 
       read
       flash 1a 3f 64 89 ae d3
-      SCK low >= 18, high >= 12 cycles; cycles with two drivers on IO: 0
+      SCK low >= 16, high >= 12 cycles; cycles with two drivers on IO: 0
       TIMEOUT in q_hi
 
       read

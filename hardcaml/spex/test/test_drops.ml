@@ -49,7 +49,7 @@ let%expect_test "engine RX drops: counted per push, saturate at 255, cleared by 
   H.pulse t t.i.host.drop_clear 1;
   printf "after drop_clear:  %s\n" (drops t);
   [%expect {|
-    after 120 cycles:  rx lane0 0, rx lane1 0, rx engine 6, log 0, coverage 0 (rx_overflow 1)
+    after 120 cycles:  rx lane0 0, rx lane1 0, rx engine 7, log 0, coverage 0 (rx_overflow 1)
     after 1120 cycles: rx lane0 0, rx lane1 0, rx engine 255, log 0, coverage 0
     after a restart:   rx lane0 0, rx lane1 0, rx engine 255, log 0, coverage 0 (rx_overflow 0)
     after drop_clear:  rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 0
@@ -105,7 +105,7 @@ let%expect_test "violation log drops: a TIMEOUT every visit, nobody pops the log
   H.start t ();
   H.cycles t 200;
   printf "%s (log overflow %d)\n" (drops t) (H.get t.o.status.vlog_overflow);
-  [%expect {| rx lane0 0, rx lane1 0, rx engine 0, log 29, coverage 0 (log overflow 1) |}]
+  [%expect {| rx lane0 0, rx lane1 0, rx engine 0, log 45, coverage 0 (log overflow 1) |}]
 ;;
 
 (* WO-1.1: a violation in cycle t pulses viol in t+1 and is written into the log at the
@@ -196,9 +196,9 @@ let%expect_test "lane END push stage: timing, and stop / start in the cycle afte
     printf "host %-5s %s; t+2: empty %d; bytes %s\n" host line e2 bytes)
   [@nontail];
   [%expect {|
-    host none  t+1: empty 1; t+2: empty 0; bytes 03
-    host stop  t+1: empty 1; t+2: empty 0; bytes 03
-    host start t+1: empty 1; t+2: empty 0; bytes 03
+    host none  t+1: empty 1; t+2: empty 0; bytes 07
+    host stop  t+1: empty 1; t+2: empty 0; bytes 07
+    host start t+1: empty 1; t+2: empty 0; bytes 07
     |}]
 ;;
 
@@ -255,9 +255,9 @@ let%expect_test "lane byte push stage: timing, and stop / start in the cycle aft
     printf "host %-5s %s; t+2: empty %d; bytes %s\n" host line e2 bytes)
   [@nontail];
   [%expect {|
-    host none  t+1: empty 1; t+2: empty 0; bytes 55
-    host stop  t+1: empty 1; t+2: empty 0; bytes 55
-    host start t+1: empty 1; t+2: empty 0; bytes 55
+    host none  t+1: empty 1; t+2: empty 0; bytes aa
+    host stop  t+1: empty 1; t+2: empty 0; bytes aa
+    host start t+1: empty 1; t+2: empty 0; bytes aa
     |}]
 ;;
 
@@ -346,9 +346,9 @@ let%expect_test "watermarks: IRQ while RX holds >= rx_wm bytes, or TX holds <= t
   H.cycle t;
   printf "tx_wm_en 0, tx_wm 7, %d bytes: irq %d\n" (Queue.length t.model.tx_fifo) (H.get t.o.status.irq);
   [%expect {|
-    rx_wm 0: (bytes, irq) (0,0) (1,1) (2,1) (3,1) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1)
-    rx_wm 4: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1)
-    rx_wm 20: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,0) (5,0) (6,0) (7,0) (8,0) (9,0) (10,0) (11,0) (12,0) (13,0) (14,0) (15,0) (16,0) (17,0) (18,0) (19,0) (20,1) (21,1) (22,1) (23,1)
+    rx_wm 0: (bytes, irq) (0,0) (1,1) (2,1) (3,1) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1) (24,1)
+    rx_wm 4: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,1) (5,1) (6,1) (7,1) (8,1) (9,1) (10,1) (11,1) (12,1) (13,1) (14,1) (15,1) (16,1) (17,1) (18,1) (19,1) (20,1) (21,1) (22,1) (23,1) (24,1)
+    rx_wm 20: (bytes, irq) (0,0) (1,0) (2,0) (3,0) (4,0) (5,0) (6,0) (7,0) (8,0) (9,0) (10,0) (11,0) (12,0) (13,0) (14,0) (15,0) (16,0) (17,0) (18,0) (19,0) (20,1) (21,1) (22,1) (23,1) (24,1)
     tx_wm 2: 0 bytes, irq 1
     tx_wm 2: 1 bytes, irq 1
     tx_wm 2: 2 bytes, irq 1
@@ -406,9 +406,9 @@ let%expect_test "coverage collisions: the same edge merges, another edge is drop
   H.pulse t t.i.host.drop_clear 1;
   printf "after drop_clear:        %s (cov_overrun %d)\n" (drops t) (H.get t.o.status.cov_overrun);
   [%expect {|
-    same edge every cycle:   e0 36, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 0 (cov_overrun 0)
-    edges alternate, 40:     e0 18, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 18 (cov_overrun 1)
-    after a restart:         rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 18 (cov_overrun 0)
+    same edge every cycle:   e0 38, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 0 (cov_overrun 0)
+    edges alternate, 40:     e0 19, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 19 (cov_overrun 1)
+    after a restart:         rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 19 (cov_overrun 0)
     edges alternate, 600:    e0 255, e1 0; rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 255 (cov_overrun 1)
     after drop_clear:        rx lane0 0, rx lane1 0, rx engine 0, log 0, coverage 0 (cov_overrun 1)
     |}]

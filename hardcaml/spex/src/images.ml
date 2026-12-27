@@ -1,7 +1,8 @@
 (** Named spec images for the host library's examples (host/examples) and its bridge test:
     each is a spec from [Protocols] at 40 MHz with fixed pins, the host configuration it
     runs with ([Spec.Host]: CONFIG and CSR values the host sets before [start]) and a
-    one-line note. [bin/image.exe NAME FILE] writes one as a Loader image (format 2); the
+    one-line note. [bin/image.exe NAME FILE] writes one as a Loader image, the
+    locations with overflow first; the
     tracked copies are in examples/images/ (scripts/build_images.py). An image holds only
     the spec: open-drain mask, pin source and bit lane settings are in host/spex_setup.py. *)
 open! Base
@@ -16,7 +17,7 @@ type t =
   ; pair : Pair.t option (** two contexts: [spec] and [host] are the pair's *)
   }
 
-let mk ?(host = Spec.Host.default) ?(rx_lanes = []) ~pins name note spec = { name; note; spec; host; pins; rx_lanes; pair = None }
+let mk ?(host = Spec.Host.default) ?(rx_lanes = []) ~pins name note spec = { name; note; spec = Spec.overflow_first spec; host; pins; rx_lanes; pair = None }
 let u = 40 (* cycles per microsecond at 40 MHz *)
 
 (* One image per main protocol and rate. 115200 baud is 347 cycles per bit; SPI hp 20 is

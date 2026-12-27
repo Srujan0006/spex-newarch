@@ -26,7 +26,7 @@ CLK_HZ = 40_000_000
 
 def check_identity(s, io):
     c = s.chip()
-    want = {"format_version": 4, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
+    want = {"format_version": 5, "lanes": 2, "edges": 4, "record16": 32, "locations": 64}
     ok = c == want and s.read_csr(sh.CNT_A, 2) == bytes([7, 8]) and s.read_csr(sh.CONFIG2) == 0
     return ok, str(c)
 
@@ -100,7 +100,7 @@ def check_timeout_logged(s, io):
 
 def check_coverage(s, io):
     s.load(io.image("uart_tx"), polls=10000)
-    s.clear_coverage(locations=3)
+    s.clear_coverage(records=3)
     s.start(loc=0, role=sh.DRIVE, cover=True)
     s.push_tx(b"\x01")
     io.wait(400)

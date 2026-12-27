@@ -100,11 +100,9 @@ let%expect_test "reset in the middle of an SPI command" =
 
 let%expect_test "reset in the middle of an image load" =
   let records = Spec.compile ~warn:ignore spec in
-  let crc = Model.store_crc32 (Spec.store_image spec) in
+  let crc = Model.store_crc32 (Spec.store_image ~whole:true spec) in
   let write_record t loc =
-    let r = records.(loc) in
-    S.write t ~space:S.Space.records ~addr:(loc lsl 6)
-      (List.init 64 ~f:(fun k -> Hardcaml.Bits.to_int (Hardcaml.Bits.select r ((8 * k) + 7) (8 * k))))
+    S.write_record t loc records.(loc)
   in
   let expect t = S.write t ~space:S.Space.csr ~addr:0x18 (List.init 4 ~f:(fun k -> (crc lsr (8 * k)) land 0xFF)) in
   let verify ?(wait = 4200) t = S.write t ~space:S.Space.csr ~addr:0 [ 0x10 ]; S.ticks t wait in
@@ -166,7 +164,7 @@ let%expect_test "reset in the middle of a coverage update" =
   let words (t : S.t) =
     List.concat_map [ 0; 1; 2 ] ~f:(fun loc ->
       List.init 2 ~f:(fun e ->
-        let b = S.read t ~space:S.Space.coverage ~addr:((loc lsl 4) lor (e lsl 2)) 4 in
+        let b = S.read t ~space:S.Space.coverage ~addr:((loc lsl 3) lor (e lsl 2)) 4 in
         List.foldi b ~init:0 ~f:(fun k a x -> a lor (x lsl (8 * k)))))
   in
   let count w = w lsr 24 and rest w = w land 0xFF_FFFF in

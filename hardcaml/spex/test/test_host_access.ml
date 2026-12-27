@@ -57,7 +57,7 @@ let%expect_test "refused host accesses while running, at every phase" =
   in
   List.iter accesses ~f:(fun (name, access) ->
     let results =
-      List.map [ "fetch 0"; "fetch 1"; "fetch 2"; "fetch 3"; "fetch 4"; "eval" ] ~f:(fun ph ->
+      List.map [ "fetch 0"; "fetch 1"; "fetch 2"; "eval" ] ~f:(fun ph ->
         at_phase t ph access;
         let r = err t in
         clear t;

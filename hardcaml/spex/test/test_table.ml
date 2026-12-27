@@ -296,11 +296,11 @@ let pin_age_self w =
 
 let%expect_test "rule 24, clock windows: a clock reset on a pin change starts at the change's age" =
   (* with the clock taken to start at 0 a window of 6 would be 7 cycles after tbl_addr: accepted. It is not *)
-  List.iter [ 6; 10; 11 ] ~f:(fun w ->
+  List.iter [ 6; 8; 9 ] ~f:(fun w ->
     printf "window %d:\n" w;
     errors (pin_age_self w));
   (* and it really is too early: the pin falls c cycles after start, over the whole way into location l *)
-  List.iter [ 6; 11 ] ~f:(fun w ->
+  List.iter [ 4; 6; 9 ] ~f:(fun w ->
     let loads = ref [] in
     List.iter (List.range 14 40) ~f:(fun c ->
       let t = H.create () in
@@ -325,21 +325,23 @@ let%expect_test "rule 24, clock windows: a clock reset on a pin change starts at
          (List.map (List.dedup_and_sort !loads ~compare:Poly.compare) ~f:(fun (d, l) -> Printf.sprintf "%d%s" d (if l then " (0xFF, late)" else "")))));
   [%expect {|
     window 6:
-      pin_age: location l edge 1 can fire 7 cycles after a start at location l: a table operation needs 8 (0 packet lanes)
-      pin_age: location l edge 1 can fire 2 cycles after location l edge 0: a table operation needs 7 (0 packet lanes)
-    window 10:
+      pin_age: location l edge 1 can fire 4 cycles after location l edge 0: a table operation needs 7 (0 packet lanes)
+    window 8:
       pin_age: location l edge 1 can fire 6 cycles after location l edge 0: a table operation needs 7 (0 packet lanes)
-    window 11:
+    window 9:
       accepted
-    window 6: distances seen 2 (0xFF, late), 3, 4, 5, 6, 7, 23
-    window 11: distances seen 7, 8, 9, 10, 11, 12, 23
+    window 4: distances seen 2 (0xFF, late), 3, 4, 5, 21
+    window 6: distances seen 4, 5, 6, 7, 21
+    window 9: distances seen 7, 8, 9, 10, 21
     |}]
 ;;
 
 let%expect_test "rule 24: start is a table operation" =
-  let s w = { name = "first"; locs = [ loc "a" [ edge ~goto:"b" (always |> after w) (nop |> tbl_load) ]; loc "b" [ edge ~goto:"b" (always |> pin_hi 7) nop ] ] } in
-  List.iter [ 0, 0; 6, 0; 7, 0; 12, 1; 13, 1; 29, 2; 30, 2 ] ~f:(fun (w, lanes) -> printf "window %d, %d packet lanes:\n" w lanes; errors ~lanes (s w));
-  List.iter [ 0; 7 ] ~f:(fun w ->
+  let s ?(op = tbl_load) w = { name = "first"; locs = [ loc "a" [ edge ~goto:"b" (always |> after w) (nop |> op) ]; loc "b" [ edge ~goto:"b" (always |> pin_hi 7) nop ] ] } in
+  List.iter [ 0, 0; 5, 0; 6, 0; 15, 1; 16, 1; 29, 2; 30, 2 ] ~f:(fun (w, lanes) -> printf "window %d, %d packet lanes:\n" w lanes; errors ~lanes (s w));
+  (* a store of the run before may still wait, if the spec has one *)
+  List.iter [ 10, 0; 11, 0; 20, 1; 21, 1; 34, 2; 35, 2 ] ~f:(fun (w, lanes) -> printf "store, window %d, %d packet lanes:\n" w lanes; errors ~lanes (s ~op:tbl_store w));
+  List.iter [ 0; 6 ] ~f:(fun w ->
     let t = H.create () in
     E.load ~check:false t (s w) remote_host;
     E.fill t ~base:0x800 (List.init 16 ~f:content);
@@ -349,25 +351,37 @@ let%expect_test "rule 24: start is a table operation" =
     printf "window %d, run: late %b\n" w (late t));
   [%expect {|
     window 0, 0 packet lanes:
-      first: location a edge 0 can fire 6 cycles after a start at location a: a table operation needs 8 (0 packet lanes)
+      first: location a edge 0 can fire 4 cycles after a start at location a: a table operation needs 7 (0 packet lanes)
+    window 5, 0 packet lanes:
+      first: location a edge 0 can fire 6 cycles after a start at location a: a table operation needs 7 (0 packet lanes)
     window 6, 0 packet lanes:
-      first: location a edge 0 can fire 7 cycles after a start at location a: a table operation needs 8 (0 packet lanes)
-    window 7, 0 packet lanes:
       accepted
-    window 12, 1 packet lanes:
-      first: location a edge 0 can fire 13 cycles after a start at location a: a table operation needs 14 (1 packet lanes)
-    window 13, 1 packet lanes:
+    window 15, 1 packet lanes:
+      first: location a edge 0 can fire 16 cycles after a start at location a: a table operation needs 17 (1 packet lanes)
+    window 16, 1 packet lanes:
       accepted
     window 29, 2 packet lanes:
       first: location a edge 0 can fire 30 cycles after a start at location a: a table operation needs 31 (2 packet lanes)
     window 30, 2 packet lanes:
       accepted
+    store, window 10, 0 packet lanes:
+      first: location a edge 0 can fire 11 cycles after a start at location a: a table operation needs 12 (0 packet lanes)
+    store, window 11, 0 packet lanes:
+      accepted
+    store, window 20, 1 packet lanes:
+      first: location a edge 0 can fire 21 cycles after a start at location a: a table operation needs 22 (1 packet lanes)
+    store, window 21, 1 packet lanes:
+      accepted
+    store, window 34, 2 packet lanes:
+      first: location a edge 0 can fire 35 cycles after a start at location a: a table operation needs 36 (2 packet lanes)
+    store, window 35, 2 packet lanes:
+      accepted
     window 0, run: late true
-    window 7, run: late false
+    window 6, run: late false
     |}]
 ;;
 
-let%expect_test "rule 24: recovery can go to every location (one packet lane: 13 cycles, and the way through b takes 12)" =
+let%expect_test "rule 24: recovery can go to every location (one packet lane: 17 cycles, and the way through b takes 8)" =
   (* a: addr, then b with the recover policy; the load in c is only reached by recovery *)
   let s w =
     { name = "rec"
@@ -384,13 +398,18 @@ let%expect_test "rule 24: recovery can go to every location (one packet lane: 13
   only_rec (s 0);
   printf "policy halt, no window (c is not reached from a):\n";
   only_rec halt;
-  printf "policy recover, window 13:\n";
-  errors ~lanes:1 (s 13);
+  List.iter [ 15; 16 ] ~f:(fun w ->
+    printf "policy recover, window %d:\n" w;
+    errors ~lanes:1 (s w));
   [%expect {|
     policy recover, no window:
-      rec: location c edge 0 can fire 12 cycles after location a edge 0: a table operation needs 13 (1 packet lanes)
+      rec: location c edge 0 can fire 8 cycles after location a edge 0: a table operation needs 17 (1 packet lanes)
     policy halt, no window (c is not reached from a):
-    policy recover, window 13:
+    policy recover, window 15:
+      rec: location c edge 0 can fire 16 cycles after a start at location b: a table operation needs 17 (1 packet lanes)
+      rec: location c edge 0 can fire 16 cycles after a start at location c: a table operation needs 17 (1 packet lanes)
+      rec: location c edge 0 can fire 16 cycles after location a edge 0: a table operation needs 17 (1 packet lanes)
+    policy recover, window 16:
       accepted
     |}]
 ;;
@@ -398,33 +417,37 @@ let%expect_test "rule 24: recovery can go to every location (one packet lane: 13
 let%expect_test "rule 24: levels in header byte 14, and the first legal distance is legal in the RTL" =
   let loop w = { name = "loop"; locs = [ loc "a" [ edge ~goto:"a" (always |> after w) (nop |> tbl_load |> reset 0) ] ] } in
   let stores w = { name = "stores"; locs = [ loc "a" [ edge ~goto:"a" (always |> after w) (nop |> tbl_store |> reset 0) ] ] } in
-  let row n f = printf "%s: %s\n" n (String.concat ~sep:" " (List.map [ 5; 6; 7; 8; 12; 13; 14; 23; 24; 25; 29; 30; 31 ] ~f:(fun w -> Printf.sprintf "%d:%d" w (Spec.table_level (f w))))) in
+  let row n f = printf "%s: %s\n" n (String.concat ~sep:" " (List.map [ 5; 6; 7; 10; 11; 12; 20; 21; 22; 30; 31; 34; 35; 36 ] ~f:(fun w -> Printf.sprintf "%d:%d" w (Spec.table_level (f w))))) in
   (* the loop's window must also cover the start *)
   row "loads" loop;
   row "stores" stores;
-  (* two lanes: the start's distance, 31, is the longest, so the level never shows the 25 between two operations. The error list does *)
-  List.iter [ "loads", loop; "stores", stores ] ~f:(fun (n, f) ->
-    List.iter [ 23; 24 ] ~f:(fun w ->
+  (* the start's distance, 36 with two lanes, is the longest, so the level never shows the 31 after a load. The error list does *)
+  List.iter [ "loads", loop, 30; "stores", stores, 35 ] ~f:(fun (n, f, least) ->
+    List.iter [ least - 1; least ] ~f:(fun w ->
       let pairs = List.filter (Spec.table_spacing ~lanes:2 (f w)) ~f:(fun e -> not (String.is_substring e ~substring:"a start")) in
       printf "%s, window %d, two lanes, between operations: %s\n" n w (match pairs with [] -> "far enough" | l -> String.concat ~sep:"; " l)));
   printf "no table operation: %d\n" (Spec.table_level (Protocols.uart_tx ~pin:0 ~n:16 ()));
-  List.iter [ "loads", loop 7; "stores", stores 7 ] ~f:(fun (n, s) ->
+  (* the first operation waits for the start's distance, then the shortest loop *)
+  let after_start op w =
+    { name = "s"; locs = [ loc "s" [ edge ~goto:"a" (always |> after 11) (nop |> op |> reset 0) ]; loc "a" [ edge ~goto:"a" (always |> after w) (nop |> op |> reset 0) ] ] }
+  in
+  List.iter [ "loads", after_start tbl_load 6, 7; "stores", after_start tbl_store 11, 12 ] ~f:(fun (n, s, every) ->
     let t = H.create () in
     E.load t s remote_host;
     E.set_table t ~base:0x800 ~size:16;
     H.start t ();
     H.cycles t 500;
-    printf "%s every 8 cycles for 500: late %b, drops %d\n" n (late t) (drops t));
+    printf "%s every %d cycles for 500: late %b, drops %d\n" n every (late t) (drops t));
   [%expect {|
-    loads: 5:-1 6:-1 7:1 8:1 12:1 13:2 14:2 23:2 24:2 25:2 29:2 30:3 31:3
-    stores: 5:-1 6:-1 7:1 8:1 12:1 13:2 14:2 23:2 24:2 25:2 29:2 30:3 31:3
-    loads, window 23, two lanes, between operations: loop: location a edge 0 can fire 24 cycles after location a edge 0: a table operation needs 25 (2 packet lanes)
-    loads, window 24, two lanes, between operations: far enough
-    stores, window 23, two lanes, between operations: stores: location a edge 0 can fire 24 cycles after location a edge 0: a table operation needs 25 (2 packet lanes)
-    stores, window 24, two lanes, between operations: far enough
+    loads: 5:-1 6:1 7:1 10:1 11:1 12:1 20:2 21:2 22:2 30:3 31:3 34:3 35:3 36:3
+    stores: 5:-1 6:-1 7:-1 10:-1 11:1 12:1 20:1 21:2 22:2 30:2 31:2 34:2 35:3 36:3
+    loads, window 29, two lanes, between operations: loop: location a edge 0 can fire 30 cycles after location a edge 0: a table operation needs 31 (2 packet lanes)
+    loads, window 30, two lanes, between operations: far enough
+    stores, window 34, two lanes, between operations: stores: location a edge 0 can fire 35 cycles after location a edge 0: a table operation needs 36 (2 packet lanes)
+    stores, window 35, two lanes, between operations: far enough
     no table operation: 0
-    loads every 8 cycles for 500: late false, drops 0
-    stores every 8 cycles for 500: late false, drops 0
+    loads every 7 cycles for 500: late false, drops 0
+    stores every 12 cycles for 500: late false, drops 0
     |}]
 ;;
 
@@ -464,5 +487,52 @@ let%expect_test "what the compiler refuses" =
     a store after an RX shift: "tbl_store needs an edge with no RX op, tx_width, crc_init or table operation"
     entry: ("entry actions cannot send a bit, touch rx, use the table or command a lane"
       (l.name x))
+    |}]
+;;
+
+let%expect_test "F1.10: a lane on an outside clock needs 4 cycles per bit beside table operations" =
+  let try_ ?(host = remote_host) name clocks action =
+    let s = { name; locs = [ loc "a" [ edge ~goto:"a" (always |> window 40 80) action ] ] } in
+    match Spec.compile ~warn:ignore ~host:{ host with pkt_rx_clock = clocks } s with
+    | (_ : _ array) -> printf "%s: accepted\n" name
+    | exception e -> printf "%s: %s\n" name (Exn.to_string e)
+  in
+  List.iter [ 0; 1 ] ~f:(fun l ->
+    List.iter [ 4.; 3.99; 2. ] ~f:(fun c -> try_ (Printf.sprintf "lane %d, %g, a load" l c) [ l, c ] (nop |> reset 0 |> tbl_load)));
+  try_ "lane 0, 2, the table on but no operation" [ 0, 2. ] nop;
+  try_ ~host:Host.default "lane 0, 2, the table off" [ 0, 2. ] nop;
+  [%expect {|
+    lane 0, 4, a load: accepted
+    lane 0, 3.99, a load: ("spec check"
+      (errs
+        ("lane 0, 3.99, a load: lane 0's external clock of 3.99 cycles per bit is too fast beside table operations: at least 4")))
+    lane 0, 2, a load: ("spec check"
+      (errs
+        ("lane 0, 2, a load: lane 0's external clock of 2 cycles per bit is too fast beside table operations: at least 4")))
+    lane 1, 4, a load: accepted
+    lane 1, 3.99, a load: ("spec check"
+      (errs
+        ("lane 1, 3.99, a load: lane 1's external clock of 3.99 cycles per bit is too fast beside table operations: at least 4")))
+    lane 1, 2, a load: ("spec check"
+      (errs
+        ("lane 1, 2, a load: lane 1's external clock of 2 cycles per bit is too fast beside table operations: at least 4")))
+    lane 0, 2, the table on but no operation: accepted
+    lane 0, 2, the table off: accepted
+    |}]
+;;
+
+let%expect_test "F1.10: the least distances the compiler asks for, the table in ENGINE.md" =
+  List.iter [ 1; 2 ] ~f:(fun contexts ->
+    List.iter [ 0; 1; 2 ] ~f:(fun lanes ->
+      let d = Spec.table_distance ~contexts ~lanes in
+      printf "%d contexts, %d lanes: %d after a load, %d after an address, %d after a store, %d after a start; a spec without a store %d\n" contexts lanes (d Layout.Tbl_op.load)
+        (d Layout.Tbl_op.addr) (d Layout.Tbl_op.store) (Spec.table_start_distance ~contexts ~lanes ()) (Spec.table_start_distance ~contexts ~stores:false ~lanes ())));
+  [%expect {|
+    1 contexts, 0 lanes: 7 after a load, 7 after an address, 12 after a store, 12 after a start; a spec without a store 7
+    1 contexts, 1 lanes: 17 after a load, 17 after an address, 22 after a store, 22 after a start; a spec without a store 17
+    1 contexts, 2 lanes: 31 after a load, 31 after an address, 36 after a store, 36 after a start; a spec without a store 31
+    2 contexts, 0 lanes: 6 after a load, 6 after an address, 10 after a store, 10 after a start; a spec without a store 6
+    2 contexts, 1 lanes: 11 after a load, 11 after an address, 15 after a store, 15 after a start; a spec without a store 11
+    2 contexts, 2 lanes: 16 after a load, 16 after an address, 20 after a store, 26 after a start; a spec without a store 16
     |}]
 ;;

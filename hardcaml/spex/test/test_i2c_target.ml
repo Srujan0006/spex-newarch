@@ -172,15 +172,15 @@ let%expect_test "I2C target clock stretching: slow host at 100 kHz and 400 kHz" 
     slow_host ~q ~every:1_000_000 ~pre:[ 0xC3; 0x81 ] ~addr:0x50 (read 0x50 2));
   [%expect {|
     100 kHz write of 40 bytes, host reads one byte every 20000 cycles (RX FIFO 32 deep):
-      RX: [10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f 20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f 30 31 32 33 34 35 36 37], controller sampled SDA: 00000000000000000000000000000000000000000, SCL stretched 12215 cycles (longest hold 12405, data setup at release >= 13 cycles), violations 0, location 0
+      RX: [10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f 20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f 30 31 32 33 34 35 36 37], controller sampled SDA: 00000000000000000000000000000000000000000, SCL stretched 12215 cycles (longest hold 12407, data setup at release >= 13 cycles), violations 0, location 0
     100 kHz read of 3 bytes, TX FIFO empty, host pushes one byte every 8000 cycles (expected ACK 0, a5 5a 3c):
-      RX: [], controller sampled SDA: 0101001010101101000111100, SCL stretched 12621 cycles (longest hold 4596, data setup at release >= 13 cycles), violations 0, location 0
+      RX: [], controller sampled SDA: 0101001010101101000111100, SCL stretched 12619 cycles (longest hold 4596, data setup at release >= 13 cycles), violations 0, location 0
     100 kHz read of 2 bytes with both in the TX FIFO (no stretch expected):
       RX: [], controller sampled SDA: 01100001110000001, SCL stretched 0 cycles (longest hold 0, data setup at release >= - cycles), violations 0, location 0
     400 kHz write of 40 bytes, host reads one byte every 20000 cycles (RX FIFO 32 deep):
-      RX: [10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f 20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f 30 31 32 33 34 35 36 37], controller sampled SDA: 00000000000000000000000000000000000000000, SCL stretched 123065 cycles (longest hold 19140, data setup at release >= 13 cycles), violations 0, location 0
+      RX: [10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f 20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f 30 31 32 33 34 35 36 37], controller sampled SDA: 00000000000000000000000000000000000000000, SCL stretched 123065 cycles (longest hold 19142, data setup at release >= 13 cycles), violations 0, location 0
     400 kHz read of 3 bytes, TX FIFO empty, host pushes one byte every 8000 cycles (expected ACK 0, a5 5a 3c):
-      RX: [], controller sampled SDA: 0101001010101101000111100, SCL stretched 21171 cycles (longest hold 7146, data setup at release >= 13 cycles), violations 0, location 0
+      RX: [], controller sampled SDA: 0101001010101101000111100, SCL stretched 21169 cycles (longest hold 7146, data setup at release >= 13 cycles), violations 0, location 0
     400 kHz read of 2 bytes with both in the TX FIFO (no stretch expected):
       RX: [], controller sampled SDA: 01100001110000001, SCL stretched 0 cycles (longest hold 0, data setup at release >= - cycles), violations 0, location 0
     |}]

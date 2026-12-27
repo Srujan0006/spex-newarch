@@ -92,8 +92,8 @@ let run ~prep ~recover ~role ~lead ~tx ~monitor ~dev ~n a b =
     if not (H.getb t.o.status.vlog_empty)
     then (
       let w = H.get t.o.status.vlog_data in
-      let loc = (w lsr 10) land 63 in
-      log := (loc >= p.start_b, { at = (w lsr 16) - zero; where = (List.nth_exn p.spec.locs loc).name; kind = H.kind_name ((w lsr 8) land 3) }, w land 15) :: !log);
+      let loc = H.log_loc t w in
+      log := (loc >= p.start_b, { at = H.log_time t w - zero; where = (List.nth_exn p.spec.locs loc).name; kind = H.kind_name ((w lsr 8) land 3) }, w land 15) :: !log);
     H.cycle t
   done;
   H.set h.vlog_pop 0;
@@ -106,9 +106,9 @@ let run ~prep ~recover ~role ~lead ~tx ~monitor ~dev ~n a b =
   List.map of_b ~f:(fun (_, s, pins) -> s, pins), List.map of_a ~f:(fun (_, s, _) -> s), wrong (), lows (), a_pins
 ;;
 
-(* as many locations as the checker: loading takes as long, so A draws the same random numbers in Stress *)
+(* as many records as the checker (a location without an overflow record is one): loading takes as long, so A draws the same random numbers in Stress *)
 let rest (checker : Pair.side) =
-  Pair.side ~role:L.Role.check { name = "rest"; locs = List.mapi checker.spec.locs ~f:(fun k _ -> loc (Int.to_string k) []) }
+  Pair.side ~role:L.Role.check { name = "rest"; locs = List.init (Spec.region (Spec.overflow_first checker.spec)).records ~f:(fun k -> loc (Int.to_string k) []) }
 ;;
 
 (* run with the checker and with [rest] in its place; the checker's log must be the monitor's, 1 or 2 clocks later, A the same in both *)
@@ -221,7 +221,7 @@ let%expect_test "I2C: a controller in Stress with random legal timing gives no v
   in
   printf "%d SCL low times, %d different, %d to %d clocks\n" (List.length lows) (List.length (List.dedup_and_sort lows ~compare)) (List.reduce_exn lows ~f:min)
     (List.reduce_exn lows ~f:max);
-  [%expect {| 664 SCL low times, 40 different, 54 to 176 clocks |}]
+  [%expect {| 664 SCL low times, 45 different, 52 to 176 clocks |}]
 ;;
 
 (* ---- SPI mode 0, half period 10 turns (1 MHz); the device's MISO within 4 turns ---- *)
@@ -279,7 +279,7 @@ let%expect_test "SPI: a controller in Stress with random legal timing gives no v
   in
   printf "%d SCK low times, %d different, %d to %d clocks\n" (List.length lows) (List.length (List.dedup_and_sort lows ~compare)) (List.reduce_exn lows ~f:min)
     (List.reduce_exn lows ~f:max);
-  [%expect {| 512 SCK low times, 42 different, 20 to 134 clocks |}]
+  [%expect {| 512 SCK low times, 44 different, 20 to 138 clocks |}]
 ;;
 
 (* ---- the UART listener beside an I2C controller, 115200 baud: 173 turns a bit, edges within a quarter of a bit ---- *)

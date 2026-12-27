@@ -283,9 +283,9 @@ let%expect_test "SSI monitor: planted bus faults" =
     violation: UNEXPECTED at l0, t=3168
     violation: UNEXPECTED at l0, t=3171
     stall: RX words 1abc 0001 0a5a
-    violation: TIMEOUT at stall, t=5191
+    violation: TIMEOUT at stall, t=5189
     short burst: RX words 001a
-    violation: TIMEOUT at stall, t=1911
+    violation: TIMEOUT at stall, t=1909
     short tm: RX words 1abc 0001
     violation: UNEXPECTED at mono, t=1943
     violation: TIMEOUT at mono, t=2944

@@ -109,13 +109,18 @@ let csr_timestamp = 8
 
 (** Load a compiled spec into the location store: one frame per location, 64 bytes
     (4 beats, little-endian) from address {loc, 0, 0}. *)
-let load ?rx_lanes t (spec : Spec.t) =
-  Array.iteri (Spec.compile ~warn:ignore ?rx_lanes spec) ~f:(fun loc record ->
-    let bytes = List.init 64 ~f:(fun k -> Bits.to_int (Bits.select record ((8 * k) + 7) (8 * k))) in
-    write t ~space:Space.records ~addr:(loc lsl 6) bytes);
+let write_record ?(main = 64) t loc record =
+  let bytes o = List.init 32 ~f:(fun k -> Bits.to_int (Bits.select record ((8 * (k + o)) + 7) (8 * (k + o)))) in
+  write t ~space:Space.records ~addr:(loc lsl 5) (bytes 0);
+  (* V6: the overflow record; the simulated store starts at zero, so an empty one is not written *)
+  if List.exists (bytes 32) ~f:(fun b -> b <> 0) then write t ~space:Space.records ~addr:((main + loc) lsl 5) (bytes 32)
+;;
+
+let load ?rx_lanes ?main t (spec : Spec.t) =
+  Array.iteri (Spec.compile ~warn:ignore ?rx_lanes spec) ~f:(fun loc record -> write_record ?main t loc record);
   (* image check. Simulation shortcut: only the spec's locations are written, as the
      simulated store starts at zero; a loader on silicon writes every word. *)
-  let crc = Model.store_crc32 (Spec.store_image ?rx_lanes spec) in
+  let crc = Model.store_crc32 (Spec.store_image ?rx_lanes ~whole:true spec) in
   write t ~space:Space.csr ~addr:0x18 (List.init 4 ~f:(fun k -> (crc lsr (8 * k)) land 0xFF));
   write t ~space:Space.csr ~addr:csr_ctrl [ 0x10 ];
   ticks t 4200

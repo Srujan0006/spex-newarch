@@ -65,7 +65,7 @@ let%expect_test "UART TX, 16 cycles per bit" =
     byte 0x55 framing ok
     every pin interval is a whole number of bits: true
     shortest interval 16 cycles
-    lockstep RTL = model for 5131 cycles
+    lockstep RTL = model for 5129 cycles
     |}]
 ;;
 
@@ -78,7 +78,7 @@ let%expect_test "UART TX at 115200 baud from a 40 MHz clock" =
   [%expect {|
     SPEX
     all intervals multiple of 347: true
-    lockstep RTL = model for 18873 cycles
+    lockstep RTL = model for 18871 cycles
     |}]
 ;;
 

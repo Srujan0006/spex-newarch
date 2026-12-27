@@ -141,32 +141,32 @@ let%expect_test "MIDI transmitter: planted faults" =
   [%expect {|
     [260] bytes 90 3c 64 40 64 43 f8 64 c0 05 06 b0 07 7f f0 7e 01 f7
     [260] messages: 90 3c 64; 90 40 64; rt f8; 90 43 64; c0 05; c0 06; b0 07 7f; sys f0; sys f7
-    [260] oracle: edge at 2086, 8.12 bits into the byte at 6
-    [260] oracle: edge at 4432, 7.11 bits into the byte at 2612
-    [260] oracle: edge at 4952, 9.14 bits into the byte at 2612
-    [260] oracle: edge at 7298, 8.12 bits into the byte at 5218
-    [260] oracle: edge at 7558, 9.14 bits into the byte at 5218
-    [260] oracle: edge at 9644, 7.11 bits into the byte at 7824
-    [260] oracle: edge at 9904, 8.12 bits into the byte at 7824
-    [260] oracle: edge at 10164, 9.14 bits into the byte at 7824
-    [260] oracle: edge at 12510, 8.12 bits into the byte at 10430
-    [260] oracle: edge at 12770, 9.14 bits into the byte at 10430
-    [260] oracle: edge at 14856, 7.11 bits into the byte at 13036
-    [260] oracle: edge at 15116, 8.12 bits into the byte at 13036
-    [260] oracle: edge at 15376, 9.14 bits into the byte at 13036
-    [260] oracle: edge at 20328, 8.12 bits into the byte at 18248
-    [260] oracle: edge at 20588, 9.14 bits into the byte at 18248
-    [260] oracle: edge at 22674, 7.11 bits into the byte at 20854
-    [260] oracle: edge at 25800, 9.14 bits into the byte at 23460
-    [260] oracle: edge at 28406, 9.14 bits into the byte at 26066
-    [260] oracle: edge at 30492, 7.11 bits into the byte at 28672
-    [260] oracle: edge at 30752, 8.12 bits into the byte at 28672
-    [260] oracle: edge at 33618, 9.14 bits into the byte at 31278
-    [260] oracle: edge at 35964, 8.12 bits into the byte at 33884
-    [260] oracle: edge at 36224, 9.14 bits into the byte at 33884
-    [260] oracle: edge at 41176, 8.12 bits into the byte at 39096
-    [260] oracle: edge at 41436, 9.14 bits into the byte at 39096
-    [260] oracle: edge at 44042, 9.14 bits into the byte at 41702
+    [260] oracle: edge at 2084, 8.12 bits into the byte at 4
+    [260] oracle: edge at 4428, 7.11 bits into the byte at 2608
+    [260] oracle: edge at 4948, 9.14 bits into the byte at 2608
+    [260] oracle: edge at 7292, 8.12 bits into the byte at 5212
+    [260] oracle: edge at 7552, 9.14 bits into the byte at 5212
+    [260] oracle: edge at 9636, 7.11 bits into the byte at 7816
+    [260] oracle: edge at 9896, 8.12 bits into the byte at 7816
+    [260] oracle: edge at 10156, 9.14 bits into the byte at 7816
+    [260] oracle: edge at 12500, 8.12 bits into the byte at 10420
+    [260] oracle: edge at 12760, 9.14 bits into the byte at 10420
+    [260] oracle: edge at 14844, 7.11 bits into the byte at 13024
+    [260] oracle: edge at 15104, 8.12 bits into the byte at 13024
+    [260] oracle: edge at 15364, 9.14 bits into the byte at 13024
+    [260] oracle: edge at 20312, 8.12 bits into the byte at 18232
+    [260] oracle: edge at 20572, 9.14 bits into the byte at 18232
+    [260] oracle: edge at 22656, 7.11 bits into the byte at 20836
+    [260] oracle: edge at 25780, 9.14 bits into the byte at 23440
+    [260] oracle: edge at 28384, 9.14 bits into the byte at 26044
+    [260] oracle: edge at 30468, 7.11 bits into the byte at 28648
+    [260] oracle: edge at 30728, 8.12 bits into the byte at 28648
+    [260] oracle: edge at 33592, 9.14 bits into the byte at 31252
+    [260] oracle: edge at 35936, 8.12 bits into the byte at 33856
+    [260] oracle: edge at 36196, 9.14 bits into the byte at 33856
+    [260] oracle: edge at 41144, 8.12 bits into the byte at 39064
+    [260] oracle: edge at 41404, 9.14 bits into the byte at 39064
+    [260] oracle: edge at 44008, 9.14 bits into the byte at 41668
     violations: none
     [msb] bytes 09 3c 26 02 26 c2 1f 26 03 a0 60 0d e0 fe 0f 7e 80 ef
     [msb] messages: c2 1f; c2 26; c2 03; a0 60 0d; rt fe; e0 0f 7e
@@ -179,16 +179,16 @@ let%expect_test "MIDI transmitter: planted faults" =
     violations: none
     [7 bits] bytes 90 91 c0 6e f8 0e 85 08 1d ff fe a0 ff
     [7 bits] messages: c0 6e; rt f8; c0 0e; 85 08 1d; rt ff; rt fe; rt ff
-    [7 bits] oracle: framing error (stop bit low) in the byte at 6
-    [7 bits] oracle: framing error (stop bit low) in the byte at 6936
-    [7 bits] oracle: framing error (stop bit low) in the byte at 10270
-    [7 bits] oracle: framing error (stop bit low) in the byte at 13866
-    [7 bits] oracle: framing error (stop bit low) in the byte at 17200
-    [7 bits] oracle: framing error (stop bit low) in the byte at 20796
-    [7 bits] oracle: framing error (stop bit low) in the byte at 24130
-    [7 bits] oracle: framing error (stop bit low) in the byte at 27208
-    [7 bits] oracle: framing error (stop bit low) in the byte at 30036
-    [7 bits] oracle: framing error (stop bit low) in the byte at 34656
+    [7 bits] oracle: framing error (stop bit low) in the byte at 4
+    [7 bits] oracle: framing error (stop bit low) in the byte at 6928
+    [7 bits] oracle: framing error (stop bit low) in the byte at 10260
+    [7 bits] oracle: framing error (stop bit low) in the byte at 13852
+    [7 bits] oracle: framing error (stop bit low) in the byte at 17184
+    [7 bits] oracle: framing error (stop bit low) in the byte at 20776
+    [7 bits] oracle: framing error (stop bit low) in the byte at 24108
+    [7 bits] oracle: framing error (stop bit low) in the byte at 27184
+    [7 bits] oracle: framing error (stop bit low) in the byte at 30008
+    [7 bits] oracle: framing error (stop bit low) in the byte at 34624
     [7 bits] oracle: byte 1: status 91 cuts 90 short
     [7 bits] oracle: byte 2: status c0 cuts 91 short
     violations: none
@@ -229,20 +229,20 @@ let%expect_test "MIDI monitor: planted faults" =
     data first: RX 3c 64 90 3c 64
       oracle: byte 0: data 3c with no running status
       oracle: byte 1: data 64 with no running status
-    violation: TIMEOUT at err_data, t=2478
-    violation: TIMEOUT at err_data, t=5294
+    violation: TIMEOUT at err_data, t=2464
+    violation: TIMEOUT at err_data, t=5280
     host warning: midi_monitor: cnt op 3 loads cnt_b = 0: cnt_zero is true at once
     note cut short: RX 90 3c 80 3c 40
       oracle: byte 2: status 80 cuts 90 short
-    violation: TIMEOUT at err_2, t=8092
+    violation: TIMEOUT at err_2, t=8084
     host warning: midi_monitor: cnt op 3 loads cnt_b = 0: cnt_zero is true at once
     program change cut short: RX c0 f8 b0 07 7f
       oracle: byte 2: status b0 cuts c0 short
-    violation: TIMEOUT at err_2, t=8080
+    violation: TIMEOUT at err_2, t=8076
     host warning: midi_monitor: cnt op 3 loads cnt_b = 0: cnt_zero is true at once
     framing: RX 90 3c 40 64
       oracle: framing error (stop bit low) in the byte at 5888
-    violation: TIMEOUT at ferr, t=8330
+    violation: TIMEOUT at ferr, t=8328
     host warning: midi_monitor: cnt op 3 loads cnt_b = 0: cnt_zero is true at once
     data after F6: RX 90 3c 64 f6 40
       oracle: byte 4: data 40 with no running status

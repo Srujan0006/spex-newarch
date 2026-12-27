@@ -103,11 +103,16 @@ let%expect_test "PPM encoder (Drive): two 8-channel frames" =
     |}]
 ;;
 
+(* Every location of the encoder lasts its window's value plus the entry and one EVAL: 6 cycles on version 3, 4 with the short record.
+   The planted faults are times on the wire, so their constants follow the entry too; with version 3's constants the same edits give
+   599.875 us and channels 2.25 us shorter, which the oracle must catch as well (the last test of this group). *)
+let per = Layout.entry + 1
+
 let%expect_test "PPM encoder: planted faults" =
   (* 1. a 0.6 ms separator *)
-  run_tx ~label:"[sep 0.6 ms] " (Hr2.edit (tx ()) "lo" 0 (Hr2.win ((600 * u) - 6) ((600 * u) - 6)));
+  run_tx ~label:"[sep 0.6 ms] " (Hr2.edit (tx ()) "lo" 0 (Hr2.win ((600 * u) - per) ((600 * u) - per)));
   (* 2. base 0.5 ms shorter: low values below 1 ms *)
-  run_tx ~label:"[base] " (Hr2.edit (tx ()) "base" 0 (Hr2.win ((200 * u) - 60) ((200 * u) - 60)));
+  run_tx ~label:"[base] " (Hr2.edit (tx ()) "base" 0 (Hr2.win ((200 * u) - (9 * per) - 6) ((200 * u) - (9 * per) - 6)));
   (* 3. bit 0 weighted like bit 1 *)
   run_tx ~label:"[weight] " (Hr2.edit (tx ()) "b0" 0 (Hr2.win (2 * q) (2 * q)));
   (* 4. a 1 ms sync *)
@@ -167,6 +172,19 @@ let%expect_test "PPM encoder: planted faults" =
     |}]
 ;;
 
+(* the edits of 1 and 2 as version 3's file had them, constants of its 5-cycle entry (6, 60): the time on the wire moves by 2 and 18 cycles
+   (1 + 8 locations), and the oracle still refuses both *)
+let%expect_test "PPM encoder: the first two planted faults with version 3's constants" =
+  List.iter [ "lo", 600, 6; "base", 200, 60 ] ~f:(fun (loc, us, k) ->
+    ignore (Stdlib.Sys.opaque_identity [%expect.output]);
+    run_tx (Hr2.edit (tx ()) loc 0 (Hr2.win ((us * u) - k) ((us * u) - k)));
+    let l = String.split_lines [%expect.output] in
+    let count p = List.count l ~f:(String.is_substring ~substring:p) in
+    printf "%s: %d frames, oracle errors: %d lows not 0.3 ms, %d channels out of range; %d frames differ from the bytes; first: %s\n" loc (count "frame at") (count "oracle: low") (count "oracle: channel")
+      (count "channels differ") (Option.value ~default:"none" (List.find l ~f:(String.is_substring ~substring:"oracle"))));
+  [%expect {| base: 2 frames, oracle errors: 0 lows not 0.3 ms, 12 channels out of range; 2 frames differ from the bytes; first: oracle: channel of 497.8 us (1.0..2.0 ms) |}]
+;;
+
 (* ---- Check: frames as the oracle's description makes them, with faults ---- *)
 let frame_wave ?(sep = fun _ -> 300) ?(sync = 4000) chans_us =
   let c x = x * u in
@@ -205,9 +223,9 @@ let%expect_test "PPM monitor: planted bus faults" =
   run_check ~label:"700 us channel" [ frame_wave good; frame_wave (List.mapi good ~f:(fun i c -> if i = 2 then 700 else c)); frame_wave good ];
   run_check ~label:"1.5 ms sync" [ frame_wave good; frame_wave ~sync:1500 good; frame_wave good ];
   [%expect {|
-    short separator: violation: TIMEOUT at bad_sep, t=200417
+    short separator: violation: TIMEOUT at bad_sep, t=200409
     7 channels: violation: TIMEOUT at bad_n, t=268817
-    700 us channel: violation: TIMEOUT at bad_ch, t=188817
+    700 us channel: violation: TIMEOUT at bad_ch, t=188809
     1.5 ms sync: violation: TIMEOUT at bad_n, t=256817
     |}]
 ;;

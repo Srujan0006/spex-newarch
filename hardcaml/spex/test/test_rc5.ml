@@ -201,10 +201,10 @@ let%expect_test "RC-5 monitor (Check): frames, then planted faults" =
       TIMEOUT at cycle 2505 in m1
       monitor drove the pin: false
     3 bytes at an IRQ
-      TIMEOUT at cycle 3797 in short
+      TIMEOUT at cycle 3793 in short
       monitor drove the pin: false
     3 bytes at an IRQ
-      TIMEOUT at cycle 4111 in chk
+      TIMEOUT at cycle 4109 in chk
       monitor drove the pin: false
     frame: S2 1 T 0 A 1 C 2
       TIMEOUT at cycle 2665 in b1
@@ -231,10 +231,10 @@ let%expect_test "RC-5 monitor v2 (frame commit): the same lines" =
       TIMEOUT at cycle 2505 in m1
       monitor drove the pin: false
     frame: S2 1 T 0 A 1 C 2
-      TIMEOUT at cycle 3797 in short
+      TIMEOUT at cycle 3793 in short
       monitor drove the pin: false
     frame: S2 1 T 0 A 1 C 2
-      TIMEOUT at cycle 4111 in chk
+      TIMEOUT at cycle 4109 in chk
       monitor drove the pin: false
     frame: S2 1 T 0 A 1 C 2
       TIMEOUT at cycle 2665 in b1

@@ -9,14 +9,14 @@ open Spec
 
 (** The window that keeps any two table operations far enough apart when each resets the window's clock, whatever they wait on:
     the largest distance, less 1 (the clock reads 0 one cycle after its reset), plus the age a pin change can give the clock. *)
-let gap ~lanes = table_start_distance ~lanes () - 1 + max_change_age
+let gap ?stores ~lanes () = table_start_distance ?stores ~lanes () - 1 + max_change_age
 
 (** I2C target with its memory in the table: a 24C02 class EEPROM ([`Eeprom], 256 bytes, one address byte) or a sensor with 16-bit
     registers ([`Registers], register n at bytes 2n and 2n + 1, high byte first). The 7-bit address is the host's [match_addr]. SCL is never held.
     Writes go into the table; an EEPROM page does not roll over inside itself, and there is no write time: the next access is answered at once.
     Reads go on from byte to byte and wrap at the table's end. A read with no address before it goes on after the last byte. *)
 let i2c_memory ?(lanes = 2) ~scl ~sda kind =
-  let g = gap ~lanes in
+  let g = gap ~lanes () in
   let spaced e = after ~clk:1 g e in
   let on_stop = edge ~goto:"idle" (always |> rises sda |> pin_hi scl) (nop |> release sda) in
   let on_start = edge ~goto:"addr" (always |> falls sda |> pin_hi scl) (nop |> release sda |> cnt Cnt_op.load8) in
@@ -72,9 +72,9 @@ let i2c_memory_host ?(lanes = 2) () = { Host.default with tbl = true; pkt_lanes 
     period after the last address bit. A clock that is too fast is a violation (UNEXPECTED or AMBIGUOUS: the engine halts), never a
     wrong byte. *)
 let spi_flash ?(lanes = 0) ~cs ~sck ~mosi ~miso () =
-  (* no operation here resets the clock on a pin change but [tbl_home]. Every location could be the start location, and a [start] needs the
-     distance of a store *)
-  let g = table_start_distance ~lanes () - 1 in
+  (* no operation here resets the clock on a pin change but [tbl_home]. Every location could be the start location; without a store in the spec
+     a [start] needs a load's distance *)
+  let g = table_start_distance ~stores:false ~lanes () - 1 in
   let spaced e = after ~clk:2 g e in
   let desel = edge ~goto:"idle" (always |> rises cs) (nop |> release miso) in
   (* SCK is watched everywhere: a change that no edge takes is a violation. An edge that ends a wait also looks at SCK's level, because
@@ -146,9 +146,9 @@ let onewire_sensor ?(lanes = 2) ~pin ~u () =
       @ [ loc "rom_is" [ edge ~goto:"fn" (always |> flag Flag.match_a) (nop |> cnt Cnt_op.load8); edge ~goto:"idle" always nop ] ]
       @ rx_byte "fn" ~next:"fn_is"
       @ [ loc "fn_is"
-            [ edge ~goto:"tx" (always |> flag Flag.match_b |> after ~clk:1 (gap ~lanes)) (nop |> tbl_home |> reset 1); edge ~goto:"idle" (always |> not_flag Flag.match_b) nop ]
+            [ edge ~goto:"tx" (always |> flag Flag.match_b |> after ~clk:1 (gap ~stores:false ~lanes ())) (nop |> tbl_home |> reset 1); edge ~goto:"idle" (always |> not_flag Flag.match_b) nop ]
         ; loc "tx"
-            [ edge ~goto:"tx" (always |> flag Flag.cnt_zero |> after ~clk:1 (gap ~lanes)) (nop |> tbl_load |> cnt Cnt_op.load8 |> reset 1)
+            [ edge ~goto:"tx" (always |> flag Flag.cnt_zero |> after ~clk:1 (gap ~stores:false ~lanes ())) (nop |> tbl_load |> cnt Cnt_op.load8 |> reset 1)
             ; edge ~goto:"tx0" (always |> falls pin |> not_flag Flag.tx_bit) (nop |> set pin false |> reset 0)
             ; edge ~goto:"tx1" (always |> falls pin) (nop |> reset 0)
             ]

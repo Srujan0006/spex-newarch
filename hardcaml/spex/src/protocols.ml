@@ -956,7 +956,7 @@ let eth10_crc_init = lane_crc_before ~poly:eth10_poly ~width:32 ~target:0xFFFF_F
     100 ns at 40 MHz, 802.3's nominal, measured in test_eth10.ml (the clock is reset on idle's
     edge and counts through the FETCH); [idl] =
     cycles the tp_idl location holds the positive level. *)
-let eth10_tx ?(nlp = 1250) ?(lpw = 6) ?(idl = 10) ~tdp ~tdn () =
+let eth10_tx ?(nlp = 1250) ?(lpw = Layout.entry + 1) ?(idl = 10) ~tdp ~tdn () =
   let off a = a |> set tdp false |> set tdn false in
   let on_ a = a |> set tdp true |> set tdn true in
   { name = "eth10_tx"
@@ -980,10 +980,10 @@ let eth10_tx ?(nlp = 1250) ?(lpw = 6) ?(idl = 10) ~tdp ~tdn () =
           ]
       ; (* the lane starts its first cell 7 cycles after GO (its head fills after this
            location's FETCH, as packet mode starts a TX lane). The doorbell edge resets clock 0, which
-           counts through the FETCH, so [at 4] turns the enable on in step with the first
-           cell: no positive level before the preamble [Measured: test_eth10.ml; at 5 clips
+           counts through the FETCH, so [at 2] turns the enable on in step with the first
+           cell: no positive level before the preamble [Measured: test_eth10.ml; at 3 clips
            the first half bit] *)
-        loc "arm" [ edge ~goto:"frame" (always |> at 4) (on_ nop |> lane (Lane_cmd.crc 0)) ]
+        loc "arm" [ edge ~goto:"frame" (always |> at (Layout.entry - 1)) (on_ nop |> lane (Lane_cmd.crc 0)) ]
       ; loc
           "frame"
           [ edge ~goto:"tp_idl" (always |> flag (Flag.lane_done 0)) (nop |> reset 0) ]
@@ -1661,12 +1661,11 @@ let swd_host ~clk ~dio ~hp =
   let rd k =
     let name = Printf.sprintf "r_d%d" k in
     let next = if k = 3 then "r_par" else Printf.sprintf "r_d%d" (k + 1) in
-    loc
-      name
-      [ fall ~g:(flag Flag.cnt_zero) ~goto:next name (nop |> rx Rx_op.push |> cnt Cnt_op.load8)
-      ; fall name nop
-      ; rise ~goto:name (sample nop |> cnt Cnt_op.dec)
-      ]
+    let falls = [ fall ~g:(flag Flag.cnt_zero) ~goto:next name (nop |> rx Rx_op.push |> cnt Cnt_op.load8); fall name nop ]
+    and rise = rise ~goto:name (sample nop |> cnt Cnt_op.dec) in
+    (* edges 3 and 4 count two cycles later (late overflow): r_d0 is entered on a rise and needs a fall
+       first, the others are entered on a fall and need the rise first *)
+    loc name (if k = 0 || Layout.padded then falls @ [ rise ] else rise :: falls)
   in
   let wd k =
     let name = Printf.sprintf "w_d%d" k in
@@ -5863,8 +5862,8 @@ let ssi_monitor_host ~bits = { Spec.Host.default with cnt_a = (if bits % 8 = 0 t
     channel's byte (LSB first: bit k adds 2^k q, one location per bit, so the period is
     exactly linear). A frame is the TX bytes up to the R3 mark (or until the FIFO runs
     dry), then a final separator and a sync high of at least [sync_us]. [u] = cycles per
-    us. Every location after idle resets its clock in the entry action, so each takes 6 +
-    v cycles for a window at v. *)
+    us. Every location after idle resets its clock in the entry action, so each takes 4 +
+    v cycles for a window at v (3 of entry); tail waits for cycle 2, when its third edge counts. *)
 let ppm_tx ~pin ~u ~q ~sync_us () =
   let b k = Printf.sprintf "b%d" k in
   let next k = if k = 7 then "tail" else b (k + 1) in
@@ -5882,8 +5881,8 @@ let ppm_tx ~pin ~u ~q ~sync_us () =
       ; loc
           "lo"
           ~entry:(nop |> reset 0)
-          [ edge ~goto:"base" (always |> at ((300 * u) - 6)) (nop |> set pin true) ]
-      ; loc "base" ~entry:(nop |> reset 0) [ edge ~goto:"b0" (always |> at ((700 * u) - 60)) nop ]
+          [ edge ~goto:"base" (always |> at ((300 * u) - (Layout.entry + 1))) (nop |> set pin true) ]
+      ; loc "base" ~entry:(nop |> reset 0) [ edge ~goto:"b0" (always |> at ((700 * u) - ((9 * (Layout.entry + 1)) + 6))) nop ]
       ]
       @ List.init 8 ~f:(fun k ->
         loc
@@ -5895,14 +5894,14 @@ let ppm_tx ~pin ~u ~q ~sync_us () =
       @ [ loc
             "tail"
             ~entry:(nop |> reset 0)
-            [ edge ~goto:"lo_end" (always |> last_byte |> at 0) (nop |> set pin false)
-            ; edge ~goto:"lo" (always |> not_flag Flag.tx_empty |> at 0) (nop |> set pin false |> tx Tx_op.load)
-            ; edge ~goto:"lo_end" (always |> at 0) (nop |> set pin false)
+            [ edge ~goto:"lo_end" (always |> last_byte |> at (5 - Layout.entry)) (nop |> set pin false)
+            ; edge ~goto:"lo" (always |> not_flag Flag.tx_empty |> at (5 - Layout.entry)) (nop |> set pin false |> tx Tx_op.load)
+            ; edge ~goto:"lo_end" (always |> at (5 - Layout.entry)) (nop |> set pin false)
             ]
         ; loc
             "lo_end"
             ~entry:(nop |> reset 0)
-            [ edge ~goto:"idle" (always |> at ((300 * u) - 6)) (nop |> set pin true |> reset 0) ]
+            [ edge ~goto:"idle" (always |> at ((300 * u) - (Layout.entry + 1))) (nop |> set pin true |> reset 0) ]
         ]
   }
 ;;

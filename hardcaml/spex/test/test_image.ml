@@ -39,7 +39,7 @@ let verify t crc =
 
 let%expect_test "image check: start needs a matching sweep over the whole store" =
   let t = H.create () in
-  let image = Spec.store_image spec in
+  let image = Spec.store_image ~whole:true spec in
   let crc = Model.store_crc32 image in
   write_store t image;
   H.start t ();
@@ -87,7 +87,7 @@ let%expect_test "image check: start needs a matching sweep over the whole store"
    sweep goes on *)
 let%expect_test "during the sweep: store and coverage accesses are BUSY, start is refused" =
   let t = H.create () in
-  let image = Spec.store_image spec in
+  let image = Spec.store_image ~whole:true spec in
   let crc = Model.store_crc32 image in
   write_store t image;
   List.iter

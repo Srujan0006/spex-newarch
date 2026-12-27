@@ -14,8 +14,8 @@ let settings ?(cov_wait = true) ?(halt_both = false) ?(dual = true) (t : H.t) (p
   H.set h.role_b p.role_b;
   H.set h.own p.own;
   H.set h.owners p.owners;
-  H.set h.start_loc_b p.start_b;
-  H.set h.recover_loc_b p.start_b;
+  H.set h.start_loc_b 0;
+  H.set h.recover_loc_b 0;
   Option.iter p.address ~f:(H.set h.match_addr);
   H.cycles t 2
 ;;
@@ -27,7 +27,7 @@ let join ?own ?owners a b =
 ;;
 
 let load ?cov_wait ?halt_both (t : H.t) (p : Pair.t) =
-  Table_env.load ~check:false t p.spec p.host;
+  Table_env.load ~check:false ~start_b:p.start_b t p.spec p.host;
   settings ?cov_wait ?halt_both t p
 ;;
 

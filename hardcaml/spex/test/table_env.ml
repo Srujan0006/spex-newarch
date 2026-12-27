@@ -25,18 +25,11 @@ let host_read (t : H.t) addr =
   H.get t.o.status.pkt_rdata
 ;;
 
-let load ?(check = true) (t : H.t) (spec : Spec.t) (host : Spec.Host.t) =
+let load ?(check = true) ?(start_b = 0) (t : H.t) (spec : Spec.t) (host : Spec.Host.t) =
   if check then ignore (Spec.compile ~warn:ignore ~host spec : _ array);
-  H.load ~lane_check:false t spec;
-  H.apply_host t host;
   let n = List.length spec.locs in
-  let h = t.i.host in
-  H.set h.spec_locs n;
-  H.pulse t h.spec_locs_we 1;
-  H.set h.crc_expect (Model.store_crc32 ~words:(4 * n) (Spec.store_image ~lane_check:false spec));
-  H.pulse t h.crc_expect_we 1;
-  H.pulse t h.verify 1;
-  ignore (Test_packet.until t "the sweep" (fun () -> not t.model.sweeping) : int);
+  H.load ~lane_check:false ~main:n ~start_b t spec;
+  H.apply_host t host;
   if not t.model.image_valid then failwith "table_env: image check failed"
 ;;
 

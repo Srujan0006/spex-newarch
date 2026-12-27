@@ -153,11 +153,11 @@ let%expect_test "an entry reset after the change: a window from 0 takes it (the 
     window [0, 3] after an entry reset
       k= 0: judged at 0 (1)
       k= 1: judged at 0 (1)
-      k= 2: judged at 0 (1)
-      k= 3: judged at 0 (1)
-      k= 4: judged at 1 (1)
-      k= 5: judged at 2 (1)
-      k= 6: judged at 3 (1)
+      k= 2: judged at 1 (1)
+      k= 3: judged at 2 (1)
+      k= 4: judged at 3 (1)
+      k= 5: not taken
+      k= 6: not taken
       k= 8: not taken
       k=10: not taken
     |}]

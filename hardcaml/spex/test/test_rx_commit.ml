@@ -138,7 +138,7 @@ let%expect_test "RX frame commit through the engine's wait buffer" =
     printf "commit %b: engine byte waited %b; bytes [%s]\n" commit !waited bytes)
   [@nontail];
   [%expect {|
-    commit true: engine byte waited true; bytes [03 80]
+    commit true: engine byte waited true; bytes [07 80]
     commit false: engine byte waited true; bytes []
     |}]
 ;;

@@ -122,14 +122,14 @@ let%expect_test "prescaler entry: a pin change during entry" =
       printf "/%d%s, after %d, fix %b: %d to %d cycles: %s\n" n (if self then " self-loop" else "") k fix lo hi
         (if lo > ((k - 1) * n) - 5 && hi <= (k * n) + 3 then "right" else "WRONG")));
   [%expect {|
-    /8, after 4, fix false: 6 to 17 cycles: WRONG
+    /8, after 4, fix false: 8 to 17 cycles: WRONG
     /8, after 4, fix true: 28 to 35 cycles: right
-    /512, after 4, fix false: 534 to 1004 cycles: WRONG
-    /512, after 4, fix true: 1558 to 2028 cycles: right
-    /8 self-loop, after 4, fix false: 6 to 17 cycles: WRONG
-    /8 self-loop, after 4, fix true: 22 to 33 cycles: right
-    /512 self-loop, after 4, fix false: 534 to 1004 cycles: WRONG
-    /512 self-loop, after 4, fix true: 1558 to 2028 cycles: right
+    /512, after 4, fix false: 536 to 1006 cycles: WRONG
+    /512, after 4, fix true: 1560 to 2030 cycles: right
+    /8 self-loop, after 4, fix false: 8 to 17 cycles: WRONG
+    /8 self-loop, after 4, fix true: 24 to 33 cycles: right
+    /512 self-loop, after 4, fix false: 536 to 1006 cycles: WRONG
+    /512 self-loop, after 4, fix true: 1560 to 2030 cycles: right
     |}]
 ;;
 
@@ -452,10 +452,10 @@ let options_over_spi () =
 let%expect_test "batch 4 options over SPI" =
   options_over_spi ();
   [%expect {|
-    CONFIG2 00: RX 00 02 b5 65 18 cb 7d 20; digest 62 92 2e 17; tripwires 00; 0x13 90
-    CONFIG2 04: RX d3 d6 86 38 eb 9e 41 f3; digest 46 44 40 ed; tripwires 00; 0x13 90
-    CONFIG2 08: RX f6 a9 59 0c be 61 14 c7; digest e3 4e a4 2d; tripwires 00; 0x13 90
-    CONFIG2 10: RX c9 9e eb 38 36 83 d3 20; digest f1 9d 9f 8e; tripwires 00; 0x13 90
-    CONFIG2 1c: RX 7d cb 18 65 62 b2 00 5d; digest d2 d8 cc 16; tripwires 00; 0x13 90
+    CONFIG2 00: RX e7 ea 9d 4d ff a2 55 08; digest 1f 25 5d c6; tripwires 00; 0x13 90
+    CONFIG2 04: RX 0a bd 6d 10 c3 75 28 db; digest d8 31 35 87; tripwires 00; 0x13 90
+    CONFIG2 08: RX de 8e 30 e3 96 49 fb fe; digest 03 8e 6e 63; tripwires 00; 0x13 90
+    CONFIG2 10: RX a1 b6 04 51 5e ae fb 49; digest 38 1c 81 1c; tripwires 00; 0x13 90
+    CONFIG2 1c: RX 96 e3 30 3e 8b db 28 75; digest 21 a6 2d 22; tripwires 00; 0x13 90
     |}]
 ;;

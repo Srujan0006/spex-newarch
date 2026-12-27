@@ -167,5 +167,5 @@ let%expect_test "TX shift past the data bits drives ones" =
     |> List.rev
   in
   printf "pin 0 runs: %s\n" (String.concat ~sep:", " (List.map runs ~f:(fun (v, n) -> Printf.sprintf "%d x %d cycles" v n)));
-  [%expect {| pin 0 runs: 0 x 40 cycles, 1 x 69 cycles |}]
+  [%expect {| pin 0 runs: 0 x 40 cycles, 1 x 73 cycles |}]
 ;;

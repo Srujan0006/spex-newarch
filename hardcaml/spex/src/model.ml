@@ -63,6 +63,8 @@ type inputs =
   ; rx_group : int (** R8: CSR 0x2C {width code 4:3, base 2:0} *)
   ; rx_map : int list (** G2: CSRs 0x30..0x37 {width code 4:3, base 2:0}, reset {0, r} *)
   ; keep_chg : bool (** M1: CSR 0x2D bit 0, keep unused unwatched changes in EVAL *)
+  ; stress_mode : int
+  ; stress_mode_b : int
   ; rx_inv : bool (** CSR 0x2D bit 2: RX shifts take the inverted pin levels *)
   ; par_run : bool (** CSR 0x2D bit 3: flag 6 reads the running parity *)
   ; pre_entry : bool (** CSR 0x2D bit 4: clocks reset on the way into a /N location *)
@@ -73,6 +75,10 @@ type inputs =
   ; match_b : int (** V3: CSR 0x3D *)
   ; match_mask : int (** V3: CSR 0x3F, reset 0xFF: the bits compared *)
   ; spec_locs_we : bool (** CSR 0x1E write; [spec_locs] is the value written *)
+  ; main_locs_we : bool (** CSR 0x40 write *)
+  ; main_locs : int
+  ; base_b_we : bool
+  ; main_b_we : bool
   ; spec_locs : int
   ; pkt0 : pkt_cfg
   ; pkt1 : pkt_cfg
@@ -144,6 +150,8 @@ let idle_inputs =
   ; rx_group = 0
   ; rx_map = List.init 8 ~f:Fn.id
   ; keep_chg = false
+  ; stress_mode = 0
+  ; stress_mode_b = 0
   ; rx_inv = false
   ; par_run = false
   ; pre_entry = false
@@ -154,6 +162,10 @@ let idle_inputs =
   ; match_b = 0
   ; match_mask = 0xFF
   ; spec_locs_we = false
+  ; main_locs_we = false
+  ; main_locs = 0
+  ; base_b_we = false
+  ; main_b_we = false
   ; spec_locs = 0
   ; pkt0 = pkt_off
   ; pkt1 = pkt_off
@@ -291,6 +303,7 @@ type held =
   ; h_recover_lat : int
   ; h_par : bool
   ; h_ent_rst : int
+  ; h_late : int
   }
 
 type t =
@@ -382,7 +395,8 @@ type t =
     mutable s1 : (int * int) option (* addr, offset *)
   ; mutable s2 : (int * int * int * int) option (* addr, n, min, max *)
   ; (* packet mode (ENGINE.md, Packet mode) *)
-    mutable spec_locs : int (** 1..64 *)
+    mutable spec_locs : int (** V6: records in the spec region, 1..128 *)
+  ; mutable main_locs : int (** V6: main records, 1..64 *)
   ; pkt_p : int array (** per lane: bytes moved since GO *)
   ; pkt_on : bool array (** TX: GO seen, no END, reset or stop since *)
   ; pkt_head : int option array (** TX head register *)
@@ -410,6 +424,9 @@ type t =
   ; mutable crc_commit : bool
   ; mutable cov_waiting : (int * int) option (** rule 21: address, offset *)
   ; mutable own_err : int option
+  ; mutable late : int (** late overflow: 3 or 4 in the two turns before edges 2 and 3 count *)
+  ; mutable base_b : int (** B's first record *)
+  ; mutable main_b : int
   }
 
 (* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
@@ -508,7 +525,8 @@ let create () =
     ; drops = Array.create ~len:5 0
     ; s1 = None
     ; s2 = None
-    ; spec_locs = 64
+    ; spec_locs = 128
+    ; main_locs = 64
     ; pkt_p = Array.create ~len:num_lanes 0
     ; pkt_on = Array.create ~len:num_lanes false
     ; pkt_head = Array.create ~len:num_lanes None
@@ -535,6 +553,9 @@ let create () =
     ; cov_waiting = None
     ; own_err = None
     ; table = { ptr = 0; ahead = None; want = false; coming = None; waiting = None; late = false; lost = 0; event = Nothing }
+    ; late = 0
+    ; base_b = 0
+    ; main_b = 64
     }
   in
   decode_now t;
@@ -575,6 +596,7 @@ let hold t =
   ; h_recover_lat = t.recover_lat
   ; h_par = t.par
   ; h_ent_rst = t.ent_rst
+  ; h_late = t.late
   }
 ;;
 
@@ -604,7 +626,8 @@ let take t (h : held) =
   t.pre <- h.h_pre;
   t.recover_lat <- h.h_recover_lat;
   t.par <- h.h_par;
-  t.ent_rst <- h.h_ent_rst
+  t.ent_rst <- h.h_ent_rst;
+  t.late <- h.h_late
 ;;
 
 (** The chip is Idle: with two contexts, both. *)
@@ -815,7 +838,12 @@ let step t (i : inputs) =
   let in_eval = match t.phase with Eval -> true | _ -> false in
   (* M1: kept changes count only in EVAL (ENGINE.md, Kept changes) *)
   let changed_all = t.changed lor chg_now lor (if in_eval then t.kept else 0) in
-  let entry_now = match t.phase with Fetch 4 -> true | _ -> false in
+  let ovf = Hardcaml.Bits.to_bool (Hardcaml.Bits.bit t.beats.(0) Compact.ovf_bit) in
+  let entry_now = match t.phase with Fetch b -> b = Layout.entry - 1 | _ -> false in
+  (* late overflow: the two turns after the entry action evaluate edges 0 and 1 only, while the overflow
+     record arrives; [t.late] = the word that lands this turn + 1, 0 when the record is complete *)
+  let late = in_eval && t.late > 0 in
+  let edge_valid k (e : int Edge.t) = e.valid = 1 && not (late && k >= 2) in
   let tx_empty = Queue.is_empty t.tx_fifo in
   let rx_full = Queue.length t.rx_fifo = fifo_depth in
   let lane_flags_now = Array.map t.lanes ~f:Lane_model.flags in
@@ -855,10 +883,10 @@ let step t (i : inputs) =
   in
   let multi_eff = t.multi lor (t.changed land chg_now) in
   let relevant =
-    Array.fold t.edges ~init:t.hdr.watch ~f:(fun acc e -> if e.valid = 1 then acc lor e.chg_mask else acc)
+    Array.foldi t.edges ~init:t.hdr.watch ~f:(fun k acc e -> if edge_valid k e then acc lor e.chg_mask else acc)
   in
   let amb_pins = multi_eff land relevant in
-  let amb_now = in_eval && amb_pins <> 0 in
+  let amb_now = in_eval && (not late) && amb_pins <> 0 in
   let fires (e : int Edge.t) =
     let c = clock_seen e in
     e.valid = 1
@@ -870,8 +898,9 @@ let step t (i : inputs) =
         then t.tx_last (* R3: flag 0 inverted reads tx_last *)
         else Bool.( <> ) (flag e.flag) (e.flag_inv = 1))
     && ((not stress)
+        || e.hi = 0xFFFF
         ||
-        match e.stress with
+        match (if me = 1 then i.stress_mode_b else i.stress_mode) with
         | 0 -> true
         | 1 -> c = e.lo
         | 2 -> c = e.hi
@@ -886,8 +915,13 @@ let step t (i : inputs) =
        no edge fires *)
     if in_eval
     then
-      Array.findi t.edges ~f:(fun _ e ->
-        fires e && e.chg_mask land multi_eff = 0 && ((not amb_now) || t.hdr.policy = Policy.continue))
+      Array.findi t.edges ~f:(fun k e ->
+        edge_valid k e
+        && ((not late)
+            || (amb_pins = 0
+                && t.changed land t.hdr.watch land lnot e.chg_mask = 0
+                && (e.chg_mask = 0 || e.target <> t.cur_loc)))
+        && fires e && e.chg_mask land multi_eff = 0 && ((not amb_now) || t.hdr.policy = Policy.continue))
       |> Option.map ~f:fst
     else None
   in
@@ -897,12 +931,13 @@ let step t (i : inputs) =
   let h = t.hdr in
   let timeout_now =
     in_eval
+    && (not late)
     && (not any_fire)
     && h.inv_en = 1
     && clock_sel t h.inv_clk > h.inv_hi
     && not t.to_logged
   in
-  let unexp_now = in_eval && (not any_fire) && changed_all land h.watch <> 0 in
+  let unexp_now = in_eval && (not late) && (not any_fire) && changed_all land h.watch <> 0 in
   (* one entry per cycle: AMBIGUOUS (kind 0) wins over UNEXPECTED and TIMEOUT *)
   let viol_now = timeout_now || unexp_now || amb_now in
   let viol_kind_now = if amb_now then 0 else (b2i timeout_now lsl 1) lor b2i unexp_now in
@@ -1086,10 +1121,11 @@ let step t (i : inputs) =
   let running = not chip_idle in
   let lane_active l = l < num_lanes && Lane_model.active t.lanes.(l) in
   (* ENGINE.md, Packet mode: the spec region is locations 0 .. spec_locs - 1 *)
-  let spec_end = 64 * t.spec_locs in
+  let spec_end = 32 * t.spec_locs in
   let locs_ok =
-    i.start_loc < t.spec_locs && i.recover_loc < t.spec_locs
-    && ((not i.dual) || (i.start_loc_b < t.spec_locs && i.recover_loc_b < t.spec_locs))
+    i.start_loc < t.main_locs && i.recover_loc < t.main_locs && t.main_locs <= t.spec_locs
+    && ((not i.dual)
+        || (i.start_loc_b < t.main_b && i.recover_loc_b < t.main_b && t.base_b >= t.main_locs && t.base_b + t.main_b <= t.spec_locs))
   in
   let start_go = i.start && t.image_valid && locs_ok && not (i.trace_en && i.cover_en) in
   (* rule 12: A starts in its next turn, B in the clock after; [start_ok] is this context's start, [start_chip] A's *)
@@ -1107,7 +1143,7 @@ let step t (i : inputs) =
     i.pkt_req && (pkt_busy_now || (i.pkt_we && i.pkt_addr land 0xFFF < spec_end))
   in
   let err_cause =
-    if (i.rec_we || i.spec_locs_we || i.tbl_we || i.two_we) && running
+    if (i.rec_we || i.spec_locs_we || i.main_locs_we || i.base_b_we || i.main_b_we || i.tbl_we || i.two_we) && running
     then 1
     else if ((i.cov_we || i.cov_re) && running)
             || (i.cov_we && (Option.is_some t.s1 || Option.is_some t.s2 || Option.is_some t.cov_waiting))
@@ -1214,7 +1250,10 @@ let step t (i : inputs) =
   (* coverage *)
   (* V1: no coverage in a traced run, nor in the cycle of a start that begins one *)
   let cov_fire = any_fire && i.cover_en && (not t.tr_on) && not (start_chip && i.trace_en) in
-  let cov_addr_now = (t.cur_loc lsl 2) lor w in
+  (* the record that holds word [b] of the location, or edge b: the context's base, then its main records, then the overflow *)
+  let base = if me = 1 then t.base_b else 0 and main = if me = 1 then t.main_b else t.main_locs in
+  let record_of k = (base + t.cur_loc + if k >= 2 then main else 0) land 127 in
+  let cov_addr_now = (record_of w lsl 1) lor (w land 1) in
   let off_now = min 4095 (clock_seen we) in
   let merge_now, drop_now =
     match t.s1 with
@@ -1240,7 +1279,9 @@ let step t (i : inputs) =
   (* SRAM accesses this cycle (single port each) *)
   let fetch_rd =
     match t.phase with
-    | Fetch b when b < beats -> Some b
+    | Fetch b when b < 2 || ((ovf || Layout.padded) && b < 4) -> Some b (* padded: version 3's four reads *)
+    (* F1.10: an edge that leaves the location gives the port back, the word is not needed *)
+    | Eval when late && t.late = 3 && not (any_fire && we.target <> t.cur_loc) -> Some 3
     | _ -> None
   in
   let host_cov_we =
@@ -1250,7 +1291,7 @@ let step t (i : inputs) =
   let n_rec_rdata =
     ref
       (match fetch_rd with
-       | Some b -> t.rec_mem.((t.cur_loc lsl 2) lor b)
+       | Some b -> t.rec_mem.((record_of b lsl 1) lor (b land 1))
        | None -> t.rec_rdata)
   in
   (* this cycle's sweep state: t.sweeping changes below, in the sweep's first and last cycle *)
@@ -1314,7 +1355,7 @@ let step t (i : inputs) =
      each, little-endian) computes CRC-32; only a match sets image_valid *)
   let verify_go = i.verify && chip_idle && not t.sweeping in
   (* a spec_locs write is taken while Idle (also during the sweep, which it aborts) *)
-  let spec_we = i.spec_locs_we && chip_idle in
+  let spec_we = (i.spec_locs_we || i.main_locs_we || i.base_b_we || i.main_b_we) && chip_idle in
   let sweep_abort = t.sweeping && (i.start || i.rec_we || i.crc_expect_we || spec_we) in
   if store_we || i.crc_expect_we || spec_we then t.image_valid <- false;
   if verify_go
@@ -1327,7 +1368,7 @@ let step t (i : inputs) =
     if t.sw_cnt = spec_end
     then (
       t.sweeping <- false;
-      t.image_valid <- store_crc32 ~words:(4 * t.spec_locs) t.rec_mem = i.crc_expect);
+      t.image_valid <- store_crc32 ~words:(2 * t.spec_locs) t.rec_mem = i.crc_expect);
     if sweep_abort
     then (
       t.sweeping <- false;
@@ -1408,6 +1449,7 @@ let step t (i : inputs) =
   in
   let age = if amb_now then amb_age else if unexp_now then watched_age else 0 in
   let log_ts = (t.timestamp - if i.dual then 2 * age else age) land 0xFFFF_FFFF in
+  let log_ts = if i.dual then (log_ts land 0x7FFF_FFFF) lor (me lsl 31) else log_ts in
   let vlog_word =
     (log_ts lsl 16) lor (t.cur_loc lsl 10) lor (viol_kind_now lsl 8) lor t.pins_s
   in
@@ -1603,36 +1645,41 @@ let step t (i : inputs) =
   t.s1 <- n_s1;
   t.cov_waiting <- n_waiting;
   t.s2 <- n_s2;
+  let arrived = if i.dual then t.rec_rdata_q else t.rec_rdata in
+  let latch () =
+    for p = 0 to 7 do
+      if bit chg_now p && not (bit t.changed p)
+      then t.ages.(p) <- 1
+      else if bit t.changed p && t.ages.(p) < 7
+      then t.ages.(p) <- t.ages.(p) + 1
+    done;
+    (* tick ages: a new change starts at this cycle's tick, a latched one adds it *)
+    for p = 0 to 7 do
+      if bit chg_now p && not (bit t.changed p)
+      then t.tages.(p) <- (if tick then 1 else 0)
+      else if bit t.changed p && t.tages.(p) < 7 && tick
+      then t.tages.(p) <- t.tages.(p) + 1;
+      (* pre_entry: at the switch to the new rate, every latched change starts over *)
+      if pre_entry_now && (bit chg_now p || bit t.changed p)
+      then t.tages.(p) <- (if tick then 1 else 0)
+    done;
+    for p = 0 to 7 do
+      if bit chg_now p && bit t.changed p && not (bit t.multi p)
+      then t.ages2.(p) <- 1
+      else if bit t.multi p && t.ages2.(p) < 7
+      then t.ages2.(p) <- t.ages2.(p) + 1
+    done;
+    t.multi <- t.multi lor (t.changed land chg_now);
+    t.changed <- changed_all
+  in
   (match t.phase with
    | Idle -> t.kept <- 0
    | Fetch b ->
      t.kept <- 0;
-     if b >= 1 then t.beats.(b - 1) <- (if i.dual then t.rec_rdata_q else t.rec_rdata);
-     for p = 0 to 7 do
-       if bit chg_now p && not (bit t.changed p)
-       then t.ages.(p) <- 1
-       else if bit t.changed p && t.ages.(p) < 7
-       then t.ages.(p) <- t.ages.(p) + 1
-     done;
-     (* tick ages: a new change starts at this cycle's tick, a latched one adds it *)
-     for p = 0 to 7 do
-       if bit chg_now p && not (bit t.changed p)
-       then t.tages.(p) <- (if tick then 1 else 0)
-       else if bit t.changed p && t.tages.(p) < 7 && tick
-       then t.tages.(p) <- t.tages.(p) + 1;
-       (* pre_entry: at the switch to the new rate, every latched change starts over *)
-       if pre_entry_now && (bit chg_now p || bit t.changed p)
-       then t.tages.(p) <- (if tick then 1 else 0)
-     done;
-     for p = 0 to 7 do
-       if bit chg_now p && bit t.changed p && not (bit t.multi p)
-       then t.ages2.(p) <- 1
-       else if bit t.multi p && t.ages2.(p) < 7
-       then t.ages2.(p) <- t.ages2.(p) + 1
-     done;
-     t.multi <- t.multi lor (t.changed land chg_now);
-     t.changed <- changed_all;
-     t.phase <- (if b = beats then Eval else Fetch (b + 1));
+     if b >= 1 && (b < 3 || ovf) then t.beats.(b - 1) <- arrived;
+     latch ();
+     if entry_now then t.late <- (if ovf && not Layout.padded then 3 else 0);
+     t.phase <- (if entry_now then Eval else Fetch (b + 1));
      if b >= 1 then decode_now t
    | Eval ->
      (* M1: every change visible this cycle (latched in FETCH, new or kept) that the
@@ -1641,15 +1688,24 @@ let step t (i : inputs) =
      <- (if i.keep_chg
          then changed_all land lnot h.watch land lnot (if any_fire then we.chg_mask else 0) land 0xFF
          else 0);
-     t.changed <- 0;
-     t.multi <- 0;
-     Array.fill t.ages ~pos:0 ~len:8 0;
-     Array.fill t.tages ~pos:0 ~len:8 0;
+     if late
+     then (
+       t.beats.(t.late - 1) <- arrived;
+       decode_now t;
+       latch ();
+       t.late <- (if t.late = 3 then 4 else 0))
+     else (
+       t.changed <- 0;
+       t.multi <- 0;
+       Array.fill t.ages ~pos:0 ~len:8 0;
+       Array.fill t.tages ~pos:0 ~len:8 0);
      if any_fire
      then (
        if we.target <> t.cur_loc
        then (
          t.cur_loc <- we.target;
+         t.changed <- 0;
+         t.multi <- 0;
          t.phase <- Fetch 0))
      else (
        (* a TIMEOUT that lost to AMBIGUOUS is deferred *)
@@ -1736,7 +1792,11 @@ let step t (i : inputs) =
      request register: its address was checked against the old spec region *)
   if spec_we
   then (
-    t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 64 then 64 else i.spec_locs);
+    if i.spec_locs_we then t.spec_locs <- (if i.spec_locs = 0 || i.spec_locs > 128 then 128 else i.spec_locs);
+    let count = if i.main_locs = 0 || i.main_locs > 64 then 64 else i.main_locs in
+    if i.main_locs_we then t.main_locs <- count;
+    if i.base_b_we then t.base_b <- i.main_locs;
+    if i.main_b_we then t.main_b <- count;
     Array.fill t.pkt_wreg ~pos:0 ~len:num_lanes None;
     t.host_req <- None);
   (* the data table (ENGINE.md, Data table), rule by rule *)

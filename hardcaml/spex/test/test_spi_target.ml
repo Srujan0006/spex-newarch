@@ -125,9 +125,9 @@ let%expect_test "SPI target: top speed per mode" =
   done;
   [%expect {|
     mode 0: passes at hp=4 (5.00 MHz) and every hp up to 20: true; every hp from 2 below it fails with a violation: true; hp=3: FAIL, target got , controller got ff ff ff ff, violations: UNEXPECTED
-    mode 1: passes at hp=5 (4.00 MHz) and every hp up to 20: true; every hp from 2 below it fails with a violation: true; hp=4: FAIL, target got 9f, controller got c3 80 00 00, violations: AMBIGUOUS
+    mode 1: passes at hp=4 (5.00 MHz) and every hp up to 20: true; every hp from 2 below it fails with a violation: true; hp=3: FAIL, target got , controller got ff ff ff ff, violations: UNEXPECTED
     mode 2: passes at hp=4 (5.00 MHz) and every hp up to 20: true; every hp from 2 below it fails with a violation: true; hp=3: FAIL, target got , controller got ff ff ff ff, violations: UNEXPECTED
-    mode 3: passes at hp=5 (4.00 MHz) and every hp up to 20: true; every hp from 2 below it fails with a violation: true; hp=4: FAIL, target got 9f, controller got c3 80 00 00, violations: AMBIGUOUS
+    mode 3: passes at hp=4 (5.00 MHz) and every hp up to 20: true; every hp from 2 below it fails with a violation: true; hp=3: FAIL, target got , controller got ff ff ff ff, violations: UNEXPECTED
     |}]
 ;;
 

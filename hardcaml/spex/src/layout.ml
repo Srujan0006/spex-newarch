@@ -77,6 +77,76 @@ let () =
   assert (Edge.fold Edge.port_widths ~init:0 ~f:( + ) = edge_bits)
 ;;
 
+(** The 256-bit record (ENGINE.md, F1.1): header 56 bits, two edges of 100. Edges 2 and 3 are in the overflow record, at the same
+    positions; [edge_lsb] counts from the start of the main record as if the overflow record followed it. *)
+module Compact = struct
+  let hdr_bits = 56
+  let edge_bits = 100
+  let ovf_bit = 55
+  let edge_lsb k = (256 * (k / 2)) + hdr_bits + (edge_bits * (k % 2))
+
+  module Dec (C : Comb.S) = struct
+    open C
+
+    let fields r widths =
+      let p = ref 0 in
+      List.map widths ~f:(fun w ->
+        let f = select r (!p + w - 1) !p in
+        p := !p + w;
+        f)
+
+    let pins c =
+      let code p = select c ((2 * p) + 1) (2 * p) in
+      let per f = concat_lsb (List.init 8 ~f:(fun p -> f (code p))) in
+      per (fun c -> c <>:. 0), per (fun c -> c ==:. 2), per (fun c -> c ==:. 1 |: (c ==:. 2))
+
+    let window ~lo ~hi ~scale =
+      let wide x = mux2 scale (concat_msb [ x; gnd ]) (concat_msb [ gnd; x ]) in
+      wide lo, mux2 (hi ==: ones 15) (ones 16) (wide hi)
+
+    let header r : t Header.t =
+      match fields r [ 16; 3; 2; 2; 2; 16; 8; 2; 1; 1; 2; 1 ] with
+      | [ pa; clk_reset; tx_op; cnt_op; inv_clk; inv_hi; watch; policy; accepting; irq_on_entry; prescale; _ ] ->
+        let drive_mask, out_val, out_oe = pins pa in
+        { drive_mask; out_val; out_oe; clk_reset; tx_op; cnt_op; inv_en = inv_clk <>:. 3; inv_clk; inv_hi; watch; policy
+        ; accepting; irq_on_entry; prescale }
+      | _ -> assert false
+
+    let edge r : t Edge.t =
+      match fields r [ 8; 15; 15; 1; 8; 8; 2; 4; 1; 16; 1; 3; 3; 2; 2; 2; 3; 6 ] with
+      | [ chg_mask; lo; hi; scale; pin_mask; pin_val; clk; flag; flag_inv; pa; tx_pin_en; tx_pin; clk_reset; tx_op; rx_op; cnt_op
+        ; rx_pin; nt ] ->
+        let drive_mask, out_val, out_oe = pins pa in
+        let lo, hi = window ~lo ~hi ~scale in
+        { pin_mask; pin_val; chg_mask; clk; lo; hi; flag; flag_inv; drive_mask; out_val; out_oe; tx_pin_en; tx_pin; clk_reset
+        ; tx_op; rx_op; cnt_op; rx_pin; stress = zero 2; target = ~:nt; valid = nt <>:. 0 }
+      | _ -> assert false
+  end
+
+  let pin_code ~mask ~v ~oe =
+    List.fold (List.init 8 ~f:Fn.id) ~init:0 ~f:(fun a p ->
+      let b x = (x lsr p) land 1 in
+      a lor ((if b mask = 0 then 0 else if b oe = 0 then 3 else 1 + b v) lsl (2 * p)))
+
+  let pack l = Bits.concat_lsb (List.map l ~f:(fun (w, v) -> Bits.of_int ~width:w v))
+
+  let enc_header ~ovf (h : int Header.t) =
+    pack
+      [ 16, pin_code ~mask:h.drive_mask ~v:h.out_val ~oe:h.out_oe; 3, h.clk_reset; 2, h.tx_op; 2, h.cnt_op
+      ; 2, (if h.inv_en = 0 then 3 else min 2 h.inv_clk); 16, h.inv_hi; 8, h.watch; 2, h.policy; 1, h.accepting; 1, h.irq_on_entry
+      ; 2, h.prescale; 1, Bool.to_int ovf ]
+
+  let enc_edge (e : int Edge.t) =
+    let inf = e.hi = 0xFFFF in
+    let scale = e.lo > 32767 || ((not inf) && e.hi > 32766) in
+    let lo = if scale then e.lo / 2 else e.lo in
+    let hi = if inf then 32767 else if scale then min 32766 ((e.hi + 1) / 2) else e.hi in
+    pack
+      [ 8, e.chg_mask; 15, lo; 15, hi; 1, Bool.to_int scale; 8, e.pin_mask; 8, e.pin_val; 2, e.clk; 4, e.flag; 1, e.flag_inv
+      ; 16, pin_code ~mask:e.drive_mask ~v:e.out_val ~oe:e.out_oe; 1, e.tx_pin_en; 3, e.tx_pin; 3, e.clk_reset; 2, e.tx_op
+      ; 2, e.rx_op; 2, e.cnt_op; 3, e.rx_pin; 6, 63 - e.target ]
+end
+
 module Tx_op = struct
   let none = 0
   let load = 1 (* pop TX FIFO into tx_sr (0xFF if empty) *)
@@ -250,6 +320,13 @@ module Stress = struct
 end
 
 (** Violation kind bits. *)
+(** Cycles from an edge to the next location's entry action. 3 is the chip (ENGINE.md, 256-bit records, F1.5).
+    SPEX_PAD=1 makes it 5, version 3's, for scripts/padded.sh alone: the whole record is then there at the first EVAL and the specs
+    must give version 3's outputs. It is never set when Verilog is generated for the chip ([Chip] refuses). *)
+let entry = if Option.is_some (Stdlib.Sys.getenv_opt "SPEX_PAD") then 5 else 3
+
+let padded = entry <> 3
+
 module Kind = struct
   let unexpected = 1
   let timeout = 2

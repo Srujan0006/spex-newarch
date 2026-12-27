@@ -220,8 +220,8 @@ let%expect_test "Check: good links" =
     9 cycles a bit: ok
     8 cycles a bit: ok
     7 cycles a bit: ok
-    6 cycles a bit: fails
-    5 cycles a bit: fails
+    6 cycles a bit: ok
+    5 cycles a bit: ok
     4 cycles a bit: fails
     ((rx (92 255 0 129 21)) (violations ()))
     |}]

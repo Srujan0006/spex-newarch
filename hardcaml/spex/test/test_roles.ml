@@ -41,7 +41,7 @@ let%expect_test "Stress: one UART spec, bit window 32 +/- 4 cycles" =
     Drive          : 28x39
     Stress at_lo   : 28x39
     Stress at_hi   : 36x39
-    Stress random  : 28x1 30x2 31x1 33x1 34x1 35x1 36x32
+    Stress random  : 28x1 30x2 33x2 34x1 35x1 36x32
     |}]
 ;;
 
@@ -107,5 +107,5 @@ let%expect_test "clocks saturate at 0xFFFF instead of wrapping" =
     if H.getb t.o.status.taken then Int.incr taken
   done;
   printf "edges taken in 70000 cycles: %d\n" !taken;
-  [%expect {| edges taken in 70000 cycles: 745 |}]
+  [%expect {| edges taken in 70000 cycles: 1117 |}]
 ;;

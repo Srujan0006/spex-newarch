@@ -236,21 +236,21 @@ let%expect_test "DMX512 receiver (Check): good packets, a short break, a short M
     packet [00 10 20 30]
     packet [00 a1 b2]
     packet [00 7e]
-      IRQs at 456, 1736, 2840; engine drove the pins: false
+      IRQs at 454, 1734, 2838; engine drove the pins: false
     packet [00 10 20 30 00 a1 b2]
     packet [00 7e]
       UNEXPECTED at line cycle 1682 in brk
-      IRQs at 456, 2792; engine drove the pins: false
+      IRQs at 454, 2790; engine drove the pins: false
     packet [00 10 20 30]
     packet [a1 b2]
     packet [00 7e]
       UNEXPECTED at line cycle 1746 in mab
-      IRQs at 456, 1736, 2808; engine drove the pins: false
+      IRQs at 454, 1734, 2806; engine drove the pins: false
     packet [00 10 20 30]
     packet [00 a1]
     packet [00 7e]
       TIMEOUT at line cycle 2299 in stop2
-      IRQs at 456, 1736, 2840; engine drove the pins: false
+      IRQs at 454, 1734, 2838; engine drove the pins: false
     predicted (+5 FETCH +1 IRQ register for the IRQ): MAB IRQ (good) 456; short break's rise 1682; short MAB's fall 1746; low stop bit centre 2298
     |}]
 ;;
@@ -260,7 +260,7 @@ let%expect_test "DMX512 receiver (Drive): the same spec as a fixture's receiver"
   [%expect {|
     packet [00 10 20 30]
     packet [00 7e]
-      IRQs at 456, 1736; engine drove the pins: false
+      IRQs at 454, 1734; engine drove the pins: false
     |}]
 ;;
 

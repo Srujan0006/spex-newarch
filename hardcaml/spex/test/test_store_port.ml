@@ -40,11 +40,11 @@ let%expect_test "a start in each FETCH cycle: reads in a row, and the wait of a 
     printf "start in FETCH cycle %d: %s, written in cycle %d of the request, byte %02x\n" k (Buffer.contents line) !wait
       (M.pkt_rdata d.model));
   [%expect {|
-    start in FETCH cycle 0: .RRRRR..RRRR..RR, written in cycle 6 of the request, byte 50
-    start in FETCH cycle 1: .RRRRRR..RRRR..R, written in cycle 7 of the request, byte 51
-    start in FETCH cycle 2: .RRRRRRR..RRRR.., written in cycle 8 of the request, byte 52
-    start in FETCH cycle 3: .RRRRRRRR..RRRR., written in cycle 9 of the request, byte 53
-    start in FETCH cycle 4: .RRRR.RRRR..RRRR, written in cycle 5 of the request, byte 54
+    start in FETCH cycle 0: .RRRR.RRR.RRR.RR, written in cycle 4 of the request, byte 50
+    start in FETCH cycle 1: .RRRRR.RRR.RRR.R, written in cycle 5 of the request, byte 51
+    start in FETCH cycle 2: .RRRRRR.RRR.RRR., written in cycle 3 of the request, byte 52
+    start in FETCH cycle 3: .RRR.RRR.RRR.RRR, written in cycle 3 of the request, byte 53
+    start in FETCH cycle 4: .RRR.RRR.RRR.RRR, written in cycle 3 of the request, byte 54
     |}]
 ;;
 
@@ -108,9 +108,9 @@ let%expect_test "the longest waits with restarts stay inside the limits, and no 
     printf "lane 1's first 32 bytes are lane 0's inverted %b, different bytes %d\n"
       (List.for_all2_exn l0 l1 ~f:(fun a b -> a lxor b = 0xFF)) (Set.length (Set.of_list (module Int) l0)));
   [%expect {|
-    restarts false: latest grant, lane 0 5, lane 1 6, host 11; dropped 0 and 0
+    restarts false: latest grant, lane 0 2, lane 1 3, host 7; dropped 0 and 0
     lane 1's first 32 bytes are lane 0's inverted true, different bytes 3
-    restarts true: latest grant, lane 0 8, lane 1 10, host 15; dropped 0 and 0
+    restarts true: latest grant, lane 0 5, lane 1 6, host 9; dropped 0 and 0
     lane 1's first 32 bytes are lane 0's inverted true, different bytes 3
     |}]
 ;;

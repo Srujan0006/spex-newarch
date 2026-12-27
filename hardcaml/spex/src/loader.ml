@@ -1,21 +1,20 @@
 (** Host loader (ENGINE.md, Image validation and Packet mode): a spec becomes an image
-    file (header, the spec region: [spec_locs] locations, CRC-32), the image is checked
+    file (header, the spec region: [records] records of 32 bytes, CRC-32), the image is checked
     against the chip's read-only CSRs and against its own CRC before anything is written,
-    then it goes to the chip as SPI frames (stop, SPEC_LOCS, one frame per spec location,
+    then it goes to the chip as SPI frames (stop, SPEC_LOCS and the main counts, one frame per 64 bytes of the region,
     [crc_expect], [verify]); the load succeeds only when the chip reports [image_valid]
     after the sweep (which covers the spec region only), and [start] follows it. The
     store above the spec region is the packet area: the loader leaves it alone.
 
-    Image file, format version 4 (version 3 of the chip: byte 14; 3 since the end of version 2's group 1; the frozen chip has 2) (all little-endian):
-    - bytes 0..3 "SPEX"; 4 format version; 5 the chip's locations; 6 caps required
-      {lanes 7:4, edges per location 3:0}; 7 record bits / 16; 8..11 CRC-32 of the spec
-      region; 12 spec_locs (1..locations); 13 for how many contexts it was
-      compiled, 1 or 2 (ENGINE.md, Two contexts, rule 24a; 0 = not marked, refused); 15 the first location of context B, 0 with one context; 14 the data table's spacing (ENGINE.md, Data table, rule 24): bits 1:0 0 no table
-      operation, else 1 + the most packet lanes the spec is safe for; bit 4 the distance rule, 0 one context, 1 two; bit 5 the spec (A's, with two) changes a pin
-      that no edge of it confirms, so in the Check role it does not check that pin ([Spec.unconfirmed]); bit 6 the same for B's; bit 7 0;
-    - bytes 16.. the spec region: [spec_locs * beats] words of 16 bytes, in address order,
-      byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC), zero records after
-      the spec's own locations.
+    Image file, format version 5 (version 4 of the chip, ENGINE.md F1.11; 4 was version 3, 3 version 2, the frozen chip has 2), all little-endian:
+    - bytes 0..3 "SPEX"; 4 format version; 5 the chip's locations; 6 caps required {lanes 7:4, edges per location 3:0}; 7 record bits / 16;
+      8..11 CRC-32 of the spec region;
+    - 12 records in the spec region (1..128); 13 for how many contexts it was compiled, 1 or 2 (0 = not marked, refused);
+    - 14 the data table's spacing (Data table, rule 24): bits 1:0 0 no table operation, else 1 + the most packet lanes the spec is safe for; bit 4 the
+      distance rule, 0 one context, 1 two; bit 5 the spec (A's, with two) changes a pin that no edge of it confirms, so in the Check role it does
+      not check that pin ([Spec.unconfirmed]); bit 6 the same for B's; bit 7 0;
+    - 15 main_a, 16 base_b, 17 main_b (both 0 with one context); 18 stress mode, bits 1:0 A's, 3:2 B's; 19 zero;
+    - bytes 20.. the spec region: 32 bytes per record, in address order, byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC).
 
     The chip side goes through [transport], which sends one CS_n-low frame and returns
     the MISO bytes, so the same code drives the simulated host (test/spi_host.ml) and,
@@ -24,12 +23,16 @@
 open! Base
 
 let magic = [ 0x53; 0x50; 0x45; 0x58 ] (* "SPEX" *)
-let header_len = 16
-let loc_bytes = Layout.beats * 16
+let header_len = 20
+
+(** Bytes of a record; a location has one or two. *)
+let record_bytes = 32
+
+let max_records = 2 * Layout.num_locs
 
 type image =
   { header : int list (** [header_len] bytes *)
-  ; store : int list (** [spec_locs * loc_bytes] bytes *)
+  ; store : int list (** [records * record_bytes] bytes *)
   }
 
 let crc32 = Spec.crc32
@@ -48,11 +51,13 @@ let lanes_needed (t : Spec.t) =
   + 1
 ;;
 
-(** [spec_locs] defaults to the spec's own location count (at least 1); a spec with more
-    locations than [spec_locs] is refused by the compiler. *)
-let of_spec ?rx_lanes ?spec_locs ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.t) =
-  let spec_locs = Option.value spec_locs ~default:(max 1 (List.length t.locs)) in
-  let words = Spec.store_image ?rx_lanes ?host ~contexts ~spec_locs t in
+(** The locations keep their order: put those with overflow first ([Spec.overflow_first]) for the smallest region. *)
+let of_spec ?rx_lanes ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.t) =
+  let words = Spec.store_image ?rx_lanes ?host ~contexts ~start_b t in
+  let region = Spec.region ~start_b t in
+  let stress =
+    if start_b = 0 then Spec.stress_mode t else (let a, b = Spec.parts t ~start_b in Spec.stress_mode a lor (Spec.stress_mode b lsl 2))
+  in
   let store =
     Array.to_list words
     |> List.concat_map ~f:(fun w ->
@@ -70,14 +75,15 @@ let of_spec ?rx_lanes ?spec_locs ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.
       ; Layout.record_bits / 16
       ]
     @ le32 (crc32 store)
-    @ [ spec_locs; contexts; Spec.table_level ~contexts t lor (if contexts = 2 then 0x10 else 0) lor blind; start_b ]
+    @ [ region.records; contexts; Spec.table_level ~contexts t lor (if contexts = 2 then 0x10 else 0) lor blind
+      ; region.main_a; region.base_b; region.main_b; stress; 0 ]
   in
   { header; store }
 ;;
 
 let to_bytes i = i.header @ i.store
 
-let spec_locs (i : image) = List.nth_exn i.header 12
+let records (i : image) = List.nth_exn i.header 12
 
 (** Header byte 14: the most lanes that may run in packet mode with this spec (2 if it has no table operation). *)
 let max_packet_lanes (i : image) = match List.nth_exn i.header 14 land 3 with 0 -> 2 | n -> n - 1
@@ -85,8 +91,13 @@ let max_packet_lanes (i : image) = match List.nth_exn i.header 14 land 3 with 0 
 (** Header byte 13: compiled for one context or for two. *)
 let contexts (i : image) = List.nth_exn i.header 13
 
-(** The first location of context B. *)
-let start_b (i : image) = List.nth_exn i.header 15
+(** Main counts and B's first record. *)
+let main_a (i : image) = List.nth_exn i.header 15
+let base_b (i : image) = List.nth_exn i.header 16
+let main_b (i : image) = List.nth_exn i.header 17
+
+(** The stress modes of A and B. *)
+let stress (i : image) = let s = List.nth_exn i.header 18 in s land 3, (s lsr 2) land 3
 
 let uses_table (i : image) = List.nth_exn i.header 14 land 3 <> 0
 
@@ -102,13 +113,17 @@ let check_spacing (i : image) ~packet_lanes =
 let of_bytes b =
   if List.length b < header_len
   then Error "image shorter than its header"
+  else if not (List.equal Int.equal (List.take b 4) magic)
+  then Error "not a SPEX image (magic)"
+  else if List.nth_exn b 4 <> Host_spi.format_version
+  then Error (Printf.sprintf "format version %d, this loader reads %d" (List.nth_exn b 4) Host_spi.format_version)
   else (
     let i = { header = List.take b header_len; store = List.drop b header_len } in
-    if List.length i.store <> spec_locs i * loc_bytes
+    if List.length i.store <> records i * record_bytes
     then
       Error
         (Printf.sprintf "image is %d bytes, expected %d" (List.length b)
-           (header_len + (spec_locs i * loc_bytes)))
+           (header_len + (records i * record_bytes)))
     else Ok i)
 ;;
 
@@ -129,6 +144,16 @@ let read_chip transport =
   | _ -> assert false
 ;;
 
+(** The record after the last one a context can read: its main records, and the overflow record of each that has its [ovf] bit set. The chip does
+    not check this (F1.4). *)
+let region_end (i : image) ~base ~main =
+  let store = Array.of_list i.store in
+  let at = (Layout.Compact.ovf_bit / 8, Layout.Compact.ovf_bit % 8) in
+  List.fold (List.range 0 main) ~init:(base + main) ~f:(fun e l ->
+    let byte = ((base + l) * record_bytes) + fst at in
+    if byte < Array.length store && (store.(byte) lsr snd at) land 1 = 1 then max e (base + main + l + 1) else e)
+;;
+
 (** Every check that needs no write: the file's own CRC, the magic, and the header
     against the chip. *)
 let check (i : image) (c : chip) =
@@ -136,7 +161,7 @@ let check (i : image) (c : chip) =
   let crc = of_le (List.sub i.header ~pos:8 ~len:4) in
   let need_lanes = h.(6) lsr 4
   and edges = h.(6) land 0xF in
-  if List.length i.header <> header_len || List.length i.store <> h.(12) * loc_bytes
+  if List.length i.header <> header_len || List.length i.store <> h.(12) * record_bytes
   then Error "image has the wrong size"
   else if not (List.equal Int.equal (List.take i.header 4) magic)
   then Error "not a SPEX image (magic)"
@@ -146,8 +171,8 @@ let check (i : image) (c : chip) =
   then Error (Printf.sprintf "format version %d, chip has %d" h.(4) c.format_version)
   else if h.(5) <> c.locations
   then Error (Printf.sprintf "%d locations, chip has %d" h.(5) c.locations)
-  else if h.(12) < 1 || h.(12) > c.locations
-  then Error (Printf.sprintf "spec_locs %d outside 1..%d" h.(12) c.locations)
+  else if h.(12) < 1 || h.(12) > 2 * c.locations
+  then Error (Printf.sprintf "%d records outside 1..%d" h.(12) (2 * c.locations))
   else if edges <> c.edges || h.(7) <> c.record16
   then Error "record layout differs from the chip's"
   else if need_lanes > c.lanes
@@ -156,19 +181,30 @@ let check (i : image) (c : chip) =
   then Error (Printf.sprintf "header byte 14 is 0x%02x: a rule this loader does not know" h.(14))
   else if h.(13) <> 1 && h.(13) <> 2
   then Error (Printf.sprintf "header byte 13 is %d: the image does not say for how many contexts it was compiled" h.(13))
-  else if not (Bool.equal (h.(14) land 0x10 <> 0) (h.(13) = 2)) || (if h.(13) = 2 then h.(15) < 1 || h.(15) >= h.(12) else h.(15) <> 0)
-  then Error (Printf.sprintf "header bytes 13 to 15 do not agree: %d contexts, table rule 0x%02x, context B from %d" h.(13) h.(14) h.(15))
-  else Ok ()
+  else if not (Bool.equal (h.(14) land 0x10 <> 0) (h.(13) = 2))
+          || h.(15) < 1 || h.(15) > c.locations
+          || (if h.(13) = 2 then h.(17) < 1 || h.(17) > c.locations else h.(16) <> 0 || h.(17) <> 0 || h.(18) > 3)
+          || h.(18) > 15 || h.(19) <> 0
+  then Error (Printf.sprintf "header bytes 13 to 19 do not agree: %d contexts, table rule 0x%02x, main records %d, context B %d from %d, stress 0x%02x, %d" h.(13) h.(14) h.(15) h.(17) h.(16) h.(18) h.(19))
+  else (
+    (* nothing between and nothing after: a wrong count or base then never fits (the header has no CRC of its own) *)
+    let misfit records place = if Layout.padded then records > place else records <> place in
+    let end_a = region_end i ~base:0 ~main:h.(15) in
+    if h.(13) = 2 && misfit end_a h.(16)
+    then Error (Printf.sprintf "context A's records end at record %d, context B starts at %d" end_a h.(16))
+    else (
+      let last = if h.(13) = 2 then region_end i ~base:h.(16) ~main:h.(17) else end_a in
+      if misfit last h.(12) then Error (Printf.sprintf "the records end at record %d, the region has %d" last h.(12)) else Ok ()))
 ;;
 
-(** The write frames, in order: stop, SPEC_LOCS (CSR 0x1E; taken while Idle, clears
-    image_valid), the spec region (one frame per location: header {space 1, address
-    loc << 6} and 64 bytes), [crc_expect], [verify]. *)
+(** The write frames, in order: stop, SPEC_LOCS (CSR 0x1E), the main counts and B's base (0x40 to 0x42; all taken while Idle, each clears
+    image_valid), the spec region (one frame per 64 bytes: header {space 1, address} and the bytes), [crc_expect], [verify]. *)
 let frames (i : image) =
   let rec chunks l = if List.is_empty l then [] else List.take l 64 :: chunks (List.drop l 64) in
-  ([ [ Host_spi.Space.csr; 0; 0; 0x02 ]; [ Host_spi.Space.csr; 0; 0x1E; spec_locs i ] ]
-   @ List.mapi (chunks i.store) ~f:(fun loc bytes ->
-     [ Host_spi.Space.records; (loc lsl 6) lsr 8; (loc lsl 6) land 0xFF ] @ bytes))
+  ([ [ Host_spi.Space.csr; 0; 0; 0x02 ]; [ Host_spi.Space.csr; 0; 0x1E; records i ]
+   ; [ Host_spi.Space.csr; 0; 0x40; main_a i ] @ (if contexts i = 2 then [ base_b i; main_b i ] else []) ]
+   @ List.mapi (chunks i.store) ~f:(fun k bytes ->
+     [ Host_spi.Space.records; (k lsl 6) lsr 8; (k lsl 6) land 0xFF ] @ bytes))
   @ [ [ Host_spi.Space.csr; 0; 0x18 ] @ List.take (List.drop i.header 8) 4
     ; [ Host_spi.Space.csr; 0; 0; 0x10 ]
     ]
@@ -200,6 +236,11 @@ let load ?(polls = 1000) transport (i : image) =
   | Error _ as e -> e
   | Ok () ->
     List.iter (frames i) ~f:(fun f -> ignore (transport f : int list));
+    if contexts i = 2
+    then (
+      (* B's stress mode, bits 3:2; A's goes with START_LOC *)
+      let two = List.hd_exn (read_csr transport 0x50 1) in
+      ignore (transport [ Host_spi.Space.csr; 0; 0x50; two land 0xF3 lor (snd (stress i) lsl 2) ] : int list));
     let rec wait k =
       let s = List.hd_exn (read_csr transport 0x13 1) in
       if s land 0x40 = 0 then Some s else if k = 0 then None else wait (k - 1)
@@ -210,11 +251,11 @@ let load ?(polls = 1000) transport (i : image) =
      | Some _ -> Ok ())
 ;;
 
-(** CONFIG {role, cover_en, rx_to_tx}, START_LOC, RECOVER_LOC, then the start pulse. *)
-let start ?(loc = 0) ?(recover = 0) ?(role = Layout.Role.drive) ?(cover = false) ?(bridge = false) transport =
+(** CONFIG {role, cover_en, rx_to_tx}, START_LOC with the stress mode in bits 7:6, RECOVER_LOC, then the start pulse. *)
+let start ?(stress = 0) ?(loc = 0) ?(recover = 0) ?(role = Layout.Role.drive) ?(cover = false) ?(bridge = false) transport =
   ignore
     (transport
-       [ Host_spi.Space.csr; 0; 1; role lor (if cover then 4 else 0) lor (if bridge then 8 else 0); loc; recover ]
+       [ Host_spi.Space.csr; 0; 1; role lor (if cover then 4 else 0) lor (if bridge then 8 else 0); loc lor (stress lsl 6); recover ]
      : int list);
   ignore (transport [ Host_spi.Space.csr; 0; 0; 0x01 ] : int list)
 ;;
@@ -233,9 +274,9 @@ let blind_warnings (i : image) ~role ~role_b =
 let start_checked ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s) ?loc ?recover ?(role = Layout.Role.drive) ?cover ?bridge ~packet_lanes transport (i : image) =
   Result.bind (check_spacing i ~packet_lanes) ~f:(fun () -> check_mode i ~dual:(read_dual transport))
   |> Result.map ~f:(fun () ->
-    if contexts i = 2 then ignore (transport [ Host_spi.Space.csr; 0; 0x53; start_b i; start_b i ] : int list);
+    if contexts i = 2 then ignore (transport [ Host_spi.Space.csr; 0; 0x53; 0; 0 ] : int list);
     List.iter (blind_warnings i ~role ~role_b:(List.hd_exn (read_csr transport 0x50 1) land 3)) ~f:warn;
-    start ?loc ?recover ~role ?cover ?bridge transport)
+    start ~stress:(fst (stress i)) ?loc ?recover ~role ?cover ?bridge transport)
 ;;
 
 (** Packet regions (ENGINE.md, Packet mode): [(lane, start, len)] byte regions of the
@@ -243,9 +284,9 @@ let start_checked ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s) ?loc ?rec
     not overlap another. Checked before anything is written; then each lane's bytes
     24..27 (pkt_start, pkt_len, pkt_en) are written (lane space, lane l at 32 l). The
     lanes must not be Armed or Run (a lane-CSR write then is dropped, host_err). *)
-let packet_regions ~spec_locs regions =
-  let spec_end = spec_locs * loc_bytes
-  and top = Layout.num_locs * loc_bytes in
+let packet_regions ~records regions =
+  let spec_end = records * record_bytes
+  and top = max_records * record_bytes in
   let bad =
     List.find_map regions ~f:(fun (l, start, len) ->
       if l < 0 || l > 1
@@ -272,8 +313,8 @@ let packet_regions ~spec_locs regions =
   | None -> (match overlap () with Some e -> Error e | None -> Ok ())
 ;;
 
-let set_packet_regions transport ~spec_locs regions =
-  match packet_regions ~spec_locs regions with
+let set_packet_regions transport ~records regions =
+  match packet_regions ~records regions with
   | Error _ as e -> e
   | Ok () ->
     List.iter regions ~f:(fun (l, start, len) ->
@@ -286,9 +327,9 @@ let set_packet_regions transport ~spec_locs regions =
 ;;
 
 (** The data table (ENGINE.md, Data table, rules 2 and 3): [size] bytes from [base], beside the packet regions [regions]. *)
-let table_region ~spec_locs ~regions ~base ~size =
-  let spec_end = spec_locs * loc_bytes
-  and top = Layout.num_locs * loc_bytes in
+let table_region ~records ~regions ~base ~size =
+  let spec_end = records * record_bytes
+  and top = max_records * record_bytes in
   if size < 16 || size > 2048 || not (Int.is_pow2 size)
   then Error (Printf.sprintf "table: %d bytes, not a power of two from 16 to 2048" size)
   else if base < 0 || base % size <> 0
@@ -304,8 +345,8 @@ let table_region ~spec_locs ~regions ~base ~size =
 ;;
 
 (** Check, write the bytes, read them back and compare (the image CRC does not cover them), then set the table's registers. Only while Idle. *)
-let load_table ?(regions = []) ?(ro = false) transport ~spec_locs ~base ~size bytes =
-  match table_region ~spec_locs ~regions ~base ~size with
+let load_table ?(regions = []) ?(ro = false) transport ~records ~base ~size bytes =
+  match table_region ~records ~regions ~base ~size with
   | Error _ as e -> e
   | Ok () when List.length bytes > size -> Error (Printf.sprintf "table: %d bytes given for a table of %d" (List.length bytes) size)
   | Ok () ->

@@ -54,7 +54,8 @@ let%expect_test "UART 8E1 / 8O1 transmitter (Drive): parity from flag 6" =
     H.push_tx t bytes;
     H.cycles t (List.length bytes * 12 * n);
     let lv = List.rev !levels in
-    (* every run of equal levels inside the frames is a whole number of bits *)
+    (* every run of equal levels inside the frames is a whole number of bits; the idle line before and after is not a run
+       of bits (its end is where the test stops) *)
     let runs =
       List.group lv ~break:( <> ) |> List.map ~f:List.length |> List.filter ~f:(fun r -> r < 20 * n)
     in
@@ -62,7 +63,7 @@ let%expect_test "UART 8E1 / 8O1 transmitter (Drive): parity from flag 6" =
       "%s: %s; runs whole bits: %b\n"
       (if odd then "8O1" else "8E1")
       (String.concat ~sep:", " (decode ~odd lv))
-      (List.for_all (List.drop runs 1) ~f:(fun r -> r % n = 0)));
+      (List.for_all (List.drop_last_exn (List.drop runs 1)) ~f:(fun r -> r % n = 0)));
   [%expect {|
     8E1: 00, 01, 7f, 80, a5, ff; runs whole bits: true
     8O1: 00, 01, 7f, 80, a5, ff; runs whole bits: true

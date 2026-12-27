@@ -43,7 +43,7 @@ let%expect_test "a byte write waits for the FETCH and is done in one cycle" =
   printf "read back %s: %b\n" (hex got) (List.equal Int.equal got data);
   printf "engine running %b, halted %b\n" (H.getb d.o.status.running) d.model.halted_viol;
   [%expect {|
-    cycles waited 2 1 0 0 4 3 2 1 0 0 4 3
+    cycles waited 1 2 0 0 1 2 0 0 1 2 0 0
     read back a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab: true
     engine running true, halted false
     |}]
@@ -59,7 +59,7 @@ let%expect_test "a spec_locs write in or after the write's cycle comes too late"
     ignore (P.host d ~we:true ~addr:0x201 ~data:0x11 : int);
     P.req d ~we:true ~addr:0x201 ~data:0x22;
     H.cycles d (k - 1);
-    H.set d.i.host.spec_locs 3;
+    H.set d.i.host.spec_locs 6;
     H.pulse d d.i.host.spec_locs_we 1;
     H.cycles d 5;
     printf "spec_locs written %d cycles after the request: byte %02x\n" k (read_back d 0x201));
@@ -116,7 +116,7 @@ let%expect_test "a spec_locs write discards a waiting lane byte" =
     H.pulse d d.i.host.verify 1;
     ignore (P.until d "byte 2 waiting" (fun () -> Option.is_some d.model.pkt_wreg.(0)) : int);
     let sweeping = d.model.sweeping in
-    if discard then (H.set d.i.host.spec_locs 3; H.pulse d d.i.host.spec_locs_we 1);
+    if discard then (H.set d.i.host.spec_locs 6; H.pulse d d.i.host.spec_locs_we 1);
     ignore (P.until d "the sweep's end" (fun () -> not d.model.sweeping) : int);
     H.cycles d 3;
     printf "spec_locs written %b, byte waited in the image check %b: store %02x %02x\n" discard sweeping (read_back d 0x100) (read_back d 0x101));
@@ -156,8 +156,8 @@ let%expect_test "a lane byte meets a full write register during an image check" 
   printf "bytes that met a full register %d, drops %d, pkt_cnt %d\n" !full d.model.drops.(0) n;
   printf "store %s\n" (hex (List.init 8 ~f:(fun k -> read_back d (0x100 + k))));
   [%expect {|
-    bytes that met a full register 2, drops 2, pkt_cnt 6
-    store 11 22 55 66 77 88 00 00
+    bytes that met a full register 0, drops 0, pkt_cnt 8
+    store 11 22 33 44 55 66 77 88
     |}]
 ;;
 

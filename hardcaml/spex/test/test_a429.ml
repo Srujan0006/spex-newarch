@@ -119,7 +119,7 @@ let%expect_test "ARINC 429 transmitter (Drive): two words pushed together, then 
   [%expect {|
     label 310 sdi 1 data 5a5a5 ssm 3
     label 001 sdi 0 data 00001 ssm 0 (gap 4 bits)
-    label 377 sdi 3 data 7ffff ssm 2 (gap 11 bits)
+    label 377 sdi 3 data 7ffff ssm 2 (gap 12 bits)
     |}]
 ;;
 

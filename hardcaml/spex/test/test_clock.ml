@@ -405,7 +405,7 @@ let%expect_test "random lane commands, settings and stops with clocks on: RTL an
     done
   done;
   printf "60 specs x 2000 cycles in lockstep; cycles with the clock active %d, with strobes on their way %d\n" !clocked !strobes;
-  [%expect {| 60 specs x 2000 cycles in lockstep; cycles with the clock active 11792, with strobes on their way 23436 |}]
+  [%expect {| 60 specs x 2000 cycles in lockstep; cycles with the clock active 12288, with strobes on their way 24326 |}]
 ;;
 
 let%expect_test "over SPI: byte 28 of each lane, pin_src_hi, and one transfer set up by the registers alone" =

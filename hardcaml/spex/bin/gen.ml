@@ -31,6 +31,7 @@ let blocking_comb file =
 ;;
 
 let () =
+  if Layout.padded then failwith "SPEX_PAD is set: that is version 3's entry time, for scripts/padded.sh only";
   let argv = Sys.get_argv () in
   let dir = if Array.length argv > 1 then argv.(1) else "out" in
   ignore (Stdlib.Sys.command ("mkdir -p " ^ dir) : int);

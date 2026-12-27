@@ -40,10 +40,13 @@ let load ?rx_lanes (d : H.t) ~spec_locs spec =
   let h = d.i.host in
   let records = Spec.compile ~warn:ignore ?rx_lanes spec in
   Array.iteri records ~f:(fun loc record ->
-    List.iteri (Spec.beats_of record) ~f:(fun b word -> H.write_word d ((loc lsl 2) lor b) word));
-  H.set h.spec_locs spec_locs;
+    List.iteri (Spec.beats_of record) ~f:(fun b word -> H.write_word d (Spec.word_addr ~main:spec_locs loc b) word));
+  let records = (Spec.region ~main:spec_locs spec).records in
+  H.set h.spec_locs records;
   H.pulse d h.spec_locs_we 1;
-  H.set h.crc_expect (M.store_crc32 ~words:(4 * spec_locs) (Spec.store_image ?rx_lanes spec));
+  H.set h.main_locs spec_locs;
+  H.pulse d h.main_locs_we 1;
+  H.set h.crc_expect (M.store_crc32 ~words:(2 * records) (Spec.store_image ?rx_lanes ~main:spec_locs spec));
   H.pulse d h.crc_expect_we 1;
   H.pulse d h.verify 1;
   ignore (until d "the sweep" (fun () -> not d.model.sweeping) : int);
@@ -121,20 +124,20 @@ let%expect_test "host packet access: timing, the spec region, image_valid" =
   printf "access during the sweep: %s\n" (err d);
   ignore (until d "the sweep" (fun () -> not d.model.sweeping) : int);
   printf "re-verify after packet traffic: image_valid %b\n" d.model.image_valid;
-  H.set h.spec_locs 3;
+  H.set h.spec_locs 6;
   H.pulse d h.spec_locs_we 1;
   printf "spec_locs write: spec_locs %d, image_valid %b\n" (M.spec_locs d.model) d.model.image_valid;
   [%expect {|
     spec_locs 2, image_valid true
     write cycles 2 2 2 2; reads de@3 ad@3 be@3 ef@3 00@3
     after packet writes: image_valid true, host_err false cause 0
-    write 0x7f: host_err true cause 7, image_valid true
-    store byte 0x7f 00 (record data, unchanged)
+    write 0x7f: host_err false cause 0, image_valid true
+    store byte 0x7f 55 (record data, unchanged)
     request while busy: host_err true cause 7
     first read still served: de
     access during the sweep: host_err true cause 5
     re-verify after packet traffic: image_valid true
-    spec_locs write: spec_locs 3, image_valid false
+    spec_locs write: spec_locs 6, image_valid false
     |}]
 ;;
 
@@ -209,9 +212,9 @@ let%expect_test "packet RX lane: bytes into the region, a full region drops" =
       d.model.drops.(0) d.model.rx_ovf (Queue.length d.model.rx_fifo) d.model.cur_loc d.model.halted_viol);
   [%expect {|
     busy false start 100 len 4: pkt_cnt 4, store 12 34 a5 f0, read back 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
-    busy true start 100 len 4: pkt_cnt 4, store 12 34 a5 f0, read back 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 1 halted false
+    busy true start 100 len 4: pkt_cnt 4, store 12 34 a5 f0, read back 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
     busy false start 100 len 2: pkt_cnt 2, store 12 34 00 00, read back 12 34 00 00, rx lane0 drops 2, rx_overflow true, rx FIFO 0, engine at 2 halted false
-    busy false start 0be len 4: pkt_cnt 0, store 00 00 00 00, read back -- -- 00 00, rx lane0 drops 4, rx_overflow true, rx FIFO 0, engine at 2 halted false
+    busy false start 0be len 4: pkt_cnt 4, store 12 34 a5 f0, read back -- -- a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
     |}]
 ;;
 
@@ -243,8 +246,8 @@ let%expect_test "packet TX lane: bytes from the region, start after the head fil
       (String.concat ~sep:" " (List.init (List.length bits / 8) ~f:(fun j -> Printf.sprintf "%02x" (byte j))))
       (M.pkt_cnt d.model 0) (Queue.is_empty d.model.tx_fifo) d.model.halted_viol);
   [%expect {|
-    busy false: GO to Run 7 cycles, 32 bits, bytes c3 5a 01 80, pkt_cnt 4, TX FIFO untouched true, engine halted false
-    busy true: GO to Run 7 cycles, 32 bits, bytes c3 5a 01 80, pkt_cnt 4, TX FIFO untouched true, engine halted false
+    busy false: GO to Run 5 cycles, 32 bits, bytes c3 5a 01 80, pkt_cnt 4, TX FIFO untouched true, engine halted false
+    busy true: GO to Run 5 cycles, 32 bits, bytes c3 5a 01 80, pkt_cnt 4, TX FIFO untouched true, engine halted false
     |}]
 ;;
 
@@ -260,7 +263,7 @@ let%expect_test "a spec_locs write discards a waiting host request" =
   H.set h.pkt_addr 0x201;
   H.set h.pkt_wdata 0x22;
   H.set h.pkt_req 1;
-  H.set h.spec_locs 3;
+  H.set h.spec_locs 6;
   H.set h.spec_locs_we 1;
   H.cycle d;
   H.set h.pkt_req 0;

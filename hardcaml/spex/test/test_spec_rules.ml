@@ -154,15 +154,15 @@ let%expect_test "END on lane 1 with a fast external clock in packet mode (one-cy
   run (end_ 1) [];
   ignore (Spec.compile ~warn:(printf "compile warns: %s\n") ~host:{ h with pkt_rx_clock = [ 1, 2. ] } (spec (end_ 1)) : _ array);
   [%expect {|
-    lane 1 at 2: warning: lane_end: END on lane 1 with an external clock of 2 cycles per bit (below 3): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
-    lane 1 at 2.5: warning: lane_end: END on lane 1 with an external clock of 2.5 cycles per bit (below 3): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
-    lane 1 at 3: lane_end: clean
+    lane 1 at 2: warning: lane_end: END on lane 1 with an external clock of 2 cycles per bit (below 7): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
+    lane 1 at 2.5: warning: lane_end: END on lane 1 with an external clock of 2.5 cycles per bit (below 7): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
+    lane 1 at 3: warning: lane_end: END on lane 1 with an external clock of 3 cycles per bit (below 7): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
     lane 0 at 2: lane_end: clean
     lane 1 at 2: lane_end: clean
     lane 1 at 2: lane_end: clean
     lane 0 at 2: lane_end: clean
     : lane_end: clean
-    compile warns: lane_end: END on lane 1 with an external clock of 2 cycles per bit (below 3): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
+    compile warns: lane_end: END on lane 1 with an external clock of 2 cycles per bit (below 7): in packet mode the last, partial byte can be lost (rx_overflow and the lane's drop counter show it); use lane 0 or a slower clock
     |}]
 ;;
 

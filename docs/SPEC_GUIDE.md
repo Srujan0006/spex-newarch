@@ -69,11 +69,13 @@ let my_uart_tx ~pin ~n =
 **`at n` means n + 1 cycles.** A clock reads 0 in the first cycle after its reset. An edge that resets a clock and the next edge
 `at (n - 1)` are `n` cycles apart. That is why the guards above say `n - 1`.
 
-**Entering another location takes 5 cycles.** The engine has to read the new record, and no edge fires meanwhile. Pin changes
-are kept and judged against the clock as it was when they arrived. So an interval that ends in another location needs at least
-6 cycles; put anything faster in one location as a self-loop.
+**Entering another location takes 3 cycles, and 5 for edges 2 and 3.** The engine has to read the new record, and no edge fires meanwhile. Pin
+changes are kept and judged against the clock as it was when they arrived. So an interval that ends in another location needs at least
+4 cycles; put anything faster in one location as a self-loop. A location with three or four edges keeps the last two in a second record,
+which arrives two cycles later: put the edge that must be quick first or second. The compiler warns when a window closes before its edge
+can count, and says which order would fit. (Version 3: 5 cycles for every edge.)
 
-**Edge order is priority.** The first true edge wins. Put the special case, such as "last bit", above the general one.
+**Edge order is priority.** The first true edge wins (in the first two cycles of a location with three or four edges: the first of edges 0 and 1). Put the special case, such as "last bit", above the general one.
 
 **Pins are seen late.** An input passes a two-flop synchroniser: the engine sees a change 2 cycles after the pad does.
 
@@ -93,10 +95,11 @@ let one_ms_pulse =
   }
 ```
 
-**Table reads need a gap (version 3).** `tbl_home`, `tbl_addr`, `tbl_load`, `tbl_load_rev` and `tbl_store` use the data table (ENGINE.md, Data table). The next
-byte is read ahead after each of them and after `start`, so two of them must be some cycles apart: 7 without packet lanes, 13 with one, 25 with two. After a
-store or a `start` it is one more without and with one lane (8 and 14); with two lanes it is 25 after a store and 31 after a `start`. The compiler counts every path and refuses a spec that can be faster; it assumes two lanes unless `Spec.Host.pkt_lanes` says less. Put a window (`after n`) on
-the edge that loads. A clock that was reset by an edge waiting on a pin change can start at 5, so allow 5 more there. `src/devices.ml` has four examples.
+**Table reads need a gap.** `tbl_home`, `tbl_addr`, `tbl_load`, `tbl_load_rev` and `tbl_store` use the data table (ENGINE.md, Data table). The next
+byte is read ahead after each of them and after `start`, so two of them must be some cycles apart: 7 without packet lanes, 17 with one, 31 with two. After a
+store it is 12, 22 and 36, and after a `start` too if the spec stores anything (ENGINE.md, F1.10, also for two contexts). The compiler counts every path and refuses a spec that can be faster; it assumes two lanes
+unless `Spec.Host.pkt_lanes` says less. Put a window (`after n`) on the edge that loads. A clock that was reset by an edge waiting on a pin change can start at
+3 (at 5 in a location with three or four edges), so allow that much more there. `src/devices.ml` has four examples.
 
 ## 4. Compile, load, run, read a violation
 
@@ -216,7 +219,7 @@ Version 3 can run two specs, A and B, at once: for example your controller as A 
 
 **Full speed is only for one spec with `dual` = 0.** With `dual` = 1 each spec runs at half the clock, also when the other one has halted. So for a pair:
 
-- Compute every time from 20 MHz, not 40 MHz. A change of location still needs 6 cycles, which is now 300 ns.
+- Compute every time from 20 MHz, not 40 MHz. A change of location still needs 4 cycles, which is now 200 ns.
 - **A pulse is sure to be seen only if it is longer than 50 ns.** One context can see a shorter one that the other misses.
 - A time between two edges can come out one step (50 ns) short. Give a checker's limit one step of room.
 - **A checker must listen: each step waits for a change on a pin.** A controller spec in the Check role drives nothing and goes on by its own timers, so it reports nothing even if the clock line never moves. The compiler
@@ -239,7 +242,7 @@ s.set_contexts(True, role_b=sh.CHECK)   # also turns cov_wait on
 s.load(sh.Image.from_file("i2c_ctrl_check.img"))
 s.start(recover=12, cover=True)
 print(s.read_log())                     # each entry says "ctx": "A" or "B"
-print("\n".join(s.coverage_report([(13, 0), (14, 0)])))  # the first line: how many updates were lost
+print("\n".join(s.coverage_report([(0, 0, "B"), (1, 0, "B")])))  # B's own locations; the first line: how many updates were lost
 ```
 
 Four pairs are ready in `examples/images/` (`i2c_ctrl_check`, `spi_ctrl_check`, `i2c_eeprom_check`, `i2c_sensor_check`); `spex_setup.load` sets everything for them.
@@ -273,7 +276,7 @@ What a result does not say:
 1. Read the standard. Note every time limit, and which side drives each line when.
 2. Count the pins (8 at most) and the clocks (3 at most). Decide which pins are open drain: that is a host setting.
 3. Write the locations: one per wait. Loop on bits inside one location.
-4. Turn each time into cycles at your clock. Check every interval that crosses locations is at least 6 cycles.
+4. Turn each time into cycles at your clock. Check every interval that crosses locations is at least 4 cycles, 6 if it ends on edge 2 or 3.
 5. Order the edges of each location by priority.
 6. In a monitor, set `~watch` on every line that must not glitch, and choose `~policy`.
 7. Write the device that answers the spec **from the standard, never from the spec**, and run it in the harness.
@@ -285,7 +288,7 @@ Compile errors you may meet:
 
 | Message | Cause |
 |---|---|
-| `too many edges`, `too many locations` | over 4 edges in a location, or over 64 locations |
+| `too many edges`, `too many locations` | over 4 edges in a location, or over 64 locations. The chip also has only 128 records of 32 bytes: a location with three or four edges takes two |
 | `unknown location` | a `~goto` to a name no `loc` has |
 | `field out of range` | often a window above 65,535: use a prescaler |
 | `TX FIFO collision` | the engine loads a byte while a bit lane may be taking one |

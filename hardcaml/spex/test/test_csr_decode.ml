@@ -10,7 +10,7 @@ module Sim = Hardcaml.Cyclesim.With_interface (Host_spi.I) (Host_spi.O)
 
 let names = Host_spi.O.to_list Host_spi.O.port_names
 
-let create ?(running = false) () =
+let create_full ?(running = false) ?(status = fun (_ : B.t ref Engine.Status.t) -> ()) () =
   let sim = Sim.create (Host_spi.create (Hardcaml.Scope.create ~flatten_design:true ())) in
   Hardcaml.Cyclesim.reset sim;
   let i = Hardcaml.Cyclesim.inputs sim and o = Host_spi.O.to_list (Hardcaml.Cyclesim.outputs sim) |> Array.of_list in
@@ -20,6 +20,7 @@ let create ?(running = false) () =
   i.st.running := B.of_bool running;
   i.st.busy := B.of_bool running;
   i.st.lane_active := B.of_int ~width:2 0;
+  status i.st;
   i.cs_n := B.vdd;
   let changed = Hashtbl.create (module String) in
   let last = Array.map o ~f:(fun r -> !r) in
@@ -49,6 +50,12 @@ let create ?(running = false) () =
     Hashtbl.clear changed;
     l
   in
+  let out n = B.to_int !(o.(fst (Option.value_exn (Array.findi names ~f:(fun _ m -> String.equal m n))))) in
+  frame, take, out
+;;
+
+let create ?running () =
+  let frame, take, _ = create_full ?running () in
   frame, take
 ;;
 
@@ -90,7 +97,7 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
   [%expect {|
     00: 73, then 73; host_err_clear host_stop host_verify
     01: 00, then 5A; dbg_sel host_role host_rx_commit host_rx_to_tx
-    02: 00, then 1A; host_start_loc
+    02: 00, then 5A; host_start_loc host_stress_mode
     03: 00, then 1A; host_cov_addr host_recover_loc
     04: 00, then 5A; host_open_drain
     05: 00, then 5A; host_match_addr
@@ -108,7 +115,7 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
     11: 00, then 5A; host_pin_src
     12: 00, then 5A; host_pin_src
     13: F0, then F0; host_cov_addr
-    14: 04, then 04;
+    14: 05, then 05;
     15: 24, then 24;
     16: 20, then 20;
     17: 40, then 40; host_cov_addr
@@ -118,7 +125,7 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
     1B: 00, then 5A; host_cov_addr host_crc_expect host_crc_expect_we
     1C: 00, then 1A; host_rx_wm
     1D: 00, then 1A; host_tx_wm
-    1E: 7F, then 7F; host_spec_locs host_spec_locs_we
+    1E: FF, then FF; host_main_locs host_spec_locs host_spec_locs_we
     1F: 00, then 02; host_cov_addr host_crc_cfg
     20: FF, then FF;
     21: FF, then FF;
@@ -152,9 +159,9 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
     3D: 00, then 5A; host_match_b
     3E: 00, then 5A; host_pin_src_hi
     3F: FF, then 5A; host_cov_addr host_match_mask
-    40: 00, then 00;
-    41: 00, then 00;
-    42: 00, then 00;
+    40: 7F, then 7F; host_main_locs host_main_locs_we host_spec_locs
+    41: 7F, then 7F; host_base_b_we host_main_locs host_spec_locs
+    42: 7F, then 7F; host_main_b_we host_main_locs host_spec_locs
     43: 00, then 00; host_cov_addr
     44: 00, then 00;
     45: 00, then 00;
@@ -168,7 +175,7 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
     4D: 00, then 00;
     4E: 00, then 00;
     4F: 00, then 00; host_cov_addr
-    50: 00, then 42; host_halt_both host_role_b host_two_we
+    50: 00, then 4A; host_halt_both host_role_b host_stress_mode_b host_two_we
     51: 00, then 5A; host_own host_two_we
     52: 00, then 1A; host_owners host_two_we
     53: 00, then 1A; host_cov_addr host_start_loc_b
@@ -190,5 +197,38 @@ let%expect_test "the table's registers while the engine runs: the write is repor
   [%expect {|
     48: reads 00; moved host_tbl_we
     49: reads 00; moved host_tbl_we
+    |}]
+;;
+
+(* The tests above drive every status input with ones, so they cannot see two fields swapped. Here every field has its own value (F1.3). *)
+let%expect_test "F1.3: the counts and the stress modes, each with its own value" =
+  let frame, _, out =
+    create_full () ~status:(fun st ->
+      st.main_locs := B.of_int ~width:7 0x11;
+      st.base_b := B.of_int ~width:7 0x22;
+      st.main_b := B.of_int ~width:7 0x43)
+  in
+  let rd a = let v = ref 0 in frame (fun byte -> open_ byte 0x80 a; v := byte 0); !v in
+  let wr a v = frame (fun byte -> open_ byte 0 a; ignore (byte v : int)) in
+  printf "0x40 reads %02X (main_a 11), 0x41 %02X (base_b 22), 0x42 %02X (main_b 43)\n" (rd 0x40) (rd 0x41) (rd 0x42);
+  (* 128 and more is out of range: the engine must be given 0, which acts as 64, and not the low bits *)
+  List.iter [ 0x05; 0x7F; 0x80; 0x85; 0xFF ] ~f:(fun v -> wr 0x40 v; printf "0x40 written %02X: the engine is given %02X\n" v (out "host_main_locs"));
+  (* A's mode is bits 7:6 of 0x02, B's bits 3:2 of 0x50; the role of B, bits 1:0, holds another value *)
+  List.iter [ 1, 2, 0; 2, 1, 3; 3, 0, 1; 0, 3, 2 ] ~f:(fun (ma, mb, role) ->
+    wr 0x02 ((ma lsl 6) lor 0x15);
+    wr 0x50 (0x80 lor (mb lsl 2) lor role);
+    printf "stress modes %d and %d, role of B %d: the engine is given %d, %d and %d; 0x02 reads %02X, 0x50 reads %02X\n" ma mb role (out "host_stress_mode")
+      (out "host_stress_mode_b") (out "host_role_b") (rd 0x02) (rd 0x50));
+  [%expect {|
+    0x40 reads 11 (main_a 11), 0x41 22 (base_b 22), 0x42 43 (main_b 43)
+    0x40 written 05: the engine is given 05
+    0x40 written 7F: the engine is given 7F
+    0x40 written 80: the engine is given 00
+    0x40 written 85: the engine is given 00
+    0x40 written FF: the engine is given 00
+    stress modes 1 and 2, role of B 0: the engine is given 1, 2 and 0; 0x02 reads 55, 0x50 reads 88
+    stress modes 2 and 1, role of B 3: the engine is given 2, 1 and 3; 0x02 reads 95, 0x50 reads 87
+    stress modes 3 and 0, role of B 1: the engine is given 3, 0 and 1; 0x02 reads D5, 0x50 reads 81
+    stress modes 0 and 3, role of B 2: the engine is given 0, 3 and 2; 0x02 reads 15, 0x50 reads 8E
     |}]
 ;;

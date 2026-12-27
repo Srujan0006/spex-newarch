@@ -145,10 +145,10 @@ let%expect_test "DALI control device (Drive): forward frames" =
     (String.concat ~sep:" " (List.filter_mapi r ~f:(fun i (l, n) -> if l = 0 && i > 0 && snd (List.nth_exn r (i - 1)) > 4 * te then Some (Int.to_string n) else None)))
     te;
   [%expect {|
-    forward frame [fe 80]; runs 0.94..2.00 Te; the next frame starts 22.01 Te after it
-    forward frame [01 7f]; runs 0.93..2.00 Te; the next frame starts 22.00 Te after it
-    forward frame [a5 00]; runs 0.93..2.00 Te; the next frame starts - after it
-    start bits' first halves: [74 74] cycles (Te = 80)
+    forward frame [fe 80]; runs 0.96..2.00 Te; the next frame starts 22.01 Te after it
+    forward frame [01 7f]; runs 0.95..2.00 Te; the next frame starts 22.00 Te after it
+    forward frame [a5 00]; runs 0.95..2.00 Te; the next frame starts - after it
+    start bits' first halves: [76 76] cycles (Te = 80)
     |}]
 ;;
 

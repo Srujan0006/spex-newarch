@@ -130,7 +130,7 @@ let%expect_test "DShot600 command source (Drive): frames pushed back to back" =
     16 bits: throttle 0 telemetry 0 CRC good; 0 pulses 25..25, 1 pulses -, periods 67..67, then 162 cycles low
     16 bits: throttle 1046 telemetry 0 CRC good; 0 pulses 25..25, 1 pulses 50..50, periods 67..67, then 162 cycles low
     16 bits: throttle 2047 telemetry 1 CRC good; 0 pulses -, 1 pulses 50..50, periods 67..67, then 137 cycles low
-    16 bits: throttle 48 telemetry 1 CRC good; 0 pulses 25..25, 1 pulses 50..50, periods 67..67, then 1371 cycles low
+    16 bits: throttle 48 telemetry 1 CRC good; 0 pulses 25..25, 1 pulses 50..50, periods 67..67, then 1373 cycles low
     |}]
 ;;
 
@@ -198,7 +198,7 @@ let%expect_test "DShot600 monitor (Check): frames, then planted faults" =
     at an IRQ: throttle 48 telemetry 1
       monitor drove the pin: false
     at an IRQ: throttle 1046 telemetry 0, throttle 300 telemetry 0
-      TIMEOUT at cycle 1175 in bad
+      TIMEOUT at cycle 1169 in bad
       monitor drove the pin: false
     at an IRQ: throttle 1174 telemetry 0, throttle 300 telemetry 0
       UNEXPECTED at cycle 343 in hi

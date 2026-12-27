@@ -53,8 +53,8 @@ let%expect_test "UART spec loaded, started and fed through SPI only; bytes decod
   uart_tx_over_spi ~half:3 ~n:16 bytes;
   uart_tx_over_spi ~half:8 ~n:16 bytes;
   [%expect {|
-    SCK half period 3 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 16458 cycles
-    SCK half period 8 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 35128 cycles
+    SCK half period 3 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 11850 cycles
+    SCK half period 8 clocks: uio[0] decodes to 53 50 45 58 00 ff 55 (framing ok), 22840 cycles
     |}]
 ;;
 
@@ -126,8 +126,8 @@ let%expect_test "violation log over SPI: UART Check role, low stop bit" =
   printf "RX FIFO: %s\n" (hex (S.read t ~space:S.Space.rx ~addr:0 2));
   [%expect {|
     STATUS: ac
-    log entry: ts 16776831 loc 2 TIMEOUT pins fe
-    log entry: ts 16777599 loc 2 TIMEOUT pins fe
+    log entry: ts 16772223 loc 2 TIMEOUT pins fe
+    log entry: ts 16772991 loc 2 TIMEOUT pins fe
     STATUS after reading them: a8
     RX FIFO: 42 00
     |}]
@@ -221,9 +221,10 @@ let packet_over_spi () =
   S.set_lane t 0 (Test_packet.lane_cfg ~dir:0 ~clk:0);
   S.write t ~space:S.Space.lanes ~addr:24 [ 0x00; 0x01; 0x04; 0x80 ];
   S.set_pin_src t Layout.Pin_src.lane0;
-  S.load t spec;
+  S.load ~main:3 t spec;
   S.write t ~space:S.Space.csr ~addr:0x1E [ 3 ];
-  let crc = Model.store_crc32 ~words:12 (Spec.store_image spec) in
+  S.write t ~space:S.Space.csr ~addr:0x40 [ 3 ];
+  let crc = Model.store_crc32 ~words:6 (Spec.store_image ~main:3 spec) in
   S.write t ~space:S.Space.csr ~addr:0x18 (List.init 4 ~f:(fun k -> (crc lsr (8 * k)) land 0xFF));
   S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 0x10 ];
   S.ticks t 300;
@@ -382,7 +383,7 @@ let%expect_test "drop counters, WATERMARK and tx_collision over SPI" =
   S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 0x20 ];
   printf "after CTRL bit 5: %s\n" (hex (csr 0x20 5));
   [%expect {|
-    WATERMARK 0x1C..0x1F reads back 93 1d 40 00
+    WATERMARK 0x1C..0x1F reads back 93 1d 80 00
     drop counters 0x20..0x24: 00 00 ff 00 00; 0x13 80
     after CTRL bit 5: 00 00 00 00 00
     |}]
@@ -597,10 +598,10 @@ let lane_push_over_spi ?(ks = lane_push_ks ()) () =
 let%expect_test "lane RX push timing through the pins (vectors for the netlist replay)" =
   lane_push_over_spi ();
   [%expect {|
-    none  in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 55
-    END   in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 00
-    reset in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 00
-    GO    in t+1 (K 58): command taken cycle 16695, IRQ (readable) cycle 16696; RX 55 55
+    none  in t+1 (K 60): command taken cycle 12087, IRQ (readable) cycle 12088; RX 55 55
+    END   in t+1 (K 60): command taken cycle 12087, IRQ (readable) cycle 12088; RX 55 00
+    reset in t+1 (K 60): command taken cycle 12087, IRQ (readable) cycle 12088; RX 55 00
+    GO    in t+1 (K 60): command taken cycle 12087, IRQ (readable) cycle 12088; RX 55 55
     |}]
 ;;
 
@@ -677,8 +678,8 @@ let%expect_test "status pins: VIOL pulses once per violation, ENTRY is high duri
     printf "%-5s high %4d cycles, %2d rising edges\n" n high.(i) rises.(i));
   [%expect {|
     VIOL  high    1 cycles,  1 rising edges
-    IRQ   high 1321 cycles,  1 rising edges
-    ENTRY high  102 cycles, 21 rising edges
-    taken high   20 cycles, 20 rising edges
+    IRQ   high 1363 cycles,  1 rising edges
+    ENTRY high   59 cycles, 20 rising edges
+    taken high   19 cycles, 19 rising edges
     |}]
 ;;

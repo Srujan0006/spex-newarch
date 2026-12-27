@@ -188,26 +188,26 @@ let%expect_test "SDI-12 data recorder (Drive): break, command, the sensor's resp
   run "0I!" ~response:"013ABC\r\n" ~bad:1;
   run "1!" ~delay:(ms 40.);
   [%expect {|
-    break 12.45 ms, marking 9.00 ms
+    break 12.47 ms, marking 9.00 ms
       chars 0!
       (10.00 ms of marking)
       chars 0<CR><LF>
       IRQs: 1 (3 characters read at an IRQ)
       RX FIFO: 0<CR><LF>
-    break 12.45 ms, marking 9.00 ms
+    break 12.47 ms, marking 9.00 ms
       chars 0M!
       (10.00 ms of marking)
       chars 00012<CR><LF>
       IRQs: 1 (7 characters read at an IRQ)
       RX FIFO: 00012<CR><LF>
-    break 12.45 ms, marking 9.00 ms
+    break 12.47 ms, marking 9.00 ms
       chars 0I!
       (10.00 ms of marking)
       chars 01[parity!]
       IRQs: 0 (0 characters read at an IRQ)
       RX FIFO: 0
       TIMEOUT at cycle 7000 in rpar
-    break 12.45 ms, marking 9.00 ms
+    break 12.47 ms, marking 9.00 ms
       chars 1!
       IRQs: 0 (0 characters read at an IRQ)
       RX FIFO:
@@ -221,28 +221,28 @@ let%expect_test "SDI-12 data recorder v2: the response ends at LF (flag 15)" =
   record ~v2:true "0M!" ~response:"00012";
   record ~v2:true "0I!" ~response:"013ABC\r\n" ~bad:1;
   [%expect {|
-      IRQ with 23 of the 80 cycles of the last stop bit still to come
-    break 12.45 ms, marking 9.00 ms
+      IRQ with 29 of the 80 cycles of the last stop bit still to come
+    break 12.47 ms, marking 9.00 ms
       chars 0!
       (10.00 ms of marking)
       chars 0<CR><LF>
       IRQs: 1 (3 characters read at an IRQ)
       RX FIFO: 0<CR><LF>
-      IRQ with 23 of the 80 cycles of the last stop bit still to come
-    break 12.45 ms, marking 9.00 ms
+      IRQ with 29 of the 80 cycles of the last stop bit still to come
+    break 12.47 ms, marking 9.00 ms
       chars 0M!
       (10.00 ms of marking)
       chars 00012<CR><LF>
       IRQs: 1 (7 characters read at an IRQ)
       RX FIFO: 00012<CR><LF>
-    break 12.45 ms, marking 9.00 ms
+    break 12.47 ms, marking 9.00 ms
       chars 0M!
       (10.00 ms of marking)
       chars 00012
       IRQs: 0 (0 characters read at an IRQ)
       RX FIFO: 00012
       TIMEOUT at cycle 9584 in rgap
-    break 12.45 ms, marking 9.00 ms
+    break 12.47 ms, marking 9.00 ms
       chars 0I!
       (10.00 ms of marking)
       chars 01[parity!]

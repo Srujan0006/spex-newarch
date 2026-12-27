@@ -127,7 +127,7 @@ let%expect_test "guide: the UART built in three steps" =
   in
   printf "in the Stress role: first widths %s\n" (String.concat ~sep:" " (List.map (List.take (widths levels) 4) ~f:Int.to_string));
   [%expect {|
-    step 1: bytes [00!], violations 0, first widths 596
+    step 1: bytes [00!], violations 0, first widths 598
     step 2: bytes [55], violations 0, first widths 16 16 16 16
     step 3: bytes [55 a3], violations 0, first widths 16 16 16 16
     stress: bytes [95! f4], violations 0, first widths 15 15 15 15

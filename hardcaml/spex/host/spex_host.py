@@ -36,7 +36,8 @@ PIN_SRC_HI = 0x3E  # version 2: the fourth source bit of each pin
 IMAGE = 0x13
 FORMAT, CAPS, RECORD16, LOCATIONS = 0x14, 0x15, 0x16, 0x17
 CRC_EXPECT = 0x18
-WATERMARK, TX_WM, SPEC_LOCS, CRC_CFG = 0x1C, 0x1D, 0x1E, 0x1F
+WATERMARK, TX_WM, SPEC_LOCS, CRC_CFG = 0x1C, 0x1D, 0x1E, 0x1F  # SPEC_LOCS: records of 32 bytes in the spec region (version 4)
+MAIN_A, BASE_B, MAIN_B = 0x40, 0x41, 0x42  # version 4: main records of A, B's first record, main records of B
 DROPS = 0x20
 PKT_CNT = 0x25
 CNT = 0x29
@@ -72,8 +73,9 @@ CRC_SRC_RX, CRC_SRC_TX = 0, 1
 OWN_TX, OWN_RX, OWN_LANE0, OWN_LANE1, OWN_TABLE, OWN_CRC = 1, 2, 4, 8, 16, 32
 PARTS = ("pin", "TX FIFO", "RX FIFO", "lane 0", "lane 1", "data table")
 
-FORMAT_VERSION = 4  # version 3 of the chip (header byte 14, the data table); 3 since the end of version 2's group 1; the frozen chip has 2
-HEADER_LEN = 16
+FORMAT_VERSION = 5  # version 4 of the chip (records of 32 bytes); 4 version 3, 3 version 2, the frozen chip has 2
+HEADER_LEN = 20
+RECORD = 32  # bytes; a location has a main record, and an overflow record if it has more than two edges
 
 
 class SpexError(Exception):
@@ -102,11 +104,13 @@ def _of_le(b):
 
 
 class Image:
-    """A spec image file (format version 4): 16-byte header, then the spec region. Header byte 14 says how the
+    """A spec image file (format version 5, src/loader.ml): 20-byte header, then the spec region. Header byte 14 says how the
     spec's data table operations are spaced: bits 1:0 0 no table operation, 1 to 3 safe with at most 0 to 2 lanes in
     packet mode; bit 4 the distance rule (0 one context, 1 two); bit 5: the spec (A's) changes a pin that it does not
-    read back, so in the Check role it does not check that pin; bit 6 the same for B's. Byte 13: compiled for 1 or 2 contexts; byte 15: the first
-    location of context B, 0 with one."""
+    read back, so in the Check role it does not check that pin; bit 6 the same for B's. Byte 12: records of 32 bytes; 13: compiled for 1 or 2 contexts;
+    15 to 17: A's main records, B's first record, B's main records; 18: the stress modes, bits 1:0 A's, 3:2 B's; 19: 0.
+    Each context numbers its locations from 0. Location l of a context is record base + l, and its edges 2 and 3 are in the overflow
+    record base + main + l."""
 
     def __init__(self, data):
         data = bytes(data)
@@ -114,12 +118,56 @@ class Image:
             raise SpexError("image shorter than its header")
         self.header = data[:HEADER_LEN]
         self.store = data[HEADER_LEN:]
-        self.spec_locs = self.header[12]  # each location is 64 bytes (4 beats of 16)
-        if len(self.store) != self.spec_locs * 64:
-            raise SpexError("image is %d bytes, expected %d" % (len(data), HEADER_LEN + self.spec_locs * 64))
-        self.contexts, self.start_b = self.header[13], self.header[15]
+        if self.header[:4] != b"SPEX":
+            raise SpexError("not a SPEX image (magic)")
+        if self.header[4] != FORMAT_VERSION:
+            raise SpexError("image of format version %d, this library reads %d" % (self.header[4], FORMAT_VERSION))
+        self.records = self.header[12]
+        if len(self.store) != self.records * RECORD:
+            raise SpexError("image is %d bytes, expected %d" % (len(data), HEADER_LEN + self.records * RECORD))
+        self.contexts = self.header[13]
+        self.main_a, self.base_b, self.main_b = self.header[15:18]
+        self.stress_a, self.stress_b = self.header[18] & 3, self.header[18] >> 2 & 3
         level = self.header[14] & 3
         self.max_packet_lanes = level - 1 if level else 2
+
+    def part(self, ctx="A"):
+        """(first record, main records) of a context."""
+        if ctx == "B" and self.contexts == 2:
+            return self.base_b, self.main_b
+        if ctx != "A":
+            raise SpexError("the image has no context %s" % ctx)
+        return 0, self.main_a
+
+    def has_overflow(self, loc, ctx="A"):
+        base, main = self.part(ctx)
+        if not 0 <= loc < main:
+            raise SpexError("context %s has locations 0 to %d, not %d" % (ctx, main - 1, loc))
+        at = (base + loc) * RECORD + 6  # bit 55 of the record; a region that is too short has none
+        return at < len(self.store) and bool(self.store[at] & 0x80)
+
+    def region_end(self, ctx="A"):
+        """The record after the last one the context can read."""
+        base, main = self.part(ctx)
+        return max([base + main] + [base + main + l + 1 for l in range(main) if self.has_overflow(l, ctx)])
+
+    def location(self, loc, ctx="A"):
+        """The main record and the overflow record (zeros if there is none), 64 bytes."""
+        base, main = self.part(ctx)
+        at, over = (base + loc) * RECORD, (base + main + loc) * RECORD
+        return self.store[at:at + RECORD] + (self.store[over:over + RECORD] if self.has_overflow(loc, ctx) else bytes(RECORD))
+
+    def record(self, loc, edge, ctx="A"):
+        """The record that holds edge [edge] of location [loc]."""
+        base, main = self.part(ctx)
+        over = self.has_overflow(loc, ctx)
+        if not 0 <= edge < (4 if over else 2):
+            raise SpexError("location %d of context %s has no edge %d" % (loc, ctx, edge))
+        return base + loc + (main if edge >= 2 else 0)
+
+    def edges(self, ctx="A"):
+        """Every place for an edge: (location, edge, context)."""
+        return [(l, e, ctx) for l in range(self.part(ctx)[1]) for e in range(4 if self.has_overflow(l, ctx) else 2)]
 
     @classmethod
     def from_file(cls, path):
@@ -184,8 +232,8 @@ class Spex:
             raise SpexError("format version %d, chip has %d" % (h[4], c["format_version"]))
         if h[5] != c["locations"]:
             raise SpexError("%d locations, chip has %d" % (h[5], c["locations"]))
-        if not 1 <= h[12] <= c["locations"]:
-            raise SpexError("spec_locs %d outside 1..%d" % (h[12], c["locations"]))
+        if not 1 <= h[12] <= 2 * c["locations"]:
+            raise SpexError("%d records outside 1..%d" % (h[12], 2 * c["locations"]))
         if (h[6] & 0xF) != c["edges"] or h[7] != c["record16"]:
             raise SpexError("record layout differs from the chip's")
         if (h[6] >> 4) > c["lanes"]:
@@ -194,8 +242,17 @@ class Spex:
             raise SpexError("header byte 14 is 0x%02x: a rule this library does not know" % h[14])
         if h[13] not in (1, 2):
             raise SpexError("header byte 13 is %d: the image does not say for how many contexts it was compiled" % h[13])
-        if bool(h[14] & 0x10) != (h[13] == 2) or not (1 <= h[15] < h[12] if h[13] == 2 else h[15] == 0):
-            raise SpexError("header bytes 13 to 15 do not agree: %d contexts, table rule 0x%02x, context B from %d" % (h[13], h[14], h[15]))
+        two = h[13] == 2
+        if (bool(h[14] & 0x10) != two or not 1 <= h[15] <= c["locations"] or h[18] > (15 if two else 3) or h[19]
+                or not (1 <= h[17] <= c["locations"] if two else h[16] == h[17] == 0)):
+            raise SpexError("header bytes 13 to 19 do not agree: %d contexts, table rule 0x%02x, main records %d, context B %d from %d, stress 0x%02x, %d"
+                            % (h[13], h[14], h[15], h[17], h[16], h[18], h[19]))
+        # the chip does not check where the overflow records lie, and the header has no CRC: nothing may be left between or after
+        if two and img.region_end("A") != h[16]:
+            raise SpexError("context A's records end at record %d, context B starts at %d" % (img.region_end("A"), h[16]))
+        last = img.region_end("B" if two else "A")
+        if last != h[12]:
+            raise SpexError("the records end at record %d, the region has %d" % (last, h[12]))
 
     def check_mode(self, img):
         """An image runs only with the number of contexts it was compiled for."""
@@ -207,14 +264,15 @@ class Spex:
         return bool(self.read_csr(IMAGE) & 0x80)
 
     def load(self, img, polls=1000):
-        """Check, stop, SPEC_LOCS, write the spec region, crc_expect, verify; raises
+        """Check, stop, SPEC_LOCS and the main counts, write the spec region, crc_expect, verify; raises
         unless the chip reports image_valid after its sweep."""
         self.check_image(img)
         self.check_mode(img)
         self.ctrl(CTRL_STOP)
-        self.write_csr(SPEC_LOCS, img.spec_locs)
-        for loc in range(img.spec_locs):
-            self.write(RECORDS, loc << 6, img.store[64 * loc:64 * loc + 64])
+        self.write_csr(SPEC_LOCS, img.records)
+        self.write_csr(MAIN_A, *([img.main_a, img.base_b, img.main_b] if img.contexts == 2 else [img.main_a]))
+        for at in range(0, len(img.store), 64):
+            self.write(RECORDS, at, img.store[at:at + 64])
         self.write(CSR, CRC_EXPECT, img.header[8:12])
         self.ctrl(CTRL_VERIFY)
         for _ in range(polls):
@@ -274,19 +332,19 @@ class Spex:
                 for who, bit, role in roles if role == CHECK and rule & bit]
 
     def start(self, loc=0, recover=0, loc_b=None, recover_b=None, **config):
-        """Optional CONFIG fields (see configure), START_LOC, RECOVER_LOC, then start. With two contexts both start; B at
-        [loc_b], by default its first location, where it also recovers unless [recover_b] says otherwise."""
+        """Optional CONFIG fields (see configure), START_LOC with the image's stress mode, RECOVER_LOC, then start. With two contexts
+        both start; B at [loc_b] of its own locations, by default 0, where it also recovers unless [recover_b] says otherwise."""
         self._check_packet_lanes(len(self._regions))
         if self._image:
             self.check_mode(self._image)
             if self._image.contexts == 2:
-                first = self._image.start_b
-                self.write_csr(START_LOC_B, first if loc_b is None else loc_b, first if recover_b is None else recover_b)
+                self.write_csr(START_LOC_B, loc_b or 0, recover_b or 0)
+                self.write_csr(TWO, (self.read_csr(TWO) & 0xF3) | self._image.stress_b << 2)
         if config:
             self.configure(**config)
         for w in self.check_role_warnings():
             print("warning: " + w)
-        self.write_csr(START_LOC, loc, recover)
+        self.write_csr(START_LOC, loc | (self._image.stress_a << 6 if self._image else 0), recover)
         self.ctrl(CTRL_START)
 
     def stop(self):
@@ -447,36 +505,41 @@ class Spex:
         return bytes(out)
 
     def read_log(self):
-        """Pop every violation-log entry: dicts {ts, loc, kind, pins}, with an image for two contexts also ctx, "A" or "B"."""
-        out = []
+        """Pop every violation-log entry: dicts {ts, loc, kind, pins}, with two contexts also ctx, "A" or "B": the location is that
+        context's own, and ts has 31 bits."""
+        out, two = [], bool(self.read_csr(TWO) & 0x80)
         while self.status() & ST_VLOG_AVAIL:
             w = _of_le(self.read(VLOG, 0, 6))
             out.append({"ts": w >> 16, "loc": (w >> 10) & 0x3F, "kind": KINDS[(w >> 8) & 3], "pins": w & 0xFF})
-            if self._image and self._image.contexts == 2:
-                out[-1]["ctx"] = "B" if out[-1]["loc"] >= self._image.start_b else "A"
+            if two:
+                out[-1].update(ts=w >> 16 & 0x7FFFFFFF, ctx="B" if w >> 47 else "A")
         return out
 
-    def read_coverage(self, loc, edge):
-        """Coverage {count, min, max, lost} of edge [edge] of location [loc] (engine idle). [lost]: the updates of ANY edge that were
+    def read_coverage(self, loc, edge, ctx="A"):
+        """Coverage {count, min, max, lost} of edge [edge] of location [loc] of a context (engine idle; the image must have been loaded here,
+        because the counter's place depends on it). [lost]: the updates of ANY edge that were
         lost since the counters were cleared (255 = 255 or more). Unless it is 0, count, min and max are bounds only."""
-        w = _of_le(self.read(COVERAGE, (loc << 4) | (edge << 2), 4))
+        if not self._image:
+            raise SpexError("coverage: no image was loaded through this object, so the place of the counters is not known")
+        w = _of_le(self.read(COVERAGE, self._image.record(loc, edge, ctx) << 3 | (edge & 1) << 2, 4))
         return {"count": w >> 24, "min": (w >> 12) & 0xFFF, "max": w & 0xFFF, "lost": self.drops()[4]}
 
     def coverage_report(self, edges):
-        """Lines of text for [edges], a list of (location, edge). The first line always says how many updates were lost."""
-        rows = [(loc, e, self.read_coverage(loc, e)) for loc, e in edges]
+        """Lines of text for [edges], a list of (location, edge) or (location, edge, context), as Image.edges gives them. The first line always says how many updates were lost."""
+        rows = [(e, self.read_coverage(*e)) for e in edges]
+        two = self._image and self._image.contexts == 2
         lost = self.drops()[4]
         first = "%s coverage updates lost" % ("255 or more" if lost == 255 else lost)
         if lost:
             first += ": counts, least and greatest times are bounds only"
-        return [first] + ["location %d edge %d: count %d, clock %d to %d" % (loc, e, c["count"], c["min"], c["max"]) for loc, e, c in rows]
+        return [first] + ["%slocation %d edge %d: count %d, clock %d to %d" % ((e[2] if len(e) > 2 else "A") + ": " if two else "", e[0], e[1], c["count"], c["min"], c["max"])
+                          for e, c in rows]
 
-    def clear_coverage(self, locations=64):
-        """The counters of the first [locations] locations, and the drop counters, so that [lost] belongs to them."""
+    def clear_coverage(self, records=128):
+        """The counters of the first [records] records, two each, and the drop counters, so that [lost] belongs to them."""
         self.drop_clear()
-        for loc in range(locations):
-            for e in range(4):
-                self.write(COVERAGE, (loc << 4) | (e << 2), bytes(4))
+        for entry in range(2 * records):
+            self.write(COVERAGE, entry << 2, bytes(4))
 
     # ---- bit lanes and packet mode ----
     def set_lane(self, lane, div_int=0, div_frac=0, dir=0, clk_pin_en=0, clk_edge=0, code=0, lsb_first=0,
@@ -536,7 +599,7 @@ class Spex:
                 size *= 2
         if size not in (16, 32, 64, 128, 256, 512, 1024, 2048) or len(data) > size:
             raise SpexError("table: %d bytes, size %d: a power of two from 16 to 2048" % (len(data), size))
-        end = 64 * (self.read_csr(SPEC_LOCS) & 0x7F)
+        end = RECORD * self.read_csr(SPEC_LOCS)
         if base % size or base < end or base + size > 4096:
             raise SpexError("table: %d bytes at %d: a multiple of the size, from %d on, inside 4096" % (size, base, end))
         for lane, (start, length) in self._regions.items():

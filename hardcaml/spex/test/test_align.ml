@@ -328,20 +328,21 @@ let bad_count c = c.d.model.cnt
 
 let%expect_test "eth10_rx_v2: size, and the store it leaves" =
   let n = List.length spec.locs in
-  printf "%d locations, bytes 0 to %d\n" n ((64 * n) - 1);
+  let records = (Spec.region spec).records in
+  printf "%d locations, bytes 0 to %d\n" n ((32 * records) - 1);
   Array.iter regions ~f:(fun (l, s, len) -> printf "region %d: bytes %d to %d, %d\n" l s (s + len - 1) len);
-  let check rs = match Loader.packet_regions ~spec_locs:n rs with Ok () -> "accepted" | Error e -> e in
+  let check rs = match Loader.packet_regions ~records rs with Ok () -> "accepted" | Error e -> e in
   printf "loader: %s\n" (check Protocols.eth10_rx_v2_regions);
   printf "one byte of overlap: %s\n" (check [ 0, 1024, 1537; 1, 2560, 1536 ]);
-  printf "with 16 locations: %s; with 17: %s\n" (match Loader.packet_regions ~spec_locs:16 Protocols.eth10_rx_v2_regions with Ok () -> "accepted" | Error e -> e)
-    (match Loader.packet_regions ~spec_locs:17 Protocols.eth10_rx_v2_regions with Ok () -> "accepted" | Error e -> e);
+  printf "with 32 records: %s; with 33: %s\n" (match Loader.packet_regions ~records:32 Protocols.eth10_rx_v2_regions with Ok () -> "accepted" | Error e -> e)
+    (match Loader.packet_regions ~records:33 Protocols.eth10_rx_v2_regions with Ok () -> "accepted" | Error e -> e);
   [%expect {|
     4 locations, bytes 0 to 255
     region 0: bytes 1024 to 2559, 1536
     region 1: bytes 2560 to 4095, 1536
     loader: accepted
     one byte of overlap: lanes 0 and 1: regions overlap
-    with 16 locations: accepted; with 17: lane 0: region starts at 1024, inside the spec region (ends at 1088)
+    with 32 records: accepted; with 33: lane 0: region starts at 1024, inside the spec region (ends at 1056)
     |}]
 
 let%expect_test "eth10_rx_v2: two 1518-byte frames at the minimum gap, a third is lost, then it goes on" =
@@ -456,11 +457,13 @@ let%expect_test "over SPI: the whole receiver set up and read by the registers a
   let csr a n = S.read t ~space:S.Space.csr ~addr:a n in
   let le = List.fold_right ~init:0 ~f:(fun b acc -> (256 * acc) + b) in
   printf "format version %d\n" (le (csr 0x14 1));
-  S.load ~rx_lanes:[ 0; 1 ] t spec;
   (* only the spec's records are protected; the image check is then over them alone *)
   let n = List.length spec.locs in
-  let crc = Model.store_crc32 ~words:(4 * n) (Spec.store_image ~rx_lanes:[ 0; 1 ] spec) in
-  S.write t ~space:S.Space.csr ~addr:0x1E [ n ];
+  S.load ~rx_lanes:[ 0; 1 ] ~main:n t spec;
+  let records = (Spec.region spec).records in
+  let crc = Model.store_crc32 ~words:(2 * records) (Spec.store_image ~rx_lanes:[ 0; 1 ] spec) in
+  S.write t ~space:S.Space.csr ~addr:0x1E [ records ];
+  S.write t ~space:S.Space.csr ~addr:0x40 [ n ];
   S.write t ~space:S.Space.csr ~addr:0x18 (List.init 4 ~f:(fun k -> (crc lsr (8 * k)) land 0xFF));
   S.write t ~space:S.Space.csr ~addr:S.csr_ctrl [ 0x10 ];
   S.ticks t 4200;
@@ -497,7 +500,7 @@ let%expect_test "over SPI: the whole receiver set up and read by the registers a
   wire_ g;
   show "the next frame" 1 g;
   [%expect {|
-    format version 4
+    format version 5
     a damaged frame: readable false, bad frames 1
     10.5 bits lost: readable true, region 0 holds 64 bytes, the frame true; bad frames 1
     the next frame: readable true, region 1 holds 77 bytes, the frame true; bad frames 1

@@ -123,7 +123,7 @@ let lane_bytes = 29
 
 (** Record and CSR format of this chip; the host loader refuses an image built for
     another version (CSR 0x14). *)
-let format_version = 4
+let format_version = 5
 
 (** The lane configuration from its CSR bytes (layout in the module comment). *)
 let lane_cfg_of (b : Signal.t list) : Signal.t Layout.Lane_cfg.t =
@@ -259,8 +259,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tx_mark = rv 1 in
   let rx_pop_p = rv 1 in
   let vlog_pop_p = rv 1 in
-  let spec_locs_r = rv 7 in
+  let spec_locs_r = rv 8 in
   let spec_we_p = rv 1 in
+  let main_we_p = rv 1 in
+  let base_b_we_p = rv 1 in
+  let main_b_we_p = rv 1 in
+  let stress_mode = rv 2 in
   (* packet space: one request per byte; a read is requested a byte ahead (pf), so the
      first data byte of a read is a dummy 0 *)
   let pkt_req_p = rv 1 in
@@ -270,7 +274,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let tbl_base = rv 8 in
   let tbl_ctl = rv 6 in (* {tbl_en, tbl_ro, tbl_size 4} *)
   let tbl_we_p = rv 1 in
-  let two = rv 5 in (* {dual, halt_both, cov_wait, role_b 2} *)
+  let two = rv 7 in (* {dual, halt_both, cov_wait, stress_mode_b 2, role_b 2} *)
   let own = rv 8 in
   let owners = rv 6 in
   let start_loc_b = rv 6 in
@@ -297,7 +301,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       (select a 3 0)
       [ status_byte st
       ; config.value
-      ; uresize start_loc.value 8
+      ; concat_msb [ stress_mode.value; start_loc.value ]
       ; uresize recover_loc.value 8
       ; open_drain.value
       ; match_addr.value
@@ -329,7 +333,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           @ List.map crc_expect ~f:(fun r -> r.value)
           @ [ concat_msb [ wm.value.:(5); zero 2; select wm.value 4 0 ]
             ; uresize wm_tx.value 8
-            ; uresize st.spec_locs 8
+            ; st.spec_locs
             ; uresize crc_cfg.value 8
             ]))
       csr_rd
@@ -372,6 +376,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let a_is k = a ==:. k in
   let csr_rd =
     mux2 a_low csr_rd
+      (mux2 (select a 15 2 ==:. 0x40 lsr 2) (mux (select a 1 0) (List.map [ st.main_locs; st.base_b; st.main_b; zero 7 ] ~f:(fun x -> uresize x 8)))
       (mux2 (a_is 0x48) tbl_base.value
          (mux2 (a_is 0x49) (concat_msb [ select tbl_ctl.value 5 4; zero 2; select tbl_ctl.value 3 0 ])
             (mux2 (a_is 0x4A) (concat_msb [ st.tbl_late; zero 3; st.tbl_drops ])
@@ -379,7 +384,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                   (select a 15 3 ==:. 0x50 lsr 3)
                   (mux
                      (select a 2 0)
-                     [ concat_msb [ select two.value 4 2; zero 3; select two.value 1 0 ]
+                     [ concat_msb [ select two.value 6 4; zero 1; select two.value 3 0 ]
                      ; own.value
                      ; uresize owners.value 8
                      ; uresize start_loc_b.value 8
@@ -388,7 +393,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                      ; uresize st.cur_loc_b 8
                      ; concat_msb [ st.own_err; st.own_err_what.:(3); zero 3; select st.own_err_what 2 0 ]
                      ])
-                  (zero 8)))))
+                  (zero 8))))))
   in
   let data_rd =
     mux
@@ -423,6 +428,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; rx_pop_p <--. 0
     ; vlog_pop_p <--. 0
     ; spec_we_p <--. 0
+    ; main_we_p <--. 0
+    ; base_b_we_p <--. 0
+    ; main_b_we_p <--. 0
     ; pkt_req_p <--. 0
     ; tbl_we_p <--. 0
     ; two_we_p <--. 0
@@ -441,7 +449,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         (wr_low &: ~:(a.:(5)) &: a.:(4))
         [ when_ (select a 3 0 ==:. 12) [ wm <-- concat_msb [ byte.:(7); select byte 4 0 ] ]
         ; when_ (select a 3 0 ==:. 13) [ wm_tx <-- select byte 4 0 ]
-        ; when_ (select a 3 0 ==:. 14) [ spec_locs_r <-- select byte 6 0; spec_we_p <--. 1 ]
+        ; when_ (select a 3 0 ==:. 14) [ spec_locs_r <-- byte; spec_we_p <--. 1 ]
         ; when_ (select a 3 0 ==:. 15) [ crc_cfg <-- select byte 2 0 ]
         ; proc (List.mapi pin_src ~f:(fun k r -> when_ (select a 3 0 ==:. k) [ r <-- byte ]))
         ; proc
@@ -463,11 +471,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_ (wr_low &: (select a 5 0 ==:. 0x3E)) [ pin_src_hi <-- byte ]
     ; when_ (wr_low &: (select a 5 0 ==:. 0x3D)) [ match_b <-- byte ]
     ; when_ (wr_low &: (select a 5 0 ==:. 0x3F)) [ match_mask <-- byte ]
+    ; proc (List.mapi [ main_we_p; base_b_we_p; main_b_we_p ] ~f:(fun k p -> when_ (wr_csr &: a_is (0x40 + k)) [ spec_locs_r <-- byte; p <--. 1 ]))
     ; when_ (wr_csr &: (a_is 0x48 |: a_is 0x49)) [ tbl_we_p <--. 1 ]
     ; when_ (wr_csr &: a_is 0x48 &: ~:(st.busy)) [ tbl_base <-- byte ]
     ; when_ (wr_csr &: a_is 0x49 &: ~:(st.busy)) [ tbl_ctl <-- concat_msb [ select byte 7 6; select byte 3 0 ] ]
     ; when_ (wr_csr &: (a_is 0x50 |: a_is 0x51 |: a_is 0x52)) [ two_we_p <--. 1 ]
-    ; when_ (wr_csr &: a_is 0x50 &: ~:(st.busy)) [ two <-- concat_msb [ select byte 7 5; select byte 1 0 ] ]
+    ; when_ (wr_csr &: a_is 0x50 &: ~:(st.busy)) [ two <-- concat_msb [ select byte 7 5; select byte 3 0 ] ]
     ; when_ (wr_csr &: a_is 0x51 &: ~:(st.busy)) [ own <-- byte ]
     ; when_ (wr_csr &: a_is 0x52 &: ~:(st.busy)) [ owners <-- select byte 5 0 ]
     ; when_ (wr_csr &: a_is 0x53) [ start_loc_b <-- select byte 5 0 ]
@@ -496,7 +505,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                 ; drop_clear_p <-- byte.:(5)
                 ] )
             ; of_int ~width:4 1, [ config <-- byte ]
-            ; of_int ~width:4 2, [ start_loc <-- select byte 5 0 ]
+            ; of_int ~width:4 2, [ start_loc <-- select byte 5 0; stress_mode <-- select byte 7 6 ]
             ; of_int ~width:4 3, [ recover_loc <-- select byte 5 0 ]
             ; of_int ~width:4 4, [ open_drain <-- byte ]
             ; of_int ~width:4 5, [ match_addr <-- byte ]
@@ -595,6 +604,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; rx_group = rx_group.value
     ; rx_map = concat_lsb (List.map rx_map ~f:(fun r -> r.value))
     ; keep_chg = config2.value.:(0)
+    ; stress_mode = stress_mode.value
+    ; stress_mode_b = select two.value 3 2
     ; rx_inv = config2.value.:(2)
     ; par_run = config2.value.:(3)
     ; pre_entry = config2.value.:(4)
@@ -606,6 +617,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; match_mask = match_mask.value
     ; spec_locs_we = spec_we_p.value
     ; spec_locs = spec_locs_r.value
+    ; main_locs_we = main_we_p.value
+    ; base_b_we = base_b_we_p.value
+    ; main_b_we = main_b_we_p.value
+    ; main_locs = mux2 spec_locs_r.value.:(7) (zero 7) (select spec_locs_r.value 6 0)
     ; pkt0 = pkt_cfg_of (List.map (List.nth_exn lane_regs 0) ~f:(fun r -> r.value))
     ; pkt1 = pkt_cfg_of (List.map (List.nth_exn lane_regs 1) ~f:(fun r -> r.value))
     ; pkt_req = pkt_req_p.value
@@ -617,9 +632,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; tbl_size = select tbl_ctl.value 3 0
     ; tbl_base = tbl_base.value
     ; tbl_we = tbl_we_p.value
-    ; dual = two.value.:(4)
-    ; halt_both = two.value.:(3)
-    ; cov_wait = two.value.:(2)
+    ; dual = two.value.:(6)
+    ; halt_both = two.value.:(5)
+    ; cov_wait = two.value.:(4)
     ; role_b = select two.value 1 0
     ; start_loc_b = start_loc_b.value
     ; recover_loc_b = recover_loc_b.value

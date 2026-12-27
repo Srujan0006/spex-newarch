@@ -217,13 +217,10 @@ let%expect_test "SD host v2 (4 DAT pins per shift): CMD17 at half periods 32, 14
       block 47 64 81 9e bb d8 f5 12 (card 47 64 81 9e bb d8 f5 12), CRC16 on DAT0..3 good
       IRQs 1; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
     -- v2, hp 10
-    card saw: CMD17 arg 00000040 CRC good; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD
+    card saw: CMD17 arg 00000040 CRC good
       response bytes 22 00 00 12 00 cf (direction, index, status, CRC7, end, idle)
-      IRQs 0; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
-      TIMEOUT in b_lo
-      TIMEOUT in r_lo
-      TIMEOUT in r_lo
-      TIMEOUT in r_lo
+      block 47 64 81 9e bb d8 f5 12 (card 47 64 81 9e bb d8 f5 12), CRC16 on DAT0..3 good
+      IRQs 1; cycles with two drivers on CMD: 0; host CMD changes while CLK high: 0
     -- v1, hp 14
     card saw: CMD17 arg 00000040 CRC good; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD; CMD0 arg 00000000 CRC BAD
       response bytes 22 00 00 12 00 cf (direction, index, status, CRC7, end, idle)

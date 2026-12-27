@@ -26,6 +26,7 @@ type t =
   ; mutable cov : (string * int array) option
       (** the loaded spec's name and edges per location, for the suite coverage report *)
   ; mutable cov_loc : int (** cur_loc as last observed *)
+  ; mutable start_b : int (** two contexts: how many locations are A's, 0 with one *)
   ; mutable cov_last : int (** the cycle and edge of the last taken edge, for merges *)
   }
 
@@ -113,7 +114,7 @@ and create_raw ~waves ~internal =
   i.host.trace_mask := Bits.ones 8;
   i.host.match_mask := Bits.ones 8;
   { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None
-  ; cov = None; cov_loc = 0; cov_last = -1 }
+  ; cov = None; cov_loc = 0; start_b = 0; cov_last = -1 }
 ;;
 
 (** G2: the RX map as the engine port holds it (entry r in bits 5r+4:5r) *)
@@ -166,6 +167,8 @@ let model_inputs (t : t) : Model.inputs =
   ; rx_group = get h.rx_group
   ; rx_map = List.init 8 ~f:(fun r -> (get h.rx_map lsr (5 * r)) land 31)
   ; keep_chg = getb h.keep_chg
+  ; stress_mode = get h.stress_mode
+  ; stress_mode_b = get h.stress_mode_b
   ; rx_inv = getb h.rx_inv
   ; par_run = getb h.par_run
   ; pre_entry = getb h.pre_entry
@@ -177,6 +180,10 @@ let model_inputs (t : t) : Model.inputs =
   ; match_mask = get h.match_mask
   ; spec_locs_we = getb h.spec_locs_we
   ; spec_locs = get h.spec_locs
+  ; main_locs_we = getb h.main_locs_we
+  ; main_locs = get h.main_locs
+  ; base_b_we = getb h.base_b_we
+  ; main_b_we = getb h.main_b_we
   ; pkt0 = { en = getb h.pkt0.en; start = get h.pkt0.start; len = get h.pkt0.len }
   ; pkt1 = { en = getb h.pkt1.en; start = get h.pkt1.start; len = get h.pkt1.len }
   ; pkt_req = getb h.pkt_req
@@ -323,28 +330,60 @@ let write_word t a word =
   done
 ;;
 
-let load ?lane_check ?rx_lanes t (spec : Spec.t) =
-  !on_load spec;
-  let shape = Array.of_list (List.map spec.locs ~f:(fun l -> List.length l.edges)) in
-  t.cov <- Some (spec.name, shape);
-  t.cov_last <- -1;
-  if Option.is_some Suite_cov.dir then Suite_cov.loaded spec.name shape;
-  let records = Spec.compile ~warn:ignore ?lane_check ?rx_lanes spec in
-  let h = t.i.host in
-  Array.iteri records ~f:(fun loc record ->
-    List.iteri (Spec.beats_of record) ~f:(fun b word -> write_word t ((loc lsl 2) lor b) word));
-  set h.rec_wdata 0;
-  (* image check: the simulated store starts at zero, so the spec's records plus zeros
-     are the whole store; a loader on silicon writes every word *)
-  set h.crc_expect (Model.store_crc32 (Spec.store_image ?lane_check ?rx_lanes spec));
-  pulse t h.crc_expect_we 1;
-  pulse t h.verify 1;
+let verify t =
+  pulse t t.i.host.verify 1;
   let n = ref 0 in
   while getb t.o.status.verify_busy && !n < 5000 do
     cycle t;
     Int.incr n
   done;
   if not (getb t.o.status.image_valid) then failwith "load: image check failed"
+;;
+
+(** The whole store as it is: 256 words, 64 main records and 64 overflow records. No compiler, so any record the chip can hold. *)
+let load_words t words =
+  if Array.length words <> 256 then failwith "load_words: not the whole store";
+  Array.iteri words ~f:(write_word t);
+  set t.i.host.rec_wdata 0;
+  set t.i.host.crc_expect (Model.store_crc32 ~words:256 words);
+  pulse t t.i.host.crc_expect_we 1;
+  verify t
+;;
+
+let load ?lane_check ?rx_lanes ?(main = 64) ?(start_b = 0) t (spec : Spec.t) =
+  let r = if start_b > 0 then Spec.region ~start_b spec else Spec.region ~main spec in
+  t.start_b <- start_b;
+  !on_load spec;
+  let shape = Array.of_list (List.map spec.locs ~f:(fun l -> List.length l.edges)) in
+  t.cov <- Some (spec.name, shape);
+  t.cov_last <- -1;
+  if Option.is_some Suite_cov.dir then Suite_cov.loaded spec.name shape;
+  let h = t.i.host in
+  set h.stress_mode (List.fold spec.locs ~init:0 ~f:(fun a l -> List.fold l.edges ~init:a ~f:(fun a (e : Spec.edge) -> max a e.stress)));
+  if start_b > 0
+  then Array.iteri (Spec.store_image ?lane_check ?rx_lanes ~start_b spec) ~f:(write_word t)
+  else
+    Array.iteri (Spec.compile ~warn:ignore ?lane_check ?rx_lanes spec) ~f:(fun loc record ->
+      List.iteri (Spec.beats_of record) ~f:(fun b word -> write_word t (Spec.word_addr ~main loc b) word));
+  set h.rec_wdata 0;
+  (* image check: the simulated store starts at zero, so the spec's records plus zeros
+     are the whole store; a loader on silicon writes every word *)
+  let whole = start_b = 0 && main = 64 in
+  if not whole
+  then (
+    set h.main_locs r.main_a;
+    pulse t h.main_locs_we 1;
+    if start_b > 0
+    then (
+      set h.main_locs r.base_b;
+      pulse t h.base_b_we 1;
+      set h.main_locs r.main_b;
+      pulse t h.main_b_we 1);
+    set h.spec_locs r.records;
+    pulse t h.spec_locs_we 1);
+  set h.crc_expect (Model.store_crc32 ~words:(if whole then 256 else 2 * r.records) (Spec.store_image ?lane_check ?rx_lanes ~start_b ~whole ~main spec));
+  pulse t h.crc_expect_we 1;
+  verify t
 ;;
 
 let start t ?(loc = 0) ?(role = Layout.Role.drive) () =
@@ -394,6 +433,10 @@ type violation =
   ; pins : int
   }
 
+(** A log word's location, counted in the pair's spec (two contexts: the top time bit says whose it is). *)
+let log_loc t w = ((w lsr 10) land 63) + if get t.i.host.dual = 1 && (w lsr 47) land 1 = 1 then t.start_b else 0
+let log_time t w = (w lsr 16) land if get t.i.host.dual = 1 then 0x7FFF_FFFF else 0xFFFF_FFFF
+
 (** Reads the violation log empty. Raises if the log overflowed in this run: a test that checks "every violation" would otherwise check only
     the first four and still pass (BUGS.md 37). [~lossy:true] for a test that overflows it on purpose. *)
 let drain_vlog ?(lossy = false) t =
@@ -403,7 +446,7 @@ let drain_vlog ?(lossy = false) t =
   while not (getb t.o.status.vlog_empty) do
     let w = get t.o.status.vlog_data in
     out
-    := { ts = w lsr 16; loc = (w lsr 10) land 0x3F; kind = (w lsr 8) land 3; pins = w land 0xFF }
+    := { ts = log_time t w; loc = log_loc t w; kind = (w lsr 8) land 3; pins = w land 0xFF }
        :: !out;
     pulse t t.i.host.vlog_pop 1
   done;
@@ -413,6 +456,9 @@ let drain_vlog ?(lossy = false) t =
 (** What a random test must reach, with a floor for each count. Raises below it, so new draws that miss a case fail the test instead of
     changing a printed number (BUGS.md 37). *)
 let reached what counts =
+  (* the least counts are set for version 4's entry time; the padded run (scripts/padded.py) compares what the tests print with version 3 *)
+  if not Layout.padded
+  then
   List.iter counts ~f:(fun (name, n, at_least) ->
     if n < at_least then failwith (Printf.sprintf "%s: %s reached %d times, at least %d needed" what name n at_least))
 ;;
@@ -428,7 +474,14 @@ let kind_name k =
 
 (** Coverage word {count, min, max} for edge [e] of location [loc]. Engine must be idle. *)
 let coverage t ~loc ~e =
-  set t.i.host.cov_addr ((loc lsl 2) lor e);
+  let base, main, loc =
+    if t.start_b = 0
+    then 0, t.model.main_locs, loc
+    else if loc < t.start_b
+    then 0, t.start_b, loc
+    else t.model.base_b, t.model.main_b, loc - t.start_b
+  in
+  set t.i.host.cov_addr (((base + loc + if e >= 2 then main else 0) lsl 1) lor (e land 1));
   cycle t;
   cycle t;
   let w = get t.o.status.cov_rdata in

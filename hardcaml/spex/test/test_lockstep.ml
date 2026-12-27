@@ -143,9 +143,15 @@ let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?
     else spec
   in
   (* random specs may load TX while a lane runs: the RTL flags it (tx_collision) *)
-  H.load ~lane_check:false t spec;
-  let h = t.i.host in
   let nlocs = List.length spec.locs in
+  let nlocs_main = if packet || table then nlocs else 64 in
+  (* two contexts: the spec twice, each context with its own copy of the records *)
+  if two
+  then (
+    let copy = { spec with locs = (Pair.rename "a:" spec).locs @ (Pair.rename "b:" spec).locs } in
+    H.load ~lane_check:false ~start_b:nlocs t copy)
+  else H.load ~lane_check:false ~main:nlocs_main t spec;
+  let h = t.i.host in
   let pins = ref (int 256) in
   t.device <- (fun ~out ~oe ->
     if int 4 = 0 then pins := !pins lxor (1 lsl int 8);
@@ -238,17 +244,9 @@ let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?
   if table then table_settings ();
   if packet || table
   then (
-    (* only the spec's records are protected, so host writes above them land *)
-    H.set h.spec_locs nlocs;
-    H.pulse t h.spec_locs_we 1;
-    H.set h.crc_expect
-      (Model.store_crc32 ~words:(4 * nlocs) (Spec.store_image ~lane_check:false spec));
-    H.pulse t h.crc_expect_we 1;
-    H.pulse t h.verify 1;
-    ignore (Test_packet.until t "the sweep" (fun () -> not t.model.sweeping) : int);
-    if not t.model.image_valid then failwith "packet run: image check failed";
+    (* only the spec's records are protected (H.load), so host writes above them land *)
     if packet then List.iter [ 0; 1 ] ~f:(fun l ->
-      Test_packet.set_pkt t l ~start:((nlocs * 64) + pint 1024) ~len:(1 + pint 64)));
+      Test_packet.set_pkt t l ~start:((nlocs * if two then 128 else 64) + pint 1024) ~len:(1 + pint 64)));
   (* two contexts, A and B from any location of the one spec, on their own stream *)
   let wrs = Random.State.make [| seed; 41 |] in
   let wint n = Random.State.int wrs n in
@@ -361,6 +359,12 @@ let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?
     H.set h.rec_we (Bool.to_int (if running then int 100 = 0 else int 2000 = 0));
     H.set h.rec_waddr (int 4096);
     H.set h.rec_wdata (int 256);
+    (* the main counts and B's base: A's mostly at least the spec's, B's anywhere inside it *)
+    (let which = if vint 1000 = 0 then vint 3 else 3 in
+     H.set h.main_locs_we (Bool.to_int (which = 0));
+     H.set h.base_b_we (Bool.to_int (which = 1));
+     H.set h.main_b_we (Bool.to_int (which = 2));
+     H.set h.main_locs (if vint 4 = 0 then vint 128 else if which = 1 then 2 * nlocs else nlocs));
     H.set h.stop (Bool.to_int (int 1500 = 0));
     if int (if two then 300 else 700) = 0
     then (
@@ -393,7 +397,7 @@ let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?
       saw "a halt resets a lane" ((m.halt_q || halted_a || halted_b) && Array.exists m.lanes ~f:Lane_model.active);
       saw "a coverage update waits" (Option.is_some m.cov_waiting);
       saw "a start waits for A's turn" m.start_waits;
-      saw "a start refused for B" (H.getb h.start && m.image_valid && H.get h.start_loc < nlocs && H.get h.recover_loc < nlocs && H.get h.recover_loc_b >= m.spec_locs);
+      saw "a start refused for B" (H.getb h.start && m.image_valid && H.get h.start_loc < nlocs && H.get h.recover_loc < nlocs && H.get h.recover_loc_b >= m.main_b);
       match o.own_err, before.own_err with
       | Some w, None -> saw (Printf.sprintf "not owned: part %d" (w land 7)) true
       | _ -> ());
@@ -444,11 +448,11 @@ let%expect_test "random specs: RTL and model agree on every output, every cycle"
   printf "runs ending with: coverage overrun %d, halted on violation %d, rx overflow %d, log overflow %d\n"
     stats.(1) stats.(2) stats.(3) stats.(4);
   [%expect {|
-    runs where a lane left Idle 17, cycles with a push waiting 0, runs ending with a lane error 1
+    runs where a lane left Idle 14, cycles with a push waiting 0, runs ending with a lane error 2
     image checks passed during the runs 0, runs whose first host error is a refused start 3
-    runs ending with a non-zero drop counter 26, with tx_collision set 0
+    runs ending with a non-zero drop counter 22, with tx_collision set 0
     300 specs x 3000 cycles = 900000 cycles in lockstep, no mismatch
-    runs ending with: coverage overrun 1, halted on violation 124, rx overflow 1, log overflow 18
+    runs ending with: coverage overrun 2, halted on violation 139, rx overflow 1, log overflow 16
     |}]
 ;;
 
@@ -467,7 +471,7 @@ let%expect_test "trace mode in random runs: RTL and model agree" =
   H.reached "trace" [ "traced", !traced, 40; "full", !full, 2; "wrapped", !wrapped, 2; "changes lost", !lost, 1 ];
   printf "%d specs x %d cycles in lockstep, no mismatch; last run traced %d, full %d, wrapped %d, changes lost %d\n"
     specs cycles !traced !full !wrapped !lost;
-  [%expect {| 120 specs x 3000 cycles in lockstep, no mismatch; last run traced 92, full 10, wrapped 4, changes lost 4 |}]
+  [%expect {| 120 specs x 3000 cycles in lockstep, no mismatch; last run traced 95, full 8, wrapped 4, changes lost 4 |}]
 ;;
 
 let%expect_test "V2: random lane clocks and pin sources: RTL and model agree" =
@@ -488,7 +492,7 @@ let%expect_test "packet mode keeps the store port busy: RTL and model agree" =
   printf "host accesses served %d\n" !pkt_reads;
   printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles;
   [%expect {|
-    host accesses served 114633
+    host accesses served 93216
     200 specs x 3000 cycles in lockstep, no mismatch
     |}]
 ;;
@@ -562,7 +566,7 @@ let%expect_test "lanes and the engine push into the RX FIFO together: RTL and mo
   printf "40 runs x 4000 cycles in lockstep; runs where a push waited %d, cycles with a push waiting %d\n"
     !runs_with_wait !waits;
   ignore !pushed;
-  [%expect {| 40 runs x 4000 cycles in lockstep; runs where a push waited 28, cycles with a push waiting 167 |}]
+  [%expect {| 40 runs x 4000 cycles in lockstep; runs where a push waited 26, cycles with a push waiting 149 |}]
 ;;
 
 let%expect_test "V4: random lanes in align mode: RTL and model agree" =
@@ -571,7 +575,7 @@ let%expect_test "V4: random lanes in align mode: RTL and model agree" =
   done;
   H.reached "align mode" [ "hunting", align_seen.(0), 50; "pattern found", align_seen.(1), 50; "data after it", align_seen.(2), 50 ];
   printf "lane cycles: hunting %d, pattern found %d, data after it %d\n" align_seen.(0) align_seen.(1) align_seen.(2);
-  [%expect {| lane cycles: hunting 344, pattern found 167, data after it 143 |}]
+  [%expect {| lane cycles: hunting 342, pattern found 152, data after it 133 |}]
 ;;
 
 (* parts, each on its own, so that they can run at the same time *)
@@ -591,22 +595,22 @@ let two_part ?(specs = 100) ?(table = false) ?(compare = false) from =
 ;;
 
 let%expect_test "version 3: two contexts in random runs: RTL and model agree (1)" =
-  two_part 6000;
-  [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+  two_part ~specs:200 6600; (* version 4: with the shorter entry a halt meets a busy lane in 1 run of 40, so other seeds and 200 of them *)
+  [%expect {| 200 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
 let%expect_test "version 3: two contexts in random runs: RTL and model agree (2)" =
-  two_part ~specs:200 ~compare:true 6400; (* 200: only the first misuse is recorded, and in 100 runs it was never lane 1's *)
+  two_part ~specs:200 ~compare:true 9000; (* 200: only the first misuse is recorded, and in 100 runs it was never lane 1's; version 4: seeds in which it is *)
   [%expect {| 200 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
 let%expect_test "version 3: two contexts and the data table in random runs: RTL and model agree (3)" =
-  two_part ~table:true 6200;
+  two_part ~table:true 7080; (* version 4: seeds in which a halt meets a busy lane and a lane is used by the wrong context *)
   [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 
 let%expect_test "version 3: two contexts and the data table in random runs: RTL and model agree (4)" =
-  two_part ~table:true ~compare:true 6300;
+  two_part ~table:true ~compare:true 9000; (* version 4: seeds in which a halt meets a busy lane *)
   [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;
 

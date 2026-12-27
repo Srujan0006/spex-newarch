@@ -128,9 +128,9 @@ let tx () = Protocols.knx_tx ~tx:txp ~rx:rxp ~n ~p ~m:(p / 2) ~idle_bits:50 ()
 let%expect_test "KNX TP1 transmitter (Drive): two telegrams" =
   run_tx (tx ());
   [%expect {|
-    telegram at 6: bc 11 01 09 01 e1 00 81 3b
-    telegram at 139127: bc 11 02 0a 05 e1 00 80 3e
-    character spacing (bits): 12.99 62.99
+    telegram at 4: bc 11 01 09 01 e1 00 81 3b
+    telegram at 139117: bc 11 02 0a 05 e1 00 80 3e
+    character spacing (bits): 12.99 62.98
     violations: none
     |}]
 ;;
@@ -147,26 +147,26 @@ let%expect_test "KNX TP1 transmitter: planted faults" =
   let s = List.fold [ 0; 1; 2 ] ~init:s ~f:(fun s k -> Hr2.edit s "tail" k (Hr2.win ((12 * n) - 1) ((12 * n) - 1))) in
   run_tx ~label:"[12 bits] " s;
   [%expect {|
-    [odd parity] telegram at 6: bc 11 01 09 01 e1 00 81 3b
-    [odd parity] telegram at 139127: bc 11 02 0a 05 e1 00 80 3e
-    [odd parity] character spacing (bits): 12.99 62.99
-    [odd parity] oracle: parity error in the character at 6 (18 like it)
+    [odd parity] telegram at 4: bc 11 01 09 01 e1 00 81 3b
+    [odd parity] telegram at 139117: bc 11 02 0a 05 e1 00 80 3e
+    [odd parity] character spacing (bits): 12.99 62.98
+    [odd parity] oracle: parity error in the character at 4 (18 like it)
     violations: none
-    [50 us] telegram at 6: bc 11 01 09 01 e1 00 81 3b
-    [50 us] telegram at 139127: bc 11 02 0a 05 e1 00 80 3e
-    [50 us] character spacing (bits): 12.99 62.99
-    [50 us] oracle: pulse of 50.00 us at 6 (128 like it)
+    [50 us] telegram at 4: bc 11 01 09 01 e1 00 81 3b
+    [50 us] telegram at 139117: bc 11 02 0a 05 e1 00 80 3e
+    [50 us] character spacing (bits): 12.99 62.98
+    [50 us] oracle: pulse of 50.00 us at 4 (128 like it)
     violations: none
-    [9000 bit/s] telegram at 6: ff ff ff ff ff ff ff ff ff
-    [9000 bit/s] telegram at 148479: ff ff ff ff ff ff ff ff ff
-    [9000 bit/s] character spacing (bits): 13.87 67.22
-    [9000 bit/s] oracle: fall at 241824 between bits (character at 240935) (110 like it)
-    [9000 bit/s] oracle: parity error in the character at 240935 (18 like it)
+    [9000 bit/s] telegram at 4: ff ff ff ff ff ff ff ff ff
+    [9000 bit/s] telegram at 148469: ff ff ff ff ff ff ff ff ff
+    [9000 bit/s] character spacing (bits): 13.87 67.21
+    [9000 bit/s] oracle: fall at 241814 between bits (character at 240925) (110 like it)
+    [9000 bit/s] oracle: parity error in the character at 240925 (18 like it)
     violations: none
-    [12 bits] telegram at 6: bc 11 01 09 01 e1 00 81 3b
-    [12 bits] telegram at 131623: bc 11 02 0a 05 e1 00 80 3e
+    [12 bits] telegram at 4: bc 11 01 09 01 e1 00 81 3b
+    [12 bits] telegram at 131621: bc 11 02 0a 05 e1 00 80 3e
     [12 bits] character spacing (bits): 12.00 61.98
-    [12 bits] oracle: character at 10002 only 12.00 bits after the last (16 like it)
+    [12 bits] oracle: character at 10000 only 12.00 bits after the last (16 like it)
     violations: none
     |}]
 ;;
@@ -223,12 +223,12 @@ let%expect_test "KNX TP1 monitor: planted bus faults" =
   run_check ~label:"12-bit spacing" [ tel (fun i b -> if i = 5 then char_wave ~spacing:12 b else char_wave b) ];
   [%expect {|
     parity: RX bc 11 01 09 01 e1 00 81 3b
-    violation: TIMEOUT at perr, t=79456
+    violation: TIMEOUT at perr, t=79454
     60 us pulse: RX bc 01 09 01 e1 00 81 3b
-    violation: TIMEOUT at bad_pulse, t=63704
+    violation: TIMEOUT at bad_pulse, t=63702
     bit 20 us late: RX bc 11 01 09 e1 00 81 3b
-    violation: TIMEOUT at bad_bit, t=96835
+    violation: TIMEOUT at bad_bit, t=96833
     12-bit spacing: RX bc 11 01 09 01 e1 00 81 3b
-    violation: TIMEOUT at bad_stop, t=114175
+    violation: TIMEOUT at bad_stop, t=114173
     |}]
 ;;

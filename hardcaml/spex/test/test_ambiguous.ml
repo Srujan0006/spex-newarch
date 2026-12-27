@@ -76,38 +76,38 @@ let%expect_test "two changes on one pin during FETCH are AMBIGUOUS, never a sile
       beats 0-1: AMBIGUOUS in w at beat +1 -> w (halted)
       beats 1-2: AMBIGUOUS in w at beat +2 -> w (halted)
       beats 2-3: AMBIGUOUS in w at beat +3 -> w (halted)
-      beats 3-4: AMBIGUOUS in w at beat +4 -> w (halted)
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> w (halted)
+      beats 3-4: UNEXPECTED in w at beat +3 -> w (halted)
+      beats 4-EVAL: UNEXPECTED in w at beat +4 -> w (halted)
     watch only    continue
       beats 0-1: AMBIGUOUS in w at beat +1 -> late
       beats 1-2: AMBIGUOUS in w at beat +2 -> late
       beats 2-3: AMBIGUOUS in w at beat +3 -> late
-      beats 3-4: AMBIGUOUS in w at beat +4 -> late
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> late
+      beats 3-4: UNEXPECTED in w at beat +3, UNEXPECTED in w at beat +4 -> late
+      beats 4-EVAL: UNEXPECTED in w at beat +4, UNEXPECTED in w at beat +5 -> late
     watch only    recover
       beats 0-1: AMBIGUOUS in w at beat +1 -> rec
       beats 1-2: AMBIGUOUS in w at beat +2 -> rec
       beats 2-3: AMBIGUOUS in w at beat +3 -> rec
-      beats 3-4: AMBIGUOUS in w at beat +4 -> rec
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> rec
+      beats 3-4: UNEXPECTED in w at beat +3 -> rec
+      beats 4-EVAL: UNEXPECTED in w at beat +4 -> rec
     chg_mask only halt
       beats 0-1: AMBIGUOUS in w at beat +1 -> w (halted)
       beats 1-2: AMBIGUOUS in w at beat +2 -> w (halted)
       beats 2-3: AMBIGUOUS in w at beat +3 -> w (halted)
-      beats 3-4: AMBIGUOUS in w at beat +4 -> w (halted)
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> w (halted)
+      beats 3-4: no violation -> ok
+      beats 4-EVAL: no violation -> ok
     chg_mask only continue
       beats 0-1: AMBIGUOUS in w at beat +1 -> late
       beats 1-2: AMBIGUOUS in w at beat +2 -> late
       beats 2-3: AMBIGUOUS in w at beat +3 -> late
-      beats 3-4: AMBIGUOUS in w at beat +4 -> late
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> late
+      beats 3-4: no violation -> ok
+      beats 4-EVAL: no violation -> ok
     chg_mask only recover
       beats 0-1: AMBIGUOUS in w at beat +1 -> rec
       beats 1-2: AMBIGUOUS in w at beat +2 -> rec
       beats 2-3: AMBIGUOUS in w at beat +3 -> rec
-      beats 3-4: AMBIGUOUS in w at beat +4 -> rec
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> rec
+      beats 3-4: no violation -> ok
+      beats 4-EVAL: no violation -> ok
     neither       halt
       beats 0-1: no violation -> late
       beats 1-2: no violation -> late
@@ -130,20 +130,20 @@ let%expect_test "two changes on one pin during FETCH are AMBIGUOUS, never a sile
       beats 0-1: AMBIGUOUS in w at beat +1 -> w (halted)
       beats 1-2: AMBIGUOUS in w at beat +2 -> w (halted)
       beats 2-3: AMBIGUOUS in w at beat +3 -> w (halted)
-      beats 3-4: AMBIGUOUS in w at beat +4 -> w (halted)
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> w (halted)
+      beats 3-4: no violation -> ok
+      beats 4-EVAL: no violation -> ok
     watch + edge  continue
       beats 0-1: AMBIGUOUS in w at beat +1 -> ok
       beats 1-2: AMBIGUOUS in w at beat +2 -> ok
       beats 2-3: AMBIGUOUS in w at beat +3 -> ok
-      beats 3-4: AMBIGUOUS in w at beat +4 -> ok
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> ok
+      beats 3-4: no violation -> ok
+      beats 4-EVAL: no violation -> ok
     watch + edge  recover
       beats 0-1: AMBIGUOUS in w at beat +1 -> rec
       beats 1-2: AMBIGUOUS in w at beat +2 -> rec
       beats 2-3: AMBIGUOUS in w at beat +3 -> rec
-      beats 3-4: AMBIGUOUS in w at beat +4 -> rec
-      beats 4-EVAL: AMBIGUOUS in w at beat +5 -> rec
+      beats 3-4: no violation -> ok
+      beats 4-EVAL: no violation -> ok
     |}]
 ;;
 
@@ -173,7 +173,8 @@ let%expect_test "UART Check role: a glitch inside the entry of 'start' is AMBIGU
     printf "%s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
   printf "now in %s\n" (List.nth_exn spec.locs (H.get t.o.status.cur_loc)).name;
   [%expect {|
-    AMBIGUOUS in start
+    UNEXPECTED in start
+    TIMEOUT in data
     now in idle
     |}]
 ;;
@@ -208,6 +209,6 @@ let%expect_test "a TIMEOUT that loses to AMBIGUOUS is deferred, not dropped" =
     printf "%s at cycle %+d after FETCH beat 0\n" (H.kind_name v.kind) (v.ts - (c0 + 1)));
   [%expect {|
     AMBIGUOUS at cycle +3 after FETCH beat 0
-    TIMEOUT at cycle +6 after FETCH beat 0
+    TIMEOUT at cycle +4 after FETCH beat 0
     |}]
 ;;

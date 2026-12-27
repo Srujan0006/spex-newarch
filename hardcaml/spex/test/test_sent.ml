@@ -138,7 +138,7 @@ let%expect_test "SENT transmitter (Drive): the next frame pushed during the paus
     frame: tick 10.00, status 1, data 987654, CRC d good
     pulse of 20.0 ticks
     frame: tick 10.00, status 2, data 3210fe, CRC e good
-    pulse of 187.2 ticks
+    pulse of 187.4 ticks
     low phases >= 50 cycles (5 ticks)
     |}]
 ;;
@@ -155,7 +155,7 @@ let%expect_test "SENT transmitter (Drive): two frames pushed together run as one
     pulse of 27.0 ticks
     pulse of 26.0 ticks
     pulse of 26.0 ticks
-    pulse of 148.2 ticks
+    pulse of 148.4 ticks
     low phases >= 50 cycles (5 ticks)
     |}]
 ;;
@@ -168,7 +168,7 @@ let%expect_test "SENT transmitter (Drive): frames with every nibble value, a pau
     ];
   [%expect {|
     frame: tick 10.00, status 0, data 012345, CRC 1 good
-    pulse of 232.0 ticks
+    pulse of 232.2 ticks
     frame: tick 10.00, status 3, data abcdef, CRC 7 good
     pulse of 163.4 ticks
     frame: tick 10.00, status 8, data 67895a, CRC c good
@@ -272,6 +272,6 @@ let%expect_test "SENT transmitter (Drive): two marked frames pushed together sta
     frame: tick 10.00, status 1, data 987654, CRC d good
     pulse of 20.0 ticks
     frame: tick 10.00, status 2, data 3210fe, CRC e good
-    pulse of 72.2 ticks
+    pulse of 72.4 ticks
     |}]
 ;;

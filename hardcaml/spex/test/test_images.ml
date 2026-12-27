@@ -13,7 +13,7 @@ let%expect_test "named images: compile with their host settings, read back, cove
     let b = Images.bytes i in
     let back = Loader.of_bytes b in
     let crc_ok img = Loader.crc32 img.Loader.store = Loader.of_le (List.sub img.Loader.header ~pos:8 ~len:4) in
-    let ok = match back with Ok img -> Loader.spec_locs img = List.length i.spec.locs && crc_ok img | Error _ -> false in
+    let ok = match back with Ok img -> Loader.records img = (Spec.region ~start_b:(match i.pair with Some p -> p.start_b | None -> 0) i.spec).records && crc_ok img | Error _ -> false in
     printf "%-13s %2d locations, %5d bytes, read back %s, errors %d, warnings %d; host: %s\n" i.name (List.length i.spec.locs) (List.length b)
       (if ok then "ok" else "BAD") (List.length errs) (List.length warns)
       (match Images.host_settings i with [] -> "-" | l -> String.concat ~sep:", " l));
@@ -28,55 +28,55 @@ let%expect_test "named images: compile with their host settings, read back, cove
   in
   List.iter named ~f:(fun (f, n) -> printf "%s loads %s.img: %s\n" f n (if Option.is_some (Images.find n) then "in the table" else "MISSING"));
   [%expect {|
-    uart_tx        3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    timeout        2 locations,   144 bytes, read back ok, errors 0, warnings 0; host: -
-    keep           2 locations,   144 bytes, read back ok, errors 0, warnings 0; host: -
-    quadrature     5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: cnt_updown, cnt_b 128
-    modbus_rx     10 locations,   656 bytes, read back ok, errors 0, warnings 0; host: rx_commit, crc_mode 2
-    qspi_read     20 locations,  1296 bytes, read back ok, errors 0, warnings 0; host: cnt_a 2, rx_group 4 pins from 4
-    smbus         12 locations,   784 bytes, read back ok, errors 0, warnings 0; host: rx_commit, crc_mode 1
-    dht22         29 locations,  1872 bytes, read back ok, errors 0, warnings 0; host: rx_commit, crc_mode 3
-    lpc_monitor   29 locations,  1872 bytes, read back ok, errors 0, warnings 0; host: rx_commit, cnt_a 2, rx_group 4 pins from 4
-    a429_monitor  33 locations,  2128 bytes, read back ok, errors 0, warnings 0; host: rx_commit
-    cec_monitor   17 locations,  1104 bytes, read back ok, errors 0, warnings 0; host: rx_commit
-    eth10_tx       5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
-    eth10_rx       3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    eth10_rx_v2    4 locations,   272 bytes, read back ok, errors 0, warnings 0; host: cnt_updown
-    spi_lane       5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
-    i2c_eeprom    11 locations,   720 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes
-    i2c_sensor    12 locations,   784 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes
-    spi_flash     12 locations,   784 bytes, read back ok, errors 0, warnings 0; host: table, at most 0 packet lanes, match8 a 0x03 b 0x0b mask 0xff
-    onewire_sensor 16 locations,  1040 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes, match8 a 0xcc b 0xbe mask 0xff
-    margin_uart    7 locations,   464 bytes, read back ok, errors 0, warnings 0; host: -
-    margin_i2c    16 locations,  1040 bytes, read back ok, errors 0, warnings 0; host: -
-    margin_onewire  7 locations,   464 bytes, read back ok, errors 0, warnings 0; host: -
-    capture        1 locations,    80 bytes, read back ok, errors 0, warnings 0; host: -
-    uart_tx_115200  3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    uart_rx_115200  3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_ctrl_m0    4 locations,   272 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_target_m0  4 locations,   272 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_ctrl_m1    3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_target_m1  3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_ctrl_m2    4 locations,   272 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_target_m2  4 locations,   272 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_ctrl_m3    3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    spi_target_m3  3 locations,   208 bytes, read back ok, errors 0, warnings 0; host: -
-    i2c_write_100k 13 locations,   848 bytes, read back ok, errors 0, warnings 0; host: -
-    i2c_read_100k 22 locations,  1424 bytes, read back ok, errors 0, warnings 0; host: -
-    i2c_write_400k 13 locations,   848 bytes, read back ok, errors 0, warnings 0; host: -
-    i2c_read_400k 22 locations,  1424 bytes, read back ok, errors 0, warnings 0; host: -
-    i2c_target    17 locations,  1104 bytes, read back ok, errors 0, warnings 0; host: -
-    can_tx_500k    7 locations,   464 bytes, read back ok, errors 0, warnings 0; host: -
-    can_rx_500k    8 locations,   528 bytes, read back ok, errors 0, warnings 0; host: -
-    can_uart      12 locations,   784 bytes, read back ok, errors 0, warnings 0; host: -
-    usb_ls_tx      5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
-    usb_ls_rx      5 locations,   336 bytes, read back ok, errors 0, warnings 0; host: -
-    jtag_host     19 locations,  1232 bytes, read back ok, errors 0, warnings 0; host: -
-    swd_host      49 locations,  3152 bytes, read back ok, errors 0, warnings 0; host: -
-    i2c_ctrl_check 21 locations,  1360 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 13
-    spi_ctrl_check  6 locations,   400 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 4
-    i2c_eeprom_check 19 locations,  1232 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 11, table, at most 0 packet lanes
-    i2c_sensor_check 20 locations,  1296 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 12, table, at most 0 packet lanes
+    uart_tx        3 locations,   116 bytes, read back ok, errors 0, warnings 0; host: -
+    timeout        2 locations,    84 bytes, read back ok, errors 0, warnings 0; host: -
+    keep           2 locations,    84 bytes, read back ok, errors 0, warnings 0; host: -
+    quadrature     5 locations,   244 bytes, read back ok, errors 0, warnings 0; host: cnt_updown, cnt_b 128
+    modbus_rx     10 locations,   404 bytes, read back ok, errors 0, warnings 0; host: rx_commit, crc_mode 2
+    qspi_read     20 locations,   660 bytes, read back ok, errors 0, warnings 0; host: cnt_a 2, rx_group 4 pins from 4
+    smbus         12 locations,   500 bytes, read back ok, errors 0, warnings 0; host: rx_commit, crc_mode 1
+    dht22         29 locations,   948 bytes, read back ok, errors 0, warnings 0; host: rx_commit, crc_mode 3
+    lpc_monitor   29 locations,  1268 bytes, read back ok, errors 0, warnings 0; host: rx_commit, cnt_a 2, rx_group 4 pins from 4
+    a429_monitor  33 locations,  1108 bytes, read back ok, errors 0, warnings 0; host: rx_commit
+    cec_monitor   17 locations,   564 bytes, read back ok, errors 0, warnings 0; host: rx_commit
+    eth10_tx       5 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    eth10_rx       3 locations,   116 bytes, read back ok, errors 0, warnings 0; host: -
+    eth10_rx_v2    4 locations,   244 bytes, read back ok, errors 0, warnings 0; host: cnt_updown
+    spi_lane       5 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_eeprom    11 locations,   532 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes
+    i2c_sensor    12 locations,   564 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes
+    spi_flash     12 locations,   756 bytes, read back ok, errors 0, warnings 0; host: table, at most 0 packet lanes, match8 a 0x03 b 0x0b mask 0xff
+    onewire_sensor 16 locations,   596 bytes, read back ok, errors 0, warnings 0; host: table, at most 2 packet lanes, match8 a 0xcc b 0xbe mask 0xff
+    margin_uart    7 locations,   244 bytes, read back ok, errors 0, warnings 0; host: -
+    margin_i2c    16 locations,   532 bytes, read back ok, errors 0, warnings 0; host: -
+    margin_onewire  7 locations,   244 bytes, read back ok, errors 0, warnings 0; host: -
+    capture        1 locations,    52 bytes, read back ok, errors 0, warnings 0; host: -
+    uart_tx_115200  3 locations,   116 bytes, read back ok, errors 0, warnings 0; host: -
+    uart_rx_115200  3 locations,   116 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_ctrl_m0    4 locations,   212 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_target_m0  4 locations,   244 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_ctrl_m1    3 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_target_m1  3 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_ctrl_m2    4 locations,   212 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_target_m2  4 locations,   244 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_ctrl_m3    3 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    spi_target_m3  3 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_write_100k 13 locations,   436 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_read_100k 22 locations,   724 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_write_400k 13 locations,   436 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_read_400k 22 locations,   724 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_target    17 locations,   788 bytes, read back ok, errors 0, warnings 0; host: -
+    can_tx_500k    7 locations,   244 bytes, read back ok, errors 0, warnings 0; host: -
+    can_rx_500k    8 locations,   276 bytes, read back ok, errors 0, warnings 0; host: -
+    can_uart      12 locations,   404 bytes, read back ok, errors 0, warnings 0; host: -
+    usb_ls_tx      5 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    usb_ls_rx      5 locations,   180 bytes, read back ok, errors 0, warnings 0; host: -
+    jtag_host     19 locations,   852 bytes, read back ok, errors 0, warnings 0; host: -
+    swd_host      49 locations,  2164 bytes, read back ok, errors 0, warnings 0; host: -
+    i2c_ctrl_check 21 locations,   756 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 13
+    spi_ctrl_check  6 locations,   340 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 4
+    i2c_eeprom_check 19 locations,   852 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 11, table, at most 0 packet lanes
+    i2c_sensor_check 20 locations,   884 bytes, read back ok, errors 0, warnings 0; host: two contexts, role of B 1, own 0x00, owners 0x00, B from 12, table, at most 0 packet lanes
     counter.py loads quadrature.img: in the table
     crc.py loads modbus_rx.img: in the table
     ethernet.py loads eth10_rx.img: in the table

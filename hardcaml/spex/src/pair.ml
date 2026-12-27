@@ -205,8 +205,10 @@ let merge_host (a : side) (b : side) ~own ~owners =
   }
 ;;
 
-(** [own] and [owners] default to [suggest]. *)
+(** [own] and [owners] default to [suggest]. Each spec's locations with overflow come first in the pair ([Spec.overflow_first]). *)
 let join ?own ?owners (a : side) (b : side) =
+  let ordered (s : side) = { s with spec = Spec.overflow_first s.spec } in
+  let a = ordered a and b = ordered b in
   let own', owners' = suggest a b in
   let own = Option.value own ~default:own'
   and owners = Option.value owners ~default:owners' in
@@ -222,9 +224,10 @@ let join ?own ?owners (a : side) (b : side) =
       []
     | Error e -> [ who ^ ": " ^ Error.to_string_hum e ]
   in
-  let na = List.length a.spec.locs and nb = List.length b.spec.locs in
+  let na = List.length a.spec.locs in
   let size =
-    if na + nb > num_locs then [ Printf.sprintf "%d + %d = %d locations, the chip has %d" na nb (na + nb) num_locs ] else []
+    let n (s : side) = List.length s.spec.locs + Spec.overflow_records s.spec in
+    if n a + n b > 2 * num_locs then [ Printf.sprintf "%d + %d = %d records, the chip has %d" (n a) (n b) (n a + n b) (2 * num_locs) ] else []
   in
   let ea = alone "A" a in
   let eb = alone "B" b in

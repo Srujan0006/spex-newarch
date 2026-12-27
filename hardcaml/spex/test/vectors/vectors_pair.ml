@@ -43,13 +43,14 @@ let run ?(prep = fun _ -> ()) ?(tx = []) ?(recover = 0) ~dev ~n (p : Pair.t) =
   S.stop t;
   S.ticks t 20;
   want "coverage updates lost" (csr t 0x24 = 0);
+  (* two edges per record *)
   let counts first last =
-    List.sum (module Int) (List.range first last) ~f:(fun loc ->
-      let b = Array.of_list (S.read t ~space:S.Space.coverage ~addr:(loc * 16) 16) in
-      b.(3) + b.(7) + b.(11) + b.(15))
+    List.sum (module Int) (List.range first last) ~f:(fun record ->
+      let b = Array.of_list (S.read t ~space:S.Space.coverage ~addr:(record * 8) 8) in
+      b.(3) + b.(7))
   in
-  let locs = List.length p.spec.locs in
-  let a = counts 0 p.start_b and b = counts p.start_b locs in
+  let r = Spec.region ~start_b:p.start_b p.spec in
+  let a = counts 0 r.base_b and b = counts r.base_b r.records in
   want "coverage of both" (a > 0 && b > 0);
   let rec log k =
     let e = S.read t ~space:S.Space.vlog ~addr:0 6 in
@@ -59,7 +60,7 @@ let run ?(prep = fun _ -> ()) ?(tx = []) ?(recover = 0) ~dev ~n (p : Pair.t) =
 
 let table t =
   let tr = S.frame t in
-  ok "table" (Loader.load_table tr ~spec_locs:(csr t 0x1E) ~base:0xC00 ~size:256 (List.init 256 ~f:(fun k -> k * 7 land 255)));
+  ok "table" (Loader.load_table tr ~records:(csr t 0x1E) ~base:0xC00 ~size:256 (List.init 256 ~f:(fun k -> k * 7 land 255)));
   wr t 4 [ 3 ]
 
 (* context A is the EEPROM of the table, B the listening I2C checker, an outside controller reads three bytes and writes two *)

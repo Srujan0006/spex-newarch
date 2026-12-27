@@ -102,10 +102,11 @@ let align () =
   let open Test_align in
   let t = S.create () in
   let rs = Random.State.make [| 41 |] in
-  S.load ~rx_lanes:[ 0; 1 ] t spec;
-  let n = List.length spec.locs in
-  let crc = Model.store_crc32 ~words:(4 * n) (Spec.store_image ~rx_lanes:[ 0; 1 ] spec) in
-  wr t 0x1E n;
+  let r = Spec.region spec in
+  S.load ~rx_lanes:[ 0; 1 ] ~main:r.main_a t spec;
+  let crc = Model.store_crc32 ~words:(2 * r.records) (Spec.store_image ~rx_lanes:[ 0; 1 ] spec) in
+  wr t 0x1E r.records;
+  wr t 0x40 r.main_a;
   S.write t ~space:S.Space.csr ~addr:0x18 (List.init 4 ~f:(fun k -> (crc lsr (8 * k)) land 0xFF));
   wr t S.csr_ctrl 0x10;
   S.ticks t 4200;

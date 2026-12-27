@@ -174,17 +174,17 @@ let%expect_test "MicroWire controller (Drive): EWEN, WRITE with the ready poll, 
   printf "EEPROM: %s\n" (String.concat ~sep:"; " (List.rev e.seen));
   List.iter (!log @ H.drain_vlog t) ~f:(fun v -> printf "  %s in %s\n" (H.kind_name v.kind) (List.nth_exn spec.locs v.loc).name);
   [%expect {|
-      instruction done after 1080 cycles
-      instruction done after 5159 cycles
+      instruction done after 1042 cycles
+      instruction done after 5081 cycles
       read data be ef (dummy bit 0)
-      instruction done after 2144 cycles
-      instruction done after 4057 cycles
+      instruction done after 2072 cycles
+      instruction done after 4021 cycles
       read data ff ff (dummy bit 0)
-      instruction done after 2146 cycles
-      instruction done after 1076 cycles
-      instruction done after 2765 cycles
+      instruction done after 2072 cycles
+      instruction done after 1040 cycles
+      instruction done after 3095 cycles
       read data 77 77 (dummy bit 0)
-      instruction done after 2144 cycles
+      instruction done after 2072 cycles
     EEPROM: EWEN; write 05 <- beef; read 05; erase 06; read 06; EWDS; write 07 refused (EWDS); read 07
     |}]
 ;;
