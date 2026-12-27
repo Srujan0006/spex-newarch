@@ -1505,6 +1505,127 @@ rule above; then the group's layout.
 4. Stress mode per run instead of per edge.
 5. JTAG and SWD at half period 4 instead of 3 with fetch-ahead: 5 MHz instead of 6.7 MHz at a 40 MHz clock, with no prediction and no approval list.
 
+## 256-bit records with two contexts (version 4, F1; rules approved by the owner 2026-12-27, built on branch v4)
+
+A **context** is one running spec, A or B; **cycle** means the spec's own slot, which is 2 clocks with `dual` = 1. The V6 rules above hold (record fields, late cycles, held edges, edge order, stress per run). The rules below replace or add to them for two contexts.
+
+**F1.1 Store.** 128 records of 32 bytes. Record `r` is words `2r` and `2r + 1`. A context has a **base** and a **main count**:
+
+    main record of location l     = base + l
+    overflow record of location l = base + main_locs + l
+
+A time over 32,766 is stored halved, and an odd one is rounded so that the window gets wider by 1, never narrower: `lo` down, `hi` up. Example: 40,001 to 50,001 is stored as 20,000 and 25,001 and runs as 40,000 to 50,002.
+An upper limit of 65,533 or 65,534 would need 32,767, which means no limit, so the compiler refuses it.
+
+A's base is always 0. Targets stay 6 bits; location 63 cannot be a target, as in V6. So a spec has at most 64 locations, and 0 to 62 can be reached by an edge.
+
+Bit positions in a record, bit 0 first. An overflow record has its two edges (2 and 3) at the same places and a header of zeros:
+
+| Header, bits | Field | Edge, bits from 56 (edge 0, 2) or 156 (edge 1, 3) | Field |
+|---|---|---|---|
+| 0..15 | pin codes, 2 bits per pin: 0 keep, 1 drive 0, 2 drive 1, 3 release | 0..7 | change mask |
+| 16..18 | clocks to reset | 8..22 | `lo` |
+| 19..20 | TX operation | 23..37 | `hi`, all ones = no upper bound |
+| 21..22 | counter operation | 38 | scale: `lo` and `hi` count double |
+| 23..24 | invariant's clock, 3 = no invariant | 39..46, 47..54 | pin mask, pin values |
+| 25..40 | invariant's limit | 55..56 | clock (3 reads clock 2) |
+| 41..48 | watched pins | 57..60, 61 | flag, flag inverted |
+| 49..50 | policy | 62..77 | pin codes |
+| 51 | accepting | 78, 79..81 | send a bit, its pin or the lane command |
+| 52 | interrupt on entry | 82..84 | clocks to reset |
+| 53..54 | prescaler | 85..86, 87..88, 89..90 | TX, RX, counter operation |
+| 55 | `ovf` | 91..93, 94..99 | RX pin, target inverted (0 = no edge) |
+
+**F1.2 Locations are the context's own.** `start_loc`, `recover_loc`, targets, CUR_LOC (0x07), 0x56, the log and the digest use locations from 0 **in the context's own spec**. In v3 B's locations were numbered after A's.
+
+**F1.3 Registers** (written while both are Idle; else ignored with `host_err` cause 1; each write clears `image_valid`):
+
+| CSR | Meaning | Reset | Out of range |
+|---|---|---|---|
+| 0x40 `main_a`, 7 bits | A's main count, 1..64 | 64 | 0 or above 64 acts as 64 |
+| 0x41 `base_b`, 7 bits | B's first record | 0 | - |
+| 0x42 `main_b`, 7 bits | B's main count, 1..64 | 64 | 0 or above 64 acts as 64 |
+| 0x1E `spec_locs`, 8 bits | records `R` in the spec region, which is bytes 0 .. 32 x `R` - 1 | 128 | 0 or above 128 acts as 128 |
+| 0x02 bits 7:6 / 0x50 bits 3:2 | stress mode of A / of B | 0 | - |
+
+**F1.4 Checks at `start`.** Refused with `host_err` cause 4, and nothing starts, if one of these holds:
+- `start_loc` or `recover_loc` of A is at or above `main_a`, or `main_a` is above `R`;
+- with `dual` = 1, the same for B with `main_b`, or `base_b + main_b` is above `R`, or `base_b` is below `main_a`.
+
+The chip knows how many main records there are, not how many overflow records. So it can prove only that the **main** regions are apart and inside the store. That B's base lies above A's overflow records is checked
+by the joint compiler, and again by the loader from the image. **[Q1]** A wrong value written by hand can make A read B's record as its overflow; `crc_expect` does not catch that.
+
+**F1.5 Time of an entry.** For an edge that fires in cycle t:
+
+| Cycle | What happens |
+|---|---|
+| t + 1, t + 2 | FETCH: words 0 and 1 of the main record are read |
+| t + 3 | FETCH: entry action. With `ovf`, overflow word 0 is read |
+| t + 4 | first EVAL, edges 0 and 1. With `ovf`, overflow word 1 is read |
+| t + 5 | EVAL, edges 0 and 1 |
+| t + 6 | edges 2 and 3 too; with `ovf`, waiting violations are judged now |
+
+Example, one context: UART TX location with a guard "clock 0 reads 3", clock reset by the entering edge. Fired in 100, clock reads 0 in 101 and 3 in 104, which is the first EVAL. So a bit can last 4 cycles.
+Example, two contexts: A fires in clock 100. Its slots are 102, 104, 106; first EVAL in clock 108; edges 2 and 3 in clock 112.
+
+**An all-zero record is not a location that waits.** Its invariant field reads "clock 0 at most 0", so entering one is a TIMEOUT at the first check (in v3 it waited for ever). An empty location is written with field 3, no invariant.
+
+**Shortest pulse** set by an edge and cleared by the next location's entry action: 3 cycles (was 5). Specs that count on the entry time in a constant need new constants: of the library, `eth10_tx` and `ppm_tx`.
+
+**F1.6 Late cycles with two contexts.** They are the context's slots t + 4 and t + 5. The other context's slots do not count, and its reads never delay these: each slot has the port to itself, as FETCH has today.
+
+**F1.7 Coverage.** Entry address = `{record 6:0, edge 0}`: edges 0 and 1 count at the main record, edges 2 and 3 at the overflow record. 256 entries, one per edge the store can hold.
+Main records load faster, so with two contexts and `cov_wait` = 0 more updates collide (one test pair: 35 of 246 lost, v3 30; simulated). `cov_wait` = 1 stays the advice for pairs.
+`dual` = 0 and 1 use the same address. The host library turns {location, edge} into it with base and main count, and refuses to read coverage if it does not know them.
+
+**F1.8 Log.** An entry stays 48 bits. With `dual` = 1 the top bit of the time is the context (0 A, 1 B); the time then has 31 bits and wraps after 53.7 s at 40 MHz instead of 107.4 s. **[Q2]**
+Without this bit an entry would not say whose location it names (F1.2).
+
+**F1.9 Compiler.** As V6. Additions:
+- Locations with overflow come first in each spec. The joint compiler lays the store out as A main, A overflow, B main, B overflow.
+- Shortest time from an edge into a location to that location's next edge: **4** cycles for edges 0 and 1, **6** for edges 2 and 3 (was 6). Used for the table distance, the `hi` checks and the speed notes.
+- It places the edges itself: if a spec's edge order costs it a window, it says which order would fit, and changes nothing silently, because the order is also the priority.
+
+**F1.10 Port limits.** The engine's burst on the store is 2 or 4 reads instead of always 4, and a location can be left sooner. No number of v3 is reused.
+
+*The last read is dropped when an edge leaves.* Overflow word 1 is read in the first EVAL. If an edge leaves the location in that same cycle the word is not needed, so the read is not made and the port is free for that clock.
+(A self-loop stays in the location, so it does read.) Without this rule a chain of overflow locations, each left in its first EVAL, would read in every cycle, and lanes, table and host would wait without limit.
+Example: location P with four edges is entered from an edge in cycle 100: reads in 101, 102, 103. Edge 0 fires in 104 and leaves: 104 is free, the next FETCH reads in 105. If nothing fires in 104, overflow word 1 is read in 104.
+
+*Limits*, in clocks, from a request to the grant. Exhaustive search over all states of the store port, `formal/port/port_search.sh`; the same program gives v3's published numbers for v3's load.
+Packet lanes at 32 or more clocks per byte beside a table (4 cycles per bit), 16 or more without:
+
+| Contexts, packet lanes | lane 0 | lane 1 | table read, write | read after a store | read after `start` | host |
+|---|---|---|---|---|---|---|
+| 1, none | - | - | 5 | 10 | 10 | 25 |
+| 1, one | 9 | - | 15 | 20 | 20 | 35 |
+| 1, two | 9 | 19 | 25 | 30 | 30 | 35 |
+| 2, none | - | - | 10 | 17 | 15 | 19 |
+| 2, one | 17 | - | 20 | 27 | 25 | 29 |
+| 2, two | 17 | 27 | 30 | 37 | 50 | 39 |
+
+The write's limit is for a store with no `start` while it waits. With one `start` in that time it is 4 clocks more with one context (9, 14 or 19, 29), and with two contexts 17, 27 and 37 (P40, P41).
+
+*Least distance between two table operations*, in the context's own cycles, for which these limits hold. The compiler refuses a spec that can go below it:
+
+| Contexts, packet lanes | after a load or address operation | after a store | after `start` |
+|---|---|---|---|
+| 1, none | 7 | 12 | 12 |
+| 1, one | 17 | 22 | 22 |
+| 1, two | 31 | 36 | 36 |
+| 2, none | 6 | 10 | 10 |
+| 2, one | 11 | 15 | 15 |
+| 2, two | 16 | 20 | 26 |
+
+A spec without a store needs after `start` only what it needs after a load: no store of its own can still wait from the run before, and another image's is written long before this one is loaded and checked
+(searched too: a read then waits at most 5, 15 and 25 clocks after `start` with one context, 10, 20 and 30 with two).
+
+*Fast packet lanes.* With two packet lanes on an external clock of 2 cycles per bit (16 clocks per byte) the host can wait without limit; from 20 clocks per byte on it cannot. A partial byte at END can be lost on lane 1 up to 6 cycles
+per bit with one context, on lane 0 up to 8 and on lane 1 up to 9 with two; `rx_overflow` and the lane's drop counter show it. The compiler warns below 7, 9 and 10 (END together with a `start` is not counted, and lane 0 is safe with one context).
+
+**F1.11 Image.** Format 5. Header changes: `spec_locs` counts records; `main_a`, `base_b`, `main_b`, stress of A and B are carried. A format 5 loader refuses format 4 and older; v3's loader refuses 5 (it compares
+for equality). The chip's read-only CSR `format_version` becomes 5 and the loader compares it with the image before it writes. The chip itself cannot tell a v3 record from a v4 one, so **this check is the only guard**.
+
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
 
 The location store doubles as a packet buffer: a lane in packet mode takes its TX bytes

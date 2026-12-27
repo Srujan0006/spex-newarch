@@ -75,6 +75,8 @@ Without this bit an entry would not say whose location it names (F1.2).
 **F1.10 Port limits.** The engine's burst on the store is 2 or 4 reads instead of always 4, and a location can be left sooner. **No number of v3 is reused.** Before the RTL of stage 1 is final the exhaustive
 search runs again for: longest wait of lane 0, lane 1, table, host; least table distance after an operation, a store and a `start`; for one and two contexts, 0 to 2 packet lanes. Until then the compiler uses
 no table spec on v4.
+**Done 2026-12-27** (`formal/port/port_search.sh`, exhaustive): the limits and distances are in ENGINE.md, F1.10. The search found that the RTL left out V6's late-cycle rule 5 (the last read is dropped when an
+edge leaves): then a chain of overflow locations keeps lanes, table and host waiting without limit. The rule is now in the model, the RTL and property P36.
 
 **F1.11 Image.** Format 5. Header changes: `spec_locs` counts records; `main_a`, `base_b`, `main_b`, stress of A and B are carried. A format 5 loader refuses format 4 and older; v3's loader refuses 5 (it compares
 for equality). The chip's read-only CSR `format_version` becomes 5 and the loader compares it with the image before it writes. The chip itself cannot tell a v3 record from a v4 one, so **this check is the only guard**.
