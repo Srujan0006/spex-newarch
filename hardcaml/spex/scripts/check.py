@@ -410,14 +410,19 @@ def host(args):
         sys.exit("the programs of the host tests do not build:\n" + p.stdout[-2000:])
 
     def go(test, change=None):
-        w = pathlib.Path(tempfile.mkdtemp(prefix="host.", dir=WORK))
+        top = pathlib.Path(tempfile.mkdtemp(prefix="host.", dir=WORK))
+        w = top / "hardcaml" / "spex"  # some tests read ../../docs
         try:
+            w.mkdir(parents=True)
+            shutil.copytree(HERE.parent.parent / "docs", top / "docs")
             for x in os.listdir(HERE):
-                if x not in ("host", "results"):
+                if x not in ("host", "results", "examples"):
                     os.symlink(HERE / x, w / x)
+            shutil.copytree(HERE / "examples", w / "examples")  # copies, not links: some bugs are written into these two folders
             shutil.copytree(HERE / "host", w / "host", ignore=shutil.ignore_patterns("__pycache__"))
             if change:
-                f = w / "host" / change[0]
+                f = (w / "host" / change[0]).resolve()
+                assert f.is_relative_to(top.resolve()), "a planted bug would be written outside the copy: %s" % f
                 f.write_text(f.read_text().replace(change[1], change[2]))
             try:
                 p = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_host.py::" + test], cwd=w / "host", capture_output=True, text=True, timeout=args.T or 900,
@@ -433,7 +438,7 @@ def host(args):
                 return "OTHER REASON", failed[0][1][:200]
             return "CAUGHT", (test + failed[0][1])[:200]
         finally:
-            shutil.rmtree(w, ignore_errors=True)
+            shutil.rmtree(top, ignore_errors=True)
 
     def one(m, k):
         name, (_, old, new), where = "host: " + m[0], m[:3], m[3] if len(m) > 3 else "spex_host.py"
