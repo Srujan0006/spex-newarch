@@ -280,18 +280,45 @@ let errors ?(lanes = 0) s =
   if List.is_empty (Spec.table_spacing ~lanes s) then printf "  accepted\n"
 ;;
 
-(* wait for a fall of pin 0, set the address, then load at clock 1 >= w, both in location l. The first operation after a start has a window on clock 2 *)
-let pin_age_self w =
+(* wait for a fall of pin 0, set the address, then load at clock 1 >= w, both in location l; [edge2]: as edges 2 and 3, which are looked
+   at 2 cycles later than edges 0 and 1. The first operation after a start has a window on clock 2 *)
+let pin_age_self ?(edge2 = false) w =
   { name = "pin_age"
   ; locs =
       [ loc "go" [ edge ~goto:"l" (always |> after ~clk:2 16) nop ]
       ; loc "l"
-          [ edge ~goto:"l" (always |> falls 0 |> after ~clk:2 11) (nop |> tbl_addr |> reset 1 |> reset 2)
-          ; edge ~goto:"end" (always |> after ~clk:1 w |> pin_lo 0) (nop |> tbl_load_rev)
-          ]
+          (let fall = edge ~goto:"l" (always |> falls 0 |> after ~clk:2 11) (nop |> tbl_addr |> reset 1 |> reset 2)
+           and load = edge ~goto:"end" (always |> after ~clk:1 w |> pin_lo 0) (nop |> tbl_load_rev) in
+           let never = edge ~goto:"end" (always |> pin_hi 7) nop in
+           if edge2 then [ never; never; fall; load ] else [ fall; load ])
       ; loc "end" [ edge ~goto:"end" (always |> pin_hi 7) nop ]
       ]
   }
+;;
+
+let seen ?edge2 w =
+  let loads = ref [] in
+  List.iter (List.range 14 40) ~f:(fun c ->
+    let t = H.create () in
+    let s = pin_age_self ?edge2 w in
+    E.load ~check:false t s remote_host;
+    E.fill t ~base:0x800 (List.init 16 ~f:content);
+    E.set_table t ~base:0x800 ~size:16;
+    let n = ref 0 in
+    t.device <- (fun ~out:_ ~oe:_ -> if !n >= c then 0x7E else 0x7F);
+    H.start t ();
+    let addr = ref 0 in
+    for k = 1 to 70 do
+      n := k;
+      H.cycle t;
+      match t.model.table.event with
+      | Addr -> addr := k
+      | Load | Load_early -> loads := (k - !addr, late t) :: !loads
+      | _ -> ()
+    done);
+  printf "window %d: distances seen %s\n" w
+    (String.concat ~sep:", "
+       (List.map (List.dedup_and_sort !loads ~compare:Poly.compare) ~f:(fun (d, l) -> Printf.sprintf "%d%s" d (if l then " (0xFF, late)" else ""))))
 ;;
 
 let%expect_test "rule 24, clock windows: a clock reset on a pin change starts at the change's age" =
@@ -300,29 +327,7 @@ let%expect_test "rule 24, clock windows: a clock reset on a pin change starts at
     printf "window %d:\n" w;
     errors (pin_age_self w));
   (* and it really is too early: the pin falls c cycles after start, over the whole way into location l *)
-  List.iter [ 4; 6; 9 ] ~f:(fun w ->
-    let loads = ref [] in
-    List.iter (List.range 14 40) ~f:(fun c ->
-      let t = H.create () in
-      let s = pin_age_self w in
-      E.load ~check:false t s remote_host;
-      E.fill t ~base:0x800 (List.init 16 ~f:content);
-      E.set_table t ~base:0x800 ~size:16;
-      let n = ref 0 in
-      t.device <- (fun ~out:_ ~oe:_ -> if !n >= c then 0x7E else 0x7F);
-      H.start t ();
-      let addr = ref 0 in
-      for k = 1 to 70 do
-        n := k;
-        H.cycle t;
-        match t.model.table.event with
-        | Addr -> addr := k
-        | Load | Load_early -> loads := (k - !addr, late t) :: !loads
-        | _ -> ()
-      done);
-    printf "window %d: distances seen %s\n" w
-      (String.concat ~sep:", "
-         (List.map (List.dedup_and_sort !loads ~compare:Poly.compare) ~f:(fun (d, l) -> Printf.sprintf "%d%s" d (if l then " (0xFF, late)" else "")))));
+  List.iter [ 4; 6; 9 ] ~f:seen;
   [%expect {|
     window 6:
       pin_age: location l edge 1 can fire 4 cycles after location l edge 0: a table operation needs 7 (0 packet lanes)
@@ -333,6 +338,25 @@ let%expect_test "rule 24, clock windows: a clock reset on a pin change starts at
     window 4: distances seen 2 (0xFF, late), 3, 4, 5, 21
     window 6: distances seen 4, 5, 6, 7, 21
     window 9: distances seen 7, 8, 9, 10, 21
+    |}]
+;;
+
+let%expect_test "rule 24, clock windows: a change that edge 2 waits for can be 5 cycles old" =
+  List.iter [ 9; 10; 11 ] ~f:(fun w ->
+    printf "window %d:\n" w;
+    errors (pin_age_self ~edge2:true w));
+  (* the least distance really reached: 7 with the first window that is accepted, less with the one before *)
+  List.iter [ 9; 10; 11 ] ~f:(seen ~edge2:true);
+  [%expect {|
+    window 9:
+      pin_age: location l edge 3 can fire 5 cycles after location l edge 2: a table operation needs 7 (0 packet lanes)
+    window 10:
+      pin_age: location l edge 3 can fire 6 cycles after location l edge 2: a table operation needs 7 (0 packet lanes)
+    window 11:
+      accepted
+    window 9: distances seen 5, 6, 7, 8, 9, 10, 23
+    window 10: distances seen 6, 7, 8, 9, 10, 11, 23
+    window 11: distances seen 7, 8, 9, 10, 11, 12, 23
     |}]
 ;;
 
