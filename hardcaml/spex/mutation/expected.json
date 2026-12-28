@@ -815,7 +815,7 @@
  "host: margin: a trial that ends in fail counts as passed": "test_margin_device_always_fails",
  "host: F1.10: a clock changed after the region is not looked at": "test_two_fast_packet_lanes_are_refused",
  "host: F1.10: a lane that samples by the other one's clock is not looked at": "test_two_fast_packet_lanes_are_refused",
- "host: margin: no failure gives a limit": "test_margin_a_longer_time_is_the_devices_failure_not_the_specs",
+ "host: margin: no failure gives a limit": "test_margin_device_never_breaks",
  "host: margin: shared push-pull pins are not refused": "test_margin_refusals",
  "host: margin: a value the chip cannot do is accepted": "test_margin_refusals",
  "host: margin: two contexts accepted": "test_margin_refusals",

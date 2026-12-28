@@ -6,7 +6,7 @@
    pkt_len; a TX lane starts before its head is full; lanes win the store port over the
    engine's FETCH. RTL planted bugs (mutation/mutate.py, packet mode) killed here or in
    test_spi_host.ml: lane 0 wins the port during FETCH, the spec-region check dropped (the
-   0xBE case), pkt_len ignored, the byte written one address on (the read back), the
+   0x5E case), pkt_len ignored, the byte written one address on (the read back), the
    byte written in the wrong place of its word or the whole word written, TX start before the head fills, host writes into the spec region; the
    write register overwritten while full, a write meeting a FETCH and the spec_locs
    corners are in test_port_corners.ml. Not covered here: two lanes competing, the host
@@ -97,13 +97,16 @@ let%expect_test "host packet access: timing, the spec region, image_valid" =
   printf "write cycles %s; reads %s\n"
     (String.concat ~sep:" " (List.map w ~f:Int.to_string)) (String.concat ~sep:" " r);
   printf "after packet writes: image_valid %b, %s\n" d.model.image_valid (err d);
-  (* the spec region is bytes 0..127: its last byte is refused, the first above it taken *)
-  let _ = host d ~we:true ~addr:0x7F ~data:0x55 in
-  printf "write 0x7f: %s, image_valid %b\n" (err d) d.model.image_valid;
+  (* the spec region is the bytes 0 to 0x3F, 2 records of 32: its last byte is refused, the first above it taken *)
+  let _ = host d ~we:true ~addr:0x3F ~data:0x55 in
+  printf "write 0x3f: %s, image_valid %b\n" (err d) d.model.image_valid;
   clear_err d;
-  let _ = host d ~we:true ~addr:0x7F ~data:0x55 in
-  let _ = host d ~we:false ~addr:0x7F ~data:0 in
-  printf "store byte 0x7f %02x (record data, unchanged)\n" (M.pkt_rdata d.model);
+  let _ = host d ~we:true ~addr:0x3F ~data:0x55 in
+  let _ = host d ~we:false ~addr:0x3F ~data:0 in
+  printf "store byte 0x3f %02x (record data, unchanged)\n" (M.pkt_rdata d.model);
+  let _ = host d ~we:true ~addr:0x40 ~data:0x55 in
+  let _ = host d ~we:false ~addr:0x40 ~data:0 in
+  printf "write 0x40: byte %02x\n" (M.pkt_rdata d.model);
   clear_err d;
   (* a second request while one is pending is refused *)
   let h = d.i.host in
@@ -131,8 +134,9 @@ let%expect_test "host packet access: timing, the spec region, image_valid" =
     spec_locs 2, image_valid true
     write cycles 2 2 2 2; reads de@3 ad@3 be@3 ef@3 00@3
     after packet writes: image_valid true, host_err false cause 0
-    write 0x7f: host_err false cause 0, image_valid true
-    store byte 0x7f 55 (record data, unchanged)
+    write 0x3f: host_err true cause 7, image_valid true
+    store byte 0x3f 00 (record data, unchanged)
+    write 0x40: byte 55
     request while busy: host_err true cause 7
     first read still served: de
     access during the sweep: host_err true cause 5
@@ -176,9 +180,9 @@ let lane_done (d : H.t) = Lane_model.equal_mode d.model.lanes.(0).mode Done
 
 let%expect_test "packet RX lane: bytes into the region, a full region drops" =
   let bytes = [ 0x12; 0x34; 0xA5; 0xF0 ] in
-  (* the last case starts 2 bytes below the spec region's end (3 locations = 0xC0): every
+  (* the last case starts 2 bytes below the spec region's end (3 records = 0x60): every
      byte is refused there, so the region never fills and nothing is written *)
-  List.iter [ false, 0x100, 4; true, 0x100, 4; false, 0x100, 2; false, 0xBE, 4 ] ~f:(fun (busy, base, len) ->
+  List.iter [ false, 0x100, 4; true, 0x100, 4; false, 0x100, 2; false, 0x5E, 4 ] ~f:(fun (busy, base, len) ->
     let d = create () in
     load d ~spec_locs:3 (lane_spec ~busy);
     Test_can.set_lane d 0 (lane_cfg ~dir:1 ~clk:1);
@@ -201,7 +205,7 @@ let%expect_test "packet RX lane: bytes into the region, a full region drops" =
     (* read the bytes back through the host port too: the RTL's store answers, in lockstep *)
     let back =
       List.init 4 ~f:(fun j ->
-        if base + j < 0xC0 then "--"
+        if base + j < 0x60 then "--"
         else (
           ignore (host d ~we:false ~addr:(base + j) ~data:0 : int);
           Printf.sprintf "%02x" (M.pkt_rdata d.model)))
@@ -214,7 +218,7 @@ let%expect_test "packet RX lane: bytes into the region, a full region drops" =
     busy false start 100 len 4: pkt_cnt 4, store 12 34 a5 f0, read back 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
     busy true start 100 len 4: pkt_cnt 4, store 12 34 a5 f0, read back 12 34 a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
     busy false start 100 len 2: pkt_cnt 2, store 12 34 00 00, read back 12 34 00 00, rx lane0 drops 2, rx_overflow true, rx FIFO 0, engine at 2 halted false
-    busy false start 0be len 4: pkt_cnt 4, store 12 34 a5 f0, read back -- -- a5 f0, rx lane0 drops 0, rx_overflow false, rx FIFO 0, engine at 2 halted false
+    busy false start 05e len 4: pkt_cnt 0, store 00 00 00 00, read back -- -- 00 00, rx lane0 drops 4, rx_overflow true, rx FIFO 0, engine at 2 halted false
     |}]
 ;;
 

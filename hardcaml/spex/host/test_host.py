@@ -1390,7 +1390,7 @@ MUTANTS = [
     ("margin: the nominal value is not tried first", "all([self.trial() for _ in range(self.reps)])", "True", "spex_margin.py"),
     ("margin: pass, fail, pass is called an edge", 'if "fail" in kinds and "pass" in kinds[kinds.index("fail"):]:', "if False:", "spex_margin.py"),
     ("margin: a range is called an edge", 'return "range" if "both" in kinds else "edge"', 'return "edge"', "spex_margin.py"),
-    ("margin: no failure gives a limit", 'return "no failure found"', 'return "edge"', "spex_margin.py"),
+    ("margin: no failure gives a limit", "No failure found between %d and %d ns. This is not a limit of the device.", "Starts to fail between %d and %d ns.", "spex_margin.py"),
     ("margin: the offset is left out", "return (value + self.offset) * self.unit_ns", "return value * self.unit_ns", "spex_margin.py"),
     ("margin: shared push-pull pins are not refused", "if self.shared and not allow_shared:", "if False:", "spex_margin.py"),
     ("margin: a value the chip cannot do is accepted", "if min(self.values) < least or", "if min(self.values) < 0 or", "spex_margin.py"),

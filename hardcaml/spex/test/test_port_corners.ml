@@ -129,12 +129,12 @@ let%expect_test "a spec_locs write discards a waiting lane byte" =
 (* Rule: a lane byte that finds the write register full is dropped and counted; the
    waiting byte stays. With documented bit rates the register never waits that long while
    the engine runs; but a lane keeps running after a halt, and the image check then holds
-   the port in every cycle (ENGINE.md, arbitration): 192 cycles for 3 locations, 3 bytes
+   the port in every cycle (ENGINE.md, arbitration): 192 cycles for 6 records, 3 bytes
    at 8 cycles a bit. The bytes around it must arrive intact.
    Planted bug: "lane write register overwritten while full". *)
 let%expect_test "a lane byte meets a full write register during an image check" =
   let d = P.create () in
-  P.load d ~spec_locs:3 halting;
+  P.load d ~spec_locs:6 halting;
   Test_can.set_lane d 0 { (P.lane_cfg ~dir:1 ~clk:1) with frame_bits = 64 };
   P.set_pkt d 0 ~start:0x100 ~len:8;
   let bytes = [ 0x11; 0x22; 0x33; 0x44; 0x55; 0x66; 0x77; 0x88 ] in
@@ -156,8 +156,8 @@ let%expect_test "a lane byte meets a full write register during an image check" 
   printf "bytes that met a full register %d, drops %d, pkt_cnt %d\n" !full d.model.drops.(0) n;
   printf "store %s\n" (hex (List.init 8 ~f:(fun k -> read_back d (0x100 + k))));
   [%expect {|
-    bytes that met a full register 0, drops 0, pkt_cnt 8
-    store 11 22 33 44 55 66 77 88
+    bytes that met a full register 2, drops 2, pkt_cnt 6
+    store 11 22 55 66 77 88 00 00
     |}]
 ;;
 
