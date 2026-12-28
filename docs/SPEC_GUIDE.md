@@ -247,6 +247,22 @@ print("\n".join(s.coverage_report([(0, 0, "B"), (1, 0, "B")])))  # B's own locat
 
 Four pairs are ready in `examples/images/` (`i2c_ctrl_check`, `spi_ctrl_check`, `i2c_eeprom_check`, `i2c_sensor_check`); `spex_setup.load` sets everything for them.
 
+### More pins and wires (version 4)
+
+A spec keeps pins 0 to 7, but each can read another input, and pins 0 to 3 can also come out on `uo[4..7]`:
+
+```ocaml
+let spi = Pair.side ~alt:0x08 ~outputs:[ 4, 0; 5, 1; 6, 2 ] (Protocols.spi_controller ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:4)
+```
+
+Here pin 3 reads `ui[6]` (`alt` bit p: pin 0 to 4 reads `ui[3 + p]`, pin 5 to 7 reads wire p - 5), and `uo[4]`, `uo[5]`, `uo[6]` show pins 0, 1, 2. The other spec can then have all of `uio`. On the host: `s.set_pins(alt_a=0x08, outputs=[(4, "A", 0), (5, "A", 1), (6, "A", 2)])`,
+after the open-drain mask and the lanes.
+
+- **`uo` cannot be read back.** Use a spec that keeps its own time: `spi_controller` works there, `spi_controller_mode` reads SCK from the pin and does not.
+- **`uo` is 1 when the spec releases the pin**, before its first drive and after a stop. No open drain.
+- **A wire** is set by an operation, `Op.mov Wires (Const 1)`, and read as a pin: `rises 5` with `alt` bit 5 on. The other spec sees it 1 clock later. A wire keeps its level if its owner halts, so put a limit on the wait.
+- `uart_tx_on` and `i2c_address_watch` in `src/compute_specs.ml` are a pair that uses one.
+
 ## 7. How far can a time go? The margin finder
 
 `host/spex_margin.py` makes one time of a transfer shorter or longer, step by step, until the device stops answering. The host does all of it: it changes the time in the image, runs the spec, reads where it ended, and repeats.
@@ -283,7 +299,7 @@ Four finished specs are in `hardcaml/spex/src/compute_specs.ml`: a LIN responder
 - **The registers are 0 after a `start` and stay over a recovery.** Clear a sum where a frame begins, not where the last one ended.
 - **To compare with a computed value, branch.** The flags are only set by operations that say so; the branch sees the flags of the last operation.
 - **A checker reports by a location with a telling name,** no edges and invariant 0: `wrong_checksum` then appears in the log as a TIMEOUT there.
-- **A table byte as an operand rarely fits:** in a spec that also stores, the compiler refuses it with one context. Take the byte with a `tbl_load` edge instead.
+- **A table byte as an operand must have been read.** In a spec that also stores, the byte is ready 12 cycles after a start (with two contexts 10 of the spec's own turns); a load or a store has its own distance. The compiler counts every path to the record; after a wait of that length the byte is there. It names a path that is too short.
 - **The clock in 16 bits** takes 3 operations (high byte, low byte, low minus 1) and no prescaler; `0xFFFE` and above mean "too long".
 - What it cannot do: write the RX FIFO or the table, multiply, or call.
 

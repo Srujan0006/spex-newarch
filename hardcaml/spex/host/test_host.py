@@ -10,6 +10,7 @@ Build first: dune build host/bridge/bridge.exe   (from hardcaml/spex)
 Run:         python3 -B -m pytest -q host/test_host.py
 """
 import concurrent.futures
+import json
 import os
 import random
 import re
@@ -270,7 +271,7 @@ def test_batch4_digest_underrun_options_and_map():
     assert s.read_csr(sh.RX_MAP, 8) == bytes(range(8)) and s.digest() == 0 and s.tripwires() == []
     s.set_rx_map(3, 4, 4)
     assert s.read_csr(sh.RX_MAP, 8) == bytes([0, 1, 2, 2 << 3 | 4, 4, 5, 6, 7])
-    assert refused(lambda: s.set_rx_map(0, 4, 5)) and refused(lambda: s.set_rx_map(0, 3, 0))
+    assert "(not refused)" not in (refused(lambda: s.set_rx_map(0, 4, 5)), refused(lambda: s.set_rx_map(0, 3, 0)))
     s.set_keep_chg(True)
     s.set_options(rx_inv=True, pre_entry=True)
     assert s.read_csr(sh.CONFIG2) == 0b10101
@@ -295,7 +296,7 @@ def refused(f):
         f()
     except sh.SpexError as e:
         return str(e)
-    return None
+    return "(not refused)"  # a text, so that a test fails by its assertion and not by a TypeError
 
 
 # ---- 10BASE-T through the packet store (host/spex_eth.py) ----
@@ -745,7 +746,7 @@ def test_compute_records_refused_field_by_field():
         ("the clock's byte without the clock", [(70, 1, 1)], "operation 0: a constant without a use"),
         ("the clock's high byte", [(70, 1, 1), (66, 3, 7)], None),
         ("a shift with a constant", [(80, 3, 7)], "operation 1: a constant without a use"),
-        ("the wires", [(60, 3, 7)], "operation 0: a destination this chip does not have"),
+        ("the wires", [(60, 3, 7)], None),
     ]
     for name, sets, want in cases:
         x = int.from_bytes(rec, "little")
@@ -760,6 +761,95 @@ def test_compute_records_refused_field_by_field():
     hdr[8:12] = sh.crc32(bytes(bad)).to_bytes(4, "little")
     b, s = new()
     assert "compute record 1: reserved bits are set" in refused(lambda: s.load(sh.Image(bytes(hdr) + bytes(bad))))
+    b.close()
+
+
+def one_record(ops, releases=()):
+    """uart_tx's image with record 1 made a compute record with these operations, and with these pins released by record 0's edge 0."""
+    img = file_image("uart_tx")
+    store = bytearray(img.store)
+    x = 3 << 49 | 3 << 23 | (63 - 1) << 228 | (63 - 1) << 234 | 6 << 224
+    for k, o in enumerate(ops):
+        x |= (o | (1 << 23 if k == len(ops) - 1 else 0)) << (56 + 24 * k if k < 3 else 128 + 24 * (k - 3))
+    store[32:64] = x.to_bytes(32, "little")
+    y = int.from_bytes(store[:32], "little")
+    for p in releases:
+        y |= 3 << (118 + 2 * p)
+    store[:32] = y.to_bytes(32, "little")
+    hdr = bytearray(img.header)
+    hdr[8:12] = sh.crc32(bytes(store)).to_bytes(4, "little")
+    return sh.Image(bytes(hdr) + bytes(store))
+
+
+def test_more_pins_settings():
+    """F3 (docs/ENGINE.md, More pins): the registers, and the refusals of test/test_loader.ml, "the settings the loader refuses"."""
+    b, s = new()
+    s.set_pins(alt_a=0x21, outputs=[(4, "A", 0), (6, "A", 1)])
+    assert s.read_csr(sh.ALT_A, 5) == bytes([0x21, 0, 0x08, 0x09, 0])
+    for kw, why in ((dict(outputs=[(4, "A", 0), (4, "A", 1)]), "uo[4] shows two pins"), (dict(outputs=[(3, "A", 0)]), "cannot show"), (dict(outputs=[(4, "A", 4)]), "cannot show"),
+                    (dict(alt_a=0x100), "mask"), (dict(wire_own=8), "mask"),
+                    (dict(alt_b=1), "alt_b is set and there is one context"), (dict(wire_own=4), "wire_own gives a wire to B"), (dict(outputs=[(5, "B", 1)]), "uo[5] shows a pin of B")):
+        assert why in refused(lambda: s.set_pins(**kw)), kw
+    assert s.read_csr(sh.ALT_A, 5) == bytes([0x21, 0, 0x08, 0x09, 0])  # a refused setting changes nothing
+    s.set_pins()
+    # open drain: the spec would not see its own bus
+    s.set_open_drain(3)
+    assert "pins 0x02 are open drain" in refused(lambda: s.set_pins(alt_a=2))
+    assert "uo[6] shows pin 1, which is open drain" in refused(lambda: s.set_pins(outputs=[(6, "A", 1)]))
+    # with two contexts it counts who owns the pin
+    s.set_contexts(True, own=3)
+    s.set_pins(alt_a=2, outputs=[(6, "A", 1), (5, "B", 3)], wire_own=4)
+    assert s.read_csr(sh.ALT_A, 5) == bytes([2, 0, 0xF0, 0x09, 4])
+    assert "B: pins 0x02" in refused(lambda: s.set_pins(alt_b=2))
+    assert "B: uo[6] shows pin 1" in refused(lambda: s.set_pins(outputs=[(6, "B", 1)]))
+    s.set_open_drain(0)
+    # Manchester by the lane's own clock samples uio on the falling edge too
+    s.set_contexts(True, owners=sh.OWN_LANE1)
+    s.set_lane(1, div_int=4, dir=1, code=2, data_pin=2)
+    s.set_pins(alt_a=4)
+    assert "B: lane 1 receives Manchester" in refused(lambda: s.set_pins(alt_b=4))
+    s.set_pins(alt_b=2)
+    for kw in (dict(dir=0, code=2), dict(dir=1, code=0), dict(dir=1, code=2, clk_pin_en=1)):
+        s.set_lane(1, div_int=4, data_pin=2, **kw)
+        s.set_pins(alt_b=4)
+    b.close()
+
+
+def test_more_pins_at_start(capsys):
+    """start looks at the settings again, and says what an output and the trace do not show; none of it can change while running."""
+    b, s = new()
+    mov_wires = 7 << 4 | 1 << 13 | 1 << 14
+    code = next(c for c in range(8) if sh.compute_fault((3 << 49 | 3 << 23 | 63 << 228 | 63 << 234 | 6 << 224 | (mov_wires | c | 1 << 23) << 56).to_bytes(32, "little"), 1) is None and c not in (2, 7))
+    img = one_record([mov_wires | code], releases=(1,))
+    assert img.writes_wires() and img.releases() & 2 and not file_image("uart_tx").writes_wires() and not file_image("uart_tx").releases()
+    assert not one_record([mov_wires | 2, code | 1 << 13]).writes_wires()  # a compare writes nothing
+    assert file_image("i2c_eeprom").releases() & 3
+    s.set_pins(outputs=[(6, "A", 1)])
+    s.load(img)
+    s.start()
+    assert "releases pin 1, and uo[6] shows it" in capsys.readouterr().out
+    s.write_csr(sh.ALT_A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
+    assert s.read_csr(sh.ALT_A, 5) == bytes([0, 0, 0, 0x09, 0])
+    s.stop()
+    s.set_pins()
+    s.start()
+    assert capsys.readouterr().out == ""
+    s.stop()
+    s.set_trace(True)
+    s.start()
+    assert "the trace records uio only" in capsys.readouterr().out  # the wires
+    s.stop()
+    s.load(file_image("uart_tx"))
+    s.start()
+    assert capsys.readouterr().out == ""
+    s.stop()
+    s.set_pins(alt_a=1)
+    s.start()
+    assert "the trace records uio only" in capsys.readouterr().out  # the input
+    s.stop()
+    s.set_open_drain(1)
+    assert "open drain" in refused(lambda: s.start())
+    assert not s.status() & sh.ST_RUNNING
     b.close()
 
 
@@ -830,6 +920,8 @@ def test_two_fast_packet_lanes_are_refused():
     s.start()
     s.stop()
     s.set_lane(1, **dict(outside, clk_pin_en=0, samp_lane=1))  # it samples by lane 0's clock
+    assert "lane 1 takes 19 clocks" in refused(lambda: s.set_packet_region(1, 0x900, 16, clocks_per_byte=19))
+    s.set_packet_region(1, 0x900, 16, clocks_per_byte=20)
     s.start()
     s.stop()
     s.set_lane(0, **dict(outside, clk_pin_en=0, div_int=2))  # an own divider changed afterwards: found at the start
@@ -1038,7 +1130,7 @@ def test_spec_guide_samples_are_the_tested_ones():
     with open(os.path.join(SPEX_DIR, "test", "test_spec_guide.ml")) as f:
         tested = lines(f.read())
     blocks = guide_blocks("ocaml")
-    assert len(blocks) == 9
+    assert len(blocks) == 10
     for block in blocks:
         assert lines(block) in tested, block[:80]
 
@@ -1280,7 +1372,7 @@ MUTANTS = [
     ("F1.10: two packet lanes, the limit one clock lower", "MIN_BYTE_CLOCKS = 20", "MIN_BYTE_CLOCKS = 19", "spex_host.py"),
     ("F1.10: a lane on an outside clock is not asked for its speed", "            if clocks is None:\n                raise", "            if clocks is None:\n                continue\n                raise", "spex_host.py"),
     ("F1.10: a clock changed after the region is not looked at", "self._check_packet_lanes(len(self._regions), at_start=True)", "pass", "spex_host.py"),
-    ("F1.10: a lane that samples by the other one's clock is not looked at", 'if own == "other" else own', 'if False else own', "spex_host.py"),
+    ("F1.10: a lane that samples by the other one's clock is not looked at", 'self._lane_clock.get(1 - lane, "not set yet") if own == "other"', '(1 << 30) if own == "other"', "spex_host.py"),
     ("margin: the edge's window is not written", "self.at(e, LO), 15, value >> k)", "self.at(e, LO), 15, old >> k)", "spex_margin.py"),
     ("margin: only the first of the swept edges", "for k, e in self.edges if k == l], value)", "for k, e in self.edges[:1] if k == l] or [0], value)", "spex_margin.py"),
     ("margin: the location's limit stays", "if _bits(rec, INV_CLK, 2) != 3 and value > old:", "if False:", "spex_margin.py"),
@@ -1363,6 +1455,17 @@ MUTANTS = [
     ("F2.13: operations after the last one accepted", "    if any(ops[last + 1:]):", "    if False:"),
     ("F2.13: only operation 0 checked", "enumerate(ops[:last + 1]):", "enumerate(ops[:1]):"),
     ("F2.13: the image's compute records are not looked at", "if (rec[6] >> 1) & 3 == 3 else None", "if False else None"),
+    ("F3: a setting for B with one context accepted", "        if not dual:\n            if v[1]:", "        if False:\n            if v[1]:"),
+    ("F3: an open-drain pin may read another input", "            m = drain & mine[c] & alt[c]\n", "            m = 0\n"),
+    ("F3: open drain looked at whoever owns the pin", "            if (drain & mine[c]) >> p & 1:", "            if drain >> p & 1:"),
+    ("F3: the lane is judged by A's alt", "c = \"B\" if dual and owners >> (2 + lane) & 1 else \"A\"", "c = \"A\""),
+    ("F3: Manchester with a clock pin refused too", "if b[3] & 1 and not b[3] & 2 and", "if b[3] & 1 and"),
+    ("F3: two pins on one output accepted", "            if sel >> 4 * (uo - 4) & 8:", "            if False:"),
+    ("F3: B's code without its bit", "(8 | (4 if ctx == \"B\" else 0) | pin)", "(8 | pin)"),
+    ("F3: start does not look at the pins again", "        self._check_pins(self.read_csr(ALT_A, 5))\n", ""),
+    ("F3: a compare counts as a write of the wires", "any(o & 7 != 2 and (o >> 4) & 7 == 7", "any((o >> 4) & 7 == 7"),
+    ("F3: releases on edges not seen", "else [118, 218])", "else [])"),
+    ("F3: no warning for the trace beside other inputs", "for c in cs if trace and (v[\"AB\".index(c)] or", "for c in cs if trace and (0 or"),
     ("table: unknown byte 14 accepted", "if h[14] & ~0x73 or (h[14] & 0x40 and h[13] != 2):", "if False:"),
     ("setup: the table stays on for the next image", "    s.table_off()\n", "", "spex_setup.py"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),
@@ -1390,7 +1493,30 @@ MUTANTS = [
 
 
 def run_mutants():
+    """KILLED: the test that mutation/expected.json names passes on the library as it is and fails, by name, with the planted bug."""
     ok = True
+    with open(os.path.join(SPEX_DIR, "mutation", "expected.json")) as f:
+        expected = json.load(f)
+    good = {}
+
+    def one(test):
+        r = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", __file__ + "::" + test], capture_output=True, text=True)
+        if r.returncode == 0:
+            return "passes"
+        return "fails" if r.returncode == 1 and re.search(r"^FAILED \S+::%s\b(?!.*(SyntaxError|ImportError|NameError))" % test, r.stdout, re.M) else "no result"
+
+    def run(name):
+        test = expected.get("host: " + name)
+        if not test:
+            return "NO TEST"
+        if good[test] != "passes":
+            return "CONTROL"
+        return {"passes": "SURVIVED", "fails": "KILLED"}.get(one(test), "CRASHED")
+
+    for name, *_ in MUTANTS:
+        test = expected.get("host: " + name)
+        if test and test not in good:
+            good[test] = one(test)
     for name, old, new_, *where in MUTANTS:
         src = os.path.join(HERE, where[0] if where else "spex_host.py")
         orig = open(src).read()
@@ -1400,8 +1526,7 @@ def run_mutants():
                 ok = False
                 continue
             open(src, "w").write(orig.replace(old, new_))
-            r = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-x", __file__], capture_output=True)
-            res = "KILLED" if r.returncode != 0 else "SURVIVED"
+            res = run(name)
             ok &= res == "KILLED"
             print("%-9s %s" % (res, name), flush=True)
         finally:

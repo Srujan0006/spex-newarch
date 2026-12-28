@@ -18,7 +18,7 @@ P40="P40_00_0 P40_00_1 P40_00_2 P40_00_3 P40_00_4 P40_00_5 P40_10_0 P40_10_1 P40
 # P41 (two contexts, rule 24): the same names; 0 read, 1 write, 3 host, 4 no store lost, 5 no load too early
 P41="P41_00_0 P41_00_1 P41_10_0 P41_10_1 P41_11_0 P41_11_1 P41_20_0 P41_20_1 P41_21_0 P41_21_1 P41_00_3 P41_00_4 P41_00_5 P41_10_3 P41_10_4 P41_10_5 P41_11_3 P41_11_4 P41_11_5 P41_20_3 P41_20_4 P41_20_5 P41_21_3 P41_21_4 P41_21_5"
 # P41_21_3 (the host's 39 clocks, two lanes): undecided at 1800 s by both engines; evidence: formal/port/port_search.sh. P41_21_0 and _1 need 20 minutes each: use T=2400 (2026-12-27)
-for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17_0 P17_1 P17_2 P17_3 P17_4 P17_5 P17_6 P17_7 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 P51 P34a P34b0 P34b1 P34b2 P34c0 P34c1 P34c2 P34d0 P34d1 P34d2 P34e0 P34e1 P34e2 P34f P34g0 P34g1 P34g2 P34h0 P34h1 P34h2 P34i0 P34i1 P34i2 P34j0 P34j1 P35 P36 P37 P38 P39 $P40 P43 P44a P44b P45 P46 P47 P48 P49 $P41 P50 P52 P53 P54 P55 P56 L4 CHECK_ROLE}; do
+for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17_0 P17_1 P17_2 P17_3 P17_4 P17_5 P17_6 P17_7 P18 P19 P20 P21 P22 P23 P24 P25 P26 P27 P28 P29 P30 P31 P32 P33 P51 P34a P34b0 P34b1 P34b2 P34c0 P34c1 P34c2 P34d0 P34d1 P34d2 P34e0 P34e1 P34e2 P34f P34g0 P34g1 P34g2 P34h0 P34h1 P34h2 P34i0 P34i1 P34i2 P34j0 P34j1 P35 P36 P37 P38 P39 $P40 P43 P44a P44b P45 P46 P47 P48 P49 $P41 P50 P52 P53 P54 P55 P56 P57 P58 L4 CHECK_ROLE}; do
   # P31 (V1): a check of the netlist's wiring, not a model: trace mode reaches no output but its own
   if [ $g = P31 ]; then
     if r=$(./trace_cone.sh "$V" 2>&1); then echo "P31         Property proved (wiring).  $r"; else echo "P31         asserted: $r"; FAILED="$FAILED $g"; fi
@@ -82,7 +82,7 @@ for g in ${PROPS:-P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17_0 P17_
     P34*|P40_*_[0-3]|P41_*_[013]) if [ "${ABS:-1}" = 1 ]; then KIND= AB=1; D="$(echo "$D" | sed 's/-DP40_KIND//; s/-DP41_K=1/-DP41_K=0/') -DPORT_ABS"
       case $g in P34*) CUT="$CUT expose -cut spex_core/f_tb_home spex_core/f_tb_addr spex_core/f_tb_load spex_core/f_tb_store spex_core/f_cmp_ptr spex_core/f_cmp_ask spex_core/f_cmp_tbl spex_core/f_start_ok;" ;; esac
       CUT="$CUT expose -cut spex_core/f_pkt_wv0 spex_core/f_pkt_wv1 spex_core/f_tb_rv spex_core/f_tb_wv spex_core/f_pkt_host_v spex_core/f_sweeping spex_core/f_store_we;"; CG="$CUTS|^f_(pkt_wv[01]|tb_[rw]v|pkt_host_v|sweeping|store_we)\$"; fi ;; esac
-  case $g in P54|P56) D="-D$g -DDUAL -DDUAL_FREE" ;; esac
+  case $g in P54|P56|P57|P58) D="-D$g -DDUAL -DDUAL_FREE" ;; esac
   case $g in P17_?) D="-DP17 -DP17_PIN=${g#P17_}" ;; esac
   XV="spex_core/f_*"
   # P55: every register that exists once per context, by the names the generator gives them (x_v: this turn's context, x_o: the other one)

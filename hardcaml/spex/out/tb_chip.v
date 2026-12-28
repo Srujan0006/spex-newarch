@@ -7,6 +7,7 @@ module tb_chip;
   reg clk = 0, rst_n = 1;
   reg cs_n, sck, mosi;
   reg [7:0] uio_in;
+  reg [4:0] ui_hi;
   wire [7:0] uo_out, uio_out, uio_oe;
   reg flag, e_miso, e_irq, e_viol, e_entry;
   reg [3:0] e_dbg;
@@ -19,7 +20,7 @@ module tb_chip;
 `ifdef USE_POWER_PINS
     .VPWR(VPWR), .VGND(VGND),
 `endif
-    .ui_in({5'b0, mosi, sck, cs_n}), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
+    .ui_in({ui_hi, mosi, sck, cs_n}), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
     .uio_oe(uio_oe), .ena(1'b1), .clk(clk), .rst_n(rst_n));
   // inputs change 1 ns after the falling edge, so the wrapper's falling-edge flop
   // (pins_hn) takes the previous cycle's pins, as the Hardcaml harness gives it
@@ -31,9 +32,9 @@ module tb_chip;
 `endif
     fd = $fopen(`VEC, "r");
     while (!$feof(fd)) begin
-      r = $fscanf(fd, "%h %h %h %h %h %h %h %h %h %h %h %h", flag, cs_n, sck, mosi, uio_in,
+      r = $fscanf(fd, "%h %h %h %h %h %h %h %h %h %h %h %h %h", flag, cs_n, sck, mosi, uio_in, ui_hi,
                   e_miso, e_irq, e_viol, e_entry, e_dbg, e_out, e_oe);
-      if (r == 12) begin
+      if (r == 13) begin
         if (flag) begin
           // a new run: the Hardcaml RAMs start at zero, so do the SRAM models
           for (k = 0; k < 256; k = k + 1) begin
@@ -45,12 +46,12 @@ module tb_chip;
           dut.u_rec1.i_SRAM_1P_behavioral_bm_bist.dr_r = 0;
           dut.u_cov.i_SRAM_1P_behavioral_bm_bist.dr_r = 0;
           begin : rst
-            reg c0, s0, m0; reg [7:0] u0;
-            c0 = cs_n; s0 = sck; m0 = mosi; u0 = uio_in;
-            cs_n = 1; sck = 0; mosi = 0; uio_in = 0; rst_n = 0; tick; rst_n = 1;
+            reg c0, s0, m0; reg [7:0] u0; reg [4:0] h0;
+            c0 = cs_n; s0 = sck; m0 = mosi; u0 = uio_in; h0 = ui_hi;
+            cs_n = 1; sck = 0; mosi = 0; uio_in = 0; ui_hi = 0; rst_n = 0; tick; rst_n = 1;
             // M2: the reset synchronizer releases the chip two cycles after rst_n rises
             tick; tick;
-            cs_n = c0; sck = s0; mosi = m0; uio_in = u0;
+            cs_n = c0; sck = s0; mosi = m0; uio_in = u0; ui_hi = h0;
           end
         end
         tick; cyc = cyc + 1;

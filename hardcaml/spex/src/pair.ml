@@ -13,11 +13,13 @@ type side =
   ; lane_pins : (int * int) list (** pins that show a lane (their pin source): pin, lane *)
   ; strobe : (int * int) list (** lanes that sample on another lane's strobe ([samp_lane]): lane, that lane *)
   ; address : int option (** the 7-bit I2C address (CSR 0x05), if the spec compares with it *)
+  ; alt : int (** F3.2: logical pins that read their other input *)
+  ; outputs : (int * int) list (** F3.5: uo pin (4 to 7), the logical pin it shows (0 to 3) *)
   ; gap : int (** shortest time between two changes of its pins, in turns; 1 = not known. For the warning of rule 21 *)
   }
 
-let side ?(host = Spec.Host.default) ?(role = Role.drive) ?(rx_lanes = []) ?(lane_pins = []) ?(strobe = []) ?address ?(gap = 1) spec =
-  { spec; host; role; rx_lanes; lane_pins; strobe; address; gap }
+let side ?(host = Spec.Host.default) ?(role = Role.drive) ?(rx_lanes = []) ?(lane_pins = []) ?(strobe = []) ?address ?(alt = 0) ?(outputs = []) ?(gap = 1) spec =
+  { spec; host; role; rx_lanes; lane_pins; strobe; address; alt; outputs; gap }
 ;;
 
 (** Bits of [owners] (CSR 0x52). *)
@@ -36,6 +38,7 @@ type t =
   ; role_b : int
   ; own : int
   ; owners : int
+  ; pins : Loader.pins (** F3 *)
   ; rx_lanes : int list
   ; address : int option
   ; warnings : string list
@@ -127,16 +130,58 @@ let conflicts (a : side) (b : side) =
     | _ -> None)
 ;;
 
+(** The logical pins an output shows. *)
+let shown (s : side) = List.fold s.outputs ~init:0 ~f:(fun m (_, p) -> m lor (1 lsl p))
+
+(** The pins it drives, by its actions or a lane. *)
+let driven (s : side) =
+  (if s.role = Role.check then 0 else pins s) lor List.fold s.lane_pins ~init:0 ~f:(fun m (p, _) -> m lor (1 lsl p))
+;;
+
+(** The wires a spec may set to 1. *)
+let wires (s : side) = List.fold (Spec.wire_writes s.spec) ~init:0 ~f:(fun m (_, _, v) -> m lor match v with `Exactly v | `At_most v -> v)
+
+(** F3.5 to F3.7: one output for two pins, two sources for one logical pin number, a wire set by the other context. Errors and warnings. *)
+let more_pins (a : side) (b : side) ~wire_own =
+  let source (s : side) p = List.Assoc.find s.lane_pins p ~equal:Int.equal in
+  let show = function Some l -> Printf.sprintf "lane %d" l | None -> "the engine" in
+  let outputs = List.map (a.outputs @ b.outputs) ~f:fst in
+  let errors =
+    (match List.find_a_dup outputs ~compare:Int.compare with Some u -> [ Printf.sprintf "uo[%d] shows two pins" u ] | None -> [])
+    @ (match List.find (a.outputs @ b.outputs) ~f:(fun (u, p) -> u < 4 || u > 7 || p < 0 || p > 3) with
+       | Some (u, p) -> [ Printf.sprintf "uo[%d] cannot show logical pin %d" u p ]
+       | None -> [])
+    @ List.filter_map (List.range 0 8) ~f:(fun p ->
+      if (driven a land driven b) lsr p land 1 = 1 && not (Option.equal Int.equal (source a p) (source b p))
+      then Some (Printf.sprintf "logical pin %d has one source for both: A needs %s, B needs %s" p (show (source a p)) (show (source b p)))
+      else None)
+  in
+  let of_side who (s : side) mine =
+    List.map (Spec.wire_writes s.spec) ~f:(fun (loc, k, v) ->
+      let at = Printf.sprintf "%s: %s operation %d" who loc k in
+      match v with
+      | `Exactly v when v land lnot mine <> 0 -> Either.First (Printf.sprintf "%s sets a wire it does not own: 0x%x" at (v land lnot mine))
+      | `At_most v when v land lnot mine <> 0 -> Either.Second (Printf.sprintf "%s: the bits it writes to wires it does not own (0x%x) are not known; they are ignored" at (v land lnot mine))
+      | _ -> Either.Second "")
+  in
+  let e, w = List.partition_map (of_side "A" a (lnot wire_own land 7) @ of_side "B" b wire_own) ~f:Fn.id in
+  let released who (s : side) =
+    List.filter_map s.outputs ~f:(fun (u, p) ->
+      if (Spec.releases s.spec lsr p) land 1 = 1 then Some (Printf.sprintf "%s: releases pin %d, and uo[%d] shows it: a released pin is 1 there" who p u) else None)
+  in
+  errors @ e, List.filter w ~f:(fun s -> not (String.is_empty s)) @ released "A" a @ released "B" b
+;;
+
 (** Everything wrong with an ownership ([own], [owners]) for the two specs (rules 5, 7, 8 and 9). *)
 let ownership (a : side) (b : side) ~own ~owners =
   let owner k = (owners lsr k) land 1 in
   let side_errors ctx (s : side) =
     let who = if ctx = 0 then "A" else "B" in
     let mine = if ctx = 0 then lnot own land 0xFF else own in
-    let foreign = if s.role = Role.check then 0 else pins s land lnot mine in
+    let foreign = if s.role = Role.check then 0 else pins s land lnot mine land lnot (shown s) in
     (if foreign <> 0 then [ Printf.sprintf "%s drives pins it does not own: 0x%02x" who foreign ] else [])
     @ List.filter_map s.lane_pins ~f:(fun (p, l) ->
-      if (mine lsr p) land 1 = 0 then Some (Printf.sprintf "pin %d shows lane %d of %s and belongs to the other context" p l who) else None)
+      if ((mine lor shown s) lsr p) land 1 = 0 then Some (Printf.sprintf "pin %d shows lane %d of %s and belongs to the other context" p l who) else None)
     @ (parts s
        |> List.dedup_and_sort ~compare:Int.compare
        |> List.filter_map ~f:(fun k -> if owner k = ctx then None else Some (Printf.sprintf "%s uses %s and does not own it" who part_name.(k))))
@@ -146,14 +191,40 @@ let ownership (a : side) (b : side) ~own ~owners =
   side_errors 0 a @ side_errors 1 b
 ;;
 
-(** Who should own what: B what only B uses, else A. A push in Check needs no ownership, but without it the byte goes nowhere, so it counts here. *)
-let suggest (a : side) (b : side) =
-  let drives (s : side) =
-    (if s.role = Role.check then 0 else pins s) lor List.fold s.lane_pins ~init:0 ~f:(fun m (p, _) -> m lor (1 lsl p))
+(** The [uio] pins a spec looks at: guards, watch, RX (each entry of the map as one pin or its group). *)
+let reads_uio (s : side) =
+  let width w = (1 lsl w) - 1 in
+  let rx (a : Spec.action) =
+    if not (shifts a)
+    then 0
+    else (
+      match List.find s.host.rx_map ~f:(fun (r, _, _) -> r = a.rx_pin), s.host.rx_group with
+      | Some (_, w, base), _ -> width w lsl base
+      | None, Some (w, base) when base = a.rx_pin -> width w lsl base
+      | _ -> 1 lsl a.rx_pin)
   in
+  let m =
+    List.fold s.spec.locs ~init:0 ~f:(fun m l -> List.fold l.edges ~init:(m lor l.watch) ~f:(fun m e -> m lor e.guard.mask lor e.guard.changed lor rx e.action))
+  in
+  m land lnot s.alt land 0xFF
+;;
+
+(** F3.5: an output is one more place for a pin, so a context that owns [uio[p]] drives that too: said if the other context reads it. *)
+let also_on_uio (a : side) (b : side) ~own =
+  let one who (s : side) (other : side) mine =
+    let m = shown s land driven s land mine land reads_uio other in
+    if m = 0 then [] else [ Printf.sprintf "%s owns uio pins 0x%02x and drives them besides the outputs that show them; the other context reads them" who m ]
+  in
+  one "A" a b (lnot own land 0xFF) @ one "B" b a own
+;;
+
+(** Who should own what: B what only B uses, else A. A pin that an output shows needs no [uio] pin, and its [uio] pin goes to the other context if that
+    one does not drive it either, so that the pin comes out in one place only. A push in Check needs no ownership, but without it the byte goes nowhere, so it counts here. *)
+let suggest (a : side) (b : side) =
+  let drives (s : side) = driven s land lnot (shown s) in
   let uses (s : side) = parts { s with role = Role.drive } in
   let a_uses = uses a in
-  ( drives b land lnot (drives a)
+  ( (drives b lor (shown a land lnot (shown b))) land lnot (drives a)
   , List.fold (uses b) ~init:0 ~f:(fun m k -> if mem a_uses k then m else m lor (1 lsl k)) )
 ;;
 
@@ -205,13 +276,15 @@ let merge_host (a : side) (b : side) ~own ~owners =
   }
 ;;
 
-(** [own] and [owners] default to [suggest]. Each spec's locations with overflow come first in the pair ([Spec.overflow_first]). *)
-let join ?own ?owners (a : side) (b : side) =
+(** [own], [owners] and [wire_own] default to [suggest], and to B for the wires that only B may set. Each spec's locations with overflow come first in the pair ([Spec.overflow_first]). *)
+let join ?own ?owners ?wire_own (a : side) (b : side) =
   let ordered (s : side) = { s with spec = Spec.overflow_first s.spec } in
   let a = ordered a and b = ordered b in
   let own', owners' = suggest a b in
   let own = Option.value own ~default:own'
   and owners = Option.value owners ~default:owners' in
+  let wire_own = Option.value wire_own ~default:(wires b land lnot (wires a)) in
+  let pin_errors, pin_warnings = more_pins a b ~wire_own in
   let warnings = ref [] in
   let alone who (s : side) =
     match
@@ -231,7 +304,7 @@ let join ?own ?owners (a : side) (b : side) =
   in
   let ea = alone "A" a in
   let eb = alone "B" b in
-  match size @ ea @ eb @ conflicts a b @ ownership a b ~own ~owners with
+  match size @ ea @ eb @ conflicts a b @ ownership a b ~own ~owners @ pin_errors with
   | _ :: _ as e -> Error e
   | [] ->
     Ok
@@ -242,9 +315,12 @@ let join ?own ?owners (a : side) (b : side) =
       ; role_b = b.role
       ; own
       ; owners
+      ; pins =
+          (let out b (s : side) = List.fold s.outputs ~init:0 ~f:(fun m (uo, p) -> m lor Loader.output ~b ~uo p) in
+           { alt_a = a.alt; alt_b = b.alt; out_sel = out false a lor out true b; wire_own })
       ; rx_lanes = List.dedup_and_sort (a.rx_lanes @ b.rx_lanes) ~compare:Int.compare
       ; address = Option.first_some (if mem (flags a.spec) Flag.addr_match then a.address else None) b.address
-      ; warnings = List.rev !warnings
+      ; warnings = List.rev !warnings @ pin_warnings @ also_on_uio a b ~own
       }
 ;;
 
@@ -257,5 +333,5 @@ let image (p : t) =
 let load ?cov_wait ?halt_both ?polls transport (p : t) =
   Result.bind
     (Loader.set_contexts ?cov_wait ?halt_both ~role_b:p.role_b ~own:p.own ~owners:p.owners transport ~dual:true)
-    ~f:(fun () -> Loader.load ?polls transport (image p))
+    ~f:(fun () -> Result.bind (Loader.set_pins transport p.pins) ~f:(fun () -> Loader.load ?polls transport (image p)))
 ;;

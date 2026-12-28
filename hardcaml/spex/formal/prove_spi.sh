@@ -1,6 +1,6 @@
 #!/bin/sh
 # usage: formal/prove_spi.sh [VERILOG]   prove the host SPI properties (spi_props.sv, groups
-# S1-S8, F-06) with ABC (signal correspondence, then PDR) on ../out/spex_host_spi.v (or VERILOG). T = PDR limit per group
+# S1-S9, F-06) with ABC (signal correspondence, then PDR) on ../out/spex_host_spi.v (or VERILOG). T = PDR limit per group
 # in seconds; PROPS = the groups to run (default: all); BMC=<depth> searches for a
 # counterexample only (formal/vacuity.py).
 set -e
@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 FAILED=
 V=${1:-../out/spex_host_spi.v}
 [ -n "${1:-}" ] || python3 ../scripts/fresh.py out/spex_host_spi.v || exit 2
-for g in ${PROPS:-S1 S2 S3 S4 S5 S6 S7 S8}; do
+for g in ${PROPS:-S1 S2 S3 S4 S5 S6 S7 S8 S9}; do
   rm -f model_spi.aig
   yosys -q -p "read_verilog -formal $V; read_verilog -sv -formal -D$g -DS6_MIN=${GAP:-63} -DS6_MIN_REQ=${GAPR:-48} -DS6_HALF=${HALF:-1} ${SLOW:+-DS6_SLOW} spi_props.sv; prep -top spi_props; flatten; async2sync; dffunmap; opt_clean; setundef -undriven -anyseq; opt -fast -nosdff -nodffe; techmap; opt -fast -nosdff -nodffe; dffunmap; abc -g AND; opt_clean; write_aiger -zinit model_spi.aig" 2> yosys_$g.err || true
   printf "%-11s " "$g"

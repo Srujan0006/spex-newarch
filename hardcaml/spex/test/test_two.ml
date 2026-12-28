@@ -714,7 +714,7 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
   let one = Loader.of_spec (Protocols.uart_tx ~pin:0 ~n:16 ()) in
   let p = E.join (i2c_ctrl 13) (i2c_check ()) in
   let two = Pair.image p in
-  printf "header bytes 12 to 15: one context %s, two %s\n" (String.concat ~sep:" " (List.map (List.drop one.header 12) ~f:Int.to_string)) (String.concat ~sep:" " (List.map (List.drop two.header 12) ~f:Int.to_string));
+  printf "header bytes 12 to 19: one context %s, two %s\n" (String.concat ~sep:" " (List.map (List.sub one.header ~pos:12 ~len:8) ~f:Int.to_string)) (String.concat ~sep:" " (List.map (List.sub two.header ~pos:12 ~len:8) ~f:Int.to_string));
   show "two-context image, dual 0" (Loader.load tr two);
   show "set two contexts" (Loader.set_contexts tr ~dual:true ~role_b:p.role_b ~own:p.own ~owners:p.owners);
   show "one-context image, dual 1" (Loader.load tr one);
@@ -739,7 +739,7 @@ let%expect_test "an image runs only with the number of contexts it was compiled 
   show "two contexts without the wait bit, if told so" (Loader.set_contexts tr ~cov_wait:false ~dual:true);
   printf "CSR 0x50 = %02x\n" (csr 0x50);
   [%expect {|
-    header bytes 12 to 15: one context 3 1 32 3 0 0 0 0, two 23 2 48 13 13 8 0 0
+    header bytes 12 to 19: one context 3 1 32 3 0 0 0 0, two 23 2 48 13 13 8 0 0
     two-context image, dual 0: the image was compiled for 2 contexts, the chip is set to 1
     set two contexts: Ok
     one-context image, dual 1: the image was compiled for 1 context, the chip is set to 2
@@ -863,5 +863,66 @@ let%expect_test "F1.9: a pair has 128 records at most, main and overflow togethe
     60 + 4 and 60 + 5: refused: 64 + 65 = 129 records, the chip has 128
     40 + 24 and 40 + 24: accepted, B from record 64
     40 + 25 and 40 + 24: refused: 65 + 64 = 129 records, the chip has 128
+    |}]
+;;
+
+(* ---- F3: what the joint compiler says about other inputs, outputs and wires ---- *)
+
+let%expect_test "F3: the joint compiler: wires, outputs, one source per logical pin" =
+  let one name ops = { name; locs = [ loc "l" [ edge ~goto:"w" (always |> after 9) nop ]; compute "w" ops ~goto:"l" ] } in
+  let quiet = Pair.side { name = "quiet"; locs = [ loc "l" [] ] } in
+  let wire v = Pair.side (one "w" [ Op.mov Wires (Const v) ]) in
+  let show what ?own ?wire_own a b =
+    match Pair.join ?own ?wire_own a b with
+    | Ok p ->
+      printf "%s: accepted, own 0x%02x, alt %02x %02x, out_sel %04x, wire_own %d\n" what p.own p.pins.alt_a p.pins.alt_b p.pins.out_sel p.pins.wire_own;
+      List.iter p.warnings ~f:(printf "    warning: %s\n")
+    | Error e -> printf "%s: refused\n%s" what (String.concat (List.map e ~f:(fun l -> "    " ^ l ^ "\n")))
+  in
+  show "A sets wire 0, B wires 1 and 2" (wire 1) (wire 6);
+  show "both set wire 1" (wire 3) (wire 2);
+  show "a constant 0 for the other's wire" ~wire_own:2 (wire 1) (wire 2);
+  show "told that B owns all" ~wire_own:7 (wire 1) quiet;
+  show "an and with a constant of its own bits" ~wire_own:6 (Pair.side (one "w" [ Op.and_ Wires (R 0) (Const 1) ])) quiet;
+  show "an and with another's bit" ~wire_own:6 (Pair.side (one "w" [ Op.and_ Wires (R 0) (Const 3) ])) quiet;
+  show "a register" ~wire_own:6 (Pair.side (one "w" [ Op.mov Wires (R 0) ])) quiet;
+  let drives ?alt ?outputs ?lane_pins p = Pair.side ?alt ?outputs ?lane_pins { name = "d"; locs = [ loc "l" ~entry:(nop |> set p true) [] ] } in
+  let reads p = Pair.side { name = "r"; locs = [ loc "l" [ edge ~goto:"l" (always |> rises p) nop ] ] } in
+  show "A shows pin 0 and B reads uio[0]" (drives ~outputs:[ 4, 0 ] 0) (reads 0);
+  show "the same with uio[0] kept by A" ~own:0 (drives ~outputs:[ 4, 0 ] 0) (reads 0);
+  show "both drive pin 0, A on uo[4]" (drives ~outputs:[ 4, 0 ] 0) (drives 0);
+  show "the same, A's from lane 0" (drives ~outputs:[ 4, 0 ] ~lane_pins:[ 0, 0 ] 0) (drives 0);
+  show "both on uio[0]" (drives 0) (drives 0);
+  show "one output for two" (drives ~outputs:[ 4, 0 ] 0) (drives ~outputs:[ 4, 1 ] 1);
+  show "pin 4 on an output" (drives ~outputs:[ 4, 4 ] 4) quiet;
+  show "a pin that is released" (Pair.side ~outputs:[ 4, 0 ] { name = "z"; locs = [ loc "l" ~entry:(nop |> release 0) [] ] }) quiet;
+  [%expect {|
+    A sets wire 0, B wires 1 and 2: accepted, own 0x00, alt 00 00, out_sel 0000, wire_own 6
+    both set wire 1: refused
+        B: w operation 0 sets a wire it does not own: 0x2
+    a constant 0 for the other's wire: accepted, own 0x00, alt 00 00, out_sel 0000, wire_own 2
+    told that B owns all: refused
+        A: w operation 0 sets a wire it does not own: 0x1
+    an and with a constant of its own bits: accepted, own 0x00, alt 00 00, out_sel 0000, wire_own 6
+    an and with another's bit: accepted, own 0x00, alt 00 00, out_sel 0000, wire_own 6
+        warning: A: w operation 0: the bits it writes to wires it does not own (0x2) are not known; they are ignored
+    a register: accepted, own 0x00, alt 00 00, out_sel 0000, wire_own 6
+        warning: A: w operation 0: the bits it writes to wires it does not own (0x6) are not known; they are ignored
+    A shows pin 0 and B reads uio[0]: accepted, own 0x01, alt 00 00, out_sel 0008, wire_own 0
+        warning: B: r: location l takes edge 0 and can take edge 0 one turn later (only if pins 0x01 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
+    the same with uio[0] kept by A: accepted, own 0x00, alt 00 00, out_sel 0008, wire_own 0
+        warning: B: r: location l takes edge 0 and can take edge 0 one turn later (only if pins 0x01 change on two turns in a row: state the shortest time between changes to rule it out): a coverage update can be lost
+        warning: A owns uio pins 0x01 and drives them besides the outputs that show them; the other context reads them
+    both drive pin 0, A on uo[4]: accepted, own 0x01, alt 00 00, out_sel 0008, wire_own 0
+    the same, A's from lane 0: refused
+        logical pin 0 has one source for both: A needs lane 0, B needs the engine
+    both on uio[0]: refused
+        B drives pins it does not own: 0x01
+    one output for two: refused
+        uo[4] shows two pins
+    pin 4 on an output: refused
+        uo[4] cannot show logical pin 4
+    a pin that is released: accepted, own 0x01, alt 00 00, out_sel 0008, wire_own 0
+        warning: A: releases pin 0, and uo[4] shows it: a released pin is 1 there
     |}]
 ;;

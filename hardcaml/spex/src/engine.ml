@@ -141,7 +141,11 @@ module Host_in = struct
     ; recover_loc_b : 'a [@bits 6]
     ; own : 'a [@bits 8] (** CSR 0x51: 1 = the pin is B's *)
     ; owners : 'a [@bits 6] (** CSR 0x52, 1 = B's: TX FIFO 0, RX FIFO 1, lane 0 2, lane 1 3, table 4, byte CRC 5 *)
-    ; two_we : 'a (** the host writes CSR 0x50 to 0x52 this clock (refused while running) *)
+    ; two_we : 'a (** the host writes CSR 0x50 to 0x52 or 0x43 to 0x47 this clock (refused while running) *)
+    ; alt_a : 'a [@bits 8] (** F3 (ENGINE.md, More pins): CSR 0x43, logical pin p of A reads ui[3 + p] or wire p - 5 *)
+    ; alt_b : 'a [@bits 8] (** CSR 0x44 *)
+    ; out_sel : 'a [@bits 16] (** CSRs 0x45 and 0x46: per output uo[4 + k] {on, context, logical pin 2} *)
+    ; wire_own : 'a [@bits 3] (** CSR 0x47: 1 = B sets the wire *)
     }
   [@@deriving hardcaml]
 end
@@ -245,6 +249,7 @@ module I = struct
     ; pins_in : 'a [@bits 8]
     ; pins_hn : 'a [@bits 8]
       (** the pads sampled on the falling clock edge, in the chip wrapper (WO-3.3) *)
+    ; ui_in : 'a [@bits 5] (** F3: ui[3..7] *)
     ; host : 'a Host_in.t [@rtlprefix "host_"]
     ; ram : 'a Ram_in.t [@rtlprefix "ram_"]
     }
@@ -255,6 +260,8 @@ module O = struct
   type 'a t =
     { pins_out : 'a [@bits 8]
     ; pins_oe : 'a [@bits 8]
+    ; uo_on : 'a [@bits 4] (** F3: uo[4 + k] shows a logical pin, with the level in uo_val; else the debug nibble *)
+    ; uo_val : 'a [@bits 4]
     ; status : 'a Status.t [@rtlprefix "st_"]
     ; ram : 'a Ram_out.t [@rtlprefix "ram_"]
     }
@@ -391,7 +398,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let owns part = ~:(dual &: (h.owners.:(part) ^: slot)) in
   let own_tx = owns 0 and own_rx = owns 1 and own_tbl = owns 4 and own_crc = owns 5 in
   let own_lane l = owns (2 + l) in
-  let my_pins = ~:(repeat dual 8 &: (h.own ^: repeat slot 8)) in
+  (* F3.5: the code of output k *)
+  let out_code k = select h.out_sel ((4 * k) + 3) (4 * k) in
+  (* the uio pins the context owns, and (F3.6) the logical pins of it that an output shows *)
+  let my_pins =
+    let shown p =
+      if p > 3 then gnd
+      else reduce ~f:( |: ) (List.init 4 ~f:(fun k -> let c = out_code k in c.:(3) &: (c.:(2) ==: slot) &: (select c 1 0 ==:. p)))
+    in
+    ~:(repeat dual 8 &: (h.own ^: repeat slot 8)) |: concat_lsb (List.init 8 ~f:shown)
+  in
   (* the lane's owner has the FIFO too *)
   let lane_has part l = ~:(dual &: (h.owners.:(part) ^: h.owners.:(2 + l))) in
   let halt_now = wire 1 in
@@ -400,14 +416,26 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let stop_me = (stop_now |: (halted_last &: h.halt_both)) -- "f_stop_me" in
   (* ---- pin input stage: 2-flop synchroniser and change detect ---- *)
   let sync1 = reg spec i.pins_in in
-  let pins_s = reg spec sync1 in
+  let pins_c = reg spec sync1 in
   (* the half-cycle sample's rising-edge flop, aligned with sync1 (the lanes register
      their data pin from both) *)
   let hsync = reg spec i.pins_hn in
-  let pins_q = reg spec pins_s in
-  let chg_clk = pins_s ^: pins_q in
-  (* a context compares with the pins of its own last turn (rule 2a) *)
-  let chg_now = pins_s ^: mux2 dual (reg spec pins_q) pins_q in
+  let pins_q = reg spec pins_c in
+  let chg_clk = pins_c ^: pins_q in
+  (* F3: what a logical pin with [alt] = 1 reads: ui[3..7] behind two flops, and the wires, which are flops of this clock. The wires' past
+     samples are 0 after a clock with both contexts Idle, as the wires are, so that a run never sees them go back to 0 *)
+  let chip_idle = wire 1 in
+  let wires = rv 3 in
+  let ui_1 = reg spec i.ui_in in
+  let ui_s = reg spec ui_1 in
+  let past w = reg spec (concat_msb [ mux2 chip_idle (zero 3) (select w 7 5); select w 4 0 ]) in
+  let more = concat_msb [ wires.value; ui_s ] in
+  let more_q = past more in
+  let alt = mux2 slot h.alt_b h.alt_a -- "f_alt" in
+  let through alt pins more = (pins &: ~:alt) |: (more &: alt) in
+  let pins_s = through alt pins_c more in
+  (* a context compares with the pins of its own last turn (rule 2a), both through the present [alt] (F3.3) *)
+  let chg_now = pins_s ^: through alt (mux2 dual (reg spec pins_q) pins_q) (mux2 dual (past more_q) more_q) in
   (* ---- state ---- *)
   let phase = rvc 2 in
   let beat = rvc 3 in
@@ -442,6 +470,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let timestamp = reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg" in
   (* the chip is Idle when both contexts are *)
   let in_idle = phase.value ==:. phase_idle &: (~:dual |: (phase.other ==:. phase_idle)) in
+  chip_idle <== in_idle;
   let in_fetch = phase.value ==:. phase_fetch in
   let in_eval = phase.value ==:. phase_eval in
   let in_compute = phase.value ==:. phase_compute in
@@ -551,7 +580,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ; end_ = lane_end l
         ; crc_cmd = lane_crc l
         ; reset = lane_reset l
-        ; sync1
+        ; sync1 = through (mux2 (dual &: h.owners.:(2 + l)) h.alt_b h.alt_a) sync1 (concat_msb [ wires.value; ui_1 ])
         ; hsync
         ; tx_head = mux2 (pkt_tx l) (List.nth_exn pkt_head l) tx_q
         ; tx_empty = mux2 (pkt_tx l) ~:(List.nth_exn pkt_hv l) (tx_empty |: ~:(lane_has 0 l))
@@ -1338,6 +1367,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (we.rx_op -- "f_w_rx_op" : Signal.t);
   ignore (we.rx_pin -- "f_w_rx_pin" : Signal.t);
   ignore (pins_s -- "f_pins_s" : Signal.t);
+  (* names for formal P57 and P58 (F3), and P30: the trace takes the chip's pins, not the logical ones *)
+  ignore (pins_c -- "f_pins_c" : Signal.t);
+  ignore (wires.value -- "f_wires" : Signal.t);
+  ignore (chip_idle -- "f_chip_idle" : Signal.t);
   ignore (drive -- "f_drive" : Signal.t);
   ignore (tx_sr.value -- "f_tx_sr" : Signal.t);
   ignore (a_rst -- "f_a_rst" : Signal.t);
@@ -1416,6 +1449,15 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ignore (r.other -- Printf.sprintf "f_cmp_o%d" k : Signal.t));
   List.iteri ages ~f:(fun p a -> ignore (a.value -- Printf.sprintf "f_age%d" p : Signal.t));
   let cmp_tbl = (cmp_tbl_any &: own_tbl) -- "f_cmp_tbl" in
+  (* F3.7: an operation writes the wires its context owns *)
+  let wire_mine = ~:(repeat dual 3 &: (h.wire_own ^: repeat slot 3)) in
+  Always.(
+    compile
+      [ if_
+          in_idle
+          [ wires <--. 0 ]
+          [ when_ (writes C.dst_wires) [ wires <-- (wires.value &: ~:wire_mine |: (select result 2 0 &: wire_mine)) ] ]
+      ]);
   let compute_step =
     [ beat <-- beat.value +:. 1
     ; when_
@@ -1968,19 +2010,28 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let ck0 = ck 0 "f_lane0_ck"
   and ck1 = ck 1 "f_lane1_ck" in
   ignore (pins_en -- "f_poe" : Signal.t);
-  let pin_val =
-    List.init 8 ~f:(fun p ->
-      let e = pout_v.:(p) in
-      let code = select h.pin_src ((3 * p) + 2) (3 * p) in
-      mux2
-        h.pin_src_hi.:(p)
-        (mux code [ ck0; ck1; e ])
-        (mux code [ e; l0; ~:l0; l0 &: e; ~:l0 &: e; l1; ~:l1; l1 &: e ]))
-    |> concat_lsb
+  let src_code p = concat_msb [ h.pin_src_hi.:(p); select h.pin_src ((3 * p) + 2) (3 * p) ] in
+  let sourced code e =
+    mux2
+      code.:(3)
+      (mux (select code 2 0) [ ck0; ck1; e ])
+      (mux (select code 2 0) [ e; l0; ~:l0; l0 &: e; ~:l0 &: e; l1; ~:l1; l1 &: e ])
+  in
+  let pin_val = List.init 8 ~f:(fun p -> sourced (src_code p) pout_v.:(p)) |> concat_lsb in
+  (* F3.5: uo[4 + k] shows a logical pin 0 to 3 of either context behind its source, 1 if it is released *)
+  let uo =
+    List.init 4 ~f:(fun k ->
+      let c = out_code k in
+      let p = select c 1 0 and b = c.:(2) in
+      let of_pin v = mux p (List.init 4 ~f:(fun q -> v.:(q))) in
+      let e = mux2 b (of_pin pout_b) (of_pin pout_a) and oe = mux2 b (dual &: of_pin poe_b) (of_pin poe_a) in
+      c.:(3), c.:(3) &: (~:oe |: sourced (mux p (List.init 4 ~f:src_code)) e))
   in
   pins_val <== pin_val;
   { pins_out = pin_val &: ~:(h.open_drain)
   ; pins_oe = pins_en &: ~:(h.open_drain &: pin_val)
+  ; uo_on = concat_lsb (List.map uo ~f:fst)
+  ; uo_val = concat_lsb (List.map uo ~f:snd)
   ; status
   ; ram
   }
@@ -2002,6 +2053,7 @@ module Top = struct
       ; clear : 'a
       ; pins_in : 'a [@bits 8]
       ; pins_hn : 'a [@bits 8]
+      ; ui_in : 'a [@bits 5]
       ; host : 'a Host_in.t [@rtlprefix "host_"]
       }
     [@@deriving hardcaml]
@@ -2011,6 +2063,8 @@ module Top = struct
     type 'a t =
       { pins_out : 'a [@bits 8]
       ; pins_oe : 'a [@bits 8]
+      ; uo_on : 'a [@bits 4]
+      ; uo_val : 'a [@bits 4]
       ; status : 'a Status.t [@rtlprefix "st_"]
       }
     [@@deriving hardcaml]
@@ -2039,7 +2093,7 @@ module Top = struct
     let ram_in = Ram_in.Of_signal.wires () in
     let core =
       hierarchical scope
-        { Core_i.clock = i.clock; clear = i.clear; pins_in = i.pins_in; pins_hn = i.pins_hn; host = i.host; ram = ram_in }
+        { Core_i.clock = i.clock; clear = i.clear; pins_in = i.pins_in; pins_hn = i.pins_hn; ui_in = i.ui_in; host = i.host; ram = ram_in }
     in
     let r = core.ram in
     Ram_in.Of_signal.assign
@@ -2048,6 +2102,6 @@ module Top = struct
       ; cov_rdata =
           sp_ram ~clock:i.clock ~size:256 ~addr:r.cov_addr ~re:r.cov_re ~we:r.cov_we ~wdata:r.cov_wdata
       };
-    { pins_out = core.pins_out; pins_oe = core.pins_oe; status = core.status }
+    { pins_out = core.pins_out; pins_oe = core.pins_oe; uo_on = core.uo_on; uo_val = core.uo_val; status = core.status }
   ;;
 end

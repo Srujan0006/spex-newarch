@@ -600,7 +600,6 @@ let%expect_test "F2.6 to F2.9, F2.13: the compiler's refusals and warnings" =
   one "a compare without flags" [ { (Op.cmp (R 0) (R 1)) with set_flags = false } ];
   one "carry on an and" [ { (Op.and_ (Reg 0) (R 0) (R 1)) with with_carry = true } ];
   one "a constant first" [ Op.sub (Reg 0) (Const 1) (R 0) ];
-  one "the wires" [ Op.mov Wires (R 0) ];
   one "the clock macro with a prescaler" ~prescale:Prescale.div8 (Op.clock ~high:1 ~low:0);
   one "the table after a pointer write" [ Op.mov Pointer (Const 1); Op.mov (Reg 0) Table ];
   (match Spec.records { name = "s"; locs = [ compute "c" [ Op.mov Pointer (Const 1); Op.mov (Reg 0) Table ] ~goto:"c" ] } with
@@ -631,8 +630,6 @@ let%expect_test "F2.6 to F2.9, F2.13: the compiler's refusals and warnings" =
      (errs ("operation 0: only a subtract and a shift take the carry this way")))
     a constant first: ("compute record" (t.name s) (l.name c)
      (errs ("operation 0: a constant can be the second source only")))
-    the wires: ("compute record" (t.name s) (l.name c)
-     (errs ("operation 0: the wires come with stage 3")))
     the clock macro with a prescaler: ("compute record" (t.name s) (l.name c)
      (errs
       ("operation 0: clock 0 in two bytes with a prescaler: it may not count between the two reads")))
@@ -814,6 +811,6 @@ let%expect_test "F2.13: the loader's refusals, one field at a time" =
     the clock's byte without the clock: compute record 1: operation 0: a constant without a use
     the clock's high byte: taken
     a shift with a constant: compute record 1: operation 1: a constant without a use
-    the wires: compute record 1: operation 0: a destination this chip does not have
+    the wires: taken
     |}]
 ;;

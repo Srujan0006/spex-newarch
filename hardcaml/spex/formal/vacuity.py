@@ -8,16 +8,27 @@ usage: python3 formal/vacuity.py      (from the repo root, with opam env loaded)
 """
 import subprocess, pathlib, sys, re, os
 sys.path.insert(0, "mutation")
-from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4, TWO_SPI_MUTANTS, V4_MUTANTS, F2_MUTANTS
-MUTANTS = CORE_MUTANTS + TWO_MUTANTS + V4_MUTANTS + F2_MUTANTS
+from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4, TWO_SPI_MUTANTS, F3_SPI_MUTANTS, V4_MUTANTS, F2_MUTANTS, F3_MUTANTS
+MUTANTS = CORE_MUTANTS + TWO_MUTANTS + V4_MUTANTS + F2_MUTANTS + F3_MUTANTS
 LANE_MUTANTS = LANE_BASE + TWO_LANE_MUTANTS
-SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4 + TWO_SPI_MUTANTS
+SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4 + TWO_SPI_MUTANTS + F3_SPI_MUTANTS
 
 SRC = pathlib.Path("src/engine.ml")
 LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    "F3.5: an output shows the other context's pin": "P57 (an output changes only in the turns of the context its code names)",
+    "F3.5: with one context a code that names B shows B's flops": "P57 (an output changes only in the turns of the context its code names)",
+    "F3.7: every context writes every wire": "P58 (a wire changes only in its owner's turn, and is 0 after Idle)",
+    "F3.2: the trace sees the logical pins' changes": "P30 (trace entries: delta, levels, address, count, elapsed time)",
+    "F3.7: the wires keep their value in Idle": "P58 (a wire changes only in its owner's turn, and is 0 after Idle)",
+    "F3.7: a write clears the wires that are not its own": "P58 (a wire changes only in its owner's turn, and is 0 after Idle)",
+    "F3.6: an output that is off gives the pin too": "EQ5 (with the new settings 0 the chip is stage 2's)",
+    "F3.2: ui goes through one flop": "EQ6 (the same stream on ui gives the same outputs)",
+    "F3.3: the past sample is always uio's": "EQ6 (the same stream on ui gives the same outputs)",
+    "F3.8: a lane reads its pins from uio only": "EQ6 (the same stream on ui gives the same outputs)",
+    "F3.8: a lane sees ui one clock late": "EQ6 (the same stream on ui gives the same outputs)",
     "F2.1: an operation is skipped": "P54 (a compute record takes n + 3 turns)",
     "F2.1: `last` is ignored": "P54 (a compute record takes n + 3 turns)",
     "F2.1: a record without `last` does not end": "P54 (a compute record takes n + 3 turns)",
@@ -264,6 +275,8 @@ SPI_TARGETS = {
     "RX FIFO popped when its byte is loaded, not when sent": "S4 (FIFO pops)",
     "violation log popped after byte 4": "S4 (FIFO pops)",
     "vlog byte 5 does not wrap the address": "S4 (FIFO pops)",
+    "F3.1: alt_a can be written while running": "S9 (F3: the pins' and wires' registers change only by their own writes while Idle)",
+    "F3.1: wire_own can be written while running": "S9 (F3: the pins' and wires' registers change only by their own writes while Idle)",
     "STATUS not sent during the command byte": "S5 (MISO during the header)",
 }
 # bit-lane mutants (src/lane.ml) -> property
@@ -293,7 +306,7 @@ LANE_TARGETS = {
     "V2: a readback error leaves the clock active": "L8 (V2: a lane's clock output: halves, pulses, idle level, MOSI)",
     "V2: a pin edge wins over the strobe": "L5 (RX skip and length field match the reference)",
     "stuff bit not complemented": "L1 (no stuff_len + 1 equal bits on the line)",
-    "RX MSB-first shift takes the wrong end": "L2 (TX -> RX loopback returns the bytes)",
+    "lane: RX MSB-first shift takes the wrong end": "L2 (TX -> RX loopback returns the bytes)",
     "NRZI decode inverted": "L2 (TX -> RX loopback returns the bytes)",
     "CRC inversion ignored": "L3 (the CRC field is the CRC of the data sent)",
     "CRC feedback ignores the bit": "L3 (the CRC field is the CRC of the data sent)",
@@ -318,7 +331,7 @@ LANE_TARGETS = {
 
 # lane mutants searched for in one simple configuration (prove_lanes.sh, NARROW)
 NARROW2 = ("V4: only half of the CRC-32 residual compared", "V4: the residual still compared with the pattern")  # in align mode
-NARROW = ("RX MSB-first shift takes the wrong end", "residual crc_ok sticky (only ever set)")
+NARROW = ("lane: RX MSB-first shift takes the wrong end", "residual crc_ok sticky (only ever set)")
 
 
 def in_shard(k):

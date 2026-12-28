@@ -1,7 +1,7 @@
 (* Record test vectors from the Hardcaml simulation and write a Verilog testbench
    that replays them on the generated Verilog (out/spex_sim_top.v).
 
-   usage: vectors.exe <dir>    (reads <dir>/spex_sim_top.v, writes <dir>/tb.v and
+   usage: vectors.exe <dir> [core|chip]   (one part alone, or both; reads <dir>/spex_sim_top.v, writes <dir>/tb.v and
                                 <dir>/vectors.txt)
 
    This checks that the Verilog the chip flow will consume behaves exactly like the
@@ -16,9 +16,9 @@ module H = Harness
 module TI = Engine.Top.I
 module TO = Engine.Top.O
 
-let () =
-  let dir = (Sys.get_argv ()).(1) in
-  let buf = Buffer.create (1 lsl 24) in
+let core dir =
+  (* straight to the file: held in memory, the recording got the program killed on a small computer (2026-12-28) *)
+  let file = Out_channel.create (dir ^ "/vectors.txt") in
   let n = ref 0 in
   let hex b = Bits.to_constant b |> Constant.to_hex_string ~signedness:Unsigned in
   H.on_create
@@ -30,12 +30,12 @@ let () =
               Int.incr n;
               (* drop clock and clear *)
               let inputs = List.drop inputs 2 in
-              Buffer.add_string buf (if !fresh then "1" else "0");
+              Out_channel.output_string file (if !fresh then "1" else "0");
               fresh := false;
               List.iter (inputs @ outputs) ~f:(fun b ->
-                Buffer.add_char buf ' ';
-                Buffer.add_string buf (hex b));
-              Buffer.add_char buf '\n'));
+                Out_channel.output_char file ' ';
+                Out_channel.output_string file (hex b));
+              Out_channel.output_char file '\n'));
   (* scenarios: the protocol tests and some random specs *)
   ignore (Test_uart.run_tx ~n:16 [ 0x48; 0x69; 0x00; 0xFF ]);
   Test_spi_i2c.run_i2c ~addr_on_bus:0x50 ~stretch:40 [ 0x12; 0x34 ];
@@ -65,7 +65,12 @@ let () =
   for seed = 1 to 40 do
     ignore (Test_lockstep.run_one ~seed ~cycles:2000 () : H.t)
   done;
-  Out_channel.write_all (dir ^ "/vectors.txt") ~data:(Buffer.contents buf);
+  (* version 4, F3: other inputs, outputs and wires *)
+  for seed = 12001 to 12012 do
+    ignore (Test_lockstep.run_one ~more:true ~ops:true ~two:(seed % 2 = 0) ~seed ~cycles:2000 () : H.t)
+  done;
+  H.on_create := ignore;
+  Out_channel.close file;
   (* memories in the generated Verilog, to zero them on each new run *)
   let mems =
     In_channel.read_lines (dir ^ "/spex_sim_top.v")
@@ -106,10 +111,13 @@ let () =
   p "    if (errors == 0) $display(\"PASS: generated Verilog matches Hardcaml on %%0d cycles\", cyc);\n";
   p "    else $display(\"FAIL: %%0d mismatches\", errors);\n    $finish;\n  end\nendmodule\n";
   Out_channel.write_all (dir ^ "/tb.v") ~data:(Buffer.contents tb);
-  printf "wrote %d vectors, %d memories found\n" !n (List.length mems);
+  printf "wrote %d vectors, %d memories found\n" !n (List.length mems)
+;;
+
+let chip dir =
   (* chip level: the Tiny Tapeout top through its pins (SPI host port, uio), for the
      post-layout netlist (gate-level replay, GUIDE step 13). One line per cycle: a new-run
-     flag, cs_n sck mosi pins_in, then the expected miso irq viol entry dbg pins_out
+     flag, cs_n sck mosi pins_in ui[7:3], then the expected miso irq viol entry dbg pins_out
      pins_oe. *)
   let lane_push_ks = Test_spi_host.lane_push_ks () in
   let cbuf = Buffer.create (1 lsl 22) in
@@ -120,20 +128,14 @@ let () =
   S.on_tick
   := (fun t ->
        Int.incr cn;
-       let g r = S.get r in
-       Printf.bprintf
-         cbuf
-         "%d %x %x %x %02x %x %x %x %x %x %02x %02x\n"
-         (if !fresh then 1 else 0)
-         (g t.i.cs_n) (g t.i.sck) (g t.i.mosi) (g t.i.pins_in)
-         (g t.o.miso) (g t.o.irq) (g t.o.viol) (g t.o.entry) (g t.o.dbg) (g t.o.pins_out)
-         (g t.o.pins_oe);
+       Buffer.add_string cbuf (S.replay_line t ~fresh:!fresh);
        fresh := false);
   Test_spi_host.uart_tx_over_spi ~half:3 ~n:16 [ 0x53; 0x50; 0x45; 0x58; 0x00; 0xFF; 0x55 ];
   Test_spi_host.can_tx_over_spi ();
   Test_spi_host.bridge_over_spi ();
   Test_spi_host.packet_over_spi ();
   Test_batch4.options_over_spi ();
+  Test_more_pins_demos.over_spi ();
   (* musts plan 1.4: lane RX push timing; also written alone (vectors_lanepush.txt) for the
      older netlists, which lack the later CSRs the runs above use *)
   let lp0 = Buffer.length cbuf in
@@ -152,6 +154,7 @@ module tb_chip;
   reg clk = 0, rst_n = 1;
   reg cs_n, sck, mosi;
   reg [7:0] uio_in;
+  reg [4:0] ui_hi;
   wire [7:0] uo_out, uio_out, uio_oe;
   reg flag, e_miso, e_irq, e_viol, e_entry;
   reg [3:0] e_dbg;
@@ -164,7 +167,7 @@ module tb_chip;
 `ifdef USE_POWER_PINS
     .VPWR(VPWR), .VGND(VGND),
 `endif
-    .ui_in({5'b0, mosi, sck, cs_n}), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
+    .ui_in({ui_hi, mosi, sck, cs_n}), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
     .uio_oe(uio_oe), .ena(1'b1), .clk(clk), .rst_n(rst_n));
   // inputs change 1 ns after the falling edge, so the wrapper's falling-edge flop
   // (pins_hn) takes the previous cycle's pins, as the Hardcaml harness gives it
@@ -175,9 +178,9 @@ module tb_chip;
   p "`ifndef VEC\n  `define VEC \"vectors_chip.txt\"  // run from the output directory\n`endif\n";
   p "    fd = $fopen(`VEC, \"r\");\n";
   p "%s" {|    while (!$feof(fd)) begin
-      r = $fscanf(fd, "%h %h %h %h %h %h %h %h %h %h %h %h", flag, cs_n, sck, mosi, uio_in,
+      r = $fscanf(fd, "%h %h %h %h %h %h %h %h %h %h %h %h %h", flag, cs_n, sck, mosi, uio_in, ui_hi,
                   e_miso, e_irq, e_viol, e_entry, e_dbg, e_out, e_oe);
-      if (r == 12) begin
+      if (r == 13) begin
         if (flag) begin
           // a new run: the Hardcaml RAMs start at zero, so do the SRAM models
           for (k = 0; k < 256; k = k + 1) begin
@@ -189,12 +192,12 @@ module tb_chip;
           dut.u_rec1.i_SRAM_1P_behavioral_bm_bist.dr_r = 0;
           dut.u_cov.i_SRAM_1P_behavioral_bm_bist.dr_r = 0;
           begin : rst
-            reg c0, s0, m0; reg [7:0] u0;
-            c0 = cs_n; s0 = sck; m0 = mosi; u0 = uio_in;
-            cs_n = 1; sck = 0; mosi = 0; uio_in = 0; rst_n = 0; tick; rst_n = 1;
+            reg c0, s0, m0; reg [7:0] u0; reg [4:0] h0;
+            c0 = cs_n; s0 = sck; m0 = mosi; u0 = uio_in; h0 = ui_hi;
+            cs_n = 1; sck = 0; mosi = 0; uio_in = 0; ui_hi = 0; rst_n = 0; tick; rst_n = 1;
             // M2: the reset synchronizer releases the chip two cycles after rst_n rises
             tick; tick;
-            cs_n = c0; sck = s0; mosi = m0; uio_in = u0;
+            cs_n = c0; sck = s0; mosi = m0; uio_in = u0; ui_hi = h0;
           end
         end
         tick; cyc = cyc + 1;
@@ -213,4 +216,13 @@ endmodule
 |};
   Out_channel.write_all (dir ^ "/tb_chip.v") ~data:(Buffer.contents tb);
   printf "wrote %d chip vectors\n" !cn
+;;
+
+let () =
+  let argv = Sys.get_argv () in
+  match if Array.length argv > 2 then argv.(2) else "both" with
+  | "core" -> core argv.(1)
+  | "chip" -> chip argv.(1)
+  | "both" -> core argv.(1); chip argv.(1)
+  | s -> failwith ("vectors.exe: no part " ^ s)
 ;;

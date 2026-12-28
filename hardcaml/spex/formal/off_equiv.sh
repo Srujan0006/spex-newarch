@@ -15,6 +15,11 @@
 # SELF=4 (F2): BASE.v is the core of stage 1 (e643db7) with FIFOs of 16 bytes (data_fifo_depth, src/engine.ml). Every input and output is the same, and
 # every output must be, in every cycle, for every store without policy 3: where a word that an engine or host read brings from an even address (a
 # record's first word) has policy 3, both cores get policy 2 instead. PRE="scorr -F 10; dc2;" is needed. CTL=1 with SELF=4 leaves policy 3 in: then a difference must show (IV=1 BMC=30 PRE=strash).
+# SELF=5 (F3): BASE.v is the core of stage 2 (8dece36). With alt_a, alt_b, out_sel and wire_own 0 every output that both have is the same in every cycle, and
+# uo_on and uo_val are 0. ui_in is free. PRE="scorr -F 10; dc2;". CTL=1 frees out_sel: then a difference must show (IV=1 BMC=30 PRE=strash).
+# SELF=6 (F3.2, F3.8): BASE.v = VERILOG. The same stream on ui[3..7] with alt = 1 and on uio with alt = 0: for any choice of the pins 0 to 4 (a constant), with other
+# levels on the inputs not in use, every output is the same, the lanes' with them. Trace mode is off (it records uio) and the falling-edge samples are the same in both.
+# CTL=1: ui[3] has the opposite level: then a difference must show.
 # Exit code 1 unless proved. TBL_EN=1 leaves the table's inputs free: then it must not be proved. That is a weak control: a real difference needs a loaded
 # spec and a start, which the search does not reach in 40 cycles (undecided). Strong control: with a planted bug in the host's grant (it waits for the
 # table's request) a difference shows in cycle 2 (run without scorr and dc2).
@@ -37,8 +42,36 @@ two = sys.argv[4] == "1"
 new_in = ("host_dual", "host_halt_both", "host_cov_wait", "host_role_b", "host_start_loc_b", "host_recover_loc_b", "host_own", "host_owners", "host_two_we")
 new_out = ("st_busy", "st_running_b", "st_halted_viol_b", "st_accepting_b", "st_in_entry_b", "st_cur_loc_b", "st_own_err", "st_own_err_what")
 is_new = lambda x, l, p: x in l or (not two and x.startswith(p))
-assert all(is_new(p[1], new_in, "host_tbl_") for p in extra) and all(is_new(p[1], new_out, "st_tbl_") for p in more), (extra, more)
+assert int(sys.argv[5]) in (5, 6) or all(is_new(p[1], new_in, "host_tbl_") for p in extra) and all(is_new(p[1], new_out, "st_tbl_") for p in more), (extra, more)
 self_ = int(sys.argv[5])
+F3 = ("host_alt_a", "host_alt_b", "host_out_sel", "host_wire_own", "ui_in")
+if self_ in (5, 6):
+    ctl = sys.argv[6] == "1"
+    if self_ == 5: assert sorted(x for _, x in extra) == sorted(F3) and sorted(x for _, x in more) == ["uo_on", "uo_val"], (extra, more)
+    ins = [p for p in n["input"] if p[1] not in ("clock", "clear") + F3 + (("pins_in", "host_trace_en") if self_ == 6 else ())]
+    outs = [p for p in b["output"]]
+    if self_ == 5:
+        news = [("[15:0]", "host_out_sel")] if ctl else []
+        print("module miter(input clock, input [4:0] ui_in" + "".join(f", input {w} {x}" for w, x in ins + news) + ");")
+    else:
+        # m: which of the pins 0 to 4 come from ui in the second copy; s: the stream; g, h: levels on the inputs that are not in use
+        print("module miter(input clock, input [4:0] m, input [7:0] s, input [4:0] g, input [4:0] h, input [2:0] a5, input [2:0] b5, input [15:0] host_out_sel, input [2:0] host_wire_own" + "".join(f", input {w} {x}" for w, x in ins) + ");")
+        print("reg [4:0] mq; always @(posedge clock) if (init) mq <= m;")
+    print("reg init = 1'b1; always @(posedge clock) init <= 1'b0; wire clear = init;")
+    for w, x in outs: print(f"wire {w} b_{x}; wire {w} n_{x};")
+    if self_ == 5: print("wire [3:0] n_uo_on, n_uo_val;")
+    for m, t in (("spex_base", "b"), ("spex_core", "n")):
+        c = [f".{x}({x})" for _, x in ins] + [".clock(clock), .clear(clear)"] + [f".{x}({t}_{x})" for _, x in outs]
+        if self_ == 5 and t == "n":
+            c += [".ui_in(ui_in), .host_alt_a(8'd0), .host_alt_b(8'd0), .host_wire_own(3'd0)", ".host_out_sel(" + ("host_out_sel" if ctl else "16'd0") + ")", ".uo_on(n_uo_on), .uo_val(n_uo_val)"]
+        if self_ == 6:
+            c += [".host_trace_en(1'b0), .host_out_sel(host_out_sel), .host_wire_own(host_wire_own)"]
+            c += [".pins_in(s), .ui_in(g), .host_alt_a({a5, 5'd0}), .host_alt_b({b5, 5'd0})"] if t == "b" else \
+                 [".pins_in({s[7:5], (s[4:0] & ~mq) | (h & mq)}), .ui_in((s[4:0]" + (" ^ 5'd1" if ctl else "") + " & mq) | (g & ~mq)), .host_alt_a({a5, mq}), .host_alt_b({b5, mq})"]
+        print(f"{m} {t}(" + ", ".join(c) + ");")
+    print("always @* if (!init) assert ({" + ", ".join("b_" + x for _, x in outs) + "} == {" + ", ".join("n_" + x for _, x in outs) + "});")
+    if self_ == 5 and not ctl: print("always @* assert ({n_uo_on, n_uo_val} == 8'd0);")
+    print("endmodule"); print(f"{len(outs)} outputs compared", file=sys.stderr); sys.exit()
 if self_:
     if self_ == 4:
         assert all(sorted(b[k]) == sorted(n[k]) for k in b), "the ports differ"
@@ -103,7 +136,7 @@ if [ -n "$IV" ]; then for f in base.v new.v; do
   n=$(grep -oE "assign st_image_valid = \w+" $f | sed 's/.*= //'); grep -qE "^ *reg $n;" $f || { echo "  image_valid is not a register in $f"; exit 1; }
   sed -i -E "/^ *(reg|wire) |^ *$n <=/! s/\b$n\b/1'b1/g" $f
 done; fi
-if [ "${TWO:-0}" = 1 ] || [ "${SELF:-0}" = 4 ]; then
+if [ "${TWO:-0}" = 1 ] || [ "${SELF:-0}" = 4 ] || [ "${SELF:-0}" = 5 ]; then
   # The two cores keep timestamp - 1 in registers of different widths, and provers on gates handle that sum badly. So first, in each core, the register
   # is the timestamp's upper bits - 1 (one step of induction), then the cores are compared with that value in the register's place.
   for f in base.v new.v; do

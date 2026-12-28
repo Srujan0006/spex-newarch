@@ -31,6 +31,7 @@ module spex_props (
     // version 4: main counts, B's base, stress modes
     input [6:0] host_main_locs, input host_main_locs_we, input host_base_b_we, input host_main_b_we, input [1:0] host_stress_mode, input [1:0] host_stress_mode_b,
     input host_pkt_req, input host_pkt_we, input [11:0] host_pkt_addr, input [7:0] host_pkt_wdata,
+    input [7:0] host_alt_a, input [7:0] host_alt_b, input [15:0] host_out_sel, input [2:0] host_wire_own, input [4:0] ui_in,  // F3: free in every group
     input host_tbl_en, input host_tbl_ro, input [3:0] host_tbl_size, input [7:0] host_tbl_base, input host_tbl_we,  // the data table
 `ifdef DUAL
     input host_halt_both, input host_cov_wait, input [1:0] host_role_b, input [5:0] host_start_loc_b, input [5:0] host_recover_loc_b,  // two contexts
@@ -52,6 +53,7 @@ module spex_props (
     wire host_dual = 1'b0, host_halt_both = 1'b0, host_cov_wait = 1'b0, host_two_we = 1'b0;
     wire [1:0] host_role_b = 2'd0; wire [5:0] host_start_loc_b = 6'd0, host_recover_loc_b = 6'd0, host_owners = 6'd0; wire [7:0] host_own = 8'd0;
 `endif
+    wire [3:0] uo_on, uo_val;
     wire st_busy, st_running_b, st_halted_viol_b, st_accepting_b, st_in_entry_b, st_own_err; wire [5:0] st_cur_loc_b; wire [3:0] st_own_err_what;
     wire f_slot, f_stop_me;  // whose turn it is (0 = A); this context stops now
     wire f_cov_fire, f_cov_drop, f_wt_v, f_s1_v, f_s2_v, f_s2_two; wire [7:0] f_cov_addr, f_s1_addr, f_s2_addr; wire [25:0] f_wt_d;
@@ -513,7 +515,8 @@ module spex_props (
     // rx_group's base takes rx_group's width): op 1 (g << (8 - w)) | (rx_sr >> w), op 2
     // (rx_sr << w) | g, with g = pins base .. base + w - 1 (0 past pin 7),
     // the pins inverted with rx_inv (CSR 0x2D bit 2). The group wires also serve P16.
-    wire [7:0] f_pins_s;
+    wire [7:0] f_pins_s, f_pins_c;  // the logical pins of this turn's context (F3.2), and uio
+    wire [2:0] f_wires; wire f_chip_idle; wire [7:0] f_alt;
     wire [4:0] p26_m = host_rx_map >> (5 * f_w_rx_pin);
     wire [1:0] p26_c = (p26_m[4:3] != 2'd0) ? p26_m[4:3] : (p26_m[2:0] == host_rx_group[2:0]) ? host_rx_group[4:3] : 2'd0;
     wire [3:0] p26_w = 4'd1 << p26_c;
@@ -1081,7 +1084,9 @@ module spex_props (
     wire sok = g_ok;
     wire [1:0] cw = f_in_compute ? {1'b0, !g_true} : f_winner;  // F2.11: a compute record counts its branch, 0 true, 1 false
     wire cfire = (f_fire0 | f_fire1 | f_fire2 | f_fire3 | g_cbr) & host_cover_en & !f_tr_on & !(sok & host_trace_en);
-    wire tlost = f_tr_on && st_running && !f_tr_first && (f_chg_now & host_trace_mask) != 8'd0 && st_trace_full && !host_trace_wrap;
+    reg [7:0] p25_uio = 8'd0;  // the trace sees uio, not the logical pins (F3.2)
+    always @(posedge clock) p25_uio <= init ? 8'd0 : f_pins_c;
+    wire tlost = f_tr_on && st_running && !f_tr_first && ((f_pins_c ^ p25_uio) & host_trace_mask) != 8'd0 && st_trace_full && !host_trace_wrap;
     reg q1v = 1'b0, q2v = 1'b0, q2two = 1'b0; reg [1:0] q1w = 2'd0, q2w = 2'd0; reg [7:0] q1a = 8'd0, q2a = 8'd0;
     reg d_was = 1'b0, clr_was = 1'b0, st_was = 1'b0;
     wire drop = (cfire & q1v & (cw != q1w)) | tlost;
@@ -1184,7 +1189,7 @@ module spex_props (
     wire live = g_on && st_running;
     wire [31:0] since = g_t - g_last;
     wire g_base = live && !g_any;
-    wire g_chg = live && g_any && ((f_pins_s ^ p_prev) & host_trace_mask) != 8'd0;
+    wire g_chg = live && g_any && ((f_pins_c ^ p_prev) & host_trace_mask) != 8'd0;  // uio, not the logical pins (F3.2)
     wire g_mark = live && g_any && !g_chg && since == 32'h00FFFFFF;
     wire g_due = g_base || g_chg || g_mark;
     reg l_on = 1'b0, l_loss = 1'b0, l_clr = 1'b0; reg [7:0] l_d = 8'd0;
@@ -1194,8 +1199,8 @@ module spex_props (
     end
     wire g_wr = g_due && (g_n < 9'd256 || host_trace_wrap);
     always @(posedge clock) begin
-        p_prev <= init ? 8'd0 : f_pins_s;
-        w_v <= !init && g_wr; w_old <= g_ok; w_addr <= g_ptr; w_pins <= f_pins_s;
+        p_prev <= init ? 8'd0 : f_pins_c;
+        w_v <= !init && g_wr; w_old <= g_ok; w_addr <= g_ptr; w_pins <= f_pins_c;
         w_delta <= g_base ? 24'd0 : since[23:0];
         if (init || g_ok) begin
             g_on <= !init && host_trace_en; g_any <= 1'b0; g_lossy <= 1'b0; g_t <= 32'd0; g_last <= 32'd0; g_sum <= 32'd0;
@@ -1229,6 +1234,36 @@ module spex_props (
         assert (g_n <= 9'd257);
         if (g_lossy) assert (g_n >= 9'd256);
     end
+`endif
+    // P57 (F3.5, F3.6): uo[4 + k] changes only through the turns of the context its code names, while the settings stand still and the pin follows the
+    // engine (a lane's changes are its owner's); with one context a code that names B shows 1, and an output that is off shows nothing
+`ifdef P57
+    reg [15:0] sel_q; reg [31:0] src_q; reg slot_q;
+    always @(posedge clock) begin sel_q <= host_out_sel; src_q <= {host_pin_src_hi, host_pin_src}; slot_q <= f_slot; end
+    always @* if (!init) assume (host_out_sel == sel_q && {host_pin_src_hi, host_pin_src} == src_q);
+    genvar k57;
+    generate for (k57 = 0; k57 < 4; k57 = k57 + 1) begin : o57
+        wire [3:0] code = host_out_sel[4*k57 +: 4]; wire [1:0] p = code[1:0];
+        wire engine = !host_pin_src_hi[p] && host_pin_src[3*p +: 3] == 3'd0;
+        always @* if (!init) begin
+            assert (uo_on[k57] == code[3]);
+            if (!code[3]) assert (!uo_val[k57]);
+            if (code[3] && code[2] && !host_dual) assert (uo_val[k57]);
+        end
+        always @(posedge clock) if (!init && !$past(init) && engine && host_dual && code[3] && uo_val[k57] != $past(uo_val[k57])) assert (code[2] == slot_q);
+    end endgenerate
+`endif
+    // P58 (F3.7): a wire changes only in its owner's turn, or to 0 after a clock in which both contexts were Idle; after such a clock all are 0
+`ifdef P58
+    reg [2:0] w58, wown58; reg idle58, slot58;
+    always @(posedge clock) begin w58 <= f_wires; wown58 <= host_wire_own; idle58 <= f_chip_idle; slot58 <= f_slot; end
+    always @* if (!init) assume (host_wire_own == wown58);
+    reg v58 = 1'b0; always @(posedge clock) v58 <= !init;
+    always @* if (!init && v58) begin
+        if (idle58) assert (f_wires == 3'd0);
+        else if (host_dual) assert (((f_wires ^ w58) & (host_wire_own ^ {3{slot58}})) == 3'd0);
+    end
+    always @* if (!init) assert (f_chip_idle == !st_busy);
 `endif
     // P43 (two contexts, rule 6): what a pin shows changes only through the turns of the context that owns it
 `ifdef P43

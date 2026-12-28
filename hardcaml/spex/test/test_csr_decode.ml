@@ -162,11 +162,11 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
     40: 7F, then 7F; host_main_locs host_main_locs_we host_spec_locs
     41: 7F, then 7F; host_base_b_we host_main_locs host_spec_locs
     42: 7F, then 7F; host_main_b_we host_main_locs host_spec_locs
-    43: 00, then 00; host_cov_addr
-    44: 00, then 00;
-    45: 00, then 00;
-    46: 00, then 00;
-    47: 00, then 00; host_cov_addr
+    43: 00, then 5A; host_alt_a host_cov_addr host_two_we
+    44: 00, then 5A; host_alt_b host_two_we
+    45: 00, then 5A; host_out_sel host_two_we
+    46: 00, then 5A; host_out_sel host_two_we
+    47: 00, then 02; host_cov_addr host_two_we host_wire_own
     48: 00, then 5A; host_tbl_base host_tbl_we
     49: 00, then 4A; host_tbl_ro host_tbl_size host_tbl_we
     4A: 8F, then 8F;
@@ -186,17 +186,22 @@ let%expect_test "0x00 to 0x57: what each address reads with every status input 1
     |}]
 ;;
 
-let%expect_test "the table's registers while the engine runs: the write is reported and changes nothing" =
+let%expect_test "the registers of the table and of F3 while the engine runs: the write is reported and changes nothing" =
   let frame, take = create ~running:true () in
   let rd a = let v = ref 0 in frame (fun byte -> open_ byte 0x80 a; v := byte 0); !v in
-  List.iter [ 0x48; 0x49 ] ~f:(fun a ->
+  List.iter [ 0x48; 0x49; 0x43; 0x44; 0x45; 0x46; 0x47 ] ~f:(fun a ->
     ignore (take () : string list);
     frame (fun byte -> open_ byte 0 a; ignore (byte 0x5A : int));
     let moved = take () in
-    printf "%02X: reads %02X; moved %s\n" a (rd a) (String.concat ~sep:" " (List.filter moved ~f:(fun n -> String.is_prefix n ~prefix:"host_tbl"))));
+    printf "%02X: reads %02X; moved %s\n" a (rd a) (String.concat ~sep:" " (List.filter moved ~f:(fun n -> List.exists [ "host_tbl"; "host_alt"; "host_out"; "host_wire"; "host_two" ] ~f:(fun prefix -> String.is_prefix n ~prefix)))));
   [%expect {|
     48: reads 00; moved host_tbl_we
     49: reads 00; moved host_tbl_we
+    43: reads 00; moved host_two_we
+    44: reads 00; moved host_two_we
+    45: reads 00; moved host_two_we
+    46: reads 00; moved host_two_we
+    47: reads 00; moved host_two_we
     |}]
 ;;
 

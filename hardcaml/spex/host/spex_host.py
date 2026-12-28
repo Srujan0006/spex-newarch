@@ -48,6 +48,7 @@ CONFIG2 = 0x2D
 TRACE_MASK, TRACE_PTR, MATCH_B, MATCH_MASK = 0x2E, 0x2F, 0x3D, 0x3F  # version 2
 RX_MAP = 0x30
 DIGEST = 0x38
+ALT_A, ALT_B, OUT_SEL, WIRE_OWN = 0x43, 0x44, 0x45, 0x47  # version 4: other inputs, outputs on uo[4..7], who owns the wires
 TBL_BASE, TBL_CTL, TBL_STATUS = 0x48, 0x49, 0x4A  # version 3: the data table
 TWO, OWN, OWNERS, START_LOC_B, RECOVER_LOC_B, STATUS_B, CUR_LOC_B, OWN_ERR = range(0x50, 0x58)  # version 3: two contexts
 TRIPWIRES = TRACE_STATUS = 0x3C  # bits 3:0 the tripwires, bits 7 and 6 the trace's full and wrapped
@@ -126,8 +127,6 @@ def compute_fault(rec, main):
             return "operation %d: carry on an operation that has none" % k
         if (constant and code == 7) or (not constant and value and not (clock and value == 1)):
             return "operation %d: a constant without a use" % k
-        if code != 2 and (o >> 4) & 7 == 7:
-            return "operation %d: a destination this chip does not have" % k
     return None
 
 
@@ -205,6 +204,29 @@ class Image:
         """Every place for an edge: (location, edge, context)."""
         return [(l, e, ctx) for l in range(self.part(ctx)[1]) for e in range(4 if self.has_overflow(l, ctx) else 2)]
 
+    def _compute_ops(self, r):
+        """The operations of record r up to the last one, or None if it is not a compute record."""
+        x = _of_le(self.store[r * RECORD:(r + 1) * RECORD])
+        if (x >> 49) & 3 != 3:
+            return None
+        ops = [(x >> (56 + 24 * k if k < 3 else 128 + 24 * (k - 3))) & 0xFFFFFF for k in range(7)]
+        return ops[:next((k for k, o in enumerate(ops) if o >> 23), 6) + 1]
+
+    def writes_wires(self, ctx="A"):
+        """Whether an operation of the context has the wires as its destination."""
+        base, main = self.part(ctx)
+        return any(o & 7 != 2 and (o >> 4) & 7 == 7 for r in range(base, base + main) for o in self._compute_ops(r) or [])
+
+    def releases(self, ctx="A"):
+        """The pins that the context releases somewhere, one bit each."""
+        base, main = self.part(ctx)
+        m = 0
+        for r in range(base, self.region_end(ctx)):
+            x, first = _of_le(self.store[r * RECORD:(r + 1) * RECORD]), r < base + main
+            at = ([0] if first else []) + ([] if first and self._compute_ops(r) is not None else [118, 218])
+            m |= sum(1 << p for p in range(8) if any((x >> (a + 2 * p)) & 3 == 3 for a in at))
+        return m
+
     @classmethod
     def from_file(cls, path):
         with open(path, "rb") as f:
@@ -218,6 +240,7 @@ class Spex:
         self._image = None  # the image loaded last
         self._entry = []  # (context, start location, recover location) of the last start
         self._regions = {}  # lane: (start, length) of the packet regions switched on through this object
+        self._lane_cfg = {}  # lane: the first 24 configuration bytes as written
         self._lane_clock = {}  # lane: clocks per byte from its own divider, "other" (samples by the other lane's clock) or None (an outside clock)
         self._byte_clocks = {}  # lane: clocks per byte as the user gave them (set_packet_region)
 
@@ -366,6 +389,75 @@ class Spex:
         v = self.read_csr(OWN_ERR)
         return ("B" if v & 0x40 else "A", PARTS[v & 7]) if v & 0x80 else None
 
+    def set_pins(self, alt_a=0, alt_b=0, outputs=(), wire_own=0):
+        """Other inputs, outputs and wires (docs/ENGINE.md, More pins; stops the engine). [alt_a], [alt_b]: a 1 makes that logical pin
+        of A or B read ui[3 + p] (pins 0 to 4) or wire p - 5 (5 to 7) in place of uio[p]. [outputs]: (uo, context, logical pin) for
+        each of uo[4] to uo[7] that shows a logical pin 0 to 3. [wire_own]: a 1 gives that wire to B. All 0: off. Set it after
+        set_contexts(), the open-drain mask and the lanes; start() looks at it again."""
+        sel = 0
+        for uo, ctx, pin in outputs:
+            if not 4 <= uo <= 7 or not 0 <= pin <= 3 or ctx not in ("A", "B"):
+                raise SpexError("uo[%s] cannot show logical pin %s of %s" % (uo, pin, ctx))
+            if sel >> 4 * (uo - 4) & 8:
+                raise SpexError("uo[%d] shows two pins" % uo)
+            sel |= (8 | (4 if ctx == "B" else 0) | pin) << 4 * (uo - 4)
+        if alt_a & ~0xFF or alt_b & ~0xFF or wire_own & ~7:
+            raise SpexError("alt is a mask of 8 pins, wire_own one of 3 wires")
+        v = bytes([alt_a, alt_b]) + _le(sel, 2) + bytes([wire_own])
+        self._check_pins(v)
+        self.ctrl(CTRL_STOP)
+        self.write_csr(ALT_A, *v)
+        if self.read_csr(ALT_A, 5) != v:
+            raise SpexError("more pins: settings not taken (they can change only while Idle)")
+
+    @staticmethod
+    def _outputs(v):
+        """(uo, context, logical pin) of the outputs that are on, from the five registers."""
+        sel = _of_le(v[2:4])
+        return [(4 + k, "B" if c & 4 else "A", c & 3) for k in range(4) for c in [sel >> 4 * k & 15] if c & 8]
+
+    def _check_pins(self, v):
+        """The refusals of src/loader.ml, pins_fault, with everything else as the chip has it now."""
+        two, own, owners = self.read_csr(TWO, 3)
+        dual, drain, out = two & 0x80, self.read_csr(OPEN_DRAIN), self._outputs(v)
+        alt = {"A": v[0], "B": v[1]}
+        mine = {"A": ~own & 0xFF, "B": own} if dual else {"A": 0xFF, "B": 0}
+        who = (lambda c: c + ": ") if dual else (lambda c: "")
+        if not dual:
+            if v[1]:
+                raise SpexError("alt_b is set and there is one context")
+            if v[4]:
+                raise SpexError("wire_own gives a wire to B and there is one context")
+            for uo, c, _ in out:
+                if c == "B":
+                    raise SpexError("uo[%d] shows a pin of B and there is one context" % uo)
+        for c in "AB":
+            m = drain & mine[c] & alt[c]
+            if m:
+                raise SpexError("%spins 0x%02x are open drain and read another input: the spec would not see its own bus" % (who(c), m))
+        for uo, c, p in out:
+            if (drain & mine[c]) >> p & 1:
+                raise SpexError("%suo[%d] shows pin %d, which is open drain: an output is never released" % (who(c), uo, p))
+        for lane in (0, 1):
+            b = self._lane_cfg.get(lane, bytes(5))  # the lanes' registers cannot be read back: what set_lane wrote last
+            c = "B" if dual and owners >> (2 + lane) & 1 else "A"
+            data = b[4] >> 3 & 7
+            if b[3] & 1 and not b[3] & 2 and b[3] >> 3 & 3 == 2 and alt[c] >> data & 1:
+                raise SpexError("%slane %d receives Manchester by its own clock, which samples uio on the falling edge too: its data pin %d reads another input"
+                                % (who(c), lane, data))
+
+    def pin_warnings(self):
+        """What to know about the settings of set_pins and the image that is loaded, one line each; start() prints them."""
+        if not self._image:
+            return []
+        v, two = self.read_csr(ALT_A, 5), self._image.contexts == 2
+        cs, trace = "AB" if two else "A", self.read_csr(CONFIG2) & 0x20
+        who = (lambda c: c + ": ") if two else (lambda c: "")
+        return (["%sthe spec releases pin %d, and uo[%d] shows it: a released pin is 1 there" % (who(c), p, uo)
+                 for uo, c, p in self._outputs(v) if c in cs and self._image.releases(c) >> p & 1]
+                + ["%sthe trace records uio only: it does not show the ui inputs, the outputs uo and the wires that this spec uses" % who(c)
+                   for c in cs if trace and (v["AB".index(c)] or self._image.writes_wires(c))])
+
     def check_role_warnings(self):
         """One line for each context that is set to Check and whose spec changes a pin without reading it back: it goes on by its
         own timers there and does not check that pin. A checker needs a spec that listens (src/checkers.ml)."""
@@ -388,9 +480,10 @@ class Spex:
             if two:
                 self.write_csr(START_LOC_B, loc_b or 0, recover_b or 0)
                 self.write_csr(TWO, (self.read_csr(TWO) & 0xF3) | self._image.stress_b << 2)
+        self._check_pins(self.read_csr(ALT_A, 5))
         if config:
             self.configure(**config)
-        for w in self.check_role_warnings():
+        for w in self.check_role_warnings() + self.pin_warnings():
             print("warning: " + w)
         self.write_csr(START_LOC, loc | (self._image.stress_a << 6 if self._image else 0), recover)
         self.ctrl(CTRL_START)
@@ -611,6 +704,7 @@ class Spex:
              + bytes([len_pos, len_max]))
         self._lane_clock[lane] = None if clk_pin_en else "other" if samp_lane else 8 * div_int
         self.write(LANES, 32 * lane, b)
+        self._lane_cfg[lane] = b
         self.write(LANES, 32 * lane + 28, bytes([ck_en | cpol << 1 | cpha << 2 | samp_lane << 3 | samp_dly << 4 | align << 7]))
 
     def lane_status(self, lane):

@@ -166,3 +166,13 @@ let%expect_test "guide: the pair" =
    | Error e -> List.iter e ~f:print_endline);
   [%expect {| 21 locations, B from 13, warnings 0 |}]
 ;;
+
+(* section 6, more pins and wires: demo F3 1 runs such a side; here its settings, beside a checker on uio *)
+let spi = Pair.side ~alt:0x08 ~outputs:[ 4, 0; 5, 1; 6, 2 ] (Protocols.spi_controller ~cs:0 ~sck:1 ~mosi:2 ~miso:3 ~hp:4)
+
+let%expect_test "guide: a spec on ui and uo" =
+  (match Pair.join spi (Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ~scl:0 ~sda:1 ~tlow:26 ~thigh:12 ~tmax:2000 ())) with
+   | Ok p -> printf "alt_a %02x, alt_b %02x, out_sel %04x, wire_own %d, warnings %d\n" p.pins.alt_a p.pins.alt_b p.pins.out_sel p.pins.wire_own (List.length p.warnings)
+   | Error e -> List.iter e ~f:print_endline);
+  [%expect {| alt_a 08, alt_b 00, out_sel 0a98, wire_own 0, warnings 0 |}]
+;;

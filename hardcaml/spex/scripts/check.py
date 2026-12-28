@@ -23,7 +23,7 @@ removed a net that the property reads, so it failed on a free input).
 
 A new job starts only while MEM MB of memory are free (default 700) and fewer than N run.
 """
-import argparse, fcntl, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
+import argparse, fcntl, functools, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 RAW = HERE / "results" / "raw"
@@ -47,14 +47,61 @@ def glob(*pats):
     return [f for p in pats for f in HERE.glob(p) if f.is_file()]
 
 
-# what each kind of result depends on
-def tree(kind):
+# what each kind of result depends on; [group]: a property group, which depends on its own block and script only
+def tree(kind, group=None):
     if kind in ("bugs", "suite"):
         return digest(glob("src/*.ml", "test/*.ml", "test/coverage.json", "host/examples/*.py"))
     if kind == "host":
         return digest(glob("src/*.ml", "host/*.py", "host/examples/*.py", "examples/images/*"))
     # the proofs depend on the generated design, not on the text it comes from
-    return digest([HERE / "out" / f for f in ("spex_core.v", "spex_lane.v", "spex_host_spi.v")], glob("formal/*.sv", "formal/prove*.sh", "formal/trace_cone.sh"))
+    parts = {"E": ("spex_core.v", ["off_equiv.sh"]), "L": ("spex_lane.v", ["lane_props.sv", "prove_lanes.sh"]), "S": ("spex_host_spi.v", ["spi_props.sv", "prove_spi.sh"]),
+             "": ("spex_core.v", ["spex_props.sv", "prove.sh", "trace_cone.sh"])}
+    if group is None:
+        return digest([HERE / "out" / v for v, _ in parts.values()], [HERE / "formal" / f for _, fs in parts.values() for f in fs])
+    v, fs = parts[group[0] if group[0] in "ES" or re.match(r"L\d", group) and group != "L4" else ""]
+    return digest(HERE / "out" / v, [HERE / "formal" / f for f in fs])
+
+
+@functools.lru_cache(None)
+def test_tree(f):
+    """the sources, and of the tests only the file [f] with the test modules it names, and those that they name"""
+    text = {p.stem.capitalize(): (p, set(re.findall(r"\b[A-Z]\w*", p.read_text()))) for p in (HERE / "test").glob("*.ml")}
+    seen, todo = set(), [pathlib.Path(f).stem.capitalize()]
+    while todo:
+        m = todo.pop()
+        if m in text and m not in seen:
+            seen.add(m)
+            todo += text[m][1]
+    return digest(glob("src/*.ml", "test/coverage.json", "host/examples/*.py"), [text[m][0] for m in seen])
+
+
+@functools.lru_cache(None)
+def key(kind, name):
+    """what the result [name] depends on: the files, and for a planted bug its own text and what must catch it"""
+    if kind == "suite" and "::" in name:
+        return test_tree(name.split("::")[0])
+    if kind == "suite":  # the generated files
+        return digest(glob("src/*.ml", "bin/*.ml", "test/*.ml", "test/vectors/*.ml", "out/*.v", "harden/**/*", "examples/images/*", "scripts/fresh_build.py"))
+    if kind == "proofs":
+        return digest(tree(kind, name))
+    expected = json.loads(EXPECTED.read_text())
+    if kind == "host":
+        import test_host as h
+
+        return digest(tree_once(kind), repr([m for m in h.MUTANTS if "host: " + m[0] == name]), str(expected.get(name)))
+    text = repr([(str(f), m) for f, m in mutants() if m[0] == name])
+    if kind == "bugs":
+        want = expected.get(name, "")
+        return digest(test_tree(want.split("::")[0]) if want.startswith("test_") else tree_once(kind), text, want)
+    import vacuity as v
+
+    target = v.TARGETS.get(name) or v.LANE_TARGETS.get(name) or v.SPI_TARGETS.get(name) or "P"
+    return digest(tree_once(kind, target), text, target)
+
+
+@functools.lru_cache(None)
+def tree_once(kind, group=None):
+    return tree(kind, group)
 
 
 def read(kind):
@@ -66,10 +113,13 @@ class Log:
     def __init__(self, kind):
         RAW.mkdir(parents=True, exist_ok=True)
         self.kind, self.tree, self.lock = kind, tree(kind), threading.Lock()
-        self.have = {r["name"]: r for r in read(kind) if r["tree"] == self.tree}
+        self.have = {r["name"]: r for r in read(kind) if r["tree"] == key(kind, r["name"])}
 
     def add(self, name, status, **more):
-        row = dict(name=name, status=status, **more, tree=self.tree, at=time.strftime("%Y-%m-%d %H:%M"))
+        if tree(self.kind) != self.tree:  # e.g. a test file edited meanwhile: its tests have other line numbers
+            print("STOPPED: the sources changed during the run; %s is not written down" % name, flush=True)
+            os._exit(3)
+        row = dict(name=name, status=status, **more, tree=key(self.kind, name), at=time.strftime("%Y-%m-%d %H:%M"))
         with self.lock:
             with open(RAW / (self.kind + ".jsonl"), "a") as f:
                 fcntl.flock(f, fcntl.LOCK_EX)
@@ -174,7 +224,7 @@ EXE = pathlib.Path("_build/default/test/.spex_test.inline-tests/inline-test-runn
 def suite(args):
     """Every test as a job of its own, by file and line; the longest first (as the last run timed them)."""
     log = Log("suite")
-    if subprocess.run("dune build --root . ./test/.spex_test.inline-tests/inline-test-runner.exe", shell=True, cwd=HERE).returncode:
+    if subprocess.run("dune build --root . ./test/.spex_test.inline-tests/inline-test-runner.exe ./bin/gen.exe ./bin/image.exe ./test/vectors/vectors.exe", shell=True, cwd=HERE).returncode:
         sys.exit("does not build")
     WORK.mkdir(parents=True, exist_ok=True)
     exe = WORK / "suite.exe"
@@ -187,6 +237,10 @@ def suite(args):
             name = "%s::%s" % (f.name, title or "line %d" % line)
             if not (args.only and not re.search(args.only, name)) and (args.again or log.have.get(name, {}).get("status") != "PASSES"):
                 todo.append((f.name, line, name))
+    # a test that ends with an exception and has that written down as its expected text passes for ever and checks nothing (BUGS 81)
+    for f in sorted((HERE / "test").glob("test_*.ml")):
+        if re.search(r"expect\.unreachable|expect\.uncaught_exn", f.read_text()):
+            log.add("%s: no exception as the expected text" % f.name, "DIFFERS", seen="a test in this file expects an uncaught exception")
     todo.sort(key=lambda j: -was.get(j[2], 50))
     if not args.only:
         todo = [("scripts/fresh_build.py", a, FRESH[a]) for a in FRESH if args.again or log.have.get(FRESH[a], {}).get("status") != "PASSES"] + todo
@@ -195,7 +249,6 @@ def suite(args):
     def one(job, k):
         t0 = time.time()
         if job[0] == "scripts/fresh_build.py":  # generated files (also in `dune test`)
-            subprocess.run("dune build --root . ./bin/gen.exe ./bin/image.exe ./test/vectors/vectors.exe", shell=True, cwd=HERE)
             p = subprocess.run([sys.executable, "-B", job[0]] + job[1].split(), cwd=HERE, capture_output=True, text=True)
             return log.add(job[2], "DIFFERS" if p.returncode else "PASSES", seen=(p.stdout + p.stderr)[-300:], secs=round(time.time() - t0))
         status, seen = run_test(exe, HERE, job[0], job[1], args.T or 3000)
@@ -354,7 +407,7 @@ def host(args):
                 return "PASSES", ""
             if p.returncode != 1 or not failed or failed[0][0] != test:
                 return "CRASHED", p.stdout[-200:]
-            if re.search(r"SyntaxError|ImportError|NameError|FileNotFoundError|MemoryError", failed[0][1]):
+            if re.search(r"SyntaxError|ImportError|NameError|FileNotFoundError|MemoryError|TypeError|AttributeError", failed[0][1]):
                 return "OTHER REASON", failed[0][1][:200]
             return "CAUGHT", (test + failed[0][1])[:200]
         finally:
@@ -389,7 +442,28 @@ def groups():
     core = re.sub(r"\$(P4[01])", lambda m: var[m[1]], core).split()
     lanes = re.search(r"\$\{PROPS:-([^}]*)\}", (HERE / "formal" / "prove_lanes.sh").read_text())[1].split()
     spi = re.search(r"\$\{PROPS:-([^}]*)\}", (HERE / "formal" / "prove_spi.sh").read_text())[1].split()
-    return [(g, "prove.sh", "spex_core.v") for g in core] + [("P34j2", "prove.sh", "spex_core.v")] + [(g, "prove_lanes.sh", "spex_lane.v") for g in lanes] + [(g, "prove_spi.sh", "spex_host_spi.v") for g in spi]
+    return [(g, "prove.sh", "spex_core.v") for g in core] + [("P34j2", "prove.sh", "spex_core.v")] + [(g, "prove_lanes.sh", "spex_lane.v") for g in lanes] + [(g, "prove_spi.sh", "spex_host_spi.v") for g in spi] + [(g, "off_equiv.sh", "spex_core.v") for g in EQ]
+
+
+# whole-core comparisons (formal/off_equiv.sh): SELF, the commit whose core is the base (None: the design itself), the preparation
+EQ = {"EQ5": ("5", "8dece36", "scorr -F 10; dc2;"), "EQ6": ("6", None, "scorr -F 10; dc2;")}
+
+
+def compare(g, w, verilog, env):
+    """[env] BMC: a search from a state in which a start is near, for planted bugs"""
+    self_, commit, pre = EQ[g]
+    base = w / "base.v"
+    if commit:
+        r = subprocess.run(["git", "show", commit + ":hardcaml/spex/out/spex_core.v"], cwd=HERE, capture_output=True)
+        if r.returncode:
+            return "%s no output: git show %s" % (g, commit)
+        base.write_bytes(r.stdout)
+    else:
+        shutil.copy(verilog, base)
+    e = dict(os.environ, SELF=self_, PRE="strash;" if "BMC" in env else pre, **env)
+    p = subprocess.run(["sh", "./off_equiv.sh", str(base), str(verilog)], cwd=w, env=e, capture_output=True, text=True)
+    rows = [l for l in p.stdout.splitlines() if re.search("asserted|proved\\.|UNDEC", l)]
+    return "%s %s" % (g, rows[-1].strip() if rows else "no output: " + (p.stdout + p.stderr)[-200:])
 
 
 def prove(g, script, verilog, env, keep=None):
@@ -399,6 +473,8 @@ def prove(g, script, verilog, env, keep=None):
     try:
         for f in glob("formal/*.sv", "formal/*.sh"):
             shutil.copy(f, w)
+        if g in EQ:
+            return compare(g, w, verilog, env)
         p = subprocess.run(["sh", "./" + script, str(verilog)], cwd=w, env=dict(os.environ, PROPS=g, **env), capture_output=True, text=True)
         rows = [l for l in p.stdout.splitlines() if l.strip() and not l.startswith("NOT PROVED")]
         return rows[-1].strip() if rows else "no output: " + p.stderr[-200:]
@@ -467,7 +543,7 @@ def vacuity(args):
 
     def one(job, k):
         src, name, old, new, target, script, f = job
-        g = re.match(r"(P4[01]_\d\d_\d|P17_\d|P34[a-j]\d?|[PLS]\d+[a-j]?)", target)[1]
+        g = re.match(r"(EQ\d|P4[01]_\d\d_\d|P17_\d|P34[a-j]\d?|[PLS]\d+[a-j]?)", target)[1]
         g = "CHECK_ROLE" if g == "P2" else g
         t0 = time.time()
         d = pathlib.Path(tempfile.mkdtemp(prefix="mv.", dir=WORK))
@@ -490,6 +566,8 @@ def vacuity(args):
             env = {"T": str(args.T or 1200)}
             if script == "prove.sh" and (g in ("P5", "P27") or "full FIFO" in name):
                 env["BMC"] = "100"  # PDR does not find these; a plain search does
+            if g in EQ:
+                env.update(BMC="30", IV="1")  # reach a start quickly; then look for the difference
             if script == "prove_lanes.sh" and g not in ("L1", "L10"):
                 env["BMC"] = "40"
                 if name in v.NARROW or name in v.NARROW2:

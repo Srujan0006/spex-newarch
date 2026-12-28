@@ -21,7 +21,7 @@ def totals():
     last = {}
     for kind in ("suite", "bugs", "host", "proofs", "vacuity"):
         now, rows = c.tree(kind), c.read(kind)
-        last[kind] = {r["name"]: r for r in rows if r["tree"] == now}  # the last result of each name counts
+        last[kind] = {r["name"]: r for r in rows if r["tree"] == c.key(kind, r["name"])}  # the last result of each name counts
         n = collections.Counter(r["status"] for r in last[kind].values())
         out[kind] = {"tree": now, "with a result": len(last[kind]), "stale": len({r["name"] for r in rows} - set(last[kind])), **{k.lower().replace(" ", "_"): v for k, v in sorted(n.items())}}
         good = {"suite": "PASSES", "bugs": "CAUGHT", "host": "CAUGHT", "proofs": "PROVED", "vacuity": "CAUGHT"}[kind]

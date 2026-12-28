@@ -106,7 +106,7 @@ let with_table ~seed (spec : Spec.t) =
 ;;
 
 (** The spec with up to six compute records of random legal operations among its locations, and half its edges into them (version 4, F2). *)
-let with_ops ~seed (spec : Spec.t) =
+let with_ops ?(wires = false) ~seed (spec : Spec.t) =
   let rs = Random.State.make [| seed; 43 |] in
   let int n = Random.State.int rs n in
   let extra = 1 + int 6 in
@@ -124,7 +124,7 @@ let with_ops ~seed (spec : Spec.t) =
     let a = match a, b with Some Clock_high, Some (Const _) -> Some Spec.Op.Clock_low | _ -> a in
     { code
     ; with_carry = (code = Layout.Compute.Op.shr || code = Layout.Compute.Op.sub) && int 2 = 0
-    ; dest = (if code = Layout.Compute.Op.cmp then Nowhere else match int 8 with 4 -> Tx | 5 -> To_count | 6 -> Pointer | 7 -> Reg 0 | r -> Reg r)
+    ; dest = (if code = Layout.Compute.Op.cmp then Nowhere else match int 8 with 4 -> Tx | 5 -> To_count | 6 -> Pointer | 7 -> if wires then Wires else Reg 0 | r -> Reg r)
     ; a
     ; b
     ; set_flags = code = Layout.Compute.Op.cmp || int 3 <> 0
@@ -233,13 +233,30 @@ let scramble (t : H.t) ~seed =
   H.verify t
 ;;
 
-let run_one ?(ops = false) ?(any_bits = false) ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
+let run_one ?(more = false) ?(ops = false) ?(any_bits = false) ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create ~internal:trace () in
   let spec = random_spec rs in
   let spec = if table then with_table ~seed spec else spec in
-  let spec = if ops then with_ops ~seed spec else spec in
+  let spec = if ops then with_ops ~wires:more ~seed spec else spec in
+  (* F3 runs must go on, or no pin or wire moves: hardly a halt, and one more edge per location that only waits *)
+  let spec =
+    if not more
+    then spec
+    else (
+      let lrs = Random.State.make [| seed; 59 |] in
+      let lint n = Random.State.int lrs n in
+      let n = List.length spec.locs in
+      let onward () = Spec.(edge ~goto:(List.nth_exn spec.locs (lint n)).name (always |> after ~clk:(lint 2) (lint 30)) (nop |> reset (lint 2) |> set (lint 4) (lint 2 = 0) |> if lint 3 = 0 then lane (Layout.Lane_cmd.go (lint 2)) else Fn.id)) in
+      { spec with
+        locs =
+          List.map spec.locs ~f:(fun l ->
+            if Option.is_some l.compute
+            then l
+            else { l with policy = (if lint 12 = 0 then l.policy else 1 + lint 2); edges = List.take l.edges 3 @ [ onward () ] })
+      })
+  in
   (* with two contexts nearly every random action takes a pin that is not owned, and only the first case is kept: half the specs drive no pin *)
   let quiet (a : Spec.action) = { a with drive_mask = 0; tx_pin = None } in
   let spec =
@@ -373,6 +390,21 @@ let run_one ?(ops = false) ?(any_bits = false) ?(two = false) ?(packet = false) 
   then (
     two_settings ();
     two_locs ());
+  (* version 4, F3: other inputs, outputs and wires, on their own stream *)
+  let mrs = Random.State.make [| seed; 53 |] in
+  let mint n = Random.State.int mrs n in
+  let more_settings () =
+    H.set h.alt_a (mint 256);
+    H.set h.alt_b (mint 256);
+    (* mostly on, and with one context mostly A's *)
+    H.set h.out_sel (mint 65536 lor (if mint 4 = 0 then 0 else 0x8888) land if two || mint 4 = 0 then 0xFFFF else 0xBBBB);
+    H.set h.wire_own (mint 8)
+  in
+  let ui = ref (mint 32) in
+  if more
+  then (
+    more_settings ();
+    t.ui <- (fun ~uo:_ -> if mint 4 = 0 then ui := !ui lxor (1 lsl mint 5); !ui));
   H.start t ~loc:(int nlocs) ~role:(int 3) ();
   let active = ref false and was_idle = ref false in
   for c = 1 to cycles do
@@ -409,6 +441,13 @@ let run_one ?(ops = false) ?(any_bits = false) ?(two = false) ?(packet = false) 
       H.set h.two_we (Bool.to_int write);
       if write && idle then two_settings ();
       saw "settings refused while running" (write && not idle));
+    if more
+    then (
+      let idle = Model.in_idle t.model && ((not two) || !was_idle) in
+      let write = mint 400 = 0 || (idle && mint 20 = 0) in
+      if not two then H.set h.two_we (Bool.to_int write) else if write then H.set h.two_we 1;
+      if write && idle then more_settings ();
+      met "more pins: settings refused while running" (write && not idle));
     H.set h.tx_push (Bool.to_int (int 8 = 0));
     (let d = int 256 in
      H.set h.tx_data d;
@@ -491,7 +530,21 @@ let run_one ?(ops = false) ?(any_bits = false) ?(two = false) ?(packet = false) 
     let host_before = Option.is_some m.host_req in
     let ptr = m.table.ptr and was_running = not (Model.in_idle m) and wanted = m.table.want || Option.is_some m.table.coming in
     let before = Model.outputs m (H.model_inputs t) in
+    let wires_before = m.wires in
     H.cycle t;
+    if more
+    then (
+      let o = Model.outputs m (H.model_inputs t) in
+      met "more pins: a wire changes" (m.wires <> wires_before && was_running);
+      met "more pins: wires back to 0 in Idle" (m.wires = 0 && wires_before <> 0 && not was_running);
+      met "more pins: an output shows 0" (o.uo_on land lnot o.uo_val <> 0);
+      met "more pins: an output changes" (o.uo_val <> before.uo_val && was_running);
+      met "more pins: a lane runs on another input"
+        (Array.existsi m.lanes ~f:(fun l lane ->
+           Lane_model.active lane
+           && (let c = if l = 0 then h.lane0 else h.lane1 in
+               let alt = if H.get h.dual = 1 && (H.get h.owners lsr (2 + l)) land 1 = 1 then H.get h.alt_b else H.get h.alt_a in
+               H.get c.dir = 1 && (alt lsr H.get c.data_pin) land 1 = 1))));
     if two && H.get h.dual = 1
     then (
       let o = Model.outputs m (H.model_inputs t) in

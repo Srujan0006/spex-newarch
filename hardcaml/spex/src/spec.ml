@@ -61,7 +61,7 @@ module Op = struct
     | Tx
     | To_count
     | Pointer (** the table's pointer: the byte goes in at the bottom, high byte first *)
-    | Wires (** stage 3 *)
+    | Wires (** bits 2:0, the wires its context owns (F3.7) *)
     | Nowhere
   [@@deriving sexp_of, equal]
 
@@ -411,7 +411,6 @@ let op_errors (l : loc) (c : compute) =
     @ bad (Bool.( <> ) (Option.is_some o.a) (o.code <> Compute.Op.move) || Bool.( <> ) (Option.is_some o.b) (o.code <> Compute.Op.shr))
         "this operation's sources"
     @ bad (Bool.( <> ) (Op.equal_dest o.dest Nowhere) (o.code = Compute.Op.cmp)) "a compare writes nothing, every other operation does"
-    @ bad (Op.equal_dest o.dest Wires) "the wires come with stage 3"
     @ bad (high && low) "both bytes of clock 0 in one operation"
     @ bad (high && const) "the high byte of clock 0 beside a constant"
     @ bad (high && l.prescale <> 0) "clock 0 in two bytes with a prescaler: it may not count between the two reads"
@@ -458,6 +457,25 @@ let compute_record t (l : loc) (c : compute) =
       ~header:(Compact.enc_header ~ovf:false (header_of l))
       ~ops ~cond ~if_true:(index_of t yes.goto) ~if_false:(index_of t no.goto)
   | _ -> assert false
+;;
+
+(** F3.7: the operations that write the wires: location, operation, and the bits (2:0) that can become 1; [`Exactly] for a move of a constant. *)
+let wire_writes (t : t) =
+  List.concat_map t.locs ~f:(fun l ->
+    match l.compute with
+    | None -> []
+    | Some c ->
+      List.filter_mapi c.ops ~f:(fun k (o : Op.t) ->
+        if not (Op.equal_dest o.dest Wires)
+        then None
+        else
+          Some
+            ( l.name
+            , k
+            , match o.code, o.b with
+              | code, Some (Const v) when code = Compute.Op.move -> `Exactly (v land 7)
+              | code, Some (Const v) when code = Compute.Op.and_ -> `At_most (v land 7)
+              | _ -> `At_most 7 )))
 ;;
 
 (** The chains of compute records that lead into [name], each as its records in order (without the empty chain): a chain begins where an edge of an
@@ -775,6 +793,11 @@ let crc32 bytes =
 let all_actions (t : t) =
   List.concat_map t.locs ~f:(fun l ->
     (l.name, "entry", l.entry) :: List.mapi l.edges ~f:(fun j e -> l.name, Printf.sprintf "edge %d" j, e.action))
+;;
+
+(** F3.5: the pins that some action of the spec releases. *)
+let releases (t : t) =
+  List.fold (all_actions t) ~init:0 ~f:(fun m (_, _, a) -> m lor (a.drive_mask land lnot a.out_oe))
 ;;
 
 (** Errors and warnings from the encoding rules of R5-R8 and M1. Errors: a TX group

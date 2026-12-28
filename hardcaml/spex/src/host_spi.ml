@@ -70,6 +70,10 @@
     while Idle (host_err cause 1); 0x53 / 0x54 (read/write) start / recover location of B; 0x55 (read) B {running, halted_viol, accepting,
     in_entry, 0, 0, 0, 0}; 0x56 (read) location of B; 0x57 (read) {own_err, context, 0, 0, 0, part 3}, cleared by CTRL bit 3.
 
+    Version 4, more pins and wires (ENGINE.md, More pins): 0x43 / 0x44 (read/write) alt_a / alt_b, 0x45 / 0x46 (read/write) out_sel, 4 bits for
+    each of uo[4] to uo[7] {on, context, logical pin 2}, 0x47 (read/write) wire_own in bits 2:0, 1 = B's: all written only while Idle
+    (host_err cause 1).
+
     CSRs 0x0C / 0x0D (read): lane 0 / 1 status {done, crc_ok, sync_hit, error, 0,
     kind: lost arbitration, bit error, stuff error}. 0x10..0x12 (read/write): pin source
     select, 3 bits per pin, pin 0 in bits 2:0 of 0x10 (little-endian 24 bits).
@@ -277,6 +281,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let two = rv 7 in (* {dual, halt_both, cov_wait, stress_mode_b 2, role_b 2} *)
   let own = rv 8 in
   let owners = rv 6 in
+  let alt_a = rv 8 in
+  let alt_b = rv 8 in
+  let out_lo = rv 8 in
+  let out_hi = rv 8 in
+  let wire_own = rv 3 in
   let start_loc_b = rv 6 in
   let recover_loc_b = rv 6 in
   let two_we_p = rv 1 in
@@ -376,7 +385,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let a_is k = a ==:. k in
   let csr_rd =
     mux2 a_low csr_rd
-      (mux2 (select a 15 2 ==:. 0x40 lsr 2) (mux (select a 1 0) (List.map [ st.main_locs; st.base_b; st.main_b; zero 7 ] ~f:(fun x -> uresize x 8)))
+      (mux2 (select a 15 2 ==:. 0x40 lsr 2) (mux (select a 1 0) (List.map [ st.main_locs; st.base_b; st.main_b ] ~f:(fun x -> uresize x 8) @ [ alt_a.value ]))
+      (mux2 (select a 15 2 ==:. 0x44 lsr 2) (mux (select a 1 0) [ alt_b.value; out_lo.value; out_hi.value; uresize wire_own.value 8 ])
       (mux2 (a_is 0x48) tbl_base.value
          (mux2 (a_is 0x49) (concat_msb [ select tbl_ctl.value 5 4; zero 2; select tbl_ctl.value 3 0 ])
             (mux2 (a_is 0x4A) (concat_msb [ st.tbl_late; zero 3; st.tbl_drops ])
@@ -393,7 +403,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                      ; uresize st.cur_loc_b 8
                      ; concat_msb [ st.own_err; st.own_err_what.:(3); zero 3; select st.own_err_what 2 0 ]
                      ])
-                  (zero 8))))))
+                  (zero 8)))))))
   in
   let data_rd =
     mux
@@ -479,6 +489,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_ (wr_csr &: a_is 0x50 &: ~:(st.busy)) [ two <-- concat_msb [ select byte 7 5; select byte 3 0 ] ]
     ; when_ (wr_csr &: a_is 0x51 &: ~:(st.busy)) [ own <-- byte ]
     ; when_ (wr_csr &: a_is 0x52 &: ~:(st.busy)) [ owners <-- select byte 5 0 ]
+    ; when_ (wr_csr &: (a_is 0x43 |: (select a 15 2 ==:. 0x44 lsr 2))) [ two_we_p <--. 1 ]
+    ; proc
+        (List.mapi [ alt_a; alt_b; out_lo; out_hi ] ~f:(fun k r -> when_ (wr_csr &: a_is (0x43 + k) &: ~:(st.busy)) [ r <-- byte ]))
+    ; when_ (wr_csr &: a_is 0x47 &: ~:(st.busy)) [ wire_own <-- select byte 2 0 ]
     ; when_ (wr_csr &: a_is 0x53) [ start_loc_b <-- select byte 5 0 ]
     ; when_ (wr_csr &: a_is 0x54) [ recover_loc_b <-- select byte 5 0 ]
     ; when_
@@ -641,6 +655,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; own = own.value
     ; owners = owners.value
     ; two_we = two_we_p.value
+    ; alt_a = alt_a.value
+    ; alt_b = alt_b.value
+    ; out_sel = concat_msb [ out_hi.value; out_lo.value ]
+    ; wire_own = wire_own.value
     }
   in
   { host; miso = active &: out_sr.value.:(7); dbg_sel = select config.value 5 4 }

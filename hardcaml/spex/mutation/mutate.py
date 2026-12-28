@@ -2,13 +2,13 @@
 """Mutation test for the SPEX RTL.
 
 Each mutant changes one line of the RTL (src/engine.ml, or src/host_spi.ml for the host
-port; the reference model is left alone), rebuilds and runs the whole test suite. A mutant is KILLED when any test
-fails (a lockstep mismatch or a changed expect output). A SURVIVED mutant is a hole
+port; the reference model is left alone), rebuilds and runs the whole test suite. A mutant is KILLED when the test
+that mutation/expected.json names fails (a lockstep mismatch or a changed expect output). A SURVIVED mutant is a hole
 in the tests, or a change with no visible effect (an equivalent mutant).
 
 usage: python3 mutation/mutate.py        (from the repo root, with opam env loaded)
 """
-import subprocess, sys, pathlib, os, re
+import json, subprocess, sys, pathlib, os, re
 
 SRC = pathlib.Path("src/engine.ml")
 SPI = pathlib.Path("src/host_spi.ml")
@@ -133,8 +133,8 @@ MUTANTS = [
      "        start_chip\n        [ tr_on <-- h.trace_en;",
      "        (start_chip |: h.err_clear)\n        [ tr_on <-- h.trace_en;"),
     # V2 (2026-12-22): lane clock output (test_clock.ml, test_lane.ml, test_lockstep.ml)
-    ('V2: the two clock codes swapped', '(mux code [ ck0; ck1; e ])', '(mux code [ ck1; ck0; e ])'),
-    ("V2: reserved pin sources read as lane 1's clock", '(mux code [ ck0; ck1; e ])', '(mux code [ ck0; ck1 ])'),
+    ('V2: the two clock codes swapped', '(mux (select code 2 0) [ ck0; ck1; e ])', '(mux (select code 2 0) [ ck1; ck0; e ])'),
+    ("V2: reserved pin sources read as lane 1's clock", '(mux (select code 2 0) [ ck0; ck1; e ])', '(mux (select code 2 0) [ ck0; ck1 ])'),
     ('V2: sample one cycle late', 'select strobes.value 6 0; strobe_now ]', 'select strobes.value 6 0; reg spec strobe_now ]'),
     ('V2: samp_dly 7 reads as 6', '(bits_lsb strobes.value)\n', '(bits_lsb (select strobes.value 6 0))\n'),
     ("V2: only lane 0's strobes used", 'strobe_now <== reduce ~f:( |: ) (List.mapi', 'strobe_now <== List.hd_exn (List.mapi'),
@@ -172,7 +172,7 @@ MUTANTS = [
     ("Stress at_hi fires at lo", "; v_eq e.hi hi_adj\n", "; v_eq e.lo lo_adj\n"),
     ("clocks wrap instead of saturating", "when_ (tick &: (c.value <>:. 0xFFFF)) [ c <-- c.value +:. 1 ]",
      "when_ tick [ c <-- c.value +:. 1 ]"),
-    ("one-flop synchroniser", "let pins_s = reg spec sync1 in", "let pins_s = sync1 in"),
+    ("one-flop synchroniser", "let pins_c = reg spec sync1 in", "let pins_c = sync1 in"),
     ("change age starts at 0", "(chg_now.:(p) &: ~:(changed.value.:(p)))\n                     [ a <--. 1 ]",
      "(chg_now.:(p) &: ~:(changed.value.:(p)))\n                     [ a <--. 0 ]"),
     ("second-change age starts at 0", "&: ~:(multi.value.:(p)))\n                     [ a <--. 1 ]",
@@ -305,8 +305,8 @@ MUTANTS += [
     ("RX watermark compared with >", "rx_used >=: uresize", "rx_used >: uresize"),
     ("TX watermark ignores its enable", "(h.tx_wm_en &: (tx_used", "(vdd &: (tx_used"),
     # lane formal property L4 (formal/spex_props.sv); the second also test_can.ml (CAN TX on lane 1)
-    ("pin source select read from the next pin's field", "let code = select h.pin_src ((3 * p) + 2) (3 * p) in",
-     "let code = select h.pin_src ((3 * ((p + 1) % 8)) + 2) (3 * ((p + 1) % 8)) in"),
+    ("pin source select read from the next pin's field", "select h.pin_src ((3 * p) + 2) (3 * p) ] in",
+     "select h.pin_src ((3 * ((p + 1) % 8)) + 2) (3 * ((p + 1) % 8)) ] in"),
     ("pin source 'lane 1 AND engine' reads lane 0", "~:l1; l1 &: e ]", "~:l1; l0 &: e ]"),
     # CAN -> UART bridge route (test_bridge.ml; formal P12)
     ("rx_to_tx ignored: lane bytes stay in the RX FIFO", "let to_tx = h.rx_to_tx &: (l0_push |: acc1) in",
@@ -507,7 +507,7 @@ LANE_MUTANTS = [
      "mux2 out.value (of_int ~width:3 2) (of_int ~width:3 4)"),
     ("RX never resynchronises", "let resync = edge_rx &: (in_armed |: ~:manch) in", "let resync = edge_rx &: in_armed in"),
     ("fractional carry dropped", "[ acc <-- select s 7 0; extra <-- s.:(8) ]", "[ acc <-- select s 7 0 ]"),
-    ("RX MSB-first shift takes the wrong end", "(concat_msb [ select byte.value 6 0; rbit ])",
+    ("lane: RX MSB-first shift takes the wrong end", "(concat_msb [ select byte.value 6 0; rbit ])",
      "(concat_msb [ rbit; select byte.value 6 0 ])"),
     ("END drops the partial byte", "&: (bitpos_after <>:. 0) &: ~:push in", "&: (bitpos_after <>:. 0) &: ~:push &: gnd in"),
     ("NRZI decode inverted", "(d ==: prev.value)", "(d <>: prev.value)"),
@@ -873,8 +873,8 @@ TWO_MUTANTS = [
      "reg_fb spec ~width:1 ~f:(fun x -> dual &: ~:x)",
      "reg_fb spec ~width:1 ~f:(fun x -> dual &: x)"),
     ("two: both contexts compare with one previous pin sample (rule 2a)",
-     "let chg_now = pins_s ^: mux2 dual (reg spec pins_q) pins_q in",
-     "let chg_now = pins_s ^: pins_q in"),
+     "through alt (mux2 dual (reg spec pins_q) pins_q) (mux2",
+     "through alt pins_q (mux2"),
     ("two: one register for the changed pins of both (rule 2a)",
      "let changed = rvc 8 in",
      "let changed = rv 8 in"),
@@ -1233,7 +1233,7 @@ V4_LAYOUT_MUTANTS = [
     ("F1.1 encoder: a scaled hi is rounded down", "min 32766 ((e.hi + 1) / 2)", "min 32766 (e.hi / 2)"),
 ]
 V4_SPI_MUTANTS = [
-    ("F1.3: B's base and main count swapped in the read back", "[ st.main_locs; st.base_b; st.main_b; zero 7 ]", "[ st.main_locs; st.main_b; st.base_b; zero 7 ]"),
+    ("F1.3: B's base and main count swapped in the read back", "[ st.main_locs; st.base_b; st.main_b ]", "[ st.main_locs; st.main_b; st.base_b ]"),
     ("F1.3: a main count of 128 and more keeps its low bits", "mux2 spec_locs_r.value.:(7) (zero 7) (select spec_locs_r.value 6 0)", "select spec_locs_r.value 6 0"),
     ("F1.3: A's stress mode reads back 0", "concat_msb [ stress_mode.value; start_loc.value ]", "concat_msb [ zero 2; start_loc.value ]"),
     ("F1.3: B's stress mode from the wrong bits", "stress_mode_b = select two.value 3 2", "stress_mode_b = select two.value 1 0"),
@@ -1332,7 +1332,6 @@ F2_SPEC_MUTANTS = [
     ("F2.9: a table operation with the table off is accepted", "       if (not h.tbl) && List.exists c.ops", "       if false && (not h.tbl) && List.exists c.ops"),
     ("F2.10: the clock macro in a location with a prescaler is accepted", "bad (high && l.prescale <> 0)", "bad (false && high && l.prescale <> 0)"),
     ("F2.13: a carry on an add is accepted", "bad (o.with_carry && o.code <> Compute.Op.sub", "bad (false && o.with_carry && o.code <> Compute.Op.sub"),
-    ("F2.13: the wires are accepted before stage 3", "bad (Op.equal_dest o.dest Wires)", "bad (false && Op.equal_dest o.dest Wires)"),
 ]
 F2_LOADER_MUTANTS = [
     ("rule 24c: the recover location is not looked at", "else if bits recover lsr 2 <= packet_lanes", "else if false && bits recover lsr 2 <= packet_lanes"),
@@ -1345,6 +1344,58 @@ F2_LOADER_MUTANTS = [
     ("F2.13: a carry on another operation is accepted", "if g 3 1 = 1 && code <> Layout.Compute.Op.sub", "if false && g 3 1 = 1 && code <> Layout.Compute.Op.sub"),
     ("F2.13: a constant without a use is accepted", "else if (constant && code = Layout.Compute.Op.shr) ||", "else if false && (constant && code = Layout.Compute.Op.shr) ||"),
     ("F2.13: only the last operation is checked", "else List.find_map used ~f:", "else List.find_map (List.drop used last) ~f:"),
+]
+# version 4, F3: other inputs, outputs and wires (test_more_pins.ml, test_more_pins_demos.ml, test_loader.ml, test_two.ml)
+F3_MUTANTS = [
+    ("F3.2: a context reads through the other one's alt", "mux2 slot h.alt_b h.alt_a -- \"f_alt\"", "mux2 slot h.alt_a h.alt_b -- \"f_alt\""),
+    ("F3.2: ui goes through one flop", "let ui_s = reg spec ui_1 in", "let ui_s = ui_1 in"),
+    ("F3.2: two ui inputs are exchanged", "let ui_1 = reg spec i.ui_in in", "let ui_1 = reg spec (concat_msb [ select i.ui_in 4 2; i.ui_in.:(0); i.ui_in.:(1) ]) in"),
+    ("F3.2: the wires are read in the other order", "let more = concat_msb [ wires.value; ui_s ] in", "let more = concat_msb [ wires.value.:(0); wires.value.:(1); wires.value.:(2); ui_s ] in"),
+    ("F3.3: the past sample is always uio's", "through alt (mux2 dual (reg spec pins_q) pins_q) (mux2", "through (alt &: zero 8) (mux2 dual (reg spec pins_q) pins_q) (mux2"),
+    ("F3.3: with two contexts the past sample is one clock old", "(mux2 dual (past more_q) more_q)", "more_q"),
+    ("F3.2: the trace sees the logical pins' changes", "~:(tr_first.value) &: (chg_clk &: h.trace_mask", "~:(tr_first.value) &: (((chg_clk &: zero 8) |: chg_now) &: h.trace_mask"),
+    ("F3.4: the log shows uio", "viol_kind_now; pins_s ]", "viol_kind_now; pins_c ]"),
+    ("F3.8: a lane reads its pins from uio only", "sync1 = through (mux2 (dual &: h.owners.:(2 + l)) h.alt_b h.alt_a) sync1 (concat_msb [ wires.value; ui_1 ])", "sync1"),
+    ("F3.8: a lane sees ui one clock late", "sync1 (concat_msb [ wires.value; ui_1 ])", "sync1 (concat_msb [ wires.value; ui_s ])"),
+    ("F3.5: an output shows the pin before its source", "sourced (mux p (List.init 4 ~f:src_code)) e))", "e))"),
+    ("F3.5: a released pin shows its stored value", "c.:(3) &: (~:oe |: sourced", "c.:(3) &: ((oe &: gnd) |: sourced"),
+    ("F3.5: with one context a code that names B shows B's flops", "mux2 b (dual &: of_pin poe_b) (of_pin poe_a)", "mux2 b (of_pin poe_b |: ~:dual) (of_pin poe_a)"),
+    ("F3.5: an output shows the other context's pin", "let e = mux2 b (of_pin pout_b) (of_pin pout_a)", "let e = mux2 b (of_pin pout_a) (of_pin pout_b)"),
+    ("F3.6: a shown pin still needs uio", "|: concat_lsb (List.init 8 ~f:shown)", "|: (concat_lsb (List.init 8 ~f:shown) &: zero 8)"),
+    ("F3.6: an output gives the pin to both contexts", "c.:(3) &: (c.:(2) ==: slot) &: (select c 1 0 ==:. p)", "c.:(3) &: (select c 1 0 ==:. p)"),
+    ("F3.6: an output that is off gives the pin too", "c.:(3) &: (c.:(2) ==: slot) &:", "(c.:(2) ==: slot) &:"),
+    ("F3.7: every context writes every wire", "let wire_mine = ~:(repeat dual 3 &: (h.wire_own ^: repeat slot 3)) in", "let wire_mine = ones 3 in"),
+    ("F3.7: with one context wire_own still counts", "let wire_mine = ~:(repeat dual 3 &: ", "let wire_mine = ~:("),
+    ("F3.7: the wires keep their value in Idle", "[ wires <--. 0 ]", "[]"),
+    ("F3.7: the wires' past samples are kept in Idle", "mux2 chip_idle (zero 3) (select w 7 5)", "select w 7 5"),
+    ("F3.7: a write clears the wires that are not its own", "(wires.value &: ~:wire_mine |: (select result 2 0 &: wire_mine))", "(select result 2 0 &: wire_mine)"),
+]
+F3_SPI_MUTANTS = [
+    ("F3.1: alt_a can be written while running", "when_ (wr_csr &: a_is (0x43 + k) &: ~:(st.busy)) [ r <-- byte ]", "when_ (wr_csr &: a_is (0x43 + k)) [ r <-- byte ]"),
+    ("F3.1: wire_own can be written while running", "when_ (wr_csr &: a_is 0x47 &: ~:(st.busy))", "when_ (wr_csr &: a_is 0x47)"),
+    ("F3.1: alt_b reads as alt_a", "[ alt_b.value; out_lo.value;", "[ alt_a.value; out_lo.value;"),
+]
+F3_LOADER_MUTANTS = [
+    ("F3.9: a setting for B with one context is accepted", "    if dual\n    then None\n    else if p.alt_b <> 0", "    if true\n    then None\n    else if p.alt_b <> 0"),
+    ("F3.9: an open-drain pin may read another input", "let m = open_drain land mine c land alt c in", "let m = 0 * open_drain land mine c land alt c in"),
+    ("F3.9: an output may show an open-drain pin", "if (open_drain land mine c) lsr pin land 1 = 1", "if (0 * open_drain land mine c) lsr pin land 1 = 1"),
+    ("F3.9: the falling-edge sampler may read ui", "&& (alt c lsr data) land 1 = 1", "&& (alt c lsr data) land 1 = 2"),
+    ("F3.9: the lane's settings are judged by A's alt", "let c = if dual then (owners lsr (2 + l)) land 1 else 0 in", "let c = 0 in"),
+    ("F3.9: start does not look at the pins again", "let%bind () = check_pins ?lanes transport pins in", "let%bind () = if false then check_pins ?lanes transport pins else Ok () in"),
+    ("F3.9: a released pin on an output gives no warning", "if List.mem cs c ~equal:Int.equal && (releases_of i c lsr pin) land 1 = 1", "if List.mem cs c ~equal:Int.equal && (releases_of i c lsr pin) land 1 = 2"),
+    ("F3.9: the trace beside other inputs gives no warning", "if trace && (alt <> 0 || writes_wires i c)", "if false && (alt <> 0 || writes_wires i c)"),
+]
+F3_PAIR_MUTANTS = [
+    ("F3.9: a wire set by both is accepted", "| `Exactly v when v land lnot mine <> 0 ->", "| `Exactly v when v land lnot mine > 9 ->"),
+    ("F3.9: unknown bits for another's wire give no warning", "| `At_most v when v land lnot mine <> 0 ->", "| `At_most v when v land lnot mine > 9 ->"),
+    ("F3.9: one output for two pins is accepted", "(match List.find_a_dup outputs ~compare:Int.compare with", "(match List.find_a_dup (List.take outputs 1) ~compare:Int.compare with"),
+    ("F3.9: one logical pin with two sources is accepted", "if (driven a land driven b) lsr p land 1 = 1 && not", "if (driven a land driven b) lsr p land 1 = 2 && not"),
+    ("F3.9: an output that also drives uio gives no warning", "if m = 0 then [] else [ Printf.sprintf \"%s owns uio", "if m >= 0 then [] else [ Printf.sprintf \"%s owns uio"),
+]
+F3_DEMO_MUTANTS = [
+    ("demo F3 2: the wire stays up after the I2C stop", "compute \"free\" [ Op.mov Wires (Const 0) ]", "compute \"free\" [ Op.mov Wires (Const (1 lsl wire)) ]"),
+    ("demo F3 2: every address sets the wire", "loc \"whose\" [ edge ~goto:\"hit\" (always |> flag Flag.addr_match) nop;", "loc \"whose\" [ edge ~goto:\"hit\" always nop;"),
+    ("demo F3 2: the sender does not wait for the wire", "e.guard |> rises on }", "(ignore (on : int); e.guard) }"),
 ]
 # the four demos (src/compute_specs.ml), each judged from outside (test_compute_demos.ml)
 F2_DEMO_MUTANTS = [
@@ -1411,17 +1462,23 @@ def main():
         + [(SPEC, m) for m in V4_SPEC_MUTANTS] + [(LOADER, m) for m in V4_LOADER_MUTANTS] + [(PAIR, m) for m in V4_PAIR_MUTANTS]
         + [(SRC, m) for m in F2_MUTANTS] + [(ALU, m) for m in F2_ALU_MUTANTS] + [(SPEC, m) for m in F2_SPEC_MUTANTS]
         + [(LOADER, m) for m in F2_LOADER_MUTANTS] + [(COMPUTE_SPECS, m) for m in F2_DEMO_MUTANTS]
+        + [(SRC, m) for m in F3_MUTANTS] + [(SPI, m) for m in F3_SPI_MUTANTS] + [(LOADER, m) for m in F3_LOADER_MUTANTS] + [(PAIR, m) for m in F3_PAIR_MUTANTS]
+        + [(COMPUTE_SPECS, m) for m in F3_DEMO_MUTANTS]
     )
     allow_f = pathlib.Path("mutation/allow_skip.txt")
     allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""} if allow_f.exists() else set()
     # a pattern that no longer matches tests nothing. Said first (2026-12-22), in a second, not after hours: V1 left
     # five behind. PATTERNS=1 checks only this
+    names = [name for _, (name, _, _) in mutants]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    for n in twice:  # results are kept by name: one would hide the other (2026-12-28)
+        print(f"ERROR: two planted bugs have this name: {n}")
     stale = [name for src, (name, old, _) in mutants if originals[src].count(old) != 1 and name not in allow]
     for n in stale:
         print(f"ERROR: the pattern is not found exactly once: {n}")
-    if stale or os.environ.get("PATTERNS"):
+    if stale or twice or os.environ.get("PATTERNS"):
         print(f"{len(mutants)} mutants, {len(stale)} stale patterns")
-        return 1 if stale else 0
+        return 1 if stale or twice else 0
     # restored files get their old mtimes back, so out/ stays fresh (scripts/fresh.py)
     mtimes = {f: f.stat().st_mtime_ns for f in originals}
     pre = run("dune build 2>&1")
@@ -1436,6 +1493,8 @@ def main():
         print(f"ERROR: the tests {why} on the unmutated tree; no mutant run:\n" + pre.stdout[-3000:])
         return 1
     print("the unmutated tests pass", flush=True)
+    # KILLED only if the test that mutation/expected.json names fails, by name (2026-12-28; until then any failing test file counted)
+    expected = json.loads(pathlib.Path("mutation/expected.json").read_text())
     killed = 0
     rows = []
     k = 0
@@ -1467,9 +1526,16 @@ def main():
             elif r.returncode != 0:
                 # every test file that failed; a failure that names none (a crash, no memory) proves no kill
                 files = sorted(set(re.findall(r'File "(test/[^"]+\.ml)"', r.stdout)))
-                killed += bool(files)
-                rows.append((name, "KILLED" if files else "NO TEST"))
+                want = expected.get(name, "")
+                hit = "test/" + want.split("::")[0] in files
+                killed += hit
+                rows.append((name, "KILLED" if hit else "NO TEST"))
                 by = f"  [{', '.join(files)}]" if files else ": failed, but no test is named\n" + r.stdout[-600:]
+                if files and not hit:
+                    by += f": but not the expected {want or '(none written down)'}"
+            elif expected.get(name, "").startswith("property "):
+                rows.append((name, "PROPERTY"))  # no test catches it; formal/vacuity.py must
+                by = "  [" + expected[name] + "]"
             else:
                 rows.append((name, "SURVIVED"))
             print(f"{rows[-1][1]:9} {name}{by}", flush=True)
@@ -1494,7 +1560,7 @@ def main():
         print(f"ERROR: the tests did not finish in {TEST_TIMEOUT} s: {n}")
     unnamed = [n for n, r in rows if r == "NO TEST"]
     for n in unnamed:
-        print(f"ERROR: the run failed but no test is named: {n}")
+        print(f"ERROR: the run failed, but not by the expected test: {n}")
     # a survivor fails the run too (until 2026-12-20 it was only listed, and CI stayed green)
     alive = [n for n, r in rows if r == "SURVIVED"]
     for n in alive:

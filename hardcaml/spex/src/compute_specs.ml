@@ -224,3 +224,36 @@ let i2c_sensor_pec ?(lanes = 0) ~scl ~sda () =
 ;;
 
 let host ?(lanes = 0) () = { Host.default with tbl = true; pkt_lanes = lanes }
+
+(* ---- one spec tells the other over a wire (F3.7) ---- *)
+
+(** Listens on an I2C bus and drives nothing: sets the wire [wire] after an address byte that matches CSR 0x05, clears it at the STOP. *)
+let i2c_address_watch ~scl ~sda ~wire () =
+  let on_start = edge ~goto:"addr" (always |> falls sda |> pin_hi scl) (nop |> cnt Cnt_op.load8) in
+  { name = "i2c_address_watch"
+  ; locs =
+      [ loc "idle" ~accepting:true [ on_start ]
+      ; loc "addr"
+          [ edge ~goto:"whose" (always |> falls scl |> flag Flag.cnt_zero) nop
+          ; edge ~goto:"addr" (always |> rises scl) (nop |> rx ~pin:sda Rx_op.shift_msb |> cnt Cnt_op.dec)
+          ; edge ~goto:"idle" (always |> rises sda |> pin_hi scl) nop
+          ]
+      ; loc "whose" [ edge ~goto:"hit" (always |> flag Flag.addr_match) nop; edge ~goto:"idle" always nop ]
+      ; compute "hit" [ Op.mov Wires (Const (1 lsl wire)) ] ~goto:"held"
+      ; loc "held" [ edge ~goto:"free" (always |> rises sda |> pin_hi scl) nop ]
+      ; compute "free" [ Op.mov Wires (Const 0) ] ~goto:"idle"
+      ]
+  }
+;;
+
+(** [Protocols.uart_tx] that sends one byte of the TX FIFO each time the logical pin [on] rises, and none otherwise. *)
+let uart_tx_on ~on ~pin ~n () =
+  let s = Protocols.uart_tx ~pin ~n () in
+  let per_rise (l : loc) =
+    match l.name with
+    | "idle" -> { l with edges = List.map l.edges ~f:(fun e -> { e with guard = e.guard |> rises on }) }
+    | "stop" -> { l with edges = List.filter l.edges ~f:(fun e -> String.equal e.goto "idle") }
+    | _ -> l
+  in
+  { name = "uart_tx_on"; locs = List.map s.locs ~f:per_rise }
+;;

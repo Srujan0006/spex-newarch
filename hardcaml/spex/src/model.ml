@@ -20,6 +20,7 @@ let pkt_off = { en = false; start = 0; len = 0 }
 type inputs =
   { pins_in : int
   ; pins_hn : int (** the pads at the falling clock edge (chip wrapper; WO-3.3) *)
+  ; ui_in : int (** F3: ui[3..7] in bits 0 to 4 *)
   ; start : bool
   ; stop : bool
   ; role : int
@@ -99,7 +100,11 @@ type inputs =
   ; recover_loc_b : int
   ; own : int (** pin p belongs to B if bit p is 1 *)
   ; owners : int (** CSR 0x52: TX 0, RX 1, lane 0 2, lane 1 3, table 4, CRC 5 *)
-  ; two_we : bool (** the host writes CSR 0x50 to 0x52 this clock *)
+  ; two_we : bool (** the host writes CSR 0x50 to 0x52 or 0x43 to 0x47 this clock *)
+  ; alt_a : int (** F3.2: logical pin p of A reads ui[3 + p] (p < 5) or wire p - 5 *)
+  ; alt_b : int
+  ; out_sel : int (** F3.5: 4 bits per output uo[4 + k]: on, context, logical pin 2 *)
+  ; wire_own : int (** F3.7: wire k is set by B if bit k is 1 *)
   }
 
 let zero_lane_cfg = Lane_cfg.map Lane_cfg.port_widths ~f:(fun _ -> 0)
@@ -107,6 +112,7 @@ let zero_lane_cfg = Lane_cfg.map Lane_cfg.port_widths ~f:(fun _ -> 0)
 let idle_inputs =
   { pins_in = 0
   ; pins_hn = 0
+  ; ui_in = 0
   ; start = false
   ; stop = false
   ; role = 0
@@ -187,6 +193,10 @@ let idle_inputs =
   ; own = 0
   ; owners = 0
   ; two_we = false
+  ; alt_a = 0
+  ; alt_b = 0
+  ; out_sel = 0
+  ; wire_own = 0
   }
 ;;
 
@@ -194,6 +204,8 @@ let idle_inputs =
 type outputs =
   { pins_out : int
   ; pins_oe : int
+  ; uo_on : int (** F3.5: which of uo[4..7] show a logical pin, and their levels *)
+  ; uo_val : int
   ; running : bool
   ; in_entry : bool
   ; cur_loc : int
@@ -280,6 +292,7 @@ type phase =
 (** The state of one spec (ENGINE.md, Two contexts, rule 2a), while the other context has its turn. *)
 type held =
   { h_pins_prev : int
+  ; h_more_prev : int
   ; h_phase : phase
   ; h_cur_loc : int
   ; h_role : int
@@ -323,6 +336,12 @@ type t =
   ; mutable pins_s : int
   ; mutable pins_q : int
   ; mutable pins_prev : int (* the pins at this context's last turn; = pins_q with one context *)
+  ; mutable ui1 : int (* F3: the two synchroniser flops of ui[3..7] *)
+  ; mutable ui_s : int
+  ; mutable wires : int
+  ; mutable more_prev : int (* what the pins with [alt] = 1 read at this context's last turn: ui 4:0, wires 7:5 *)
+  ; lane_s : int array (* the logical pins as each lane has them behind its own flop, and one clock older *)
+  ; lane_q : int array
   ; mutable phase : phase
   ; mutable cur_loc : int
   ; mutable role : int
@@ -465,6 +484,12 @@ let create () =
     ; pins_s = 0
     ; pins_q = 0
     ; pins_prev = 0
+    ; ui1 = 0
+    ; ui_s = 0
+    ; wires = 0
+    ; more_prev = 0
+    ; lane_s = Array.create ~len:num_lanes 0
+    ; lane_q = Array.create ~len:num_lanes 0
     ; phase = Idle
     ; cur_loc = 0
     ; role = 0
@@ -585,6 +610,7 @@ let turn_idle t = is_idle t.phase
 
 let hold t =
   { h_pins_prev = t.pins_prev
+  ; h_more_prev = t.more_prev
   ; h_phase = t.phase
   ; h_cur_loc = t.cur_loc
   ; h_role = t.role
@@ -620,6 +646,7 @@ let hold t =
 
 let take t (h : held) =
   t.pins_prev <- h.h_pins_prev;
+  t.more_prev <- h.h_more_prev;
   t.phase <- h.h_phase;
   t.cur_loc <- h.h_cur_loc;
   t.role <- h.h_role;
@@ -669,13 +696,11 @@ let view t k =
 
 let lane_out t l = if l < num_lanes then t.lanes.(l).Lane_model.out else 1
 
-(** ENGINE.md, Pins: the value of each pin by its source select. *)
-let pin_values t (i : inputs) =
-  List.init 8 ~f:(fun p ->
-    let e = (t.bank_out.(if i.dual then (i.own lsr p) land 1 else 0) lsr p) land 1
+(** ENGINE.md, Pins: the value of pin [p] by its source select, for the context [k] (0 A, 1 B) that drives it. *)
+let pin_value t (i : inputs) p k =
+    let e = (t.bank_out.(k) lsr p) land 1
     and l0 = lane_out t 0
     and l1 = lane_out t 1 in
-    let v =
       match ((i.pin_src lsr (3 * p)) land 7) + (8 * ((i.pin_src_hi lsr p) land 1)) with
       | 0 -> e
       | 1 -> l0
@@ -688,10 +713,26 @@ let pin_values t (i : inputs) =
       | 8 -> Lane_model.clock t.lanes.(0) i.lane0
       | 9 -> Lane_model.clock t.lanes.(1) i.lane1
       | _ -> e
-    in
-    v lsl p)
-  |> List.fold ~init:0 ~f:( lor )
 ;;
+
+let pin_values t (i : inputs) =
+  List.init 8 ~f:(fun p -> pin_value t i p (if i.dual then (i.own lsr p) land 1 else 0) lsl p) |> List.fold ~init:0 ~f:( lor )
+;;
+
+(** F3.5: (on, context, logical pin) of output uo[4 + k]. *)
+let output_of (i : inputs) k =
+  let c = (i.out_sel lsr (4 * k)) land 15 in
+  c land 8 <> 0, (c lsr 2) land 1, c land 3
+;;
+
+(** Its level: the logical pin behind its source, 1 if that is released; 1 too if it names B with one context. *)
+let output_level t (i : inputs) k =
+  let on, ctx, p = output_of i k in
+  if not on then 0 else if (ctx = 1 && not i.dual) || (t.bank_oe.(ctx) lsr p) land 1 = 0 then 1 else pin_value t i p ctx
+;;
+
+(** F3.2: the logical pins of a context (or of the owner of a lane), from the chip's pins and the ui inputs and wires. *)
+let logical ~alt ~pins ~more = pins land lnot alt land 0xFF lor (more land alt)
 
 let lane_status t =
   List.init 2 ~f:(fun l ->
@@ -717,6 +758,8 @@ let outputs t (i : inputs) =
   let halted_b = i.dual && t.halted.(1) in
   { pins_out = v land lnot i.open_drain land 0xFF
   ; pins_oe = poe land lnot (i.open_drain land v) land 0xFF
+  ; uo_on = List.fold (List.range 0 4) ~init:0 ~f:(fun a k -> let on, _, _ = output_of i k in if on then a lor (1 lsl k) else a)
+  ; uo_val = List.fold (List.range 0 4) ~init:0 ~f:(fun a k -> a lor (output_level t i k lsl k))
   ; running = not (is_idle phase_a)
   ; in_entry = (match phase_a with Fetch _ | Compute _ -> true | _ -> false)
   ; cur_loc = loc_a
@@ -942,13 +985,21 @@ let step t (i : inputs) =
   t.halted_viol <- t.halted.(me);
   let owner part = (i.owners lsr part) land 1 in
   let owns part = (not i.dual) || owner part = me in
-  let my_pins = if not i.dual then 0xFF else if me = 1 then i.own else lnot i.own land 0xFF in
+  (* F3.6: the uio pins it owns, and the logical pins that an output shows *)
+  let my_pins =
+    List.fold (List.range 0 4) ~init:(if not i.dual then 0xFF else if me = 1 then i.own else lnot i.own land 0xFF) ~f:(fun a k ->
+      match output_of i k with true, c, p when c = me -> a lor (1 lsl p) | _ -> a)
+  in
   let own_tx = owns 0 and own_rx = owns 1 and own_table = owns 4 and own_crc = owns 5 in
   let check = t.role = Role.check in
   (* rule 8: empty for a context that does not own it *)
   let tx_view = if own_tx then Queue.peek t.tx_fifo else None in
   let chip_idle = in_idle t in
-  let chg_now = t.pins_s lxor t.pins_prev in
+  (* F3.2, F3.3: the pins as this context sees them, now and at its last turn, both through the present [alt] *)
+  let alt = if me = 1 then i.alt_b else i.alt_a in
+  let more = t.ui_s lor (t.wires lsl 5) in
+  let seen = logical ~alt ~pins:t.pins_s ~more in
+  let chg_now = seen lxor logical ~alt ~pins:t.pins_prev ~more:t.more_prev in
   let in_eval = match t.phase with Eval -> true | _ -> false in
   (* M1: kept changes count only in EVAL (ENGINE.md, Kept changes) *)
   let changed_all = t.changed lor chg_now lor (if in_eval then t.kept else 0) in
@@ -1004,7 +1055,7 @@ let step t (i : inputs) =
   let fires (e : int Edge.t) =
     let c = clock_seen e in
     e.valid = 1
-    && (t.pins_s lxor e.pin_val) land e.pin_mask = 0
+    && (seen lxor e.pin_val) land e.pin_mask = 0
     && (e.chg_mask = 0 || changed_all land e.chg_mask <> 0)
     && c >= e.lo
     && c <= e.hi
@@ -1190,7 +1241,7 @@ let step t (i : inputs) =
       | 2 -> reverse8 loaded
       | _ -> ((0xFF lsl (8 - tx_w)) lor (t.tx_sr lsr tx_w)) land 0xFF)
   in
-  let rx_pins = if i.rx_inv then lnot t.pins_s land 0xFF else t.pins_s in
+  let rx_pins = if i.rx_inv then lnot seen land 0xFF else seen in
   let rx_g = (rx_pins lsr rx_base) land ((1 lsl rx_w) - 1) in
   let n_rx_sr =
     if not act_en
@@ -1360,8 +1411,8 @@ let step t (i : inputs) =
       then
         Lane_model.step
           ~pkt_ready:(Option.is_some t.pkt_head.(l) || not (pkt_room l))
-          lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head:t.pkt_head.(l)
-      else Lane_model.step ~samp lane cfg lane_cmds.(l) ~pins_s:t.pins_s ~pins_q:t.pins_q ~pins_h:t.pins_h ~tx_head:(if lane_has 0 l then tx_head else None))
+          lane cfg lane_cmds.(l) ~pins_s:t.lane_s.(l) ~pins_q:t.lane_q.(l) ~pins_h:t.pins_h ~tx_head:t.pkt_head.(l)
+      else Lane_model.step ~samp lane cfg lane_cmds.(l) ~pins_s:t.lane_s.(l) ~pins_q:t.lane_q.(l) ~pins_h:t.pins_h ~tx_head:(if lane_has 0 l then tx_head else None))
   in
   (* V2: the strobes move on; GO of a lane that samples by them, reset or stop drops them *)
   (let now = b2i (Array.exists lane_steps ~f:(fun s -> s.Lane_model.strobe)) in
@@ -1596,7 +1647,7 @@ let step t (i : inputs) =
   let log_ts = (t.timestamp - if i.dual then 2 * age else age) land 0xFFFF_FFFF in
   let log_ts = if i.dual then (log_ts land 0x7FFF_FFFF) lor (me lsl 31) else log_ts in
   let vlog_word =
-    (log_ts lsl 16) lor (t.cur_loc lsl 10) lor (viol_kind_now lsl 8) lor t.pins_s
+    (log_ts lsl 16) lor (t.cur_loc lsl 10) lor (viol_kind_now lsl 8) lor seen
   in
   if tx_pop_now then ignore (Queue.dequeue_exn t.tx_fifo : int);
   if i.tx_push && (not i.rx_to_tx) && not tx_full_now
@@ -1775,7 +1826,7 @@ let step t (i : inputs) =
            lor (viol_kind_now lsl 16)
            lor (Option.value taken_now ~default:0 lsl 14)
            lor (t.cur_loc lsl 8)
-           lor t.pins_s)
+           lor seen)
       else None);
   let t_rx_sr = t.rx_sr in
   let table_byte_ready = Option.is_some t.table.ahead in
@@ -1883,7 +1934,7 @@ let step t (i : inputs) =
    | Some (d, v) when d < 4 -> t.regs.(d) <- v
    | Some (4, v) -> t.tx_sr <- v
    | Some (5, v) -> t.cnt <- v
-   | _ -> () (* the pointer: below; the wires: stage 3 *));
+   | _ -> () (* the pointer and the wires: below *));
   t.halt_q <- in_eval && viol_now && (not any_fire) && (h.policy = Policy.halt || h.policy = 3);
   if stop_me
   then (
@@ -2045,6 +2096,25 @@ let step t (i : inputs) =
   t.bank_oe.(me) <- t.poe;
   t.halted.(me) <- t.halted_viol;
   t.pins_prev <- t.pins_s;
+  t.more_prev <- more;
+  (* F3.7: a wire is written by the context that owns it; a clock with both contexts Idle clears them, and what a spec remembers of them *)
+  (match comp_dest with
+   | Some (7, v) ->
+     let mine = if not i.dual then 7 else if me = 1 then i.wire_own else lnot i.wire_own land 7 in
+     t.wires <- t.wires land lnot mine lor (v land mine)
+   | _ -> ());
+  if chip_idle
+  then (
+    t.wires <- 0;
+    t.more_prev <- t.more_prev land 0x1F;
+    t.parked <- Option.map t.parked ~f:(fun h -> { h with h_more_prev = h.h_more_prev land 0x1F }));
+  (* a lane's own flop, behind the first flop of a chip pin or the wire (F3.7, F3.8) *)
+  Array.iteri t.lane_s ~f:(fun l s ->
+    t.lane_q.(l) <- s;
+    let alt = if i.dual && owner (2 + l) = 1 then i.alt_b else i.alt_a in
+    t.lane_s.(l) <- logical ~alt ~pins:t.sync1 ~more:(t.ui1 lor (more land 0xE0)));
+  t.ui_s <- t.ui1;
+  t.ui1 <- i.ui_in land 0x1F;
   t.rec_rdata_q <- t.rec_rdata;
   t.rec_rdata <- !n_rec_rdata;
   t.cov_rdata <- n_cov_rdata;

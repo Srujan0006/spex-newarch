@@ -407,3 +407,110 @@ let%expect_test "format 5: the stress modes of A and B go with the image and rea
     one spec, mode 2: 0x02 bits 7:6 2
     |}]
 ;;
+
+(* ---- version 4, F3: other inputs, outputs, wires ---- *)
+
+let%expect_test "F3: the settings the loader refuses, and those it takes" =
+  let no = Loader.no_pins in
+  let lane ?(rx = true) ?(clocked = false) ?(code = Layout.Code.manchester) data = [ 0; 0; 0; Bool.to_int rx lor (Bool.to_int clocked lsl 1) lor (code lsl 3); data lsl 3 ] in
+  let off = [ 0; 0; 0; 0; 0 ] in
+  let try_ what ?(dual = false) ?(own = 0) ?(owners = 0) ?(open_drain = 0) ?(lanes = [ off; off ]) p =
+    printf "%s: %s\n" what (Option.value (Loader.pins_fault p ~dual ~own ~owners ~open_drain ~lanes) ~default:"Ok")
+  in
+  let out ?b uo pin = Loader.output ?b ~uo pin in
+  try_ "one context, A's settings" { no with alt_a = 0xFF; out_sel = out 4 0 lor out 7 3 };
+  try_ "one context, alt_b" { no with alt_b = 1 };
+  try_ "one context, B's pin on uo[5]" { no with out_sel = out 4 0 lor out ~b:true 5 1 };
+  try_ "one context, wire_own" { no with wire_own = 4 };
+  try_ "two contexts, B's settings" ~dual:true { no with alt_b = 1; out_sel = out ~b:true 5 1; wire_own = 4 };
+  try_ "open drain read elsewhere" ~open_drain:3 { no with alt_a = 2 };
+  try_ "open drain is B's pin, A reads elsewhere" ~dual:true ~own:3 ~open_drain:3 { no with alt_a = 2 };
+  try_ "open drain is B's pin, B reads elsewhere" ~dual:true ~own:3 ~open_drain:3 { no with alt_b = 2 };
+  try_ "open drain on an output" ~open_drain:4 { no with out_sel = out 6 2 };
+  try_ "open drain is B's pin, A's logical pin on an output" ~dual:true ~own:4 ~open_drain:4 { no with out_sel = out 6 2 };
+  try_ "open drain is B's pin and B's output" ~dual:true ~own:4 ~open_drain:4 { no with out_sel = out ~b:true 6 2 };
+  try_ "Manchester by its own clock from ui" ~lanes:[ off; lane 2 ] { no with alt_a = 4 };
+  try_ "the same with another pin on ui" ~lanes:[ off; lane 2 ] { no with alt_a = 2 };
+  try_ "with a clock pin" ~lanes:[ off; lane ~clocked:true 2 ] { no with alt_a = 4 };
+  try_ "NRZ from ui" ~lanes:[ off; lane ~code:Layout.Code.nrz 2 ] { no with alt_a = 4 };
+  try_ "sending" ~lanes:[ off; lane ~rx:false 2 ] { no with alt_a = 4 };
+  try_ "B's lane, A's setting" ~dual:true ~owners:8 ~lanes:[ off; lane 2 ] { no with alt_a = 4 };
+  try_ "B's lane, B's setting" ~dual:true ~owners:8 ~lanes:[ off; lane 2 ] { no with alt_b = 4 };
+  [%expect {|
+    one context, A's settings: Ok
+    one context, alt_b: alt_b is set and there is one context
+    one context, B's pin on uo[5]: uo[5] shows a pin of B and there is one context
+    one context, wire_own: wire_own gives a wire to B and there is one context
+    two contexts, B's settings: Ok
+    open drain read elsewhere: pins 0x02 are open drain and read another input: the spec would not see its own bus
+    open drain is B's pin, A reads elsewhere: Ok
+    open drain is B's pin, B reads elsewhere: B: pins 0x02 are open drain and read another input: the spec would not see its own bus
+    open drain on an output: uo[6] shows pin 2, which is open drain: an output is never released
+    open drain is B's pin, A's logical pin on an output: Ok
+    open drain is B's pin and B's output: B: uo[6] shows pin 2, which is open drain: an output is never released
+    Manchester by its own clock from ui: lane 1 receives Manchester by its own clock, which samples uio on the falling edge too: its data pin 2 reads another input
+    the same with another pin on ui: Ok
+    with a clock pin: Ok
+    NRZ from ui: Ok
+    sending: Ok
+    B's lane, A's setting: Ok
+    B's lane, B's setting: B: lane 1 receives Manchester by its own clock, which samples uio on the falling edge too: its data pin 2 reads another input
+    |}]
+;;
+
+let%expect_test "F3: set over the host port, refused while running, looked at again by start; the warnings" =
+  let t = S.create () in
+  let tr = transport t (ref 0) in
+  let warn s = printf "  warning: %s\n" s in
+  let csr a = List.hd_exn (S.read t ~space:S.Space.csr ~addr:a 1) in
+  let open Spec in
+  let spec =
+    { name = "wires"
+    ; locs =
+        [ loc "l" ~entry:(nop |> set 0 true) [ edge ~goto:"w" (always |> after 50000) (nop |> release 1) ]; compute "w" [ Op.mov Wires (Const 1) ] ~goto:"l" ]
+    }
+  in
+  let i = Loader.of_spec spec in
+  let p = { Loader.alt_a = 0x21; alt_b = 0; out_sel = Loader.output ~uo:4 0 lor Loader.output ~uo:6 1; wire_own = 0 } in
+  printf "set: %s" (show (Loader.set_pins tr p));
+  printf "; registers %s\n" (String.concat ~sep:" " (List.map (List.range 0x43 0x48) ~f:(fun a -> Printf.sprintf "%02x" (csr a))));
+  printf "B's with one context: %s; alt_b still %02x\n" (show (Loader.set_pins tr { p with alt_b = 1 })) (csr 0x44);
+  printf "load: %s\n" (show (Loader.load tr i));
+  printf "start: %s\n" (show (Loader.start_checked ~warn ~packet_lanes:0 tr i));
+  S.ticks t 40;
+  S.write t ~space:S.Space.csr ~addr:0x43 [ 0xFF; 0xFF; 0xFF; 0xFF; 0xFF ];
+  printf "written while running: registers %s, host_err cause %d\n" (String.concat ~sep:" " (List.map (List.range 0x43 0x48) ~f:(fun a -> Printf.sprintf "%02x" (csr a)))) (csr 6 land 7);
+  S.stop t;
+  S.write t ~space:S.Space.csr ~addr:4 [ 0x01 ];
+  printf "open drain set afterwards, start: %s\n" (show (Loader.start_checked ~warn ~packet_lanes:0 tr i));
+  S.write t ~space:S.Space.csr ~addr:4 [ 0 ];
+  S.write t ~space:S.Space.csr ~addr:0x2D [ 0x20 ];
+  printf "with the trace on:\n";
+  printf "start: %s\n" (show (Loader.start_checked ~warn ~packet_lanes:0 tr i));
+  S.stop t;
+  let manchester = [ [ 0; 0; 0; 0; 0 ]; [ 4; 0; 0; 1 lor (Layout.Code.manchester lsl 3); 5 lsl 3 ] ] in
+  printf "lane 1 receives Manchester on pin 5: set %s" (show (Loader.set_pins ~lanes:manchester tr p));
+  printf ", start %s" (show (Loader.start_checked ~warn ~lanes:manchester ~packet_lanes:0 tr i));
+  printf ", set with alt 0x01 %s\n" (show (Loader.set_pins ~lanes:manchester tr { p with alt_a = 1 }));
+  printf "nothing set, trace on, a spec without wires:\n";
+  printf "%s" (show (Loader.set_pins tr Loader.no_pins));
+  let plain = Loader.of_spec { spec with locs = [ List.hd_exn spec.locs |> fun l -> { l with edges = [] } ] } in
+  printf ", %s" (show (Loader.load tr plain));
+  printf ", %s\n" (show (Loader.start_checked ~warn ~packet_lanes:0 tr plain));
+  [%expect {|
+    set: Ok; registers 21 00 08 09 00
+    B's with one context: Error: alt_b is set and there is one context; alt_b still 00
+    load: Ok
+      warning: the spec releases pin 1, and uo[6] shows it: a released pin is 1 there
+    start: Ok
+    written while running: registers 21 00 08 09 00, host_err cause 1
+    open drain set afterwards, start: Error: pins 0x01 are open drain and read another input: the spec would not see its own bus
+    with the trace on:
+      warning: the spec releases pin 1, and uo[6] shows it: a released pin is 1 there
+      warning: the trace records uio only: it does not show the ui inputs, the outputs uo and the wires that this spec uses
+    start: Ok
+    lane 1 receives Manchester on pin 5: set Error: lane 1 receives Manchester by its own clock, which samples uio on the falling edge too: its data pin 5 reads another input, start Error: lane 1 receives Manchester by its own clock, which samples uio on the falling edge too: its data pin 5 reads another input, set with alt 0x01 Ok
+    nothing set, trace on, a spec without wires:
+    Ok, Ok, Ok
+    |}]
+;;

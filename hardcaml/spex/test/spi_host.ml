@@ -15,6 +15,7 @@ type t =
   ; half : int
   ; mutable cycle : int
   ; mutable device : out:int -> oe:int -> int
+  ; mutable ui : uo:int -> int (* F3: ui[3..7] in bits 0 to 4, from uo[4..7] *)
   ; mutable trace : (int -> unit) option
   ; mutable at_fall : int option (* the pads at the next falling edge, when the device sets it (V4) *)
   }
@@ -39,7 +40,7 @@ let create ?(half = 3) ?(internal = false) () =
      reset values only in [Cyclesim.reset], so apply them here, where the clear edge did *)
   Cyclesim.reset sim;
   i.clear := Bits.gnd;
-  let t = { sim; i; o; half; cycle = 0; device = Harness.pullups; trace = None; at_fall = None } in
+  let t = { sim; i; o; half; cycle = 0; device = Harness.pullups; ui = (fun ~uo:_ -> 0); trace = None; at_fall = None } in
   !on_create t;
   t
 ;;
@@ -49,7 +50,9 @@ let tick t =
   (* the pads at the falling edge: the previous cycle's pins (harness.ml, [half]) *)
   set t.i.pins_hn (match t.at_fall with Some p -> p land 0xFF | None -> get t.i.pins_in);
   t.at_fall <- None;
+  let ui = t.ui ~uo:(get t.o.dbg) land 0x1F in
   set t.i.pins_in pins;
+  set t.i.ui_in ui;
   Option.iter t.trace ~f:(fun f -> f pins);
   Cyclesim.cycle t.sim;
   !on_tick t;
@@ -186,4 +189,12 @@ let preload_timestamp t ts =
   in
   Cyclesim.Reg.of_int (reg "ts_reg") ts;
   Cyclesim.Reg.of_int (reg "ts_hi_m1_n") (lnot ((ts lsr 3) - 1) land 0x1FFF_FFFF)  (* held complemented *)
+;;
+
+(** One clock as a line of a recorded chip replay (test/vectors, read by out/tb_chip.v and harden/test/test.py): a new-run flag, cs_n sck mosi uio ui[7:3], then the
+    expected miso irq viol entry dbg pins_out pins_oe. In one place, because three recorders write it. *)
+let replay_line t ~fresh =
+  let g = get in
+  Printf.sprintf "%d %x %x %x %02x %02x %x %x %x %x %x %02x %02x\n" (Bool.to_int fresh) (g t.i.cs_n) (g t.i.sck) (g t.i.mosi) (g t.i.pins_in) (g t.i.ui_in)
+    (g t.o.miso) (g t.o.irq) (g t.o.viol) (g t.o.entry) (g t.o.dbg) (g t.o.pins_out) (g t.o.pins_oe)
 ;;

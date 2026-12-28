@@ -15,6 +15,8 @@ type t =
   ; mutable cycle : int
   ; mutable device : out:int -> oe:int -> int
       (** what the outside world puts on the 8 protocol pins this cycle *)
+  ; mutable ui : uo:int -> int
+      (** F3: what it puts on ui[3..7] (bits 0 to 4), from the levels on uo[4..7] (0 where an output is off) *)
   ; mutable trace : (int -> unit) option (** called with the pin levels each cycle *)
   ; mutable half : int option
       (** the pads at this cycle's falling clock edge ([pins_hn]), if a test sets them; else
@@ -114,7 +116,7 @@ and create_raw ~waves ~internal =
   i.host.rx_map := identity_map;
   i.host.trace_mask := Bits.ones 8;
   i.host.match_mask := Bits.ones 8;
-  { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None
+  { sim; i; o; model = Model.create (); cycle = 0; device = pullups; ui = (fun ~uo:_ -> 0); trace = None; half = None; waves; on_cycle = None
   ; cov = None; cov_loc = 0; start_b = 0; cov_last = -1; refill = Queue.create () }
 ;;
 
@@ -125,6 +127,7 @@ let model_inputs (t : t) : Model.inputs =
   let h = t.i.host in
   { pins_in = get t.i.pins_in
   ; pins_hn = get t.i.pins_hn
+  ; ui_in = get t.i.ui_in
   ; start = getb h.start
   ; stop = getb h.stop
   ; role = get h.role
@@ -205,6 +208,10 @@ let model_inputs (t : t) : Model.inputs =
   ; own = get h.own
   ; owners = get h.owners
   ; two_we = getb h.two_we
+  ; alt_a = get h.alt_a
+  ; alt_b = get h.alt_b
+  ; out_sel = get h.out_sel
+  ; wire_own = get h.wire_own
   }
 ;;
 
@@ -212,6 +219,8 @@ let rtl_outputs (t : t) : Model.outputs =
   let s = t.o.status in
   { pins_out = get t.o.pins_out
   ; pins_oe = get t.o.pins_oe
+  ; uo_on = get t.o.uo_on
+  ; uo_val = get t.o.uo_val
   ; running = getb s.running
   ; in_entry = getb s.in_entry
   ; cur_loc = get s.cur_loc
@@ -284,7 +293,9 @@ and one_cycle t =
   let pins = t.device ~out:(get t.o.pins_out) ~oe:(get t.o.pins_oe) land 0xFF in
   set t.i.pins_hn (match t.half with Some v -> v land 0xFF | None -> get t.i.pins_in);
   t.half <- None;
+  let ui = t.ui ~uo:(get t.o.uo_val) land 0x1F in
   set t.i.pins_in pins;
+  set t.i.ui_in ui;
   Option.iter t.trace ~f:(fun f -> f pins);
   let mi = model_inputs t in
   let applied = Engine.Top.I.to_list t.i |> List.map ~f:( ! ) in

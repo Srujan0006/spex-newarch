@@ -2,7 +2,8 @@
     Tapeout top instantiates the IHP macros). Pin map (GUIDE step 10):
 
     ui[0] CS_n, ui[1] SCK, ui[2] MOSI; uo[0] MISO, uo[1] IRQ, uo[2] VIOL pulse,
-    uo[3] ENTRY, uo[7:4] debug nibble (CONFIG.dbg_sel); uio = the 8 protocol pins.
+    uo[3] ENTRY, uo[7:4] debug nibble (CONFIG.dbg_sel) or, per bit, a logical pin of a spec
+    (CSRs 0x45, 0x46); ui[7:3] protocol inputs (CSRs 0x43, 0x44); uio = the 8 protocol pins.
 
     Debug nibble: 0 cur_loc[3:0], 1 {cur_loc[5:4], taken_edge}, 2 {taken, accepting,
     running, halted_viol}, 3 {viol_kind, rx_overflow, cov_overrun}. *)
@@ -20,6 +21,7 @@ module I = struct
     ; mosi : 'a
     ; pins_in : 'a [@bits 8]
     ; pins_hn : 'a [@bits 8] (** the pads on the falling clock edge (wrapper flop) *)
+    ; ui_in : 'a [@bits 5] (** ui[7:3] (ENGINE.md, More pins) *)
     ; ram : 'a Engine.Ram_in.t [@rtlprefix "ram_"]
     }
   [@@deriving hardcaml]
@@ -49,7 +51,7 @@ let create scope (i : _ I.t) : _ O.t =
   let core =
     Engine.create
       scope
-      { clock = i.clock; clear = i.clear; pins_in = i.pins_in; pins_hn = i.pins_hn; host = spi.host; ram = i.ram }
+      { clock = i.clock; clear = i.clear; pins_in = i.pins_in; pins_hn = i.pins_hn; ui_in = i.ui_in; host = spi.host; ram = i.ram }
   in
   Engine.Status.Of_signal.assign st core.status;
   let s = core.status in
@@ -58,13 +60,16 @@ let create scope (i : _ I.t) : _ O.t =
   ; viol = s.viol
   ; entry = s.in_entry
   ; dbg =
-      mux
-        spi.dbg_sel
-        [ select s.cur_loc 3 0
-        ; concat_msb [ select s.cur_loc 5 4; s.taken_edge ]
-        ; concat_msb [ s.taken; s.accepting; s.running; s.halted_viol ]
-        ; concat_msb [ s.viol_kind; s.rx_overflow; s.cov_overrun ]
-        ]
+      (let debug =
+         mux
+           spi.dbg_sel
+           [ select s.cur_loc 3 0
+           ; concat_msb [ select s.cur_loc 5 4; s.taken_edge ]
+           ; concat_msb [ s.taken; s.accepting; s.running; s.halted_viol ]
+           ; concat_msb [ s.viol_kind; s.rx_overflow; s.cov_overrun ]
+           ]
+       in
+       debug &: ~:(core.uo_on) |: core.uo_val)
   ; pins_out = core.pins_out
   ; pins_oe = core.pins_oe
   ; ram = core.ram
@@ -82,6 +87,7 @@ module Sim_top = struct
       ; mosi : 'a
       ; pins_in : 'a [@bits 8]
       ; pins_hn : 'a [@bits 8]
+      ; ui_in : 'a [@bits 5]
       }
     [@@deriving hardcaml]
   end
@@ -111,6 +117,7 @@ module Sim_top = struct
         ; mosi = i.mosi
         ; pins_in = i.pins_in
         ; pins_hn = i.pins_hn
+        ; ui_in = i.ui_in
         ; ram = ram_in
         }
     in

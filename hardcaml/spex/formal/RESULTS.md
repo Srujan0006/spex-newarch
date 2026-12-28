@@ -1,3 +1,17 @@
+# Formal results (version 4, stage 3: other inputs, outputs and wires; branch `v4`, not a finished chip)
+
+Totals: `results/totals.json`. New in this stage, each with planted bugs that break it (`vacuity.py`):
+
+| Group | What it says (ENGINE.md, F3) | Proved by |
+|---|---|---|
+| P57 | `uo[4 + k]` changes only in the turns of the context that its code names, while the settings stand still and the engine is the pin's source; with one context a code that names B shows 1; an output that is off shows nothing | PDR |
+| P58 | a wire changes only in its owner's turn; after a clock in which both contexts were Idle all three are 0 | PDR |
+| S9 | the registers 0x43 to 0x47 change only by a write to their own address while no context runs, and are 0 after reset (S8 extended: the core is told of each try) | PDR |
+| `off_equiv.sh`, `SELF=5` (EQ5) | with the new settings 0 the core gives the same 65 outputs in every cycle as stage 2's core, whatever `ui` does. Control: `out_sel` free, then `own_err` or a pin differs in frame 6 | signal correspondence over 10 steps |
+| `off_equiv.sh`, `SELF=6` (EQ6) | the same stream on `ui[3..7]` with `alt` = 1 as on `uio[0..4]` with `alt` = 0, for any choice of these pins and any levels on the inputs not in use: every output is the same, the lanes' and the log's with them. Trace mode is off, it records `uio`; the falling-edge samples are the same in both | signal correspondence |
+
+In every other group the new settings and `ui` are free inputs, so the old properties hold for any use of them; P30 (trace) now reads `uio`, not the logical pins.
+
 # Formal results (version 4, stage 2: compute records and FIFOs of 16 bytes; branch `v4`, not a finished chip)
 
 [Measured] 2026-12-27, on `out/spex_core.v` of the stage 2 sources. The lane and the host port are stage 1's.

@@ -149,9 +149,7 @@ let () =
   S.on_create := (fun _ -> fresh := true);
   S.on_tick := (fun t ->
     Int.incr n;
-    let g = S.get in
-    Printf.bprintf buf "%d %x %x %x %02x %x %x %x %x %x %02x %02x\n" (if !fresh then 1 else 0) (g t.i.cs_n) (g t.i.sck) (g t.i.mosi)
-      (g t.i.pins_in) (g t.o.miso) (g t.o.irq) (g t.o.viol) (g t.o.entry) (g t.o.dbg) (g t.o.pins_out) (g t.o.pins_oe);
+    Buffer.add_string buf (S.replay_line t ~fresh:!fresh);
     fresh := false);
   List.iter [ "trace", trace; "lane clock", clock; "byte compares", compares; "Ethernet align", align ] ~f:(fun (name, f) ->
     let before = !n in

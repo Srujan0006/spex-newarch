@@ -208,6 +208,23 @@ has halted or has nothing to do**. An image says whether it was compiled for one
 In simulation at 40 MHz, with `cov_wait` = 1, no update was lost in: I2C controller (385 kHz) and checker, SPI controller (2.5 MHz) and checker, I2C EEPROM and checker, I2C sensor and checker (outside controller at 400 kHz), and
 I2C controller and UART line (115200 baud). In all of them the second spec listens to the pins.
 
+### More pins, and wires between the specs (version 4)
+
+Each spec has 8 logical pins. After reset they are `uio[0..7]`, and `uo[4..7]` is the debug nibble. Settings, written while the chip is idle, change that:
+
+- **Inputs:** logical pins 0 to 4 can read `ui[3..7]` instead, each pin by itself. The input moves, the output stays: one logical pin can receive on `ui[3]` and send on `uio[0]`, which gives a full-duplex UART on one pin number.
+- **Outputs:** each of `uo[4..7]` can show logical pin 0 to 3 of either spec, behind the same pin source (engine or lane). So an SPI controller can work on `uo[4..6]` and `ui[6]` while the other spec has `uio`.
+- **Wires:** three bits that one spec sets with a compute record and either spec reads as logical pins 5 to 7. A spec sees the other one's change 1 clock after it. Example: a spec that hears its I2C address and tells the other to send.
+
+What to know:
+
+- An output `uo` is never released: it is 1 before the first drive, after a stop and where the spec releases the pin. So it is no open-drain pin, and the host library refuses that.
+- **The chip cannot read `uo` back.** A checker sees `uo[4..7]` only if the board has a wire from it to an input. A spec that reads its own output pin needs that wire too.
+- A spec that owns `uio[p]` drives it as well as the output that shows logical pin p.
+- **A halted spec's wires keep their level** while the other one runs, like a line left on a board. A spec that waits for a wire should have a limit on the wait. The wires go to 0 when both specs are idle.
+- The violation log shows the 8 logical pins as the spec saw them. **Trace mode records `uio` only**, not `ui`, `uo` or the wires.
+- Both specs share one pin source per logical pin number. The falling-edge input sampler (10BASE-T) works on `uio` only.
+
 ### SPI controller with a clock from a lane (version 2)
 
 A sending lane can make the clock next to its data, and the other lane can take its sample points from it. The engine then only
@@ -337,19 +354,19 @@ The sign-off has no setup, hold, slew or capacitance violations at any corner, a
 
 1. Give the chip a clock (40 MHz for the shipped specs) and release `rst_n`. Reset goes through a two-flop
    synchronizer: it takes effect as soon as `rst_n` falls, and the chip leaves reset two clock cycles after `rst_n` rises.
-2. Over the host SPI (ui[0..2], uo[0]): write the spec image (a 16-byte header with a CRC, then 64 bytes per spec location, up to 64; the rest of the store is the packet area), wait for
+2. Over the host SPI (ui[0..2], uo[0]): write the spec image (records of 32 bytes, at most 128: one per spec location, one more for a location with more than two edges; the host library checks the file and its CRC; the rest of the store is the packet area), wait for
    `image_valid`, set the role and the start location, and `start`. Push TX bytes into space 4; write a frame's last byte at
    address 0x8000 (address bit 15) to mark the end of the frame.
-3. Connect the device or bus under test to the protocol pins uio[0..7]. In Check the chip never drives them.
+3. Connect the device or bus under test to the protocol pins uio[0..7] (and `ui[3..7]`, `uo[4..7]` if you set them). In Check the chip never drives uio.
 4. Read the violation log, the RX FIFO and the coverage over SPI. IRQ (uo[1]) goes high when the log is not
    empty, a FIFO crosses its watermark, the engine halted on a violation, or a flagged location is entered.
 
 The frame format and register map are in `hardcaml/spex/src/host_spi.ml`, the location record in
-`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 244,978 cycles recorded from the Hardcaml
+`hardcaml/spex/src/layout.ml`, and the image file and load sequence in `hardcaml/spex/src/loader.ml`. The cocotb test in `test/` replays 194,231 cycles recorded from the Hardcaml
 simulation through the chip's pins (spec loads, protocol runs, host traffic) and checks every output on every
 cycle.
 
-Debug nibble uo[7:4], chosen by CONFIG `dbg_sel`: 0 = current location bits 3:0; 1 = location bits 5:4 and the
+Debug nibble uo[7:4] (each bit unless it is set to show a protocol pin), chosen by CONFIG `dbg_sel`: 0 = current location bits 3:0; 1 = location bits 5:4 and the
 taken edge; 2 = {edge taken, accepting, running, halted on violation}; 3 = {violation kind, RX overflow, coverage
 overrun}. VIOL (uo[2]) pulses for one cycle per violation. ENTRY (uo[3]) is high while a location is fetched (with two contexts: by A).
 

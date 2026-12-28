@@ -17,11 +17,15 @@ let settings ?(cov_wait = true) ?(halt_both = false) ?(dual = true) (t : H.t) (p
   H.set h.start_loc_b 0;
   H.set h.recover_loc_b 0;
   Option.iter p.address ~f:(H.set h.match_addr);
+  H.set h.alt_a p.pins.alt_a;
+  H.set h.alt_b p.pins.alt_b;
+  H.set h.out_sel p.pins.out_sel;
+  H.set h.wire_own p.pins.wire_own;
   H.cycles t 2
 ;;
 
-let join ?own ?owners a b =
-  match Pair.join ?own ?owners a b with
+let join ?own ?owners ?wire_own a b =
+  match Pair.join ?own ?owners ?wire_own a b with
   | Ok p -> p
   | Error e -> failwith (String.concat ~sep:"\n" ("the joint compiler refuses the pair:" :: e))
 ;;
@@ -63,7 +67,7 @@ let differ (a : Model.held) (b : Model.held) =
   let c n f = if Poly.equal (f a) (f b) then [] else [ n ] in
   let n g (h : Model.held) = Stdlib.Hashtbl.hash_param 1000 1000 (g h) in
   List.concat
-    [ c "pins_prev" (n (fun h -> h.h_pins_prev)); c "phase" (n (fun h -> h.h_phase)); c "cur_loc" (n (fun h -> h.h_cur_loc)); c "role" (n (fun h -> h.h_role))
+    [ c "pins_prev" (n (fun h -> h.h_pins_prev)); c "more_prev" (n (fun h -> h.h_more_prev)); c "phase" (n (fun h -> h.h_phase)); c "cur_loc" (n (fun h -> h.h_cur_loc)); c "role" (n (fun h -> h.h_role))
     ; c "hdr" (n (fun h -> h.h_hdr)); c "edges" (n (fun h -> h.h_edges)); c "changed" (n (fun h -> h.h_changed)); c "multi" (n (fun h -> h.h_multi))
     ; c "kept" (n (fun h -> h.h_kept)); c "ages2" (n (fun h -> h.h_ages2)); c "ages" (n (fun h -> h.h_ages)); c "tages" (n (fun h -> h.h_tages))
     ; c "clocks" (n (fun h -> h.h_clocks)); c "tx_sr" (n (fun h -> h.h_tx_sr)); c "tx_last" (n (fun h -> h.h_tx_last)); c "rx_sr" (n (fun h -> h.h_rx_sr))

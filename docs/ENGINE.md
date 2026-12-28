@@ -1799,6 +1799,72 @@ a write of an operation survives a `start` in its cycle (one bug each for regist
 **Proofs, each with a vacuity check:** a record takes n + 3 cycles for every content; one context's operations change nothing of the other's; a change on a pin in any cycle is in `changed` at the next EVAL with the right age;
 with no policy 3 in the store the chip equals stage 1.
 
+## More pins, and wires between the specs (version 4, F3)
+
+*Approved 2026-12-27 (V4_RULES.md), built 2026-12-28.* A spec keeps 8 **logical pins**. Settings say what each one reads and what else it drives. All are 0 at reset, and then the chip equals the one before F3 (proved: `formal/off_equiv.sh`, SELF=5).
+
+**F3.1 Registers** (written while both are Idle, else ignored with `host_err` cause 1; read back at any time; unused bits read 0)
+
+| CSR | Meaning |
+|---|---|
+| 0x43 / 0x44 `alt_a` / `alt_b` | bit p: logical pin p of A / of B reads its other input |
+| 0x45 `out_sel` low | bits 3:0 for `uo[4]`, bits 7:4 for `uo[5]` |
+| 0x46 `out_sel` high | bits 3:0 for `uo[6]`, bits 7:4 for `uo[7]` |
+| 0x47 `wire_own` | bits 2:0: 1 = wire k is set by B, 0 = by A |
+
+**F3.2 Inputs.**
+
+| Logical pin | `alt` = 0 | `alt` = 1 |
+|---|---|---|
+| 0 to 4 | `uio[p]` | `ui[3 + p]` |
+| 5 to 7 | `uio[p]` | wire p - 5 |
+
+`ui[3..7]` pass the same kind of two flip-flops as `uio`, so they are 2 clocks old in the same way. Everything a spec does with a pin uses the logical pin: guards, watch, changes, RX shifts, the RX pin map, the lanes' data and clock
+(with the `alt` of the lane's owner). The **trace records `uio`**, as today. The host library warns when the trace is on and a loaded spec uses an `alt` pin or a wire: the trace does not show it.
+
+**The violation log's 8 pins are the context's logical pins**, as it sees them through its `alt` in that cycle. So a fault on `ui[3..7]` or on a wire is visible in the entry. The host library's text names them so. Test: a violation caused by a `ui` pin
+and one caused by a wire, each with `uio` at the opposite level.
+
+**F3.3 `alt` never makes a change.** A context compares the pins now with the pins one of its slots ago, **both seen through the present `alt`**. So a write of `alt` in Idle cannot look like a change, whatever the levels are.
+Example: `uio[2]` = 1, `ui[5]` = 0, `alt_a[2]` goes 0 to 1 in clock 50, `start` in 51. In the first EVAL logical pin 2 reads 0 and its past sample also reads 0: no change.
+
+**F3.4 Reading one pin and driving another.** `alt` moves only the input. The output of logical pin p stays at `uio[p]`, if the context owns it. So with `alt_a[0]` = 1 a full-duplex UART reads `ui[3]` and drives `uio[0]`.
+**Such a pin does not see its own output**, so an open-drain bus needs `alt` = 0; the loader refuses it otherwise.
+
+**F3.5 Outputs.** A 4-bit code per output `uo[4 + k]`: bit 3 on, bit 2 context, bits 1:0 logical pin 0 to 3. Off: debug nibble bit k. On: the value of that context's logical pin, **after its pin source** (engine, lane, clock,
+inverted), or 1 if the pin is released. With `dual` = 0 a code that names B shows 1. The open-drain setting does not act here. The output is never released, so the loader refuses it for a pin with open drain and warns if the spec ever releases it.
+
+**F3.6 Ownership.** `own` still says which context drives each `uio`. New: **a logical pin 0 to 3 that an output shows keeps its value also when the context does not own `uio[p]`**, so an SPI controller of A can drive `uo[4..6]` while B owns
+`uio[0..2]`. An output is one more place for the pin: a context that owns `uio[p]` drives that too. The joint compiler gives `uio[p]` of a pin that only an output shows to the other context if that one uses it. A pin that the context neither owns nor shows stays as before: an action on it does nothing. `own_err` for a pin is set only if the context owns neither `uio[p]` nor an output that shows the pin.
+**A limit:** pin sources (CSRs of `pin_src`) are one per pin number for the whole chip. If A and B both drive logical pin p, on different chip pins, they have the same source. The joint compiler refuses the pair when they need
+different ones.
+An output cannot be read back inside the chip, so a spec that reads its own driven pin (`spi_controller_mode` reads SCK) does not work there without a board wire. **A checker sees `uo[4..7]` only through a board wire to an input**, or by a wire (F3.7) that carries something else. The datasheet says so.
+
+**F3.7 Wires.** Three bits, 0 at reset; a clock in which both contexts are Idle sets them to 0 at its end, and their past samples too. So a run that starts from Idle begins with 0, and going back to 0 can never look like a change to a running spec.
+A `start` during a run keeps them (clearing them there would be a change in the first load); the host library stops first. Operation destination 7 writes result bits 2:0 to the wires **the context owns** (with `dual` = 0 all three, whatever `wire_own` says); the others keep their value and nothing is reported.
+**The joint compiler refuses an operation that writes a 1 to a wire its context does not own, when it can tell**: that is a `move` of a constant.
+An `and` with a constant that is 0 at the wires it does not own is certainly right. For anything else the compiler warns that the bits are not known.
+**A halted owner's wires keep their value** while the other context runs on, like a level left on a board. The other context cannot see the halt from the wire; a spec that must notice it puts a limit on its wait. The datasheet says so. The wires go to 0 when
+both are Idle.
+A wire already is a flip-flop of the chip's clock, so it skips the synchroniser.
+
+*Delay.* The operation runs in clock c. The wire has its new value from **c + 1**.
+- Two contexts: c + 1 is the other context's slot, so **it sees the change 1 clock (half of its cycle) after the operation**, always.
+- The owner itself, or a single context, sees it in its next cycle.
+
+Example: B decides "address matched" in clock 2000 with `wires := 1`. In 2001 A's edge that waits on logical pin 5 rising (`alt_a[5]` = 1) can fire; A's clock then resets with age 0, as for any pin.
+A pin takes 2 clocks more, for the synchroniser. So a wire and a pin that change together do **not** arrive together: the wire is seen 2 clocks earlier.
+A wire that changes twice between two of A's slots cannot happen: B has one operation per slot. During A's FETCH changes latch, and two are a double change, as for pins.
+
+**F3.8 What stays on `uio` only.** The falling-edge sampler (CSR for 10BASE-T). The loader refuses it for a lane whose data pin has `alt` = 1. The lanes' registers cannot be read back, so the host library remembers what it wrote to them, and the OCaml loader is told (`?lanes`). A lane's early sample is taken after the first flip-flop, for `ui` as for `uio`; for
+a wire it is the wire. So a lane, which has one more flip-flop of its own, works with a chip pin 2 clocks and with a wire 1 clock after the change.
+
+**F3.9 Single context.** `alt_a`, `out_sel` with context A and the wires work with `dual` = 0. The loader refuses a setting that names B.
+
+**Demos.** (1) SPI controller on `uo[4..6]` and `ui`, with the FIFOs, beside an I2C device on `uio` with the table: no shared chip pin. (2) B tells A over a wire that the address matched. (3) full-duplex UART on one logical pin.
+
+**Limits.** At most 8 logical pins per context, 3 of them wires, 5 of them `ui`. One pin source per logical pin number for both contexts. The outputs cannot be released, cannot be read inside the chip, and the trace does not show them, the `ui` inputs or the wires.
+
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
 
 The location store doubles as a packet buffer: a lane in packet mode takes its TX bytes

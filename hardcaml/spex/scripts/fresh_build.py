@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every generated file of the chip against a fresh build, by content (2026-12-28; until then only file times were compared, and the hardened
-copy of the chip had stayed at stage 1 of version 4 during stage 2, BUGS 76).
+copy of the chip had stayed at stage 1 of version 4 during stage 2, BUGS 77).
 
   scripts/fresh_build.py [GEN_EXE IMAGE_EXE]           the Verilog in out/, harden/src/ and the repository's src/; the images; the root project
   scripts/fresh_build.py --vectors [GEN_EXE VECTORS_EXE]   the recorded test vectors (minutes)
@@ -36,7 +36,9 @@ with tempfile.TemporaryDirectory() as d:
     subprocess.run([gen, str(d)], check=True, stdout=subprocess.DEVNULL)
     if "--vectors" in sys.argv:
         exe = os.path.abspath(args[1]) if args else str(bins / "test/vectors/vectors.exe")
-        subprocess.run([exe, str(d)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ps = [subprocess.Popen([exe, str(d), part], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for part in ("core", "chip")]
+        if [p.wait() for p in ps] != [0, 0]:
+            sys.exit("the vector recorder failed")
         compare("test/vectors_chip.txt", (d / "vectors_chip.txt").read_bytes(), ROOT / "test/vectors_chip.txt", header=True)
         for f in ("tb.v", "tb_chip.v"):
             compare("out/" + f, (d / f).read_bytes(), SPEX / "out" / f)

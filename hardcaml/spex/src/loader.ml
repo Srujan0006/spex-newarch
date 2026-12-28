@@ -200,8 +200,6 @@ let compute_fault record ~main =
     then Some "carry on an operation that has none"
     else if (constant && code = Layout.Compute.Op.shr) || ((not constant) && g 14 8 <> 0 && not (clock && g 14 8 = 1))
     then Some "a constant without a use"
-    else if code <> Layout.Compute.Op.cmp && g 4 3 = Layout.Compute.dst_wires
-    then Some "a destination this chip does not have"
     else None
   in
   let last = List.find (List.range 0 Layout.Compute.operations) ~f:(fun k -> op k lsr 23 = 1) |> Option.value ~default:(Layout.Compute.operations - 1) in
@@ -309,6 +307,145 @@ let set_contexts ?cov_wait ?(halt_both = false) ?(role_b = Layout.Role.drive) ?(
   if List.equal Int.equal (read_csr transport 0x50 3) [ v; own; owners ] then Ok () else Error "two contexts: the settings were not taken"
 ;;
 
+(* ---- more pins, and the wires (ENGINE.md, More pins, F3) ---- *)
+
+(** CSRs 0x43 to 0x47. [out_sel]: 4 bits for each of uo[4] to uo[7], see [output]. *)
+type pins =
+  { alt_a : int
+  ; alt_b : int
+  ; out_sel : int
+  ; wire_own : int
+  }
+
+let no_pins = { alt_a = 0; alt_b = 0; out_sel = 0; wire_own = 0 }
+
+(** The part of [out_sel] that shows logical pin [pin] (0 to 3) of context A, or B with [b], on uo[[uo]] (4 to 7). *)
+let output ?(b = false) ~uo pin =
+  if uo < 4 || uo > 7 || pin < 0 || pin > 3 then invalid_arg "output: uo[4] to uo[7] show a logical pin 0 to 3";
+  (8 lor (if b then 4 else 0) lor pin) lsl (4 * (uo - 4))
+;;
+
+(** (uo pin, context, logical pin) of each output that is on. *)
+let outputs p =
+  List.filter_map (List.range 0 4) ~f:(fun k ->
+    let c = (p.out_sel lsr (4 * k)) land 15 in
+    if c land 8 = 0 then None else Some (4 + k, (c lsr 2) land 1, c land 3))
+;;
+
+(** What the chip would do and nobody can want: a setting that names B with one context; an open-drain pin that its context does not read back, or
+    shows on an output, which is never released; a lane that samples on the falling edge (Manchester by its own clock) from another input. [lanes]: the bytes
+    0 to 4 of each lane's configuration. *)
+let pins_fault p ~dual ~own ~owners ~open_drain ~lanes =
+  let who c = if dual then (if c = 1 then "B: " else "A: ") else "" in
+  let alt c = if c = 1 then p.alt_b else p.alt_a in
+  let mine c = if not dual then (if c = 0 then 0xFF else 0) else if c = 1 then own else lnot own land 0xFF in
+  let first l = List.find_map l ~f:(fun f -> f ()) in
+  let one_context () =
+    if dual
+    then None
+    else if p.alt_b <> 0
+    then Some "alt_b is set and there is one context"
+    else if p.wire_own <> 0
+    then Some "wire_own gives a wire to B and there is one context"
+    else List.find_map (outputs p) ~f:(fun (u, c, _) -> if c = 1 then Some (Printf.sprintf "uo[%d] shows a pin of B and there is one context" u) else None)
+  in
+  let drain c () =
+    let m = open_drain land mine c land alt c in
+    if m <> 0 then Some (Printf.sprintf "%spins 0x%02x are open drain and read another input: the spec would not see its own bus" (who c) m) else None
+  in
+  let shown () =
+    List.find_map (outputs p) ~f:(fun (u, c, pin) ->
+      if (open_drain land mine c) lsr pin land 1 = 1 then Some (Printf.sprintf "%suo[%d] shows pin %d, which is open drain: an output is never released" (who c) u pin) else None)
+  in
+  let falling () =
+    List.find_mapi lanes ~f:(fun l b ->
+      let c = if dual then (owners lsr (2 + l)) land 1 else 0 in
+      let mode = List.nth_exn b 3 and data = (List.nth_exn b 4 lsr 3) land 7 in
+      if mode land 1 = 1 && mode land 2 = 0 && (mode lsr 3) land 3 = Layout.Code.manchester && (alt c lsr data) land 1 = 1
+      then Some (Printf.sprintf "%slane %d receives Manchester by its own clock, which samples uio on the falling edge too: its data pin %d reads another input" (who c) l data)
+      else None)
+  in
+  first [ one_context; drain 0; drain 1; shown; falling ]
+;;
+
+let read_pins transport =
+  match read_csr transport 0x43 5 with
+  | [ alt_a; alt_b; lo; hi; wire_own ] -> { alt_a; alt_b; out_sel = lo lor (hi lsl 8); wire_own }
+  | _ -> assert false
+;;
+
+(** [pins_fault] with everything else as the chip has it now. The lanes' registers cannot be read back, so [lanes] says what was written: bytes 0 to 4
+    of each lane at least; without it they count as off. *)
+let check_pins ?(lanes = []) transport p =
+  match read_csr transport 0x50 3 with
+  | [ two; own; owners ] ->
+    (match pins_fault p ~dual:(two land 0x80 <> 0) ~own ~owners ~open_drain:(List.hd_exn (read_csr transport 4 1)) ~lanes with
+     | Some e -> Error e
+     | None -> Ok ())
+  | _ -> assert false
+;;
+
+(** Set them, chip stopped first; after [set_contexts], the open-drain mask and the lanes, though [start_checked] looks again. *)
+let set_pins ?lanes transport p =
+  match check_pins ?lanes transport p with
+  | Error _ as e -> e
+  | Ok () ->
+    ignore (transport [ Host_spi.Space.csr; 0; 0; 0x02 ] : int list);
+    ignore (transport [ Host_spi.Space.csr; 0; 0x43; p.alt_a; p.alt_b; p.out_sel land 0xFF; p.out_sel lsr 8; p.wire_own ] : int list);
+    if Poly.equal (read_pins transport) p then Ok () else Error "more pins: the settings were not taken"
+;;
+
+(** Bits of a 32-byte record. *)
+let record_field (i : image) r at n =
+  let bit k = (List.nth_exn i.store ((r * record_bytes) + (k / 8)) lsr (k % 8)) land 1 in
+  List.fold (List.range 0 n) ~init:0 ~f:(fun v k -> v lor (bit (at + k) lsl k))
+;;
+
+let is_compute i r = record_field i r Layout.Compact.(hdr_bits - 7) 2 = Layout.Policy.compute
+
+(** The records of a context: first, main records, the one after its last. *)
+let part_of (i : image) c =
+  let base, main = if c = 1 then base_b i, main_b i else 0, main_a i in
+  base, main, region_end i ~base ~main
+;;
+
+(** The pins that a context's spec releases somewhere, from the image ([Spec.releases]). *)
+let releases_of (i : image) c =
+  let base, main, stop = part_of i c in
+  let codes r at = List.fold (List.range 0 8) ~init:0 ~f:(fun m p -> if record_field i r (at + (2 * p)) 2 = 3 then m lor (1 lsl p) else m) in
+  List.fold (List.range base stop) ~init:0 ~f:(fun m r ->
+    let main_record = r < base + main in
+    let edges = if main_record && is_compute i r then [] else [ 0; 1 ] in
+    m
+    lor (if main_record then codes r 0 else 0)
+    lor List.fold edges ~init:0 ~f:(fun m k -> m lor codes r Layout.Compact.(edge_lsb k + 62)))
+;;
+
+(** Whether a context's spec writes the wires. *)
+let writes_wires (i : image) c =
+  let base, main, _ = part_of i c in
+  List.exists (List.range base (base + main)) ~f:(fun r ->
+    is_compute i r
+    && (let ops = List.map (List.range 0 Layout.Compute.operations) ~f:(fun k -> record_field i r (Layout.Compute.op_lsb k) Layout.Compute.op_bits) in
+        let last = List.findi ops ~f:(fun _ o -> o lsr 23 = 1) |> Option.value_map ~default:(Layout.Compute.operations - 1) ~f:fst in
+        List.exists (List.take ops (last + 1)) ~f:(fun o -> o land 7 <> Layout.Compute.Op.cmp && (o lsr 4) land 7 = Layout.Compute.dst_wires)))
+;;
+
+(** F3.2 and F3.5: what to tell the user at a start. *)
+let pins_warnings (i : image) p ~trace =
+  let cs = if contexts i = 2 then [ 0; 1 ] else [ 0 ] in
+  let who c = if contexts i = 2 then (if c = 1 then "B: " else "A: ") else "" in
+  List.concat_map (outputs p) ~f:(fun (u, c, pin) ->
+    if List.mem cs c ~equal:Int.equal && (releases_of i c lsr pin) land 1 = 1
+    then [ Printf.sprintf "%sthe spec releases pin %d, and uo[%d] shows it: a released pin is 1 there" (who c) pin u ]
+    else [])
+  @ List.concat_map cs ~f:(fun c ->
+    let alt = if c = 1 then p.alt_b else p.alt_a in
+    if trace && (alt <> 0 || writes_wires i c)
+    then [ Printf.sprintf "%sthe trace records uio only: it does not show the ui inputs, the outputs uo and the wires that this spec uses" (who c) ]
+    else [])
+;;
+
 (** Check, write, verify. [Ok ()] only when the chip reports [image_valid] after the
     sweep; [polls] bounds the wait for [verify_busy] to clear. *)
 let load ?(polls = 1000) transport (i : image) =
@@ -350,15 +487,18 @@ let blind_warnings (i : image) ~role ~role_b =
   if contexts i = 2 then one 0x20 "A: " role @ one 0x40 "B: " role_b else one 0x20 "" role
 ;;
 
-(** [start] behind rule 24's and rule 24a's checks; B starts and recovers at the image's own first location. *)
-let start_checked ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s) ?loc ?recover ?(role = Layout.Role.drive) ?cover ?bridge ~packet_lanes transport (i : image) =
+(** [start] behind the checks of rules 24, 24a and 24c and of F3; B starts and recovers at the image's own first location. *)
+let start_checked ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s) ?loc ?recover ?(role = Layout.Role.drive) ?cover ?bridge ?lanes ~packet_lanes transport (i : image) =
   let open Result.Let_syntax in
   let%bind () = check_spacing i ~packet_lanes in
   let%bind () = check_mode i ~dual:(read_dual transport) in
   let%bind () = check_entry i ~packet_lanes ~start:(Option.value loc ~default:0) ~recover:(Option.value recover ~default:0) () in
   let%bind () = if contexts i = 2 then check_entry i ~packet_lanes ~b:true ~start:0 ~recover:0 () else Ok () in
+  let pins = read_pins transport in
+  let%bind () = check_pins ?lanes transport pins in
   Ok ()
   |> Result.map ~f:(fun () ->
+    List.iter (pins_warnings i pins ~trace:(List.hd_exn (read_csr transport 0x2D 1) land 0x20 <> 0)) ~f:warn;
     if contexts i = 2 then ignore (transport [ Host_spi.Space.csr; 0; 0x53; 0; 0 ] : int list);
     List.iter (blind_warnings i ~role ~role_b:(List.hd_exn (read_csr transport 0x50 1) land 3)) ~f:warn;
     start ~stress:(fst (stress i)) ?loc ?recover ~role ?cover ?bridge transport)
