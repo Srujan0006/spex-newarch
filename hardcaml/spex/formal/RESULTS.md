@@ -16,7 +16,7 @@ dropped one is counted, S2 covers single record bytes. S6 (new, SPI port): a `st
 **Searched, not proved:** P34j2, the host's 41 cycles with two contexts that both restart (undecided at 1500 s, PDR and
 k-induction; S6 shows it cannot occur on the chip); bmc3 finds nothing longer in 45 cycles. Each limit fails when it is one cycle tighter. 17 planted bugs each break their property.
 **Correction (2026-12-27, BUGS 63):** this said 18. The eighteenth, "byte write: lane 1's byte from lane 0's register", removed the net that P14 cuts, so P14 failed on a free input and not on the bug. The bug now mixes
-both registers, and P14 fails on it (k-induction, base and step). With it all 252 planted bugs of `vacuity.py` for version 3 break their property: 251 in `spex_verify` run 52085854768, this one on the same Verilog on the development machine.
+both registers, and P14 fails on it (k-induction, base and step). With it all 252 planted bugs of `vacuity.py` for version 3 break their property: 251 in `spex_verify` run 52085854768, this one on the same Verilog on the development machine. Three of the 251 failed on a net that the bug had removed; rewritten, they break their property too (BUGS 75, run on the development machine).
 
 **Version 3 with the data table.** [Measured] 2026-12-25, on `out/spex_core.v` and `out/spex_host_spi.v` of that change. New groups:
 

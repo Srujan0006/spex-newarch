@@ -86,7 +86,7 @@ MUTANTS = [
      "let tb_lost = (tb_store &: ~:tb_acc)"),
     ("table: a load does not take the table's byte (rule 14)",
      "mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8)",
-     "mux2 gnd (tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8)"),
+     "mux2 (tb_load &: ~:tb_load) (tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8)"),
     ("table: a load takes a byte of the TX FIFO too (rule 14)",
      "let fifo_load = act_en &: is_load &: ~:tb_load &: own_tx in",
      "let fifo_load = act_en &: is_load &: own_tx in"),
@@ -277,7 +277,7 @@ MUTANTS += [
      "reg spec (push_byte &: own_rx) --",
      "reg spec (push_now &: (~:partial |: vdd) &: own_rx) --"),
     ("R2: alignment ignores the direction (always left)",
-     "mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)", "mux2 (rx_msb.value |: vdd) (sll rx_sr.value k) (srl rx_sr.value k)"),
+     "mux2 rx_msb.value (sll rx_sr.value k) (srl rx_sr.value k)", "mux2 (rx_msb.value |: ~:(rx_msb.value)) (sll rx_sr.value k) (srl rx_sr.value k)"),
     ("R2: a push does not clear rx_n", "; c2 Rx_op.push, [ rx_n <--. 0 ]", "; c2 Rx_op.push, []"),
     ('R2: rx_n does not saturate at 8 (LSB-first shifts)', '    mux2 (sum >:. 8) (of_int ~width:4 8) (select sum 3 0)',
      '    mux2 (sum >:. 15) (of_int ~width:4 8) (select sum 3 0)'),
@@ -572,7 +572,7 @@ MUTANTS += [
     ("B4: running parity not restarted by crc_init", "&: ((we.rx_op ==:. Rx_op.none) &: we.rx_pin.:(2) |: (", "&: ((we.rx_op ==:. Rx_op.none) &: gnd |: ("),
     ("B4: running parity not restarted by a start", "          (start_ok |: par_clr)\n", "          par_clr\n"),
     ("B4: running parity of the shifted-in group's first pin only", "par_g <-- mux2 rx_shift_now a_rg (zero 8)", "par_g <-- mux2 rx_shift_now (uresize (lsb a_rg) 8) (zero 8)"),
-    ("B4: pre_entry ignored", "      @@ elif (pre_fix &: ent_rst.value.:(k))", "      @@ elif (gnd &: ent_rst.value.:(k))"),
+    ("B4: pre_entry ignored", "      @@ elif (pre_fix &: ent_rst.value.:(k))", "      @@ elif (pre_fix &: ent_rst.value.:(k) &: ~:(ent_rst.value.:(k)))"),
     ("B4: pre_entry restarts clocks the entry did not reset", "      @@ elif (pre_fix &: ent_rst.value.:(k))", "      @@ elif pre_fix"),
     ("B4: pre_entry leaves the tick ages", "mux2 (pre_fix &: (chg_now.:(p)", "mux2 (gnd &: (chg_now.:(p)"),
     ("B4: pre_entry drops the first tick", "[ c <-- uresize (pre_fix &: tick) clock_bits ]", "[ c <--. 0 ]"),
@@ -1231,7 +1231,7 @@ def check_proofs(vacuity_logs):
     text = "".join(open(f).read() for f in vacuity_logs)
     for name, prop in PROOFS.items():
         rows = [l for l in text.splitlines() if l.startswith(f"| {name} | {prop} ")]
-        broken = any(k in l for l in rows for k in ("was asserted", "counterexample:", "Assert failed"))
+        broken = any("UNDRIVEN" not in l and any(k in l for k in ("was asserted", "counterexample:", "Assert failed")) for l in rows)
         print(f"{'PROVED' if broken else 'MISSING'}   {name}: {prop} {'fails on it' if broken else 'was not shown to fail on it'}")
         ok &= broken
     return 0 if ok else 1
