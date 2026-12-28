@@ -1221,6 +1221,7 @@ PROOFS = {
     "CTRL written from the packet space too": "S6",
     "table: a store commits the frame's bits as a push (rule 11)": "P16",
     "lane byte dropped although its register is written in that cycle": "P15",
+    "byte write: read enable high in the write cycle": "P35",
 }
 
 
