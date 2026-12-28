@@ -4,6 +4,9 @@ This is the behaviour both the RTL (`src/engine.ml`) and the reference model
 (`src/model.ml`) implement. If the two disagree on any output on any cycle, the
 test harness stops with the cycle number and both output sets.
 
+**This first part is the engine as it began; the sections after it change it.** On branch `v4`: a record has 256 bits, and one with edges 2 or 3 takes a second one (F1); there is a fourth phase, COMPUTE, with the registers r0 to r3 and the flags Z, C and N
+(F2); the ages have 4 bits and stop at 15 (F2.7); the FIFOs hold 16 bytes.
+
 ## State
 
 | State | Width | Notes |
@@ -22,7 +25,7 @@ test harness stops with the cycle number and both output sets.
 | `pout`, `poe` | 8 each | pin output value and enable registers |
 | `tx_sr`, `rx_sr`, `cnt` | 8 each | data path |
 | LFSR | 16 | reset value 0xACE1, taps 16, 14, 13, 11 |
-| TX FIFO, RX FIFO | 32 x 8 | 8 deep before review F2 (2026-11-14) |
+| TX FIFO, RX FIFO | 16 x 8 | 32 deep until version 4 (Q9: the area pays for the compute records), 8 before 2026-11-14 |
 | violation log | 4 x 48 | `{timestamp 32, loc 6, kind 2, pins 8}`; kind 0 AMBIGUOUS, 1 UNEXPECTED, 2 TIMEOUT, 3 both |
 | coverage | 256 x 32 SRAM | `{count 8, min 12, max 12}` per `{loc, edge}` |
 
@@ -574,7 +577,7 @@ not empty, or halted on violation, or an entry with `irq_on_entry` since the las
 
 ## Limits and loss accounting
 
-The TX and RX FIFOs are 32 bytes deep, the violation log 4 entries (8 until version 3; review F2,
+The TX and RX FIFOs are 16 bytes deep (version 4; 32 before), the violation log 4 entries (8 until version 3; review F2,
 2026-11-14: TX / RX were 8; a log entry is 48 bits, so the log stays small and its overflow
 is counted). The host SPI clock is at most
 clk/8 (5 MHz at 40 MHz; clk/6 has no MISO margin in the worst phase, audit 2026-12-13). The host must drain RX at the protocol's byte rate; bytes it
@@ -1164,7 +1167,7 @@ without the `slot` condition 48 of those frames were wrong.
 
 **Limits and cost.** One controller at a time: the TX lane takes one lane and the RX lane the other. A transfer without MISO needs only
 the TX lane. No QSPI. The host's SPI port (SCK up to clk / 8) is slower than a 10 MHz
-bus, so a transfer longer than the 32-byte FIFO needs packet mode at that speed. The delay d is a whole number of cycles here; a real device needs margin on both sides, which
+bus, so a transfer longer than the 16-byte FIFO needs packet mode at that speed. The delay d is a whole number of cycles here; a real device needs margin on both sides, which
 is why a middle D is the right choice. About 34 flops [Estimate]: 14 for the settings, 8 for `pin_src_hi`, 8 for the strobes on their way, 4 for `act` and `slot`.
 10 MHz at 40 MHz works in simulation of the RTL and the model (`test/test_clock.ml`: 300 bytes each way without a gap); not laid out.
 
@@ -1628,6 +1631,175 @@ per bit with one context, on lane 0 up to 8 and on lane 1 up to 9 with two; `rx_
 
 **F1.11 Image.** Format 5. Header changes: `spec_locs` counts records; `main_a`, `base_b`, `main_b`, stress of A and B are carried. A format 5 loader refuses format 4 and older; v3's loader refuses 5 (it compares
 for equality). The chip's read-only CSR `format_version` becomes 5 and the loader compares it with the image before it writes. The chip itself cannot tell a v3 record from a v4 one, so **this check is the only guard**.
+
+## Compute records (version 4, F2; rules approved by the owner 2026-12-27 with ten changes, all in the text below)
+
+A location with **policy 3** is a compute record. It has no edges. It runs 1 to 7 operations, one per cycle, and then goes to one of two locations.
+To everything else on the chip it is a **longer load of the next location**.
+
+**F2.1 Format** (256 bits)
+
+| Bits | Part |
+|---|---|
+| 55:0 | header in its usual place |
+| 127:56 | operations 0 to 2, 24 bits each |
+| 223:128 | operations 3 to 6, 24 bits each |
+| 239:224 | branch: 3:0 condition, 9:4 target if true, 15:10 target if false |
+| 255:240 | reserved, 0 |
+
+Targets are inverted, as in V6's edges.
+
+| Condition | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| true if | always | Z | not Z | C | not C | N | not N |
+
+Operation `k` with `k < 3` is bits `56 + 24k` and up, else `128 + 24(k - 3)` and up. **Destination 7, the wires, belongs to stage 3: until then the hardware writes nothing for it and the compiler refuses it.**
+
+One operation, 24 bits:
+
+| Bits | Field | Values |
+|---|---|---|
+| 2:0 | operation | 0 add, 1 subtract, 2 compare, 3 add with carry, 4 and, 5 xor, 6 move, 7 shift right |
+| 3 | with carry | subtract: also subtracts C. Shift right: C enters at the top. Must be 0 for the others |
+| 6:4 | destination | 0 to 3 `r0` to `r3`, 4 `tx_sr`, 5 `cnt`, 6 `tbl_ptr`, 7 wires |
+| 9:7 | source A | 0 to 3 `r0` to `r3`, 4 `rx_sr`, 5 table byte, 6 `cnt`, 7 clock 0 |
+| 12:10 | source B | the same |
+| 13 | use constant | source B is the constant |
+| 21:14 | constant | 8 bits. With "use constant" 0, bit 14 chooses clock 0's byte: 0 low, 1 high; the others must be 0 |
+| 22 | set flags | |
+| 23 | last | this is the last operation. Operation 6 is always the last |
+
+**F2.2 The operations.** All on 8 bits. `move` takes source B and does not look at A. `compare` is a subtract that writes no destination. Flags, only if "set flags" is 1:
+
+| Flag | Set to |
+|---|---|
+| Z | the result is 0 |
+| N | bit 7 of the result |
+| C | add: carry out. Subtract and compare: **1 = borrow**, so A < B unsigned. Shift right: the bit shifted out. And, xor, move: C is kept |
+
+**The compiler refuses `compare` without "set flags"**: it would do nothing.
+
+**`cnt` has 8 bits**, like every result, so a write replaces all of it and nothing is cut off. As a source it reads all 8 bits: in operation 0 the value the entry action left, afterwards the value the operation before wrote. `cnt_zero` in the
+next location sees the written value. `cnt` counts down past 0 to 0xFF, as today; a loop that starts from a computed 0 runs 256 times unless the spec branches on Z first.
+
+The spare bit is used because one bit gives 16-bit subtract and 16-bit shift, for almost no area. **[Q3]**
+
+**F2.3 Time.** For an edge that fires in t into a compute record with n operations:
+
+| Cycle | What happens |
+|---|---|
+| t + 1, t + 2 | FETCH, two reads |
+| t + 3 | entry action |
+| t + 4 .. t + 3 + n | operations 0 .. n - 1 |
+| t + 4 + n, t + 5 + n | FETCH of the target |
+| t + 6 + n | the target's entry action |
+| t + 7 + n | the target's first EVAL |
+
+**A compute record adds exactly n + 3 cycles**, whichever way it branches. The branch is decided in the last operation's cycle, **with the flags that operation sets**; it costs no cycle of its own.
+Every operation sees what the one before it wrote. An operation also sees the entry action: a clock reset there reads 0 in operation 0.
+
+Example, LIN checksum step, byte just received in `rx_sr`, n = 3, entering edge fires in 1000 and resets clock 0:
+
+| Cycle | Operation | r1 before | after |
+|---|---|---|---|
+| 1004 | `r1 := r1 + rx_sr`, set flags | 0xF0, `rx_sr` 0x20 | 0x10, C = 1 |
+| 1005 | `r1 := r1 adc 0` | 0x10 | 0x11 |
+| 1006 | `r2 := r2 - 1`, set flags, last | r2 = 1 | r2 = 0, Z = 1: "if zero" is taken |
+
+1007 and 1008 load the target, 1009 is its entry action, 1010 its first EVAL. There clock 0 reads 9. With two contexts the same happens in clocks 1008, 1010, 1012 and 1020.
+
+**F2.4 Registers.** `r0` to `r3`, Z, C and N, a set per context: 35 bits each. An accepted `start` clears both sets. `recover`, a halt and `stop` keep them. The host cannot read them; a spec shows a value by sending it or
+branching on it. **[Q4]**
+
+**F2.5 Header of a compute record.** Pin action, clock reset, `cnt` operation, TX operation, prescale, `accepting` and `irq_on_entry` work as in any location, in t + 3. `watch` and the invariant fields must be 0 / 3 (none).
+**The plan's header has a watch mask; here it must be 0,** because a change seen during the record is judged by the location that follows, with that location's mask, as in any load. Two masks would give two answers.
+
+**F2.6 Pin changes.** During FETCH and the operations each pin's first change is latched and ages; a second one is a double change (AMBIGUOUS if the next location watches the pin or an edge waits on it). Pins hold.
+A chain of compute records is one load. Nothing is cleared between them.
+**The compiler warns when sight of a pin is lost:** a location watches pin p, a compute record (or a chain) follows, and the location after it does not watch p. Then a change of p in the load is judged by nobody. The warning names the pin, the
+two locations and the number of cycles: (n1 + 3) + .. + (nk + 3) + 3, from the edge's cycle to the first EVAL. Example: n = 3 gives "pin 2 is not watched for 9 cycles between `data` and `reply`".
+
+**F2.7 Age.** The ages (cycles and ticks) get 4 bits, 0 to 15. The first change that is not judged in the old location is seen in t + 1, so at the first EVAL its age is at most 6 + n, and 8 + n when edges 2 and 3 are judged.
+For a chain of k compute records with n1 .. nk operations the compiler requires
+
+    (n1 + 3) + .. + (nk + 3) + 3 + (2 if the location after them has an overflow record) <= 15
+
+unless that location watches no pin and none of its edges waits on a change.
+So one record of 7 operations always fits. Two in a row fit with 6 operations together, 4 before an overflow location. A loop of compute records alone is refused.
+
+Example: a watched pin changes in 1001, in the load of the record above. At the first EVAL, 1010, its age is 9. A TIMEOUT or UNEXPECTED is logged with time 1001, and an edge that takes the change and resets clock 0 sets it to 9.
+
+**F2.8 No invariant.** The next location's invariant is checked with the real clock. The compiler adds n + 3 to the shortest and longest time of every path through the record, and refuses a spec in which a window or invariant
+of the next location can be over before its first EVAL. **Except the invariant of a location without edges:** it only reports (F2.12), so it is meant to be over.
+
+**F2.9 Table.** Needs the table's ownership (rule 7 of Two contexts); without it a source reads 0xFF, a write does nothing, and `own_err` is set.
+- *Table byte as a source* is `tbl_q`. With `tbl_ok` = 0 it is 0xFF and sets `tbl_late`. **It does not move the pointer**: the byte can be summed here and then sent by a `tbl_load` edge. **[Q5]**
+- *`tbl_ptr` as a destination* does `tbl_ptr = {tbl_ptr[2:0], result}`, the same as `tbl_addr` today: high byte first, then low. **The pointer has 11 bits, not the plan's 12** (the table is at most 2,048 bytes).
+- The read of the new byte is asked for **once, in the cycle after the record's last operation**, so two pointer writes in one record are one table operation for the port. After the first write `tbl_ok` is 0.
+- **The compiler refuses a table byte as a source after a pointer write in the same record**: the byte cannot be there yet, so it would always read 0xFF. The same holds along a chain, by the least distance.
+- The least distance counts from that cycle, and to the cycle of an operation that uses the table byte.
+- With `tbl_en` = 0 a source reads 0xFF and a pointer write does nothing; neither is an error. `tbl_late` and the read of the byte belong to an operation that really uses it: a shift has no source B, a move no source A.
+- **What follows for a spec that also stores:** a `start` or a recovery may lead into any location (the compiler does not know which), and the first operation comes 4 cycles after it. With stores in the spec the least distance after a `start` is 12 cycles
+  (one context, no packet lane), and the last operation comes at most 10 after it. So the compiler refuses the table byte as a source in every spec that stores; only with two contexts and no packet lane (10 turns) operation 6 may use it. Without stores the
+  distance is 7 cycles (6 turns with two contexts): operations 3 to 6 (2 to 6) can use it, with no packet lane. A spec that stores takes the byte with a `tbl_load` edge and,
+  if it needs its value, reads its own bits back into `rx_sr` (the LIN demo).
+
+**F2.10 Clock 0 as a source.** 16 bits, read as two bytes in two cycles, and it counts between them. The library gives one macro of 3 operations:
+
+    r1 := clk0.hi          -- clock reads c
+    r0 := clk0.lo          -- clock reads c + 1
+    r0 := r0 - 1           -- r1:r0 = c
+
+If the low byte passes 0xFF between the two reads, r0 is 0 and becomes 0xFF, and r1 was read before the carry, so both are right. Example: c = 0x01FF: r1 = 1, then the clock is 0x0200, r0 = 0 - 1 = 0xFF. Result 0x01FF.
+The clocks stop at 0xFFFF, so 0xFFFF reads as 0xFFFE; all other values are right [computed over all 65,536]. **The guide says: 0xFFFE and above mean "too long".**
+Only without a prescaler: with one the clock may not tick between the reads and the result is then 1 low; the compiler refuses the macro in a location with a prescaler.
+Below 256 the low byte alone is enough. No area is spent on holding the high byte. **[Q6]** Test: every one of the 65,536 values, on the model, and on the RTL around every carry and at the end of the range.
+
+**F2.11 Coverage.** Each run of the record counts once, at its main record: entry 0 if the branch was true, entry 1 if false. The visits are the sum. The value stored with it is clock 0 in the last operation's cycle and age 0.
+"Always" can reach only entry 0; the coverage report does not list entry 1 as missing. For the digest and the trace a compute branch is a taken edge 0 or 1.
+
+**F2.12 Check role.** Operations run, also those that write `tx_sr`, `cnt`, `tbl_ptr` and wires. Pin actions do nothing. A checker reports a wrong value by branching to a location with no edges and invariant 0: a TIMEOUT is
+logged there, with a location name that says what is wrong.
+
+**F2.13 Illegal fields.** The compiler and the loader refuse: reserved bits set, conditions 7 to 15, "with carry" on another operation, constant bits set without a use, no "last" before operation 6 followed by non-zero
+operations, `watch` or an invariant, a target outside the spec, a compute record with `ovf`. The hardware, if it gets one anyway: reserved bits are ignored, condition 7 is never true (conditions look at 3 bits), and the
+record still ends after at most 7 operations. No illegal value can stop the engine or touch the other context.
+
+**F2.14 `stop`, `start` and a halt of the other context** act in any cycle of a compute record, as in FETCH. `stop` in an operation's cycle: that operation still writes, nothing else happens.
+**`start` wins over an operation.** In the slot in which a context's `start` takes effect its operation writes nothing: not `r0` to `r3`, the flags, `tx_sr`, `cnt`, the pointer or the wires, and no branch is counted. So the registers and flags are 0 and the
+pointer is 0 after every `start`. With two contexts this holds for B in B's slot, one clock after A's.
+
+**F2.14a A run may begin in a compute record.** `start_loc` and `recover_loc` may name one. The first operation is then 4 cycles after the `start` (or the violation) and the first EVAL n + 7 after it, as for an edge.
+After a `start` the registers and flags read 0 in operation 0; after a recovery they hold what they held at the violation. The compiler counts the `start` and the recovery as an edge into the record: age (F2.7), table distance (F2.9).
+Both ways are tested, with one and two contexts.
+
+**Status and small points.** `in_entry` is 1 during the operations, as in FETCH. With `pre_entry` a chain of compute records and the location after it is one load. A computed byte in `tx_sr` leaves `tx_last` as it is.
+
+**F2.15 Language.**
+
+    compute "check" [ r1 := r1 + rx; r2 := r2 xor rx; cmp r0 len ] ~if_zero:"done" ~otherwise:"next_byte"
+
+The text format gets the same words. The compiler prints per record: operations, cycles added, age used of 15.
+
+**Limits to say in the datasheet.** A computed byte can go to `tx_sr`, `cnt`, `tbl_ptr` or a wire, **not to the RX FIFO and not into the table**. There is no multiply, no left shift by itself (`r + r` does it), no call and return. The FIFOs hold 16 bytes: a longer burst needs a host that refills or empties them while it runs, or packet mode; a frame longer than 16 bytes cannot be committed (`rx_commit`); an RX watermark
+above 16 never fires, and the host library refuses 17 to 30 (31 is "off").
+
+**Demos.** The host is idle from `start` on.
+
+| Demo | What v3 cannot do alone |
+|---|---|
+| LIN frame, both directions | the inverted sum with end-around carry; v3's sum unit is modulo 256 and only compares |
+| I2C sensor, 16-bit registers, PEC sent | register number times 2 as the table address, and sending a PEC. v3 can already take a 16-bit *byte* address and check a PEC, so the demo must use the scaled address and send the PEC |
+| Length-prefixed UART frame, checked and answered | the length comes from the data |
+| Checker of the LIN checksum in Check role | logs a wrong checksum itself; v3 leaves it to the host |
+
+**Planted bugs** (at least two per rule; these come first; `mutation/mutate.py`, `F2_*`): carry not kept; flags set without "set flags"; borrow inverted; an operation skipped; `last` ignored; the branch uses the flags from before the last operation; the branch
+inverted; registers shared between contexts; registers not cleared by `start`; cleared by `recover`; a change lost in an operation cycle; the age stops at 7; the table read asked for after the first pointer write;
+`tbl_late` not set; a pin action during an operation; coverage of the false branch counted as true;
+a write of an operation survives a `start` in its cycle (one bug each for register, flag, pointer and wire); the clock macro off by one at a carry.
+
+**Proofs, each with a vacuity check:** a record takes n + 3 cycles for every content; one context's operations change nothing of the other's; a change on a pin in any cycle is in `changed` at the next EVAL with the right age;
+with no policy 3 in the store the chip equals stage 1.
 
 ## Packet mode (WO-3.1, 2026-11-30; model 2026-12-01, RTL 2026-12-01)
 

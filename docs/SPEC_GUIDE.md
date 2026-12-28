@@ -271,7 +271,25 @@ What a result does not say:
 [Simulated, no board: six kinds of device with a breaking point chosen from a seed, on I2C, 1-Wire and UART. A trial takes 0.27 ms (I2C), 0.37 ms (UART) or 1.14 ms (1-Wire) with 2 runs a value and a 100 us pause; SPI frames take 55 %, 57 % and
 41 % of it at 6.7 MHz SCK without gaps between frames. A real host is slower.]
 
-## 8. Checklist for a new protocol
+## 8. Compute records (version 4)
+
+A `compute` location does up to 7 operations, one a cycle, on `r0` to `r3`, the received byte, `cnt`, clock 0 and constants, then goes to one of two locations. Use it for a checksum, a length that comes from the data, an address that must be computed.
+It has no edges, no watch and no invariant. Operations: add, add with carry, subtract (also with borrow), compare, and, xor, move, shift right. The result goes to a register, `tx_sr`, `cnt` or the table's pointer.
+Four finished specs are in `hardcaml/spex/src/compute_specs.ml`: a LIN responder, a LIN checksum checker, a UART frame with its length first, and an I2C sensor that sends a PEC.
+
+- **It costs n + 3 cycles** for n operations, whichever way it goes. Pins hold meanwhile. The compiler prints this and the age of a pin change after it; that age may be 15 at most, so two records in a row have 6 operations together, 4 before a location with
+  more than two edges. A longer sum goes into two records with a plain location between them.
+- **A pin change during a record is not lost**, the next location judges it. If that location does not watch the pin, nobody does, and the compiler warns.
+- **The registers are 0 after a `start` and stay over a recovery.** Clear a sum where a frame begins, not where the last one ended.
+- **To compare with a computed value, branch.** The flags are only set by operations that say so; the branch sees the flags of the last operation.
+- **A checker reports by a location with a telling name,** no edges and invariant 0: `wrong_checksum` then appears in the log as a TIMEOUT there.
+- **A table byte as an operand rarely fits:** in a spec that also stores, the compiler refuses it with one context. Take the byte with a `tbl_load` edge instead.
+- **The clock in 16 bits** takes 3 operations (high byte, low byte, low minus 1) and no prescaler; `0xFFFE` and above mean "too long".
+- What it cannot do: write the RX FIFO or the table, multiply, or call.
+
+The FIFOs hold 16 bytes in version 4. A longer message needs a host that refills or empties them while it runs, or packet mode.
+
+## 9. Checklist for a new protocol
 
 1. Read the standard. Note every time limit, and which side drives each line when.
 2. Count the pins (8 at most) and the clocks (3 at most). Decide which pins are open drain: that is a host setting.
