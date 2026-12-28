@@ -1,0 +1,281 @@
+{"name": "P3", "status": "YOSYS ERROR", "seen": "P3          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P1", "status": "YOSYS ERROR", "seen": "P1          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P4", "status": "YOSYS ERROR", "seen": "P4          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P6", "status": "YOSYS ERROR", "seen": "P6          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 2, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P5", "status": "YOSYS ERROR", "seen": "P5          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 2, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P7", "status": "YOSYS ERROR", "seen": "P7          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 2, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P9", "status": "YOSYS ERROR", "seen": "P9          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 2, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P8", "status": "YOSYS ERROR", "seen": "P8          YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P10", "status": "YOSYS ERROR", "seen": "P10         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 2, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P11", "status": "YOSYS ERROR", "seen": "P11         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 2, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P12", "status": "YOSYS ERROR", "seen": "P12         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P13", "status": "YOSYS ERROR", "seen": "P13         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P14", "status": "YOSYS ERROR", "seen": "P14         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 7, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P16", "status": "YOSYS ERROR", "seen": "P16         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 6, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P15", "status": "YOSYS ERROR", "seen": "P15         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 6, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_0", "status": "YOSYS ERROR", "seen": "P17_0       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_2", "status": "YOSYS ERROR", "seen": "P17_2       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_1", "status": "YOSYS ERROR", "seen": "P17_1       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_3", "status": "YOSYS ERROR", "seen": "P17_3       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_4", "status": "YOSYS ERROR", "seen": "P17_4       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_5", "status": "YOSYS ERROR", "seen": "P17_5       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_6", "status": "YOSYS ERROR", "seen": "P17_6       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P18", "status": "YOSYS ERROR", "seen": "P18         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P17_7", "status": "YOSYS ERROR", "seen": "P17_7       YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P19", "status": "YOSYS ERROR", "seen": "P19         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P21", "status": "YOSYS ERROR", "seen": "P21         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P20", "status": "YOSYS ERROR", "seen": "P20         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P22", "status": "YOSYS ERROR", "seen": "P22         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P23", "status": "YOSYS ERROR", "seen": "P23         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P24", "status": "YOSYS ERROR", "seen": "P24         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P25", "status": "YOSYS ERROR", "seen": "P25         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P26", "status": "YOSYS ERROR", "seen": "P26         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P27", "status": "YOSYS ERROR", "seen": "P27         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P28", "status": "YOSYS ERROR", "seen": "P28         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P29", "status": "YOSYS ERROR", "seen": "P29         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 4, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P30", "status": "YOSYS ERROR", "seen": "P30         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_alt' of cell spex_props.dut (spex_core).", "secs": 7, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P32", "status": "YOSYS ERROR", "seen": "P32         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 6, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P33", "status": "YOSYS ERROR", "seen": "P33         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P51", "status": "YOSYS ERROR", "seen": "P51         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P35", "status": "YOSYS ERROR", "seen": "P35         YOSYS ERROR: ERROR: No matching wire for implicit port connection `f_pins_c' of cell spex_props.dut (spex_core).", "secs": 3, "tree": "04ef0509a31eea8d", "at": "2026-12-28 09:32"}
+{"name": "P1", "status": "PROVED", "seen": "P1          Property proved.  Time =     0.20 sec", "secs": 90, "tree": "4fef24935495d65c", "at": "2026-12-28 09:37"}
+{"name": "P4", "status": "PROVED", "seen": "P4          Property proved.  Time =     0.19 sec", "secs": 92, "tree": "4fef24935495d65c", "at": "2026-12-28 09:37"}
+{"name": "P3", "status": "PROVED", "seen": "P3          Property proved.  Time =     0.16 sec", "secs": 94, "tree": "4fef24935495d65c", "at": "2026-12-28 09:37"}
+{"name": "P6", "status": "PROVED", "seen": "P6          Property proved.  Time =    11.59 sec", "secs": 58, "tree": "4fef24935495d65c", "at": "2026-12-28 09:38"}
+{"name": "P5", "status": "PROVED", "seen": "P5          Property proved.  Time =     0.03 sec", "secs": 80, "tree": "4fef24935495d65c", "at": "2026-12-28 09:38"}
+{"name": "P7", "status": "PROVED", "seen": "P7          Property proved.  Time =     0.22 sec", "secs": 79, "tree": "4fef24935495d65c", "at": "2026-12-28 09:38"}
+{"name": "P8", "status": "PROVED", "seen": "P8          Property proved.  Time =    10.62 sec", "secs": 90, "tree": "4fef24935495d65c", "at": "2026-12-28 09:39"}
+{"name": "P9", "status": "PROVED", "seen": "P9          Property proved.  Time =     1.60 sec", "secs": 90, "tree": "4fef24935495d65c", "at": "2026-12-28 09:39"}
+{"name": "P10", "status": "PROVED", "seen": "P10         Property proved.  Time =     0.15 sec", "secs": 91, "tree": "4fef24935495d65c", "at": "2026-12-28 09:40"}
+{"name": "P11", "status": "PROVED", "seen": "P11         Property proved.  Time =     0.71 sec", "secs": 83, "tree": "4fef24935495d65c", "at": "2026-12-28 09:41"}
+{"name": "P12", "status": "PROVED", "seen": "P12         Property proved.  Time =     0.15 sec", "secs": 79, "tree": "4fef24935495d65c", "at": "2026-12-28 09:41"}
+{"name": "P13", "status": "PROVED", "seen": "P13         Property proved.  Time =     0.12 sec", "secs": 77, "tree": "4fef24935495d65c", "at": "2026-12-28 09:41"}
+{"name": "P14", "status": "PROVED", "seen": "P14         Property proved (k-induction, K=12).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 38, "tree": "4fef24935495d65c", "at": "2026-12-28 09:41"}
+{"name": "P17_0", "status": "PROVED", "seen": "P17_0       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 38, "tree": "4fef24935495d65c", "at": "2026-12-28 09:42"}
+{"name": "P15", "status": "PROVED", "seen": "P15         Property proved.  Time =     1.10 sec", "secs": 105, "tree": "4fef24935495d65c", "at": "2026-12-28 09:43"}
+{"name": "P17_1", "status": "PROVED", "seen": "P17_1       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 41, "tree": "4fef24935495d65c", "at": "2026-12-28 09:43"}
+{"name": "P16", "status": "PROVED", "seen": "P16         Property proved.  Time =     4.33 sec", "secs": 111, "tree": "4fef24935495d65c", "at": "2026-12-28 09:43"}
+{"name": "P17_2", "status": "PROVED", "seen": "P17_2       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 45, "tree": "4fef24935495d65c", "at": "2026-12-28 09:43"}
+{"name": "P17_3", "status": "PROVED", "seen": "P17_3       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 47, "tree": "4fef24935495d65c", "at": "2026-12-28 09:43"}
+{"name": "P17_4", "status": "PROVED", "seen": "P17_4       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 60, "tree": "4fef24935495d65c", "at": "2026-12-28 09:44"}
+{"name": "P17_5", "status": "PROVED", "seen": "P17_5       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 67, "tree": "4fef24935495d65c", "at": "2026-12-28 09:44"}
+{"name": "P17_6", "status": "PROVED", "seen": "P17_6       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 69, "tree": "4fef24935495d65c", "at": "2026-12-28 09:45"}
+{"name": "P17_7", "status": "PROVED", "seen": "P17_7       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 48, "tree": "4fef24935495d65c", "at": "2026-12-28 09:45"}
+{"name": "P18", "status": "PROVED", "seen": "P18         Property proved (k-induction, K=8).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 62, "tree": "4fef24935495d65c", "at": "2026-12-28 09:45"}
+{"name": "P20", "status": "PROVED", "seen": "P20         Property proved.  Time =     0.18 sec", "secs": 138, "tree": "4fef24935495d65c", "at": "2026-12-28 09:47"}
+{"name": "P19", "status": "PROVED", "seen": "P19         Property proved.  Time =     0.26 sec", "secs": 144, "tree": "4fef24935495d65c", "at": "2026-12-28 09:47"}
+{"name": "P21", "status": "PROVED", "seen": "P21         Property proved.  Time =     0.47 sec", "secs": 116, "tree": "4fef24935495d65c", "at": "2026-12-28 09:47"}
+{"name": "P23", "status": "PROVED", "seen": "P23         Property proved.  Time =     0.39 sec", "secs": 82, "tree": "4fef24935495d65c", "at": "2026-12-28 09:48"}
+{"name": "P22", "status": "PROVED", "seen": "P22         Property proved.  Time =     0.50 sec", "secs": 84, "tree": "4fef24935495d65c", "at": "2026-12-28 09:48"}
+{"name": "P24", "status": "PROVED", "seen": "P24         Property proved (k-induction, K=12).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 115, "tree": "4fef24935495d65c", "at": "2026-12-28 09:49"}
+{"name": "P26", "status": "PROVED", "seen": "P26         Property proved.  Time =     0.17 sec", "secs": 114, "tree": "4fef24935495d65c", "at": "2026-12-28 09:50"}
+{"name": "P27", "status": "PROVED", "seen": "P27         Property proved.  Time =     0.58 sec", "secs": 77, "tree": "4fef24935495d65c", "at": "2026-12-28 09:51"}
+{"name": "P28", "status": "PROVED", "seen": "P28         Property proved.  Time =     0.23 sec", "secs": 77, "tree": "4fef24935495d65c", "at": "2026-12-28 09:52"}
+{"name": "P29", "status": "PROVED", "seen": "P29         Property proved.  Time =     0.16 sec", "secs": 80, "tree": "4fef24935495d65c", "at": "2026-12-28 09:52"}
+{"name": "P30", "status": "PROVED", "seen": "P30         Property proved (k-induction, K=4).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 34, "tree": "4fef24935495d65c", "at": "2026-12-28 09:52"}
+{"name": "P31", "status": "PROVED", "seen": "P31         Property proved (wiring).  trace cone: 65 of 583 output bits depend on the trace settings, all of them the trace's own", "secs": 29, "tree": "4fef24935495d65c", "at": "2026-12-28 09:53"}
+{"name": "P32", "status": "PROVED", "seen": "P32         Property proved.  Time =     0.43 sec", "secs": 71, "tree": "4fef24935495d65c", "at": "2026-12-28 09:53"}
+{"name": "P33", "status": "PROVED", "seen": "P33         Property proved.  Time =     0.28 sec", "secs": 70, "tree": "4fef24935495d65c", "at": "2026-12-28 09:54"}
+{"name": "P51", "status": "PROVED", "seen": "P51         Property proved.  Time =     0.19 sec", "secs": 55, "tree": "4fef24935495d65c", "at": "2026-12-28 09:54"}
+{"name": "P35", "status": "PROVED", "seen": "P35         Property proved.  Time =     0.13 sec", "secs": 69, "tree": "4fef24935495d65c", "at": "2026-12-28 09:55"}
+{"name": "P36", "status": "PROVED", "seen": "P36         Property proved.  Time =     0.62 sec", "secs": 89, "tree": "4fef24935495d65c", "at": "2026-12-28 09:56"}
+{"name": "P37", "status": "PROVED", "seen": "P37         Property proved.  Time =     1.37 sec", "secs": 93, "tree": "4fef24935495d65c", "at": "2026-12-28 09:56"}
+{"name": "P38", "status": "PROVED", "seen": "P38         Property proved.  Time =     2.17 sec", "secs": 69, "tree": "4fef24935495d65c", "at": "2026-12-28 09:57"}
+{"name": "P39", "status": "PROVED", "seen": "P39         Property proved (k-induction, K=4).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 31, "tree": "4fef24935495d65c", "at": "2026-12-28 09:57"}
+{"name": "P43", "status": "PROVED", "seen": "P43         Property proved.  Time =     0.91 sec", "secs": 66, "tree": "4fef24935495d65c", "at": "2026-12-28 09:58"}
+{"name": "P44a", "status": "PROVED", "seen": "P44a        Property proved.  Time =     0.75 sec", "secs": 64, "tree": "4fef24935495d65c", "at": "2026-12-28 09:58"}
+{"name": "P44b", "status": "PROVED", "seen": "P44b        Property proved.  Time =     0.42 sec", "secs": 63, "tree": "4fef24935495d65c", "at": "2026-12-28 09:59"}
+{"name": "P45", "status": "PROVED", "seen": "P45         Property proved.  Time =     0.97 sec", "secs": 67, "tree": "4fef24935495d65c", "at": "2026-12-28 09:59"}
+{"name": "P47", "status": "PROVED", "seen": "P47         Property proved.  Time =     0.06 sec", "secs": 53, "tree": "4fef24935495d65c", "at": "2026-12-28 10:00"}
+{"name": "P48", "status": "PROVED", "seen": "P48         Property proved.  Time =     0.04 sec", "secs": 39, "tree": "4fef24935495d65c", "at": "2026-12-28 10:01"}
+{"name": "P49", "status": "PROVED", "seen": "P49         Property proved.  Time =     0.41 sec", "secs": 67, "tree": "4fef24935495d65c", "at": "2026-12-28 10:02"}
+{"name": "P46", "status": "PROVED", "seen": "P46         Property proved.  Time =   117.96 sec", "secs": 208, "tree": "4fef24935495d65c", "at": "2026-12-28 10:02"}
+{"name": "P50", "status": "PROVED", "seen": "P50         Property proved.  Time =     0.56 sec", "secs": 61, "tree": "4fef24935495d65c", "at": "2026-12-28 10:03"}
+{"name": "P53", "status": "PROVED", "seen": "P53         Property proved.  Time =    41.13 sec", "secs": 61, "tree": "4fef24935495d65c", "at": "2026-12-28 10:04"}
+{"name": "P52", "status": "PROVED", "seen": "P52         Property proved.  Time =    86.61 sec", "secs": 155, "tree": "4fef24935495d65c", "at": "2026-12-28 10:05"}
+{"name": "P54", "status": "PROVED", "seen": "P54         Property proved.  Time =    28.69 sec", "secs": 87, "tree": "4fef24935495d65c", "at": "2026-12-28 10:05"}
+{"name": "P55", "status": "PROVED", "seen": "P55         Property proved.  Time =    28.38 sec", "secs": 103, "tree": "4fef24935495d65c", "at": "2026-12-28 10:07"}
+{"name": "P57", "status": "PROVED", "seen": "P57         Property proved.  Time =     2.20 sec", "secs": 68, "tree": "4fef24935495d65c", "at": "2026-12-28 10:08"}
+{"name": "P56", "status": "PROVED", "seen": "P56         Property proved.  Time =    89.70 sec", "secs": 158, "tree": "4fef24935495d65c", "at": "2026-12-28 10:08"}
+{"name": "P58", "status": "PROVED", "seen": "P58         Property proved.  Time =     0.19 sec", "secs": 52, "tree": "4fef24935495d65c", "at": "2026-12-28 10:09"}
+{"name": "L4", "status": "PROVED", "seen": "L4          Property proved.  Time =     0.03 sec", "secs": 52, "tree": "4fef24935495d65c", "at": "2026-12-28 10:09"}
+{"name": "L1", "status": "PROVED", "seen": "L1          Property proved.  Time =    10.89 sec", "secs": 14, "tree": "4fef24935495d65c", "at": "2026-12-28 10:09"}
+{"name": "L3", "status": "PROVED", "seen": "L3          Property proved (k-induction, k = 12)", "secs": 3, "tree": "4fef24935495d65c", "at": "2026-12-28 10:09"}
+{"name": "L2", "status": "PROVED", "seen": "L2          Property proved (k-induction, k = 6)", "secs": 4, "tree": "4fef24935495d65c", "at": "2026-12-28 10:09"}
+{"name": "L5", "status": "PROVED", "seen": "L5          Property proved (k-induction, k = 12)", "secs": 6, "tree": "4fef24935495d65c", "at": "2026-12-28 10:09"}
+{"name": "L6", "status": "PROVED", "seen": "L6          Property proved (k-induction, k = 12)", "secs": 14, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "CHECK_ROLE", "status": "PROVED", "seen": "CHECK_ROLE  Property proved.  Time =     2.16 sec", "secs": 52, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "L7", "status": "PROVED", "seen": "L7          Property proved (k-induction, k = 4)", "secs": 2, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "L9", "status": "PROVED", "seen": "L9          Property proved (k-induction, k = 4)", "secs": 2, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "L8", "status": "PROVED", "seen": "L8          Property proved (k-induction, k = 3)", "secs": 10, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "L10", "status": "PROVED", "seen": "L10         Property proved.  Time =     0.39 sec", "secs": 7, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "S2", "status": "PROVED", "seen": "S2          Property proved.  Time =     0.03 sec", "secs": 3, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "S1", "status": "PROVED", "seen": "S1          Property proved.  Time =     0.02 sec", "secs": 6, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "S3", "status": "PROVED", "seen": "S3          Property proved.  Time =     0.03 sec", "secs": 3, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "S4", "status": "PROVED", "seen": "S4          Property proved.  Time =     0.02 sec", "secs": 2, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "S6", "status": "PROVED", "seen": "S6          Property proved.  Time =     6.10 sec", "secs": 12, "tree": "4fef24935495d65c", "at": "2026-12-28 10:10"}
+{"name": "S7", "status": "PROVED", "seen": "S7          Property proved.  Time =    26.66 sec", "secs": 36, "tree": "4fef24935495d65c", "at": "2026-12-28 10:11"}
+{"name": "S8", "status": "PROVED", "seen": "S8          Property proved.  Time =     0.02 sec", "secs": 2, "tree": "4fef24935495d65c", "at": "2026-12-28 10:11"}
+{"name": "S9", "status": "PROVED", "seen": "S9          Property proved.  Time =     0.02 sec", "secs": 2, "tree": "4fef24935495d65c", "at": "2026-12-28 10:11"}
+{"name": "S5", "status": "PROVED", "seen": "S5          Property proved.  Time =    75.37 sec", "secs": 84, "tree": "4fef24935495d65c", "at": "2026-12-28 10:11"}
+{"name": "P5", "status": "PROVED", "seen": "P5          Property proved.  Time =     0.04 sec", "secs": 47, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:29"}
+{"name": "P1", "status": "PROVED", "seen": "P1          Property proved.  Time =     0.30 sec", "secs": 50, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:29"}
+{"name": "P3", "status": "PROVED", "seen": "P3          Property proved.  Time =     0.15 sec", "secs": 50, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:30"}
+{"name": "P4", "status": "PROVED", "seen": "P4          Property proved.  Time =     0.20 sec", "secs": 51, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:30"}
+{"name": "P6", "status": "PROVED", "seen": "P6          Property proved.  Time =     9.50 sec", "secs": 26, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:30"}
+{"name": "P7", "status": "PROVED", "seen": "P7          Property proved.  Time =     0.26 sec", "secs": 60, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:31"}
+{"name": "P9", "status": "PROVED", "seen": "P9          Property proved.  Time =     1.63 sec", "secs": 63, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:31"}
+{"name": "P8", "status": "PROVED", "seen": "P8          Property proved.  Time =    11.11 sec", "secs": 76, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:31"}
+{"name": "P10", "status": "PROVED", "seen": "P10         Property proved.  Time =     0.18 sec", "secs": 64, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:31"}
+{"name": "P14", "status": "PROVED", "seen": "P14         Property proved (k-induction, K=12).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 27, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:31"}
+{"name": "P11", "status": "PROVED", "seen": "P11         Property proved.  Time =     0.67 sec", "secs": 58, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:31"}
+{"name": "P12", "status": "PROVED", "seen": "P12         Property proved.  Time =     0.18 sec", "secs": 55, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:32"}
+{"name": "P13", "status": "PROVED", "seen": "P13         Property proved.  Time =     0.13 sec", "secs": 52, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:32"}
+{"name": "P17_0", "status": "PROVED", "seen": "P17_0       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 19, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:32"}
+{"name": "P17_1", "status": "PROVED", "seen": "P17_1       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:32"}
+{"name": "P17_2", "status": "PROVED", "seen": "P17_2       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 29, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:32"}
+{"name": "P17_3", "status": "PROVED", "seen": "P17_3       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 29, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:33"}
+{"name": "P15", "status": "PROVED", "seen": "P15         Property proved.  Time =     1.18 sec", "secs": 71, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:33"}
+{"name": "P16", "status": "PROVED", "seen": "P16         Property proved.  Time =     5.18 sec", "secs": 84, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:33"}
+{"name": "P17_4", "status": "PROVED", "seen": "P17_4       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 39, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:33"}
+{"name": "P17_5", "status": "PROVED", "seen": "P17_5       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 39, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:33"}
+{"name": "P17_7", "status": "PROVED", "seen": "P17_7       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 29, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:33"}
+{"name": "P17_6", "status": "PROVED", "seen": "P17_6       Property proved (k-induction, K=2).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 46, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:33"}
+{"name": "P18", "status": "PROVED", "seen": "P18         Property proved (k-induction, K=8).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 36, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:34"}
+{"name": "P19", "status": "PROVED", "seen": "P19         Property proved.  Time =     0.27 sec", "secs": 58, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:34"}
+{"name": "P20", "status": "PROVED", "seen": "P20         Property proved.  Time =     0.15 sec", "secs": 54, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:34"}
+{"name": "P21", "status": "PROVED", "seen": "P21         Property proved.  Time =     0.53 sec", "secs": 59, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:35"}
+{"name": "P22", "status": "PROVED", "seen": "P22         Property proved.  Time =     0.29 sec", "secs": 57, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:35"}
+{"name": "P24", "status": "PROVED", "seen": "P24         Property proved (k-induction, K=12).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 31, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:35"}
+{"name": "P23", "status": "PROVED", "seen": "P23         Property proved.  Time =     0.19 sec", "secs": 56, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:35"}
+{"name": "P26", "status": "PROVED", "seen": "P26         Property proved.  Time =     0.17 sec", "secs": 53, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:36"}
+{"name": "P27", "status": "PROVED", "seen": "P27         Property proved.  Time =     0.70 sec", "secs": 51, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:36"}
+{"name": "P28", "status": "PROVED", "seen": "P28         Property proved.  Time =     0.20 sec", "secs": 48, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:36"}
+{"name": "P30", "status": "PROVED", "seen": "P30         Property proved (k-induction, K=4).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 19, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:36"}
+{"name": "P25", "status": "PROVED", "seen": "P25         Property proved.  Time =    49.05 sec", "secs": 104, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:36"}
+{"name": "P31", "status": "PROVED", "seen": "P31         Property proved (wiring).  trace cone: 65 of 583 output bits depend on the trace settings, all of them the trace's own", "secs": 22, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:36"}
+{"name": "P29", "status": "PROVED", "seen": "P29         Property proved.  Time =     0.17 sec", "secs": 51, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:36"}
+{"name": "P32", "status": "PROVED", "seen": "P32         Property proved.  Time =     0.49 sec", "secs": 53, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:37"}
+{"name": "P51", "status": "PROVED", "seen": "P51         Property proved.  Time =     0.17 sec", "secs": 52, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:37"}
+{"name": "P33", "status": "PROVED", "seen": "P33         Property proved.  Time =     0.37 sec", "secs": 56, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:37"}
+{"name": "P35", "status": "PROVED", "seen": "P35         Property proved.  Time =     0.12 sec", "secs": 56, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:37"}
+{"name": "P39", "status": "PROVED", "seen": "P39         Property proved (k-induction, K=4).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 30, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:38"}
+{"name": "P36", "status": "PROVED", "seen": "P36         Property proved.  Time =     0.60 sec", "secs": 74, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:38"}
+{"name": "P37", "status": "PROVED", "seen": "P37         Property proved.  Time =     1.26 sec", "secs": 75, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:38"}
+{"name": "P38", "status": "PROVED", "seen": "P38         Property proved.  Time =     1.59 sec", "secs": 79, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:39"}
+{"name": "P43", "status": "PROVED", "seen": "P43         Property proved.  Time =     0.81 sec", "secs": 74, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:39"}
+{"name": "P44a", "status": "PROVED", "seen": "P44a        Property proved.  Time =     0.71 sec", "secs": 76, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:39"}
+{"name": "P44b", "status": "PROVED", "seen": "P44b        Property proved.  Time =     0.41 sec", "secs": 77, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:40"}
+{"name": "P45", "status": "PROVED", "seen": "P45         Property proved.  Time =     0.83 sec", "secs": 73, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:40"}
+{"name": "P47", "status": "PROVED", "seen": "P47         Property proved.  Time =     0.04 sec", "secs": 38, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:40"}
+{"name": "P48", "status": "PROVED", "seen": "P48         Property proved.  Time =     0.03 sec", "secs": 38, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:40"}
+{"name": "P49", "status": "PROVED", "seen": "P49         Property proved.  Time =     0.39 sec", "secs": 73, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:41"}
+{"name": "P50", "status": "PROVED", "seen": "P50         Property proved.  Time =     0.55 sec", "secs": 66, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:41"}
+{"name": "P53", "status": "PROVED", "seen": "P53         Property proved.  Time =    41.44 sec", "secs": 79, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:42"}
+{"name": "P46", "status": "PROVED", "seen": "P46         Property proved.  Time =   113.20 sec", "secs": 200, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:42"}
+{"name": "P54", "status": "PROVED", "seen": "P54         Property proved.  Time =    24.41 sec", "secs": 122, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:43"}
+{"name": "P52", "status": "PROVED", "seen": "P52         Property proved.  Time =    92.01 sec", "secs": 224, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:44"}
+{"name": "P55", "status": "PROVED", "seen": "P55         Property proved.  Time =    29.36 sec", "secs": 147, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:45"}
+{"name": "P57", "status": "PROVED", "seen": "P57         Property proved.  Time =     2.23 sec", "secs": 91, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:45"}
+{"name": "P58", "status": "PROVED", "seen": "P58         Property proved.  Time =     0.16 sec", "secs": 81, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:45"}
+{"name": "L1", "status": "PROVED", "seen": "L1          Property proved.  Time =    11.73 sec", "secs": 23, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "L3", "status": "PROVED", "seen": "L3          Property proved (k-induction, k = 12)", "secs": 5, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "L4", "status": "PROVED", "seen": "L4          Property proved.  Time =     0.03 sec", "secs": 72, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:46"}
+{"name": "L2", "status": "PROVED", "seen": "L2          Property proved (k-induction, k = 6)", "secs": 6, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "CHECK_ROLE", "status": "PROVED", "seen": "CHECK_ROLE  Property proved.  Time =     2.17 sec", "secs": 83, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:46"}
+{"name": "L5", "status": "PROVED", "seen": "L5          Property proved (k-induction, k = 12)", "secs": 12, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "L7", "status": "PROVED", "seen": "L7          Property proved (k-induction, k = 4)", "secs": 2, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "P56", "status": "PROVED", "seen": "P56         Property proved.  Time =    89.66 sec", "secs": 228, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:46"}
+{"name": "L9", "status": "PROVED", "seen": "L9          Property proved (k-induction, k = 4)", "secs": 3, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "L6", "status": "PROVED", "seen": "L6          Property proved (k-induction, k = 12)", "secs": 21, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "S1", "status": "PROVED", "seen": "S1          Property proved.  Time =     0.03 sec", "secs": 7, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:46"}
+{"name": "L10", "status": "PROVED", "seen": "L10         Property proved.  Time =     0.50 sec", "secs": 10, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "S2", "status": "PROVED", "seen": "S2          Property proved.  Time =     0.02 sec", "secs": 4, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:46"}
+{"name": "L8", "status": "PROVED", "seen": "L8          Property proved (k-induction, k = 3)", "secs": 15, "tree": "db57bd6c6c60fbcd", "at": "2026-12-28 10:46"}
+{"name": "S4", "status": "PROVED", "seen": "S4          Property proved.  Time =     0.03 sec", "secs": 4, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:46"}
+{"name": "S3", "status": "PROVED", "seen": "S3          Property proved.  Time =     0.02 sec", "secs": 5, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:46"}
+{"name": "S8", "status": "PROVED", "seen": "S8          Property proved.  Time =     0.02 sec", "secs": 4, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:47"}
+{"name": "S9", "status": "PROVED", "seen": "S9          Property proved.  Time =     0.03 sec", "secs": 4, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:47"}
+{"name": "S6", "status": "PROVED", "seen": "S6          Property proved.  Time =     7.29 sec", "secs": 15, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:47"}
+{"name": "S7", "status": "PROVED", "seen": "S7          Property proved.  Time =    49.57 sec", "secs": 88, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:48"}
+{"name": "S5", "status": "PROVED", "seen": "S5          Property proved.  Time =   125.22 sec", "secs": 174, "tree": "f6adfe20eb0e1964", "at": "2026-12-28 10:49"}
+{"name": "EQ5", "status": "PROVED", "seen": "EQ5 Property proved.  Time =     0.02 sec", "secs": 1456, "tree": "48808e94c6e9d0fe", "at": "2026-12-28 11:11"}
+{"name": "EQ6", "status": "PROVED", "seen": "EQ6 Property proved.  Time =     0.04 sec", "secs": 1623, "tree": "48808e94c6e9d0fe", "at": "2026-12-28 11:14"}
+{"name": "P34b1", "status": "PROVED", "seen": "P34b1       Property proved (all states): unreachable after 66 iterations.  Time =     0.50 sec", "secs": 21, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:53"}
+{"name": "P34a", "status": "PROVED", "seen": "P34a        Property proved (all states): unreachable after 128 iterations.  Time =     0.62 sec", "secs": 22, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:53"}
+{"name": "P34b0", "status": "PROVED", "seen": "P34b0       Property proved (all states): unreachable after 66 iterations.  Time =     0.36 sec", "secs": 24, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:53"}
+{"name": "P34c0", "status": "PROVED", "seen": "P34c0       Property proved.  Time =     0.12 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34b2", "status": "PROVED", "seen": "P34b2       Property proved (all states): unreachable after 128 iterations.  Time =     0.65 sec", "secs": 24, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34c1", "status": "PROVED", "seen": "P34c1       Property proved (all states): unreachable after 66 iterations.  Time =     0.88 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34d0", "status": "PROVED", "seen": "P34d0       Property proved.  Time =     0.11 sec", "secs": 19, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34c2", "status": "PROVED", "seen": "P34c2       Property proved (all states): unreachable after 128 iterations.  Time =     1.57 sec", "secs": 21, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34d1", "status": "PROVED", "seen": "P34d1       Property proved (all states): unreachable after 66 iterations.  Time =     1.61 sec", "secs": 21, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34e0", "status": "PROVED", "seen": "P34e0       Property proved.  Time =     0.76 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34d2", "status": "PROVED", "seen": "P34d2       Property proved (all states): unreachable after 128 iterations.  Time =     2.43 sec", "secs": 25, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34e1", "status": "PROVED", "seen": "P34e1       Property proved (all states): unreachable after 66 iterations.  Time =     3.94 sec", "secs": 25, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:54"}
+{"name": "P34f", "status": "PROVED", "seen": "P34f        Property proved (all states): unreachable after 128 iterations.  Time =     2.31 sec", "secs": 20, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:55"}
+{"name": "P34g0", "status": "PROVED", "seen": "P34g0       Property proved.  Time =     0.09 sec", "secs": 22, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:55"}
+{"name": "P34g1", "status": "PROVED", "seen": "P34g1       Property proved (all states): unreachable after 66 iterations.  Time =     1.52 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:55"}
+{"name": "P34e2", "status": "PROVED", "seen": "P34e2       Property proved (all states): unreachable after 128 iterations.  Time =    22.10 sec", "secs": 47, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:55"}
+{"name": "P34g2", "status": "PROVED", "seen": "P34g2       Property proved (all states): unreachable after 128 iterations.  Time =     5.03 sec", "secs": 26, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:55"}
+{"name": "P34h0", "status": "PROVED", "seen": "P34h0       Property proved.  Time =     0.11 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:56"}
+{"name": "P34h1", "status": "PROVED", "seen": "P34h1       Property proved (all states): unreachable after 66 iterations.  Time =     3.05 sec", "secs": 28, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:56"}
+{"name": "P34i0", "status": "PROVED", "seen": "P34i0       Property proved.  Time =     0.12 sec", "secs": 22, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:56"}
+{"name": "P34i1", "status": "PROVED", "seen": "P34i1       Property proved (all states): unreachable after 66 iterations.  Time =    12.55 sec", "secs": 42, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:56"}
+{"name": "P34h2", "status": "PROVED", "seen": "P34h2       Property proved (all states): unreachable after 128 iterations.  Time =    28.93 sec", "secs": 68, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:56"}
+{"name": "P34j0", "status": "PROVED", "seen": "P34j0       Property proved.  Time =     0.40 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:57"}
+{"name": "P40_00_0", "status": "PROVED", "seen": "P40_00_0    Property proved.  Time =     0.14 sec", "secs": 25, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:57"}
+{"name": "P34j1", "status": "PROVED", "seen": "P34j1       Property proved (all states): unreachable after 66 iterations.  Time =    19.82 sec", "secs": 58, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:57"}
+{"name": "P40_00_1", "status": "PROVED", "seen": "P40_00_1    Property proved (all states): unreachable after 129 iterations.  Time =     0.32 sec", "secs": 26, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:58"}
+{"name": "P40_00_2", "status": "PROVED", "seen": "P40_00_2    Property proved (all states): unreachable after 130 iterations.  Time =     0.57 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:58"}
+{"name": "P34i2", "status": "PROVED", "seen": "P34i2       Property proved (all states): unreachable after 128 iterations.  Time =    68.13 sec", "secs": 128, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:58"}
+{"name": "P40_00_3", "status": "PROVED", "seen": "P40_00_3    Property proved (all states): unreachable after 128 iterations.  Time =     0.31 sec", "secs": 26, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:58"}
+{"name": "P40_10_0", "status": "PROVED", "seen": "P40_10_0    Property proved (all states): unreachable after 130 iterations.  Time =     9.01 sec", "secs": 33, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:59"}
+{"name": "P40_00_4", "status": "PROVED", "seen": "P40_00_4    Property proved.  Time =     0.34 sec", "secs": 67, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:59"}
+{"name": "P40_10_1", "status": "PROVED", "seen": "P40_10_1    Property proved.  Time =     2.33 sec", "secs": 23, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:59"}
+{"name": "P40_00_5", "status": "PROVED", "seen": "P40_00_5    Property proved.  Time =     5.08 sec", "secs": 72, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:59"}
+{"name": "P40_10_2", "status": "PROVED", "seen": "P40_10_2    Property proved (all states): unreachable after 130 iterations.  Time =     7.30 sec", "secs": 31, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 10:59"}
+{"name": "P40_10_3", "status": "PROVED", "seen": "P40_10_3    Property proved (all states): unreachable after 128 iterations.  Time =     7.34 sec", "secs": 32, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:00"}
+{"name": "P40_11_0", "status": "PROVED", "seen": "P40_11_0    Property proved (all states): unreachable after 130 iterations.  Time =    12.78 sec", "secs": 38, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:00"}
+{"name": "P40_11_1", "status": "PROVED", "seen": "P40_11_1    Property proved (all states): unreachable after 129 iterations.  Time =     5.17 sec", "secs": 31, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:00"}
+{"name": "P40_11_2", "status": "PROVED", "seen": "P40_11_2    Property proved (all states): unreachable after 130 iterations.  Time =    24.19 sec", "secs": 58, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:01"}
+{"name": "P40_11_3", "status": "PROVED", "seen": "P40_11_3    Property proved (all states): unreachable after 128 iterations.  Time =    14.95 sec", "secs": 46, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:01"}
+{"name": "P40_11_4", "status": "PROVED", "seen": "P40_11_4    Property proved.  Time =    42.95 sec", "secs": 136, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:02"}
+{"name": "P40_20_0", "status": "PROVED", "seen": "P40_20_0    Property proved (all states): unreachable after 130 iterations.  Time =    52.54 sec", "secs": 100, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:02"}
+{"name": "P40_20_1", "status": "PROVED", "seen": "P40_20_1    Property proved (all states): unreachable after 129 iterations.  Time =    13.69 sec", "secs": 42, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:03"}
+{"name": "P40_20_2", "status": "PROVED", "seen": "P40_20_2    Property proved (all states): unreachable after 130 iterations.  Time =    14.03 sec", "secs": 44, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:03"}
+{"name": "P40_20_3", "status": "PROVED", "seen": "P40_20_3    Property proved (all states): unreachable after 128 iterations.  Time =    27.14 sec", "secs": 64, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:04"}
+{"name": "P40_21_0", "status": "PROVED", "seen": "P40_21_0    Property proved (all states): unreachable after 130 iterations.  Time =   141.35 sec", "secs": 220, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:07"}
+{"name": "P40_11_5", "status": "PROVED", "seen": "P40_11_5    Property proved.  Time =   225.31 sec", "secs": 395, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:07"}
+{"name": "P40_21_1", "status": "PROVED", "seen": "P40_21_1    Property proved (all states): unreachable after 129 iterations.  Time =   212.29 sec", "secs": 340, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:10"}
+{"name": "P40_21_2", "status": "PROVED", "seen": "P40_21_2    Property proved (all states): unreachable after 130 iterations.  Time =   346.86 sec", "secs": 523, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:16"}
+{"name": "P40_21_5", "status": "PROVED", "seen": "P40_21_5    Property proved (k-induction, K=40).  base [bmc3 42 clocks, Status: PASSED ] step [Status: PASSED ]", "secs": 748, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:28"}
+{"name": "P41_00_0", "status": "PROVED", "seen": "P41_00_0    Property proved (all states): unreachable after 130 iterations.  Time =     1.20 sec", "secs": 19, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:28"}
+{"name": "P41_00_1", "status": "PROVED", "seen": "P41_00_1    Property proved (all states): unreachable after 130 iterations.  Time =     0.64 sec", "secs": 16, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:29"}
+{"name": "P41_10_0", "status": "PROVED", "seen": "P41_10_0    Property proved (all states): unreachable after 130 iterations.  Time =    46.22 sec", "secs": 59, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:30"}
+{"name": "P41_10_1", "status": "PROVED", "seen": "P41_10_1    Property proved (all states): unreachable after 130 iterations.  Time =    14.53 sec", "secs": 29, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:30"}
+{"name": "P41_11_0", "status": "PROVED", "seen": "P41_11_0    Property proved (all states): unreachable after 130 iterations.  Time =   145.12 sec", "secs": 160, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:33"}
+{"name": "P40_21_3", "status": "PROVED", "seen": "P40_21_3    Property proved (all states): unreachable after 128 iterations.  Time =  1264.64 sec", "secs": 1586, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:34"}
+{"name": "P41_11_1", "status": "PROVED", "seen": "P41_11_1    Property proved (all states): unreachable after 130 iterations.  Time =    78.45 sec", "secs": 89, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:34"}
+{"name": "P41_20_0", "status": "PROVED", "seen": "P41_20_0    Property proved (all states): unreachable after 130 iterations.  Time =    28.85 sec", "secs": 44, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:34"}
+{"name": "P41_20_1", "status": "PROVED", "seen": "P41_20_1    Property proved (all states): unreachable after 130 iterations.  Time =    41.44 sec", "secs": 53, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 11:35"}
+{"name": "P40_21_4", "status": "PROVED", "seen": "P40_21_4    Property proved.  Time =  1841.17 sec", "secs": 3009, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:00"}
+{"name": "P41_00_3", "status": "PROVED", "seen": "P41_00_3    Property proved (all states): unreachable after 129 iterations.  Time =     1.01 sec", "secs": 30, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:00"}
+{"name": "P41_00_4", "status": "PROVED", "seen": "P41_00_4    Property proved.  Time =     1.07 sec", "secs": 64, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:01"}
+{"name": "P41_00_5", "status": "PROVED", "seen": "P41_00_5    Property proved.  Time =    32.63 sec", "secs": 111, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:03"}
+{"name": "P41_10_3", "status": "PROVED", "seen": "P41_10_3    Property proved (all states): unreachable after 129 iterations.  Time =    18.94 sec", "secs": 41, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:04"}
+{"name": "P41_10_4", "status": "PROVED", "seen": "P41_10_4    Property proved.  Time =   134.33 sec", "secs": 219, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:08"}
+{"name": "P41_21_1", "status": "PROVED", "seen": "P41_21_1    Property proved (all states): unreachable after 130 iterations.  Time =  1954.11 sec", "secs": 2940, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:24"}
+{"name": "P41_11_3", "status": "PROVED", "seen": "P41_11_3    Property proved (all states): unreachable after 129 iterations.  Time =   107.29 sec", "secs": 167, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:27"}
+{"name": "P41_11_4", "status": "PROVED", "seen": "P41_11_4    Property proved.  Time =   582.87 sec", "secs": 716, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:39"}
+{"name": "P41_10_5", "status": "PROVED", "seen": "P41_10_5    Property proved.  Time =  2061.59 sec", "secs": 2895, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 12:56"}
+{"name": "P41_11_5", "status": "PROVED", "seen": "P41_11_5    Property proved (k-induction, K=48).  base [Status: PASSED ] step [Status: PASSED ]", "secs": 1313, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 13:01"}
+{"name": "P41_20_3", "status": "PROVED", "seen": "P41_20_3    Property proved (all states): unreachable after 129 iterations.  Time =   229.34 sec", "secs": 333, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 13:01"}
+{"name": "P41_20_5", "status": "PROVED", "seen": "P41_20_5    Property proved (k-induction, K=48).  base [bmc3 50 clocks, Status: PASSED ] step [Status: PASSED ]", "secs": 321, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 13:07"}
+{"name": "P41_20_4", "status": "PROVED", "seen": "P41_20_4    Property proved (k-induction, K=48).  base [bmc3 50 clocks, Status: PASSED ] step [Status: PASSED ]", "secs": 376, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 13:07"}
+{"name": "P41_21_0", "status": "PROVED", "seen": "P41_21_0    Property proved (all states): unreachable after 130 iterations.  Time =  6047.37 sec", "secs": 8270, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 13:52"}
+{"name": "P41_21_3", "status": "UNDECIDED", "seen": "P41_21_3    Property UNDECIDED (2400 s, both engines).", "secs": 2722, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 13:52"}
+{"name": "P34j2", "status": "PROVED", "seen": "P34j2       Property proved (all states): unreachable after 128 iterations.  Time =  1852.35 sec", "secs": 2275, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 14:30"}
+{"name": "P41_21_5", "status": "PROVED", "seen": "P41_21_5    Property proved (k-induction, K=48).  base [bmc3 50 clocks, Status: PASSED ] step [Status: PASSED ]", "secs": 4648, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 15:10"}
+{"name": "P41_21_4", "status": "PROVED", "seen": "P41_21_4    Property proved (k-induction, K=48).  base [bmc3 50 clocks, Status: PASSED ] step [Status: PASSED ]", "secs": 8223, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 15:24"}
+{"name": "P41_21_3", "status": "PROVED", "seen": "P41_21_3    Property proved (all states): unreachable after 129 iterations.  Time =  8671.61 sec", "secs": 9472, "tree": "5f7b7b68f8c60f05", "at": "2026-12-28 18:02"}

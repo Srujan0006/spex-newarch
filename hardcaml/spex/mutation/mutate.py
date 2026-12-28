@@ -114,6 +114,8 @@ MUTANTS = [
      "let gt = free &: ~:(req u0) in"),
     ("table: the table rests in the first EVAL cycle (rule 22)", "let gt = free &: ~:(req u0) &: ~:(req u1) in",
      "let gt = free &: ~:(req u0) &: ~:(req u1) &: reg spec free in"),
+    ("two: the table rests in the first EVAL cycle, with two contexts only (rule 25)", "let gt = free &: ~:(req u0) &: ~:(req u1) in",
+     "let gt = free &: ~:(req u0) &: ~:(req u1) &: (reg spec free |: ~:(h.dual)) in"),
     # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
     ('V3: A leaves out bit 0', '(mux2 h.match8 h.match_mask (of_int ~width:8 0xFE))', '(mux2 h.match8 (h.match_mask &: of_int ~width:8 0xFE) (of_int ~width:8 0xFE))'),
     ('V3: A compared one bit off, as the old compare', '(mux2 h.match8 h.match_addr (concat_msb [ select h.match_addr 6 0; gnd ]))', '(concat_msb [ select h.match_addr 6 0; gnd ])'),
@@ -242,6 +244,8 @@ MUTANTS = [
      '(log_shift sll ~:(tx_sr.value) we.tx_pin &: tmask)'),
     ("timestamp counter is only 24 bits", 'reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg"',
      'reg_fb spec ~width:32 ~f:(fun t -> uresize (select t 23 0 +:. 1) 32) -- "ts_reg"'),
+    ("the timestamp skips a count when it is odd", 'reg_fb spec ~width:32 ~f:(fun t -> t +:. 1) -- "ts_reg"',
+     'reg_fb spec ~width:32 ~f:(fun t -> t +: uresize (lsb t) 32 +:. 1) -- "ts_reg"'),
     ("logged timestamp borrow register is only 21 bits", '(x -:. 1) x) -- "ts_hi_m1_n")',
      '(uresize (select x 20 0 -:. 1) 29) x) -- "ts_hi_m1_n")'),
 ]
@@ -1382,10 +1386,10 @@ F3_LOADER_MUTANTS = [
     ("F3.9: an open-drain pin may read another input", "let m = open_drain land mine c land alt c in", "let m = 0 * open_drain land mine c land alt c in"),
     ("F3.9: an output may show an open-drain pin", "if (open_drain land mine c) lsr pin land 1 = 1", "if (0 * open_drain land mine c) lsr pin land 1 = 1"),
     ("F3.9: the falling-edge sampler may read ui", "&& (alt c lsr data) land 1 = 1", "&& (alt c lsr data) land 1 = 2"),
-    ("F3.9: the lane's settings are judged by A's alt", "let c = if dual then (owners lsr (2 + l)) land 1 else 0 in", "let c = 0 in"),
+    ("F3.9: the lane's settings are judged by A's alt", "let c = if dual then (owners lsr (2 + l)) land 1 else 0 in", "let c = ignore owners; 0 in"),
     ("F3.9: start does not look at the pins again", "let%bind () = check_pins ?lanes transport pins in", "let%bind () = if false then check_pins ?lanes transport pins else Ok () in"),
     ("F3.9: a released pin on an output gives no warning", "if List.mem cs c ~equal:Int.equal && (releases_of i c lsr pin) land 1 = 1", "if List.mem cs c ~equal:Int.equal && (releases_of i c lsr pin) land 1 = 2"),
-    ("F3.9: the trace beside other inputs gives no warning", "if trace && (alt <> 0 || writes_wires i c)", "if false && (alt <> 0 || writes_wires i c)"),
+    ("F3.9: the trace beside other inputs gives no warning", "if trace && (alt <> 0 || writes_wires i c)", "if (not trace) && false && (alt <> 0 || writes_wires i c)"),
 ]
 F3_PAIR_MUTANTS = [
     ("F3.9: a wire set by both is accepted", "| `Exactly v when v land lnot mine <> 0 ->", "| `Exactly v when v land lnot mine > 9 ->"),

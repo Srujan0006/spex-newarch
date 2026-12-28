@@ -125,7 +125,7 @@ let%expect_test "demo F3 2: B hears its I2C address and tells A over a wire; A s
   run 13000;
   let bytes, _ = Test_uart.decode_uart (List.rev !levels) ~n:(2 * n) in
   printf "matched %d of 6 addresses (3 are B's); UART sent %s%s\n" (List.length !up) (hex (List.map bytes ~f:fst)) (if List.for_all bytes ~f:snd then "" else ", a stop bit is low");
-  printf "clocks from the wire to the start bit: %s\n" (String.concat ~sep:" " (List.rev_map !starts ~f:(fun s -> Int.to_string (s - List.find_exn !up ~f:(fun u -> u < s)))));
+  printf "clocks from the wire to the start bit: %s\n" (String.concat ~sep:" " (List.rev_map !starts ~f:(fun s -> match List.find !up ~f:(fun u -> u < s) with Some u -> Int.to_string (s - u) | None -> "no wire before it")));
   let viols = List.length (H.drain_vlog t) in
   let _, hit, all, lost, _ = E.coverage t p in
   printf "own_err %b; violations %d; edges covered A %d of %d, B %d of %d, updates lost %d\n" (H.getb t.o.status.own_err) viols hit.(0) all.(0) hit.(1) all.(1) lost;

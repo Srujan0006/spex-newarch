@@ -1,6 +1,14 @@
 # Formal results (version 4, stage 3: other inputs, outputs and wires; branch `v4`, not a finished chip)
 
-Totals: `results/totals.json`. New in this stage, each with planted bugs that break it (`vacuity.py`):
+Totals on the frozen RTL (commit 406053f), from `results/totals.json`; `scripts/totals.py --check` compares each marked number:
+
+- 160 groups [=proofs.proved] of 160 [=proofs.all] proved, P34j2 and P41_21_3 among them, which stage 1 had left undecided (P41_21_3: 8,672 s by reachability). At least one planted bug breaks each group or another case of the same
+  property: 160 [=proofs.proved and broken by a planted bug].
+- 302 planted bugs [=vacuity.caught] of 302 [=vacuity.all] aimed at a property break it.
+- 780 planted bugs [=bugs.caught] of 792 [=bugs.all] fail the test named for them in `mutation/expected.json`, the other 12 [=bugs.caught by a property only] only their property.
+- 119 [=host.caught] of 119 [=host.all] planted bugs of the host library fail their named test.
+
+New in this stage, each with planted bugs that break it (`vacuity.py`):
 
 | Group | What it says (ENGINE.md, F3) | Proved by |
 |---|---|---|
@@ -53,7 +61,7 @@ that Verilog is stage 1's, byte for byte.
 `off_equiv.sh` against version 3's cores cannot be used here: their record is another one. That a spec behaves as on version 3 except for the entry time is tested, not proved (`scripts/padded.py`).
 
 **Each limit is exact where a proof says so:** the same group one clock tighter must fail, and does for every P34, P40 and P41 limit except the ones listed here.
-- Not proved, but searched: P34j2 (a host request with two contexts that both restart; S6 shows it cannot occur on the chip) and P41_21_3 (the host's 39 clocks, two contexts, two lanes): undecided. `formal/port/port_search.sh` visits every state of the port
+- Not proved, but searched: P34j2 (a host request with two contexts that both restart; S6 shows it cannot occur on the chip) and P41_21_3 (the host's 39 clocks, two contexts, two lanes): undecided then, proved in stage 3. `formal/port/port_search.sh` visits every state of the port
   and gives the same limits; one clock tighter, P41_21_3 has a counterexample.
 - Not shown to be exact: P41_10_1 is 18 for a lane that asks once (27 is for one that asks again), P41_10_3 also holds one clock tighter for the same reason, and P41_20_3 one clock tighter was undecided at 400 s.
 - Slow ones, on an otherwise idle machine: P40_21_3 26 min, P41_21_0 20 min, P41_21_1 18 min (all by reachability), P41_21_4 37 min and P41_21_5 61 min (k-induction, K = 48, base by bmc3 to 50 clocks), P40_21_5 11 min (K = 40; the step fails at 34).

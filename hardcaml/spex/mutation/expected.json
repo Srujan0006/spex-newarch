@@ -111,6 +111,8 @@
  "start allowed while the image is invalid": "test_image.ml",
  "send_bit drives the inverted bit": "test_bridge.ml",
  "timestamp counter is only 24 bits": "test_timestamp.ml",
+ "the timestamp skips a count when it is odd": "test_timestamp.ml",
+ "two: the table rests in the first EVAL cycle, with two contexts only (rule 25)": "test_lockstep.ml::version 3: two contexts and the data table in random runs: RTL and model agree (3)",
  "logged timestamp borrow register is only 21 bits": "test_a429.ml",
  "reset: image_valid not cleared by reset": "test_reset_interrupt.ml",
  "reset: a coverage update in flight is written after the reset": "test_reset_interrupt.ml",

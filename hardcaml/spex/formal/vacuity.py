@@ -116,6 +116,8 @@ TARGETS = {
     "table: the host wins over the table's read (rule 20)": "P38 (the data table: a store is taken, written once, or counted)",
     "table: the table wins over lane 1 (rule 20, 21)": "P38 (the data table: a store is taken, written once, or counted)",
     "table: the table rests in the first EVAL cycle (rule 22)": "P40_00_0 (the data table: longest wait of its read)",
+    "two: the table rests in the first EVAL cycle, with two contexts only (rule 25)": "P41_00_0 (two contexts: longest wait of the table's read)",
+    "the timestamp skips a count when it is odd": "P6 (the timestamp counts every cycle)",
     'V3: A leaves out bit 0': 'P33 (V3: the byte compares and prev_rx)',
     'V3: A compared one bit off, as the old compare': 'P33 (V3: the byte compares and prev_rx)',
     'V3: the old compare looks at bit 0': 'P33 (V3: the byte compares and prev_rx)',

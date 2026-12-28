@@ -1,0 +1,51 @@
+{
+ "suite": {
+  "tree": "5f418edf306ccf80",
+  "with a result": 582,
+  "stale": 0,
+  "passes": 582,
+  "not passes": [],
+  "all": 582,
+  "not_run": 0
+ },
+ "bugs": {
+  "tree": "5f418edf306ccf80",
+  "with a result": 780,
+  "stale": 0,
+  "caught": 780,
+  "not caught": [],
+  "all": 792,
+  "not_run": 0,
+  "caught by a property only": 12,
+  "not caught by their property yet": []
+ },
+ "host": {
+  "tree": "b6da89b45dc28f52",
+  "with a result": 119,
+  "stale": 0,
+  "caught": 119,
+  "not caught": [],
+  "all": 119,
+  "not_run": 0
+ },
+ "proofs": {
+  "tree": "d588d39958f70d14",
+  "with a result": 160,
+  "stale": 0,
+  "proved": 160,
+  "not proved": [],
+  "all": 160,
+  "not_run": 0,
+  "proved and broken by a planted bug": 160,
+  "proved, no planted bug yet": []
+ },
+ "vacuity": {
+  "tree": "d588d39958f70d14",
+  "with a result": 302,
+  "stale": 0,
+  "caught": 302,
+  "not caught": [],
+  "all": 302,
+  "not_run": 0
+ }
+}
