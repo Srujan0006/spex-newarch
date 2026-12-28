@@ -1219,6 +1219,8 @@ TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
 PROOFS = {
     "table: a halt does not cancel the read (rule 6)": "P37",
     "CTRL written from the packet space too": "S6",
+    "table: a store commits the frame's bits as a push (rule 11)": "P16",
+    "lane byte dropped although its register is written in that cycle": "P15",
 }
 
 
