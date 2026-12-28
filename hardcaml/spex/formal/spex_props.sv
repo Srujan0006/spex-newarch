@@ -210,6 +210,9 @@ module spex_props (
         assert (!(f_fire2 && (f_chgmask2 & amb) != 8'd0));
         assert (!(f_fire3 && (f_chgmask3 & amb) != 8'd0));
     end
+    // A7d: with an ambiguity no edge at all fires, but for the policy continue, and in the late cycles not even then (2026-12-28: A7a alone lets a design
+    // pass in which the edges that do not wait on the pin still fire)
+    always @* if (!init && f_in_eval && amb != 8'd0 && (f_late || f_policy != 2'd1)) assert (fires == 4'd0);
     always @(posedge clock) if (!init && !$past(init) && $past(amb_eval)) begin
         assert (st_viol && st_viol_kind == 2'd0);  // A7b: an AMBIGUOUS entry is pushed
     end

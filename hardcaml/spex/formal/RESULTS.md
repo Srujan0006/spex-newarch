@@ -10,7 +10,10 @@
 | P37, P38 | extended: an operation moves the pointer like `addr` and asks for the byte once, after the record; a source read too early is 0xFF with `tbl_late` (BUGS 69) | PDR |
 | P17_0 to P17_7 | as P17, one pin each: with ages of 4 bits all eight at once are undecided (900 s) | k-induction, K = 2, about 20 s each |
 | P24, P30, P39 | as before, with the operations among the cycles in which nothing is judged | k-induction |
-| the other core groups | as before | as before; P34, P40, P41: see below |
+| P7 | extended (A7d): with an ambiguity no edge at all fires, but for the policy `continue`, and in the late cycles not even then (BUGS 74) | PDR, 0.3 s |
+| P34, P40, P41 | the store port's limits and the compiler's distances of stage 1 also hold with the operations' reads; a pointer write in a record counts as an operation when its byte is asked for. New lemma, proved with them: after a pointer write no byte is held or on its way until it is asked for. Without it the induction of P40_21_5 fails | as in stage 1 |
+| `off_equiv.sh`, `SELF=4` | for every store without a compute record the core gives the same 65 outputs in every cycle as stage 1's core with FIFOs of 16 bytes | signal correspondence over 10 steps (`PRE="scorr -F 10; dc2;"`; with one step the rest is undecided at 3000 s) |
+| the other core groups | as before | as before |
 
 # Formal results (version 4, stage 1: the 256-bit record; branch `v4`, not a finished chip)
 
@@ -38,7 +41,7 @@
 - Not shown to be exact: P41_10_1 is 18 for a lane that asks once (27 is for one that asks again), P41_10_3 also holds one clock tighter for the same reason, and P41_20_3 one clock tighter was undecided at 400 s.
 - Slow ones, on an otherwise idle machine: P40_21_3 26 min, P41_21_0 20 min, P41_21_1 18 min (all by reachability), P41_21_4 37 min and P41_21_5 61 min (k-induction, K = 48, base by bmc3 to 50 clocks), P40_21_5 11 min (K = 40; the step fails at 34).
 
-**Planted bugs.** 186 core, 46 lane and 37 host port bugs of `vacuity.py`, and the new ones for P13, P52 and P53, each break their property, except "V6 rule 1: a change in a late cycle does not age", which was aimed at the wrong one (BUGS 72; it breaks P18). Two did not at first: the lane 1 byte bug removed a net that P14 cuts (BUGS 63), and P36 trusted the RTL's wire
+**Planted bugs.** 186 core, 46 lane and 37 host port bugs of `vacuity.py`, and the new ones for P13, P52 and P53, each break their property, except "V6 rule 1: a change in a late cycle does not age", which was aimed at the wrong one (BUGS 72; it breaks P18). "AMBIGUOUS: suppression dropped" did not either, since P7 left out half of its rule (BUGS 74; it breaks P7 as completed in stage 2). Two did not at first: the lane 1 byte bug removed a net that P14 cuts (BUGS 63), and P36 trusted the RTL's wire
 (BUGS 64). `len_max ignored` ran out of time here (900 s, step 19 of 40, busy machine); its lane RTL and properties are unchanged, and GitHub's run on version 3 broke it on 2026-12-27.
 
 # Formal results (frozen chip 6bd1895)

@@ -14,7 +14,7 @@
 # CTL=1 with SELF=3 is its control: stop is made to wait while the host's request waits, and a difference must show (IV=1 BMC=30 PRE=strash).
 # SELF=4 (F2): BASE.v is the core of stage 1 (e643db7) with FIFOs of 16 bytes (data_fifo_depth, src/engine.ml). Every input and output is the same, and
 # every output must be, in every cycle, for every store without policy 3: where a word that an engine or host read brings from an even address (a
-# record's first word) has policy 3, both cores get policy 2 instead. CTL=1 with SELF=4 leaves policy 3 in: then a difference must show (IV=1 BMC=30 PRE=strash).
+# record's first word) has policy 3, both cores get policy 2 instead. PRE="scorr -F 10; dc2;" is needed. CTL=1 with SELF=4 leaves policy 3 in: then a difference must show (IV=1 BMC=30 PRE=strash).
 # Exit code 1 unless proved. TBL_EN=1 leaves the table's inputs free: then it must not be proved. That is a weak control: a real difference needs a loaded
 # spec and a start, which the search does not reach in 40 cycles (undecided). Strong control: with a planted bug in the host's grant (it waits for the
 # table's request) a difference shows in cycle 2 (run without scorr and dc2).

@@ -31,7 +31,7 @@ Blocks:
 - Two bit lanes for serial framing: fractional divider or clock pin, NRZ / NRZI / Manchester, CAN or USB bit
   stuffing, CRC up to 32 bits, a sync matcher, header skip and length field, TX readback (bit error, lost
   arbitration).
-- 32-byte TX and RX FIFOs, a 4-entry violation log and a coverage store (an IHP 256x32 SRAM macro). With frame
+- 16-byte TX and RX FIFOs, a 4-entry violation log and a coverage store (an IHP 256x32 SRAM macro). With frame
   commit on, the host sees received bytes only once the spec commits the frame, and a violation drops a half
   frame. A byte CRC unit (CRC-8 as in SMBus PEC, CRC-16/Modbus, or an 8-bit sum) checks the bytes the engine
   frames.
@@ -219,7 +219,7 @@ moves CS, so SCK can be a quarter of the chip's clock: 10 MHz at 40 MHz, both di
   no bit is sent. A CRC the spec asks for late pauses the clock.
 - No sample delay fits every device. At divider 4 a setting works for four whole cycles of MISO delay (pads and device): `samp_dly` 2 for 0 to
   2 cycles, 3 for 0 to 3, 4 for 1 to 4.
-- The host's own SPI port is slower than a 10 MHz bus, so a transfer over 32 bytes at that speed uses packet mode. The image `spi_lane` and
+- The host's own SPI port is slower than a 10 MHz bus, so a transfer over 16 bytes at that speed uses packet mode. The image `spi_lane` and
   `host/spex_spi.py` do that, up to 1,887 bytes with CS low.
 - The spec must drive SCK before CS falls, and wait for the receiving lane's `done` before CS rises.
 - RTL simulation only, with a software target that answers on whole cycles. Not laid out, not tried on hardware.
