@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Places of the 160 memory output buffers (synth/clock_gate/out_buf.py): each in the first free row beside its pin, centred on it. Prints entries for the
-layout setting MANUAL_GLOBAL_PLACEMENTS. Not in gen_config.py yet: that file still describes the version 2 layout. Reads the macros' LEF: $LEF is the folder
+layout setting MANUAL_GLOBAL_PLACEMENTS. Output kept in sram_buf.json, which gen_config.py reads. Reads the macros' LEF: $LEF is the folder
 libs.ref/sg13cmos5l_sram/lef of the PDK.
 The rows (y) and the macros' x belong to the macro places in gen_config.py; change both together."""
 import json, os, re

@@ -29,7 +29,7 @@ engine_replay() (
   cd out && iverilog -g2012 -o simv tb.v spex_sim_top.v && vvp -n simv | tee /dev/stderr | grep -q '^PASS'
 )
 root_check() {
-  cmp -s out/spex_chip.v harden/src/spex_chip.v || { echo "harden/src/spex_chip.v is not out/spex_chip.v"; return 1; }
+  harden/make_chip.sh --check || return 1
   (cd ../.. && python3 hardcaml/spex/harden/sync_root.py --check)
 }
 step build       dune build

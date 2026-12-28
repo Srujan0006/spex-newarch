@@ -6,20 +6,22 @@ Copies, with a "generated" header on each file:
   hardcaml/spex/harden/src/*                       -> src/        (the hardened RTL, config.json, PDN config)
   hardcaml/spex/harden/info.yaml                   -> info.yaml
   hardcaml/spex/harden/info.md                     -> docs/info.md
-  hardcaml/spex/harden/test/{tb.v,test.py,Makefile} -> test/
+  hardcaml/spex/harden/test/{tb.v,test.py,Makefile,gate_cells.v} -> test/
   hardcaml/spex/out/vectors_chip.txt               -> test/vectors_chip.txt (stimulus and expected outputs)
   IHP SRAM behavioural models ($SRAM, default ~/pdk/ihp/ihp-sg13g2/libs.ref/sg13g2_sram/verilog,
     IHP-Open-PDK 2bbec755)                         -> test/
   the LibreLane PDN plugin and its stripe script   -> the root, where tt_tool's harden finds them
 test/requirements.txt, test/README.md and test/tb.gtkw stay the template's.
 
-Refuses to run if hardcaml/spex/out/spex_chip.v differs from harden/src/spex_chip.v: the vectors must come from
-the netlist being hardened. Regenerate first (hardcaml/spex: dune exec bin/gen.exe -- out; vectors.exe $PWD/out).
+Refuses to run if harden/src/spex_chip.v was not made from hardcaml/spex/out/spex_chip.v: the vectors must come from
+the RTL being hardened. Regenerate first (hardcaml/spex: dune exec bin/gen.exe -- out; vectors.exe $PWD/out; harden/make_chip.sh).
 --check writes nothing and exits 1 if the root differs from what it would write (stale root).
 """
-import subprocess, filecmp
 import glob
+import hashlib
 import os
+import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,7 +53,7 @@ def plan():
         out.append((f, os.path.join(ROOT, "src", os.path.basename(f))))
     out.append((os.path.join(HERE, "info.yaml"), os.path.join(ROOT, "info.yaml")))
     out.append((os.path.join(HERE, "info.md"), os.path.join(ROOT, "docs", "info.md")))
-    for n in ["tb.v", "test.py", "Makefile"]:
+    for n in ["tb.v", "test.py", "Makefile", "gate_cells.v"]:
         out.append((os.path.join(HERE, "test", n), os.path.join(ROOT, "test", n)))
     out.append((os.path.join(SPEX, "out", "vectors_chip.txt"), os.path.join(ROOT, "test", "vectors_chip.txt")))
     for n in SRAM_FILES:
@@ -86,9 +88,14 @@ def main():
     if subprocess.run([sys.executable, os.path.join(SPEX, "scripts", "fresh.py"),
                        "out/spex_chip.v", "out/vectors_chip.txt", "out/tb_chip.v"]).returncode != 0:
         raise SystemExit("stale out/: regenerate before syncing the root")
-    chip = os.path.join(SPEX, "out", "spex_chip.v")
-    if not filecmp.cmp(chip, os.path.join(HERE, "src", "spex_chip.v"), shallow=False):
-        raise SystemExit("out/spex_chip.v differs from harden/src/spex_chip.v: vectors would not match the netlist")
+    # harden/src/spex_chip.v is the clock-gated out/spex_chip.v; its first line names the hashes of both (harden/make_chip.sh)
+    sha = lambda b: hashlib.sha256(b).hexdigest()
+    first, rest = open(os.path.join(HERE, "src", "spex_chip.v"), "rb").read().split(b"\n", 1)
+    m = re.search(rb"source ([0-9a-f]{64}) rest ([0-9a-f]{64})$", first)
+    if not m or m[1].decode() != sha(open(os.path.join(SPEX, "out", "spex_chip.v"), "rb").read()):
+        raise SystemExit("harden/src/spex_chip.v was not made from out/spex_chip.v: run harden/make_chip.sh")
+    if m[2].decode() != sha(rest):
+        raise SystemExit("harden/src/spex_chip.v was changed after harden/make_chip.sh wrote it")
     stale = []
     for src, dst in plan():
         if not os.path.exists(src):

@@ -7,7 +7,7 @@ copy of the chip had stayed at stage 1 of version 4 during stage 2, BUGS 77).
 
 Part of `dune test` (check/dune). Exit 1 with the name of each file that differs or is missing.
 """
-import os, pathlib, subprocess, sys, tempfile
+import hashlib, os, pathlib, re, subprocess, sys, tempfile
 
 here = pathlib.Path(os.path.abspath(__file__)).parent.parent
 parts = here.parts
@@ -46,8 +46,14 @@ with tempfile.TemporaryDirectory() as d:
         v = {f.name: f.read_bytes() for f in d.glob("*.v")}
         for f in ("spex_core.v", "spex_lane.v", "spex_sim_top.v", "spex_chip.v"):
             compare("out/" + f, v[f], SPEX / "out" / f)
-        compare("harden/src/spex_chip.v", v["spex_chip.v"], SPEX / "harden/src/spex_chip.v")
-        compare("src/spex_chip.v", v["spex_chip.v"], ROOT / "src/spex_chip.v", header=True)
+        # the chip that is built is the clock-gated one: its first line names the hash of its source and of the rest (harden/make_chip.sh, which proves them equal)
+        sha = lambda b: hashlib.sha256(b).hexdigest().encode()
+        for name, f, skip in (("harden/src/spex_chip.v", SPEX / "harden/src/spex_chip.v", 0), ("src/spex_chip.v", ROOT / "src/spex_chip.v", 1)):
+            seen += 1
+            first, rest = f.read_bytes().split(b"\n", skip)[-1].split(b"\n", 1)
+            m = re.search(rb"source ([0-9a-f]{64}) rest ([0-9a-f]{64})$", first)
+            if not m or m[1] != sha(v["spex_chip.v"]) or m[2] != sha(rest):
+                bad.append("%s: not what harden/make_chip.sh writes from the sources" % name)
         image = os.path.abspath(args[1]) if args else str(bins / "bin/image.exe")
         i = d / "images"
         i.mkdir()
