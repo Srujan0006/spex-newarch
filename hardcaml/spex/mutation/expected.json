@@ -497,7 +497,7 @@
  "two: the parity is shared (rule 2a)": "test_lockstep.ml",
  "two: tx_last is shared (rule 2a)": "test_lockstep.ml",
  "two: the recover location is shared (rule 2a)": "test_two_random.ml",
- "two: both contexts draw the same Stress bits (rule 2c)": "test_lockstep.ml",
+ "two: both contexts draw the same Stress bits (rule 2c)": "test_two.ml::both contexts in Stress: not the same choices",
  "two: a pin shows A's registers whoever owns it (rule 6)": "test_lockstep.ml",
  "two: an action on the other's pin is not reported (rule 9)": "test_a429.ml",
  "two: a pin action in Check counts as a use (rule 9)": "test_lockstep.ml",
