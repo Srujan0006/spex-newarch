@@ -199,6 +199,8 @@ def test_two_contexts_over_the_host_port():
         if wait:  # without it nearly all of A's are lost here: B takes the same pin change one turn later
             assert sum(s.read_coverage(*e)["count"] for e in pair.edges("A")) > 20
         assert sum(e[1] >= 2 and s.read_coverage(*e)["count"] > 0 for e in edges) > 0  # an edge of an overflow record
+        if wait:  # A's location 1 takes the eight address bits by edge 2, in its overflow record, and the byte's end by edge 3; edges 0 and 1 are for a stop and a new start
+            assert [s.read_coverage(1, k, "A")["count"] for k in range(4)] == [0, 0, 8, 1]
         assert s.own_err() is None and s.read_log() == []
     # the same controller too fast. At 500 kHz tLOW is 1 us (1.3 us needed): logged by B, with a location of its own, and A still follows. At 1 MHz the pins
     # change every 10 clocks, and A's record needs up to 12 with two contexts: A must say AMBIGUOUS and not go on wrongly
@@ -231,6 +233,11 @@ def test_two_contexts_over_the_host_port():
     assert not s.status_b()["running"] and not s.status() & sh.ST_RUNNING
     s.err_clear()
     assert s.own_err() is None
+    # B's own start and recover locations, not those of A and not 0, which is also the value after reset; without them B is back at 0
+    for loc, recover in ((1, 0), (0, 1), (0, 0)):
+        s.start(loc_b=loc, recover_b=recover)
+        assert s.read_csr(sh.START_LOC_B, 2) == bytes([loc, recover]) and s.status_b()["loc"] == loc and s.read_csr(sh.START_LOC, 2) == bytes(2)
+        s.stop()
     b.close()
 
 
@@ -1430,7 +1437,7 @@ MUTANTS = [
     ("table: inside the spec region accepted", "base < end or ", ""),
     ("table: region overlap not checked", "if base < start + length and start < base + size:", "if False:"),
     ("table: settings not checked", "if self.read_csr(TBL_BASE, 2) != bytes([base >> 4, ctl]):", "if False:"),
-    ("table: packet lanes not checked at start", "        self._check_packet_lanes(len(self._regions))\n", ""),
+    ("table: packet lanes not checked at start", "        self._check_packet_lanes(len(self._regions), at_start=True)\n", ""),
     ("table: packet lanes not checked when one is switched on", "            self._check_packet_lanes(len(regions))\n", ""),
     ("two: cov_wait not turned on with dual", "            cov_wait = dual\n", "            cov_wait = False\n"),
     ("two: a mismatch with dual is loaded", "        self.check_mode(img)\n        self.ctrl(CTRL_STOP)", "        self.ctrl(CTRL_STOP)"),

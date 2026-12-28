@@ -23,7 +23,7 @@ removed a net that the property reads, so it failed on a free input).
 
 A new job starts only while MEM MB of memory are free (default 700) and fewer than N run.
 """
-import argparse, fcntl, functools, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
+import argparse, collections, fcntl, functools, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 RAW = HERE / "results" / "raw"
@@ -264,7 +264,7 @@ def bugs(args):
     for src, (name, old, new) in mutants():
         if args.only and not re.search(args.only, name):
             continue
-        if name in log.have and not args.again:
+        if log.have.get(name, {}).get("status") == "CAUGHT" and not args.again:
             continue
         if expected.get(name, "").startswith("property "):
             continue
@@ -275,7 +275,9 @@ def bugs(args):
     WORK.mkdir(parents=True, exist_ok=True)
     only_one = open(WORK / "lock", "w")  # two runs would build in the same trees
     fcntl.flock(only_one, fcntl.LOCK_EX)
-    control, clock = {}, threading.Lock()
+    control, clock, builds = {}, threading.Lock(), threading.Semaphore(3)  # a build takes 300 MB a file
+    was = {r["name"]: r.get("secs", 60) for r in read("suite")}
+    hits = collections.Counter(r.get("seen") for r in read("bugs") if r["status"] == "CAUGHT")
 
     def tree_of(k):
         """a copy of the tree to build in, one per worker; its _build stays for the next run"""
@@ -285,7 +287,8 @@ def bugs(args):
         return t
 
     def build(t):
-        p = subprocess.run("dune build --root . ./test/.spex_test.inline-tests/inline-test-runner.exe 2>&1", shell=True, cwd=t, capture_output=True, text=True)
+        with builds:
+            p = subprocess.run("dune build -j 3 --root . ./test/.spex_test.inline-tests/inline-test-runner.exe 2>&1", shell=True, cwd=t, capture_output=True, text=True)
         return p.returncode == 0, p.stdout
 
     exe = EXE
@@ -308,16 +311,22 @@ def bugs(args):
             if len(at) != 1:
                 return log.add(name, "NOT RUN", expected=want, seen="%d tests have this title" % len(at))
             line = at[0]
-        with clock:
-            lock = control.setdefault((f, line), [threading.Lock(), None])
-        with lock[0]:
-            if lock[1] is None:
-                lock[1] = run_test(WORK / "good.exe", HERE, f, line, secs)
-        if lock[1][0] != "PASSES":
-            return log.add(name, "CONTROL FAILS", expected=want, seen="on the correct design: %s %s" % lock[1])
+        # only the file is named: its tests one at a time, the quick ones and those that caught other bugs first, until one fails; that one is written down as [title]
+        lines = [line] if line else [l for l, t in sorted(title_lines(HERE / "test" / f), key=lambda h: was.get("%s::%s" % (f, h[1] or "line %d" % h[0]), 60) / (1 + hits[h[1]]))]
+
+        def passes(line):
+            with clock:
+                lock = control.setdefault((f, line), [threading.Lock(), None])
+            with lock[0]:
+                if lock[1] is None:
+                    lock[1] = run_test(WORK / "good.exe", HERE, f, line, secs)
+            return lock[1]
+
+        if line and passes(line)[0] != "PASSES":
+            return log.add(name, "CONTROL FAILS", expected=want, seen="on the correct design: %s %s" % passes(line))
         if (HERE / src).read_text().count(old) != 1:
             return log.add(name, "NOT RUN", expected=want, seen="the pattern is not found exactly once")
-        t, t0 = tree_of(k), time.time()
+        t, t0, worst = tree_of(k), time.time(), None
         g = t / src
         text = g.read_text()
         try:
@@ -325,7 +334,16 @@ def bugs(args):
             ok, why = build(t)
             if not ok:
                 return log.add(name, "NO BUILD", expected=want, seen=why[-200:])
-            status, seen = run_test(t / exe, t, f, line, secs)
+            for line in lines:
+                status, seen = run_test(t / exe, t, f, line, secs)
+                if status == "DIFFERS" and passes(line)[0] == "PASSES":
+                    break
+                if status == "DIFFERS":
+                    status, seen = "CONTROL FAILS", "on the correct design: %s %s" % passes(line)
+                if status != "PASSES":
+                    worst = status, seen
+            else:  # no test failed as it should: the first other word, if any, is the result
+                status, seen = worst or (status, seen)
         finally:
             g.write_text(text)
         if status == "DIFFERS":
@@ -383,10 +401,13 @@ def host(args):
 
     log = Log("host")
     expected = json.loads(EXPECTED.read_text())
-    todo = [m for m in h.MUTANTS if not (args.only and not re.search(args.only, m[0])) and (args.again or "host: " + m[0] not in log.have)]
+    todo = [m for m in h.MUTANTS if not (args.only and not re.search(args.only, m[0])) and (args.again or log.have.get("host: " + m[0], {}).get("status") != "CAUGHT")]
     print("%d planted bugs of the host library to run, tree %s" % (len(todo), log.tree), flush=True)
     WORK.mkdir(parents=True, exist_ok=True)
     good, clock = {}, threading.Lock()
+    p = subprocess.run("dune build --root . ./host/bridge/bridge.exe ./bin/image.exe ./bin/gen.exe ./bin/learn.exe 2>&1", shell=True, cwd=HERE, capture_output=True, text=True)
+    if p.returncode:
+        sys.exit("the programs of the host tests do not build:\n" + p.stdout[-2000:])
 
     def go(test, change=None):
         w = pathlib.Path(tempfile.mkdtemp(prefix="host.", dir=WORK))
@@ -399,13 +420,14 @@ def host(args):
                 f = w / "host" / change[0]
                 f.write_text(f.read_text().replace(change[1], change[2]))
             try:
-                p = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_host.py::" + test], cwd=w / "host", capture_output=True, text=True, timeout=args.T or 900)
+                p = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_host.py::" + test], cwd=w / "host", capture_output=True, text=True, timeout=args.T or 900,
+                                   env=dict(os.environ, COLUMNS="1000"))  # pytest cuts the reason to the width: "FileNotFou..." must not pass for a failed check
             except subprocess.TimeoutExpired:
                 return "TIMED OUT", ""
             failed = re.findall(r"^FAILED \S+::(\w+)(.*)", p.stdout, re.M)
             if p.returncode == 0:
                 return "PASSES", ""
-            if p.returncode != 1 or not failed or failed[0][0] != test:
+            if p.returncode != 1 or not failed or failed[0][0] != test or not failed[0][1]:
                 return "CRASHED", p.stdout[-200:]
             if re.search(r"SyntaxError|ImportError|NameError|FileNotFoundError|MemoryError|TypeError|AttributeError", failed[0][1]):
                 return "OTHER REASON", failed[0][1][:200]

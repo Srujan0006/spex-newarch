@@ -1,22 +1,22 @@
 (* ENGINE.md: a pin change is judged against the clocks as they were when it was seen.
-   A change seen during the 5-cycle entry waits for the first EVAL cycle; judging it
+   A change seen during the entry (3 cycles for edges 0 and 1) waits for the first EVAL cycle; judging it
    against that cycle's clock would pass or fail a tight window wrongly.
 
    Mutant (mutation/mutate.py): "ignore age in windows" (the RTL compares the raw
-   clock). The lockstep and this test's expect output both kill it. *)
+   clock). The windows [0, 2] below kill it: only they end before the first EVAL cycle, at clock 3. *)
 
 open! Base
 open! Stdio
 open Spex
 module H = Harness
 
-(* Start resets the clocks, so clock 0 reads b in FETCH beat b and 5 in the first EVAL
-   cycle. Location "w" waits for pin 1 to rise with clock 0 in [0, 3]. *)
-let spec =
+(* Start resets the clocks, so clock 0 reads b in FETCH beat b and 3 in the first EVAL
+   cycle. Location "w" waits for pin 1 to rise with clock 0 in [0, hi]. *)
+let spec hi =
   let open Spec in
   { name = "entry"
   ; locs =
-      [ loc "w" [ edge ~goto:"ok" (always |> rises 1 |> window 0 3) nop ]
+      [ loc "w" [ edge ~goto:"ok" (always |> rises 1 |> window 0 hi) nop ]
       ; loc "ok" ~accepting:true []
       ]
   }
@@ -24,9 +24,9 @@ let spec =
 
 (* Raise pin 1 at the pad while the engine is in FETCH beat [raise_at]; the 2-flop
    synchroniser shows it 2 cycles later, in beat [raise_at + 2]. *)
-let run ~raise_at =
+let run ?(hi = 3) ~raise_at () =
   let t = H.create () in
-  H.load t spec;
+  H.load t (spec hi);
   let raised = ref false in
   t.device
   <- (fun ~out:_ ~oe:_ ->
@@ -48,17 +48,22 @@ let run ~raise_at =
 ;;
 
 let%expect_test "a change during entry is judged at the clock it was seen" =
-  (* beat 2: inside the window (clock 2 <= 3), although EVAL starts at clock 5 *)
-  run ~raise_at:0;
-  (* beat 3: the window's last cycle *)
-  run ~raise_at:1;
-  (* beat 4: one cycle after the window closed *)
-  run ~raise_at:2;
+  (* clock 2: inside the window *)
+  run ~raise_at:0 ();
+  (* clock 3: the window's last cycle, and the first EVAL cycle *)
+  run ~raise_at:1 ();
+  (* clock 4: one cycle after the window closed *)
+  run ~raise_at:2 ();
+  (* the window [0, 2]: seen in its last cycle, although EVAL starts at clock 3, when it has closed; then one cycle too late *)
+  run ~hi:2 ~raise_at:0 ();
+  run ~hi:2 ~raise_at:1 ();
   [%expect
     {|
     pin 1 seen in FETCH beat 2 (clock 0 = 2): edge taken, now at loc 1
     pin 1 seen in FETCH beat 3 (clock 0 = 3): edge taken, now at loc 1
     pin 1 seen in FETCH beat 4 (clock 0 = 4): TIMEOUT at loc 0
+    pin 1 seen in FETCH beat 2 (clock 0 = 2): edge taken, now at loc 1
+    pin 1 seen in FETCH beat 3 (clock 0 = 3): TIMEOUT at loc 0
     |}]
 ;;
 
@@ -96,7 +101,7 @@ let%expect_test "compiler warns about narrow change windows in entered locations
     | [] -> printf "%s: no warnings\n" s.name
     | w -> List.iter w ~f:print_endline
   in
-  show spec;
+  show (spec 3);
   (* the last window that warns and the first that does not, for edges that count 4 and 6 cycles after the entering edge *)
   let open Spec in
   let narrow k hi =

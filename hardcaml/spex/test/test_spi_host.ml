@@ -104,7 +104,7 @@ let%expect_test "violation log over SPI: UART Check role, low stop bit" =
   (* the timestamp crosses 2^24 between the two violations, so byte 5 of the two log
      entries differs (it catches a log popped after byte 4) *)
   let t = S.create ~internal:true () in
-  S.preload_timestamp t ((1 lsl 24) - 15_658);
+  S.preload_timestamp t ((1 lsl 24) - 11_050);
   S.load t (Protocols.uart_rx ~pin:0 ~n);
   S.start t ~role:Layout.Role.check ~recover:0 ();
   let bad = Test_uart.frame ~n 0x41 |> List.mapi ~f:(fun k (l, d) -> if k = 9 then 0, d else l, d) in
@@ -114,6 +114,7 @@ let%expect_test "violation log over SPI: UART Check role, low stop bit" =
   printf "STATUS: %02x\n" (S.status t);
   (* both entries in one frame: the address wraps from byte 5 to byte 0 of the next *)
   let e = S.read t ~space:S.Space.vlog ~addr:0 12 in
+  printf "byte 5 of the two: %02x %02x\n" (List.nth_exn e 5) (List.nth_exn e 11);
   List.iter [ List.take e 6; List.drop e 6 ] ~f:(fun e ->
     let w = List.foldi e ~init:0 ~f:(fun k acc b -> acc lor (b lsl (8 * k))) in
     printf
@@ -126,8 +127,9 @@ let%expect_test "violation log over SPI: UART Check role, low stop bit" =
   printf "RX FIFO: %s\n" (hex (S.read t ~space:S.Space.rx ~addr:0 2));
   [%expect {|
     STATUS: ac
-    log entry: ts 16772223 loc 2 TIMEOUT pins fe
-    log entry: ts 16772991 loc 2 TIMEOUT pins fe
+    byte 5 of the two: 00 01
+    log entry: ts 16776831 loc 2 TIMEOUT pins fe
+    log entry: ts 16777599 loc 2 TIMEOUT pins fe
     STATUS after reading them: a8
     RX FIFO: 42 00
     |}]
