@@ -36,14 +36,14 @@ let tx_byte ~pin ~n name ~next =
 (* ---- LIN ---- *)
 
 (** Send the byte in [tx_sr] as above, and read every bit back in its middle, as a LIN responder must: another level than its own ends the transmission
-    ([idle]). At [next] the byte is in [rx_sr] too, and it is the byte sent. *)
+    ([idle]). *)
 let lin_tx_byte ~pin ~n name ~idle ~next =
   [ loc name
       [ edge ~goto:(name ^ "_p") (always |> at (n - 1) |> flag Flag.cnt_zero) (nop |> set pin true |> reset 0)
       ; edge ~goto:(name ^ "_m") (always |> at (n - 1)) (nop |> send_bit pin |> reset 0)
       ]
   ; loc (name ^ "_m")
-      (let same = nop |> rx ~pin Rx_op.shift_lsb |> tx Tx_op.shift |> cnt Cnt_op.dec in
+      (let same = nop |> tx Tx_op.shift |> cnt Cnt_op.dec in
        [ edge ~goto:name (always |> at (n / 2) |> flag Flag.tx_bit |> pin_hi pin) same
        ; edge ~goto:name (always |> at (n / 2) |> not_flag Flag.tx_bit |> pin_lo pin) same
        ; edge ~goto:idle (always |> after ((n / 2) + 1)) (nop |> release pin)
@@ -82,12 +82,13 @@ let lin_responder ?(lanes = 0) ~pin ~n ~len ~publish ~subscribe () =
         ; compute "pid_is2" [ Op.cmp Rx (Const subscribe) ] ~cond:Zero ~goto:"s_set" ~otherwise:"idle"
         ]
       @ at_id "p_set" ~next:"p_space"
-      @ [ (* publish: a bit of response space, then the bytes *)
-          loc "p_space" [ edge ~goto:"p_go" (always |> after (2 * n)) nop ]
+      @ [ (* publish: a bit of response space, then the bytes; each is added to the sum in the table, then sent *)
+          loc "p_space" [ edge ~goto:"p_add" (always |> after (2 * n)) nop ]
+        ; compute "p_add" (lin_add Table) ~goto:"p_go"
         ; loc "p_go" [ edge ~goto:"p" (spaced always) (nop |> start_bit ~pin |> tbl_load |> reset 1) ]
         ]
-      @ lin_tx_byte ~pin ~n "p" ~idle:"idle" ~next:"p_sum"
-      @ [ compute "p_sum" (lin_add Rx @ [ count_down; Op.xor Tx (R 1) (Const 0xFF) ]) ~cond:Zero ~goto:"p_cks" ~otherwise:"p_go"
+      @ lin_tx_byte ~pin ~n "p" ~idle:"idle" ~next:"p_more"
+      @ [ compute "p_more" [ count_down; Op.xor Tx (R 1) (Const 0xFF) ] ~cond:Zero ~goto:"p_cks" ~otherwise:"p_add"
         ; loc "p_cks" [ edge ~goto:"c" always (start_bit ~pin nop) ]
         ]
       @ lin_tx_byte ~pin ~n "c" ~idle:"idle" ~next:"idle"

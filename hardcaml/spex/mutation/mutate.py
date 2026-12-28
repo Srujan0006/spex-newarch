@@ -733,10 +733,10 @@ SPEC_MUTANTS = [
      "let max_change_age = 0"),
     ('table rules: a start is no operation (rule 24)', '~need:(table_start_distance ~contexts ~stores ~lanes ())',
      '~need:(if stores then 0 else 0)'),
-    ("table rules: the recover jump goes to its own location only (rule 24)", "Array.iteri locs ~f:(fun r _ -> enter r t off)",
+    ("table rules: the recover jump goes to its own location only (rule 24)", "List.iter recovers ~f:(fun r -> enter r t off)",
      "enter k t off"),
-    ("table rules: the recover jump forgotten (rule 24)", "      if locs.(k).policy = Policy.recover then Array.iteri",
-     "      if false then Array.iteri"),
+    ("table rules: the recover jump forgotten (rule 24)", "      if locs.(k).policy = Policy.recover then List.iter",
+     "      if false then List.iter"),
     ('table rules: a change of location costs one more (rule 24)', 'let first = t + first_check 0 in',
      'let first = t + first_check 0 + 1 in'),
     ("table rules: a table operation with the table off accepted (rule 8)", "if a.tbl <> Tbl_op.none && not h.tbl then",
@@ -745,8 +745,11 @@ SPEC_MUTANTS = [
      "if false"),
     ("table rules: an entry action may use the table (rule 13)", "|| l.entry.lane_cmd <> 0 || l.entry.tbl <> 0",
      "|| l.entry.lane_cmd <> 0"),
-    ("table rules: byte 14 one lane too many", "| Some lanes -> lanes + 1\n",
-     "| Some lanes -> min 3 (lanes + 2)\n"),
+    ("table rules: byte 14 one lane too many", "with Some lanes -> lanes + 1 | None -> 0",
+     "with Some lanes -> min 3 (lanes + 2) | None -> 0"),
+    ("rule 24c: a start is counted at every location", "~starts:[ 0 ] ~recovers:[ 0 ] ~lanes t", "~starts:(List.mapi t.locs ~f:(fun k _ -> k)) ~recovers:[ 0 ] ~lanes t"),
+    ("rule 24c: every start location gets location 0's answer", "~ops:false ~starts:[ k ]", "~ops:false ~starts:[ k * 0 ]"),
+    ("rule 24c: a recovery is judged as a start", "start, min start after_op", "start, max start (min start after_op)"),
     # V3 (2026-12-22): byte compares (test_match.ml, test_spec_rules.ml, test_nec.ml, test_sdi12.ml, test_lockstep.ml)
     ('V3 rules: a compare with match8 off accepted', '&& not h.match8\n', '&& false\n'),
     ("V3 rules: lane 1's error accepted with match8 on", 'if (f = Flag.lane_error 1 || f = Flag.lane_crc_ok 1) && h.match8', 'if f = Flag.lane_crc_ok 1 && h.match8'),
@@ -1332,6 +1335,8 @@ F2_SPEC_MUTANTS = [
     ("F2.13: the wires are accepted before stage 3", "bad (Op.equal_dest o.dest Wires)", "bad (false && Op.equal_dest o.dest Wires)"),
 ]
 F2_LOADER_MUTANTS = [
+    ("rule 24c: the recover location is not looked at", "else if bits recover lsr 2 <= packet_lanes", "else if false && bits recover lsr 2 <= packet_lanes"),
+    ("rule 24c: B's locations are looked up as A's", "(if b then base_b i else 0) + loc in", "(if b then 0 else 0) + loc in"),
     ("F2.13: reserved bits are accepted", "if f 240 16 <> 0\n", "if false && f 240 16 <> 0\n"),
     ("F2.13: condition 7 is accepted", "else if f 224 4 > 6\n", "else if f 224 4 > 7\n"),
     ("F2.13: a watch mask or an invariant is accepted", "else if f 41 8 <> 0 || f 23 2 <> 3 || f 25 16 <> 0 ||", "else if"),
@@ -1344,7 +1349,8 @@ F2_LOADER_MUTANTS = [
 # the four demos (src/compute_specs.ml), each judged from outside (test_compute_demos.ml)
 F2_DEMO_MUTANTS = [
     ("demo LIN: the sum drops its carry", "Op.adc (Reg 1) (R 1) (Const 0) ]", "Op.add (Reg 1) (R 1) (Const 0) ]"),
-    ("demo LIN: the checksum is sent as it is", "Op.xor Tx (R 1) (Const 0xFF) ]) ~cond:Zero ~goto:\"p_cks\"", "Op.xor Tx (R 1) (Const 0) ]) ~cond:Zero ~goto:\"p_cks\""),
+    ("demo LIN: the checksum is sent as it is", "Op.xor Tx (R 1) (Const 0xFF) ] ~cond:Zero ~goto:\"p_cks\"", "Op.xor Tx (R 1) (Const 0) ] ~cond:Zero ~goto:\"p_cks\""),
+    ("demo LIN: the sum takes the byte received, not the table's", "(lin_add Table)", "(lin_add Rx)"),
     ("demo LIN: the classic checksum, without the identifier", "[ Op.mov (Reg 1) Rx; Op.cmp Rx (Const publish) ]", "[ Op.mov (Reg 1) (Const 0); Op.cmp Rx (Const publish) ]"),
     ("demo LIN: any sync byte is taken", "~cond:Zero ~goto:\"pid\" ~otherwise:\"idle\" ]", "~goto:\"pid\" ~otherwise:\"idle\" ]"),
     ("demo LIN: a break of 9 bits is taken", "after ((11 * n) - 1)", "after ((8 * n) - 1)"),

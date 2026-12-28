@@ -1,0 +1,19 @@
+; the generated files of the chip are what the sources give (scripts/fresh_build.py). They lie outside dune's tree, so these always run.
+; Not in test/: there a planted RTL bug would fail here first, and mutation/mutate.py runs only test/
+(rule
+ (alias runtest)
+ (deps
+  (universe)
+  ../bin/gen.exe
+  ../bin/image.exe)
+ (action
+  (run python3 -B %{dep:../scripts/fresh_build.py} ../bin/gen.exe ../bin/image.exe)))
+
+(rule
+ (alias runtest)
+ (deps
+  (universe)
+  ../bin/gen.exe
+  ../test/vectors/vectors.exe)
+ (action
+  (run python3 -B %{dep:../scripts/fresh_build.py} --vectors ../bin/gen.exe ../test/vectors/vectors.exe)))

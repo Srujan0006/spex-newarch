@@ -14,7 +14,9 @@
       distance rule, 0 one context, 1 two; bit 5 the spec (A's, with two) changes a pin that no edge of it confirms, so in the Check role it does
       not check that pin ([Spec.unconfirmed]); bit 6 the same for B's; bit 7 0;
     - 15 main_a, 16 base_b, 17 main_b (both 0 with one context); 18 stress mode, bits 1:0 A's, 3:2 B's; 19 zero;
-    - bytes 20.. the spec region: 32 bytes per record, in address order, byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC).
+    - 20..83 for each record of the region that is a main record, 4 bits, record 0 in byte 20 bits 3:0: may the host name this location as start (bits 1:0) and
+      as recover location (bits 3:2); 1 + the most packet lanes with which its first table operation is late enough, 0 not at all (rule 24c);
+    - bytes 84.. the spec region: 32 bytes per record, in address order, byte 0 = bits 7:0 (the order the chip's sweep feeds its CRC).
 
     The chip side goes through [transport], which sends one CS_n-low frame and returns
     the MISO bytes, so the same code drives the simulated host (test/spi_host.ml) and,
@@ -23,7 +25,8 @@
 open! Base
 
 let magic = [ 0x53; 0x50; 0x45; 0x58 ] (* "SPEX" *)
-let header_len = 20
+let entry_at = 20
+let header_len = entry_at + 64
 
 (** Bytes of a record; a location has one or two. *)
 let record_bytes = 32
@@ -67,6 +70,22 @@ let of_spec ?rx_lanes ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.t) =
     let of_part locs v = if List.is_empty (Spec.unconfirmed { t with locs }) then 0 else v in
     if contexts = 2 then (let a, b = List.split_n t.locs start_b in of_part a 0x20 lor of_part b 0x40) else of_part t.locs 0x20
   in
+  let a, b = if start_b = 0 then t, { t with locs = [] } else Spec.parts t ~start_b in
+  (* each spec has its own start location 0 *)
+  let level =
+    match List.filter_map [ a; b ] ~f:(fun p -> match Spec.table_level ~contexts p with 0 -> None | l -> Some l) with [] -> 0 | l -> List.fold l ~init:3 ~f:min
+  in
+  let entries =
+    let e = Array.create ~len:64 0 in
+    let put base p =
+      List.iteri (Spec.table_entry ~contexts p) ~f:(fun k (s, r) ->
+        let n = base + k in
+        e.(n / 2) <- e.(n / 2) lor ((s lor (r lsl 2)) lsl (4 * (n land 1))))
+    in
+    put 0 a;
+    put region.base_b b;
+    Array.to_list e
+  in
   let header =
     magic
     @ [ Host_spi.format_version
@@ -75,8 +94,9 @@ let of_spec ?rx_lanes ?host ?(contexts = 1) ?(start_b = 0) (t : Spec.t) =
       ; Layout.record_bits / 16
       ]
     @ le32 (crc32 store)
-    @ [ region.records; contexts; Spec.table_level ~contexts t lor (if contexts = 2 then 0x10 else 0) lor blind
+    @ [ region.records; contexts; level lor (if contexts = 2 then 0x10 else 0) lor blind
       ; region.main_a; region.base_b; region.main_b; stress; 0 ]
+    @ entries
   in
   { header; store }
 ;;
@@ -107,6 +127,17 @@ let check_spacing (i : image) ~packet_lanes =
   then
     Error
       (Printf.sprintf "the spec's table operations are safe with at most %d packet lanes, %d would be on" (max_packet_lanes i) packet_lanes)
+  else Ok ()
+;;
+
+(** Rule 24c, made before a start: may context [b]'s run begin, or go on after a violation, in this location of its spec. *)
+let check_entry (i : image) ~packet_lanes ?(b = false) ~start ~recover () =
+  let bits loc = let n = (if b then base_b i else 0) + loc in (List.nth_exn i.header (entry_at + (n / 2)) lsr (4 * (n land 1))) land 15 in
+  let refuse what loc = Error (Printf.sprintf "location %d as %s location: a table operation can follow too soon with %d packet lanes" loc what packet_lanes) in
+  if bits start land 3 <= packet_lanes
+  then refuse "start" start
+  else if bits recover lsr 2 <= packet_lanes
+  then refuse "recover" recover
   else Ok ()
 ;;
 
@@ -321,7 +352,12 @@ let blind_warnings (i : image) ~role ~role_b =
 
 (** [start] behind rule 24's and rule 24a's checks; B starts and recovers at the image's own first location. *)
 let start_checked ?(warn = fun s -> Stdio.eprintf "warning: %s\n%!" s) ?loc ?recover ?(role = Layout.Role.drive) ?cover ?bridge ~packet_lanes transport (i : image) =
-  Result.bind (check_spacing i ~packet_lanes) ~f:(fun () -> check_mode i ~dual:(read_dual transport))
+  let open Result.Let_syntax in
+  let%bind () = check_spacing i ~packet_lanes in
+  let%bind () = check_mode i ~dual:(read_dual transport) in
+  let%bind () = check_entry i ~packet_lanes ~start:(Option.value loc ~default:0) ~recover:(Option.value recover ~default:0) () in
+  let%bind () = if contexts i = 2 then check_entry i ~packet_lanes ~b:true ~start:0 ~recover:0 () else Ok () in
+  Ok ()
   |> Result.map ~f:(fun () ->
     if contexts i = 2 then ignore (transport [ Host_spi.Space.csr; 0; 0x53; 0; 0 ] : int list);
     List.iter (blind_warnings i ~role ~role_b:(List.hd_exn (read_csr transport 0x50 1) land 3)) ~f:warn;

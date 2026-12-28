@@ -695,6 +695,33 @@ def test_packet_lanes_and_table_spacing():
     b.close()
 
 
+def test_start_and_recover_locations_that_are_too_close():
+    """Data table, rule 24c: bytes 20 to 83 of the header, written by the compiler; the same rule as in src/loader.ml."""
+    b, s = new()
+    img = file_image("spi_flash")
+    assert all(img.entry_lanes(k)[0] >= 0 for k in range(img.main_a))
+    # location 3 may not be a start location, location 4 only without a packet lane, location 5 no recover location
+    h = bytearray(img.header)
+    h[21] &= 0x0F | 0xC0
+    h[22] = 0x3D
+    s.load(sh.Image(bytes(h) + img.store))
+    assert s._image.entry_lanes(3)[0] == -1 and s._image.entry_lanes(4) == (0, 2) and s._image.entry_lanes(5) == (2, -1)
+    assert "location 3 as start location" in refused(lambda: s.start(loc=3))
+    assert "location 5 as recover location" in refused(lambda: s.start(recover=5))
+    assert not s.status() & sh.ST_RUNNING
+    s.start(loc=4)
+    assert s.status() & sh.ST_RUNNING
+    s._image.max_packet_lanes = 2  # so that only the start location stands in the way
+    assert "location 4 as start location" in refused(lambda: s.set_packet_region(0, 0x700, 16))
+    assert s.read(sh.LANES, 24, 4) == bytes(4)  # nothing was written
+    s.stop()
+    # two contexts: B's locations are looked up from its first record
+    i = object.__new__(sh.Image)
+    i.contexts, i.main_a, i.base_b, i.main_b, i.header = 2, 3, 4, 2, bytes(20) + bytes([0xFF, 0x0F, 0xF1]) + bytes(61)
+    assert i.entry_lanes(0, "B") == (0, -1) and i.entry_lanes(1, "B") == (2, 2) and i.entry_lanes(0, "A") == (2, 2)
+    b.close()
+
+
 def test_compute_records_refused_field_by_field():
     """F2.13: the same record, the same single changes and the same answers as test/test_compute.ml, "the loader's refusals"."""
     rec = bytes(
@@ -1246,6 +1273,10 @@ def test_margin_refusals():
 
 
 MUTANTS = [
+    ("rule 24c: the start location is not looked at", "                if n > most:", "                if what == 'recover' and n > most:", "spex_host.py"),
+    ("rule 24c: the recover location is not looked at", "                if n > most:", "                if what == 'start' and n > most:", "spex_host.py"),
+    ("rule 24c: a lane switched on during a run is not looked at", "            self._check_entry(n)  # the locations of the last start", "            pass", "spex_host.py"),
+    ("rule 24c: B's locations are looked up as A's", "n = self.part(ctx)[0] + loc", "n = loc", "spex_host.py"),
     ("F1.10: two packet lanes, the limit one clock lower", "MIN_BYTE_CLOCKS = 20", "MIN_BYTE_CLOCKS = 19", "spex_host.py"),
     ("F1.10: a lane on an outside clock is not asked for its speed", "            if clocks is None:\n                raise", "            if clocks is None:\n                continue\n                raise", "spex_host.py"),
     ("F1.10: a clock changed after the region is not looked at", "self._check_packet_lanes(len(self._regions), at_start=True)", "pass", "spex_host.py"),

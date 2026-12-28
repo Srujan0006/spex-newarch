@@ -82,7 +82,7 @@ let%expect_test "LIN responder: publishes with its own checksum, checks what the
       on the wire: sync 55, PID 61 (ID 21, parity ok), data [ff 80], checksum c0 BAD
       on the wire: sync 55, PID 50 (ID 10, parity ok), data [de ad be ef], checksum 75 BAD
     irq true
-    host port idle for 63176 cycles; tbl_late false, stores lost 0, violations 0, coverage overrun false, edges covered 53 of 60
+    host port idle for 63176 cycles; tbl_late false, stores lost 0, violations 0, coverage overrun false, edges covered 54 of 62
     entered: good 1, bad 1, p_cks 2
     the table's bytes from 50 on: de ad be ef
     |}]
@@ -272,11 +272,12 @@ let%expect_test "the compiler's report on the four demos, and the loader takes t
     lin_responder: compute record pid_is: 2 operations, 5 cycles added, age 8 of 15
     lin_responder: compute record pid_is2: 1 operations, 4 cycles added, age 7 of 15
     lin_responder: compute record p_set_len: 1 operations, 4 cycles added, age 7 of 15
-    lin_responder: compute record p_sum: 4 operations, 7 cycles added, age 10 of 15
+    lin_responder: compute record p_add: 2 operations, 5 cycles added, age 13 of 15
+    lin_responder: compute record p_more: 2 operations, 5 cycles added, age 13 of 15
     lin_responder: compute record s_set_len: 1 operations, 4 cycles added, age 7 of 15
     lin_responder: compute record s_sum: 3 operations, 6 cycles added, age 9 of 15
     lin_responder: compute record k_is: 3 operations, 6 cycles added, age 9 of 15
-      37 locations, 60 records; compute records: taken
+      38 locations, 62 records; compute records: taken
     lin_checker: compute record sync_is: 1 operations, 4 cycles added, age 7 of 15
     lin_checker: compute record len_is: 4 operations, 7 cycles added, age 10 of 15
     lin_checker: compute record len_4is: 2 operations, 5 cycles added, age 8 of 15

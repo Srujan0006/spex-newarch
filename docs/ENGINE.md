@@ -1739,10 +1739,8 @@ of the next location can be over before its first EVAL. **Except the invariant o
 - **The compiler refuses a table byte as a source after a pointer write in the same record**: the byte cannot be there yet, so it would always read 0xFF. The same holds along a chain, by the least distance.
 - The least distance counts from that cycle, and to the cycle of an operation that uses the table byte.
 - With `tbl_en` = 0 a source reads 0xFF and a pointer write does nothing; neither is an error. `tbl_late` and the read of the byte belong to an operation that really uses it: a shift has no source B, a move no source A.
-- **What follows for a spec that also stores:** a `start` or a recovery may lead into any location (the compiler does not know which), and the first operation comes 4 cycles after it. With stores in the spec the least distance after a `start` is 12 cycles
-  (one context, no packet lane), and the last operation comes at most 10 after it. So the compiler refuses the table byte as a source in every spec that stores; only with two contexts and no packet lane (10 turns) operation 6 may use it. Without stores the
-  distance is 7 cycles (6 turns with two contexts): operations 3 to 6 (2 to 6) can use it, with no packet lane. A spec that stores takes the byte with a `tbl_load` edge and,
-  if it needs its value, reads its own bits back into `rx_sr` (the LIN demo).
+- **After a `start`** the byte is there after 12 cycles in a spec that stores (one context, no packet lane; 10 turns with two contexts), after 7 (6 turns) in one that does not. So a record in the start location itself, or entered in the first cycles, cannot use it: its operations
+  come 4 to 10 cycles after the start. A record that the spec reaches later can, however short the record is: the compiler counts the shortest way to it (Data table, rule 24, and 24c for other start and recover locations).
 
 **F2.10 Clock 0 as a source.** 16 bits, read as two bytes in two cycles, and it counts between them. The library gives one macro of 3 operations:
 
@@ -1770,7 +1768,7 @@ record still ends after at most 7 operations. No illegal value can stop the engi
 pointer is 0 after every `start`. With two contexts this holds for B in B's slot, one clock after A's.
 
 **F2.14a A run may begin in a compute record.** `start_loc` and `recover_loc` may name one. The first operation is then 4 cycles after the `start` (or the violation) and the first EVAL n + 7 after it, as for an edge.
-After a `start` the registers and flags read 0 in operation 0; after a recovery they hold what they held at the violation. The compiler counts the `start` and the recovery as an edge into the record: age (F2.7), table distance (F2.9).
+After a `start` the registers and flags read 0 in operation 0; after a recovery they hold what they held at the violation. The compiler counts the `start` and the recovery as an edge into the record: age (F2.7), table distance (F2.9, for the locations it may lead to: Data table, rule 24c).
 Both ways are tested, with one and two contexts.
 
 **Status and small points.** `in_entry` is 1 during the operations, as in FETCH. With `pre_entry` a chain of compute records and the location after it is one load. A computed byte in `tx_sr` leaves `tx_last` as it is.
@@ -2228,9 +2226,13 @@ That is 62 flip-flops with the settings. 0x40 to 0x47 stay free for the parked o
     - **Clock windows.** An edge with a lower limit `lo` on a clock that was reset on the path cannot fire before that clock reads `lo`. The clock starts at 0, **or at up to 5 if the
       edge that reset it waits on a pin change** (R1b: it starts at the change's age), so 5 are taken off such a window. A clock not reset on the path gives nothing.
       Upper limits and pins give nothing. With a prescaler a tick is counted as 1 cycle, which is on the safe side.
-    - **`start` is a table operation** that resets all clocks, at any location (`start_loc` is a host setting). So the first load too needs the full distance.
-    - **Recovery.** From a location with the recover policy the path also goes to every location that can be `recover_loc`; that is a host setting, so to every
-      location of the spec, in 6 cycles, with no clock reset.
+    - **`start` is a table operation** that resets all clocks, at location 0. So the first load too needs the full distance, along the way the spec really goes.
+    - **Recovery.** From a location with the recover policy the path also goes to `recover_loc`, in the time of a change of location, with no clock reset. The compiler takes location 0.
+    - **24c. Another start or recover location** (a host setting). Until stage 3 of version 4 the compiler assumed that the host may name any location, and refused a spec if any of them was too close to a table operation,
+      also one that no path reaches so early. Now it works out for each location with how many packet lanes a start, and a recovery, may lead there, and writes this into the image (bytes 20 to 83, 4 bits per main record).
+      **The loader refuses to start** with a location that is too close for the lanes in use, and refuses to switch on a lane that would make it so. A host program that goes round the library gets 0xFF and `tbl_late`.
+      Example: `a` waits for a pin, `b` waits 20 cycles, compute record `c` adds the table's byte, `d` stores. From a start in `a` the first operation of `c` comes at least 32 cycles later; 12 are needed: taken. A start in `c` itself would read the byte after 4 cycles:
+      the loader refuses that start, and only that. If `a` had a second edge that goes straight to `c`, the operation could come after 8 cycles, and the compiler refuses the spec and names the start, the operation, 8 and 12.
     - A window on the load's own edge, on a clock that the operation before it resets, satisfies all of this.
     - **It assumes two packet lanes** unless the spec's host options say none or one. It refuses a spec that can be too fast and names the two edges.
     - **The image carries the result.** The format version goes from 3 to 4, so older chips and loaders refuse the image and this chip refuses older images. Header byte 14: bits 1:0 what the spec is

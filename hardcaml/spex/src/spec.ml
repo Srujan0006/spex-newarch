@@ -1056,12 +1056,13 @@ let uses_table (t : t) =
 ;;
 
 (** Every way to reach a table operation too soon after another one or after a [start], one message per pair of edges.
+    [starts], [recovers]: the locations a start and a recovery lead into; [ops] = false: only the ways from a start.
 
-    From each table operation, and from a [start] at each location, the search follows every edge at the earliest cycle it can fire.
+    From each table operation, and from a [start] at each of [starts], the search follows every edge at the earliest cycle it can fire.
     [t] = cycles since the operation; [off.(c)] = the largest value clock c can have, minus [t] (None: not reset since, so unknown).
     An edge that needs clock c >= lo fires at [lo - off.(c)] or later. Firing as early as possible gives the smallest [t] and the
     largest offsets, so later firings need no search of their own. Pins, flags and upper limits are ignored: they can only delay an edge. *)
-let table_spacing ?(contexts = 1) ~lanes (t : t) =
+let table_paths ?(contexts = 1) ?(ops = true) ~starts ~recovers ~lanes (t : t) =
   let locs = Array.of_list t.locs in
   let errors = ref [] in
   let name k j = Printf.sprintf "location %s edge %d" locs.(k).name j in
@@ -1110,17 +1111,18 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
           if e.action.tbl <> Tbl_op.none
           then errors := (from, name k j, at, need) :: !errors
           else fire k e at w off);
-      if locs.(k).policy = Policy.recover then Array.iteri locs ~f:(fun r _ -> enter r t off)
+      if locs.(k).policy = Policy.recover then List.iter recovers ~f:(fun r -> enter r t off)
     done
   in
   let stores = List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl = Tbl_op.store)) in
   if uses_table t
   then (
-    Array.iteri locs ~f:(fun k l ->
+    List.iter starts ~f:(fun k ->
       search
-        ~from:(Printf.sprintf "a start at location %s" l.name)
+        ~from:(Printf.sprintf "a start at location %s" locs.(k).name)
         ~need:(table_start_distance ~contexts ~stores ~lanes ())
-        ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1))));
+        ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1)))));
+    if ops then Array.iteri locs ~f:(fun k l ->
       if moves_pointer l
       then
         search
@@ -1142,14 +1144,29 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
     Printf.sprintf "%s: %s can fire %d cycles after %s: a table operation needs %d (%d packet lanes)" t.name b at a need lanes)
 ;;
 
+(** What the compiler refuses: location 0 is where a start and a recovery lead, unless the host says otherwise ([table_entry]). *)
+let table_spacing ?contexts ~lanes t = table_paths ?contexts ~starts:[ 0 ] ~recovers:[ 0 ] ~lanes t
+
+(** 1 + the most packet lanes for which [clean] holds, 0 if not even for none. *)
+let level clean = match List.find [ 2; 1; 0 ] ~f:clean with Some lanes -> lanes + 1 | None -> 0
+
 (** Header byte 14 of the image: 0 no table operation, else 1 + the most packet lanes the spec is safe for (-1: not even none). *)
 let table_level ?(contexts = 1) (t : t) =
-  if not (uses_table t)
-  then 0
-  else (
-    match List.find [ 2; 1; 0 ] ~f:(fun lanes -> List.is_empty (table_spacing ~contexts ~lanes t)) with
-    | Some lanes -> lanes + 1
-    | None -> -1)
+  if not (uses_table t) then 0 else (match level (fun lanes -> List.is_empty (table_spacing ~contexts ~lanes t)) with 0 -> -1 | l -> l)
+;;
+
+(** Per location: 1 + the most packet lanes with which the host may name it as start location, and as recover location; 0 not at all (Data table,
+    rule 24c). A recovery comes later after the start than a start at the same place, and every clock then reads at most what it reads there: so
+    the ways from a start need no recoveries, and a recover location must be good for a start too. *)
+let table_entry ?(contexts = 1) (t : t) =
+  let recovers = List.exists t.locs ~f:(fun l -> l.policy = Policy.recover) in
+  List.mapi t.locs ~f:(fun k _ ->
+    if not (uses_table t)
+    then 3, 3
+    else (
+      let start = level (fun lanes -> List.is_empty (table_paths ~contexts ~ops:false ~starts:[ k ] ~recovers:[] ~lanes t)) in
+      let after_op = if recovers then level (fun lanes -> List.is_empty (table_paths ~contexts ~starts:[] ~recovers:[ k ] ~lanes t)) else 3 in
+      start, min start after_op))
 ;;
 
 (** Ways to take edges in two evaluations in a row (ENGINE.md, Two contexts, rule 21): then a coverage update can be lost even with [cov_wait].

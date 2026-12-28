@@ -49,7 +49,7 @@ let%expect_test "image: header, size, zero-filled store" =
   let c = Loader.of_spec ~rx_lanes:[ 1 ] (Protocols.can_uart_bridge ~can_pin:0 ~uart_pin:1 ~n:Test_can.n ~baud:16) in
   printf "CAN bridge needs lanes: %d\n" (List.nth_exn c.header 6 lsr 4);
   [%expect {|
-    116 bytes; header 53 50 45 58 05 40 04 20 eb 2c 0f a9 03 01 20 03 00 00 00 00
+    180 bytes; header 53 50 45 58 05 40 04 20 eb 2c 0f a9 03 01 20 03 00 00 00 00 ff 0f 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
     I2C target, in the library's order: 17 locations, 6 with overflow, 33 records
     I2C target, with overflow first: 17 locations, 6 with overflow, 24 records
     CRC-32 matches the model's: true
@@ -222,6 +222,43 @@ let table_loop w =
 ;;
 
 let table_host lanes = { Spec.Host.default with tbl = true; pkt_lanes = lanes }
+
+let%expect_test "rule 24c: the start and recover locations the loader refuses, one context and two" =
+  let open Spec in
+  (* "read" loads at once, so nobody may start there; "listen" and "stay" are safe *)
+  let locs p =
+    [ loc (p ^ "listen") [ edge ~goto:(p ^ "stay") (always |> after 40) nop ]
+    ; loc (p ^ "stay") ~inv:(0, 500) ~policy:Layout.Policy.recover [ edge ~goto:(p ^ "read") (always |> after 60) nop ]
+    ; loc (p ^ "read") [ edge ~goto:(p ^ "listen") always (nop |> tbl_load |> reset 0) ]
+    ]
+  in
+  let quiet = [ loc "x" [ edge ~goto:"y" (always |> pin_hi 0) nop ]; loc "y" [ edge ~goto:"x" (always |> pin_lo 0) nop ] ] in
+  let one = Loader.of_spec ~host:(table_host 0) { name = "one"; locs = locs "" } in
+  let two = Loader.of_spec ~host:(table_host 0) ~contexts:2 ~start_b:2 { name = "two"; locs = quiet @ locs "b_" } in
+  let answers i ~b = String.concat ~sep:" " (List.init 3 ~f:(fun k -> let f ~start ~recover = if Result.is_ok (Loader.check_entry i ~packet_lanes:0 ~b ~start ~recover ()) then "ok" else "no" in f ~start:k ~recover:0 ^ "/" ^ f ~start:0 ~recover:k)) in
+  printf "one context, start/recover per location: %s\n" (answers one ~b:false);
+  printf "two, B's: %s\n" (answers two ~b:true);
+  let t = S.create () in
+  let w = ref 0 in
+  let tr = transport t w in
+  printf "load: %s\n" (show (Loader.load tr one));
+  w := 0;
+  printf "start in read: %s\n" (show (Loader.start_checked ~loc:2 ~packet_lanes:0 tr one));
+  printf "recover into read: %s\n" (show (Loader.start_checked ~recover:2 ~packet_lanes:0 tr one));
+  printf "running %b, %d write frames\n" (S.status t land 0x80 <> 0) !w;
+  printf "start in stay: %s\n" (show (Loader.start_checked ~loc:1 ~packet_lanes:0 tr one));
+  printf "running %b\n" (S.status t land 0x80 <> 0);
+  [%expect {|
+    one context, start/recover per location: ok/ok ok/ok no/no
+    two, B's: ok/ok ok/ok no/no
+    load: Ok
+    start in read: Error: location 2 as start location: a table operation can follow too soon with 0 packet lanes
+    recover into read: Error: location 2 as recover location: a table operation can follow too soon with 0 packet lanes
+    running false, 0 write frames
+    start in stay: Ok
+    running true
+    |}]
+;;
 
 let%expect_test "header byte 14, and what the loader refuses because of it" =
   let i0 = Loader.of_spec ~host:(table_host 0) (table_loop 11)

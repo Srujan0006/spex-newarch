@@ -393,24 +393,31 @@ let%expect_test "rule 24: recovery can go to every location (one packet lane: 17
     }
   in
   let halt = { (s 0) with locs = List.map (s 0).locs ~f:(fun l -> { l with policy = Policy.halt }) } in
-  let only_rec l = List.iter (Spec.table_spacing ~lanes:1 l) ~f:(fun e -> if String.is_substring e ~substring:"after location a" then printf "  %s\n" e) in
+  let only_rec l = List.iter (Spec.table_paths ~starts:[ 0 ] ~recovers:[ 0; 1; 2 ] ~lanes:1 l) ~f:(fun e -> if String.is_substring e ~substring:"after location a" then printf "  %s\n" e) in
   printf "policy recover, no window:\n";
   only_rec (s 0);
   printf "policy halt, no window (c is not reached from a):\n";
   only_rec halt;
+  (* which locations the host may name as recover location, and with how many packet lanes (-1: none): rule 24c *)
   List.iter [ 15; 16 ] ~f:(fun w ->
+    let s = s w in
     printf "policy recover, window %d:\n" w;
-    errors ~lanes:1 (s w));
+    errors ~lanes:1 s;
+    List.iter2_exn s.locs (Spec.table_entry s) ~f:(fun l (start, recover) -> printf "  %s: start with up to %d packet lanes, recover %d\n" l.name (start - 1) (recover - 1)));
   [%expect {|
     policy recover, no window:
       rec: location c edge 0 can fire 8 cycles after location a edge 0: a table operation needs 17 (1 packet lanes)
     policy halt, no window (c is not reached from a):
     policy recover, window 15:
-      rec: location c edge 0 can fire 16 cycles after a start at location b: a table operation needs 17 (1 packet lanes)
-      rec: location c edge 0 can fire 16 cycles after a start at location c: a table operation needs 17 (1 packet lanes)
-      rec: location c edge 0 can fire 16 cycles after location a edge 0: a table operation needs 17 (1 packet lanes)
+      accepted
+      a: start with up to 1 packet lanes, recover 1
+      b: start with up to 2 packet lanes, recover 1
+      c: start with up to 0 packet lanes, recover 0
     policy recover, window 16:
       accepted
+      a: start with up to 1 packet lanes, recover 1
+      b: start with up to 2 packet lanes, recover 1
+      c: start with up to 1 packet lanes, recover 1
     |}]
 ;;
 

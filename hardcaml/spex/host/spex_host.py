@@ -75,7 +75,7 @@ OWN_TX, OWN_RX, OWN_LANE0, OWN_LANE1, OWN_TABLE, OWN_CRC = 1, 2, 4, 8, 16, 32
 PARTS = ("pin", "TX FIFO", "RX FIFO", "lane 0", "lane 1", "data table")
 
 FORMAT_VERSION = 5  # version 4 of the chip (records of 32 bytes); 4 version 3, 3 version 2, the frozen chip has 2
-HEADER_LEN = 20
+ENTRY_AT, HEADER_LEN = 20, 84
 RECORD = 32  # bytes; a location has a main record, and an overflow record if it has more than two edges
 
 
@@ -132,11 +132,12 @@ def compute_fault(rec, main):
 
 
 class Image:
-    """A spec image file (format version 5, src/loader.ml): 20-byte header, then the spec region. Header byte 14 says how the
+    """A spec image file (format version 5, src/loader.ml): 84-byte header, then the spec region. Header byte 14 says how the
     spec's data table operations are spaced: bits 1:0 0 no table operation, 1 to 3 safe with at most 0 to 2 lanes in
     packet mode; bit 4 the distance rule (0 one context, 1 two); bit 5: the spec (A's) changes a pin that it does not
     read back, so in the Check role it does not check that pin; bit 6 the same for B's. Byte 12: records of 32 bytes; 13: compiled for 1 or 2 contexts;
     15 to 17: A's main records, B's first record, B's main records; 18: the stress modes, bits 1:0 A's, 3:2 B's; 19: 0.
+    20 to 83: 4 bits per main record, whether the host may name it as start (1:0) and recover location (3:2) (see entry_lanes).
     Each context numbers its locations from 0. Location l of a context is record base + l, and its edges 2 and 3 are in the overflow
     record base + main + l."""
 
@@ -158,6 +159,13 @@ class Image:
         self.stress_a, self.stress_b = self.header[18] & 3, self.header[18] >> 2 & 3
         level = self.header[14] & 3
         self.max_packet_lanes = level - 1 if level else 2
+
+    def entry_lanes(self, loc, ctx="A"):
+        """The most packet lanes with which the context may start in [loc] and recover into it, so that the first table operation
+        after that is late enough (Data table, rule 24c); -1: not at all."""
+        n = self.part(ctx)[0] + loc
+        v = self.header[ENTRY_AT + n // 2] >> 4 * (n & 1)
+        return (v & 3) - 1, (v >> 2 & 3) - 1
 
     def part(self, ctx="A"):
         """(first record, main records) of a context."""
@@ -208,6 +216,7 @@ class Spex:
         self.t = transport
         self._config = 0  # last CONFIG written (CONFIG is read/write; kept to update fields)
         self._image = None  # the image loaded last
+        self._entry = []  # (context, start location, recover location) of the last start
         self._regions = {}  # lane: (start, length) of the packet regions switched on through this object
         self._lane_clock = {}  # lane: clocks per byte from its own divider, "other" (samples by the other lane's clock) or None (an outside clock)
         self._byte_clocks = {}  # lane: clocks per byte as the user gave them (set_packet_region)
@@ -373,7 +382,10 @@ class Spex:
         self._check_packet_lanes(len(self._regions), at_start=True)
         if self._image:
             self.check_mode(self._image)
-            if self._image.contexts == 2:
+            two = self._image.contexts == 2
+            self._entry = [("A", loc, recover)] + ([("B", loc_b or 0, recover_b or 0)] if two else [])
+            self._check_entry(len(self._regions))
+            if two:
                 self.write_csr(START_LOC_B, loc_b or 0, recover_b or 0)
                 self.write_csr(TWO, (self.read_csr(TWO) & 0xF3) | self._image.stress_b << 2)
         if config:
@@ -606,11 +618,23 @@ class Spex:
         return {"done": bool(s & 0x80), "crc_ok": bool(s & 0x40), "sync_hit": bool(s & 0x20),
                 "error": bool(s & 0x10), "kind": s & 7}
 
+    def _check_entry(self, n):
+        """The start and recover locations in use, with [n] lanes in packet mode."""
+        for ctx, loc, recover in self._entry:
+            if max(loc, recover) >= self._image.part(ctx)[1]:
+                continue  # the chip refuses it: host_err cause 4
+            for what, l, most in zip(("start", "recover"), (loc, recover), (self._image.entry_lanes(loc, ctx)[0], self._image.entry_lanes(recover, ctx)[1])):
+                if n > most:
+                    raise SpexError("%slocation %d as %s location: a table operation can follow too soon with %d packet lanes"
+                                    % (ctx + ": " if len(self._entry) == 2 else "", l, what, n))
+
     def _check_packet_lanes(self, n, at_start=False):
         """The loaded spec's data table operations are spaced for so many lanes in packet mode and no more."""
         if self._image and n > self._image.max_packet_lanes:
             raise SpexError("the spec's table operations are safe with at most %d packet lanes, %d would be on"
                             % (self._image.max_packet_lanes, n))
+        if self._image and not at_start:
+            self._check_entry(n)  # the locations of the last start
         for lane in (0, 1) if n == 2 else ():
             own = self._lane_clock.get(lane, "not set yet")
             own = self._lane_clock.get(1 - lane, "not set yet") if own == "other" else own

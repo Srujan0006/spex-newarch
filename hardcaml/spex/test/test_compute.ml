@@ -101,7 +101,7 @@ let ready ?(watch = 0) ?(goto = "rec") ?(action = nop) name =
 let stay name = loc name [ edge ~goto:"begin" (always |> pin_hi 2) nop ]
 
 (** A new chip with [t.device] showing [pads]. *)
-let chip ?(two = false) ?(role = Role.drive) ?(prep = ignore) ?(run = true) spec =
+let chip ?(two = false) ?(role = Role.drive) ?loc ?(prep = ignore) ?(run = true) spec =
   let t = H.create ~internal:true () in
   let n = List.length spec.locs in
   if two
@@ -113,7 +113,7 @@ let chip ?(two = false) ?(role = Role.drive) ?(prep = ignore) ?(run = true) spec
   prep t;
   t.device <- (fun ~out:_ ~oe:_ -> 0);
   H.cycles t 4;
-  if run then (H.start t ~role (); H.cycles t 30);
+  if run then (H.start t ~role ?loc (); H.cycles t 30);
   t
 ;;
 
@@ -636,9 +636,9 @@ let%expect_test "F2.6 to F2.9, F2.13: the compiler's refusals and warnings" =
     the clock macro with a prescaler: ("compute record" (t.name s) (l.name c)
      (errs
       ("operation 0: clock 0 in two bytes with a prescaler: it may not count between the two reads")))
-    the table after a pointer write: ("table operations too close"
+    the table after a pointer write: ("compute record" (t.name s) (l.name c)
      (errs
-      ("s: location c operation 1 can fire 5 cycles after a start at location c: a table operation needs 31 (2 packet lanes)")))
+      ("operation 1: reads the table after a pointer write in the same record: the byte cannot be there yet")))
     the same without the distances: ("compute record" (t.name s) (l.name c)
      (errs
       ("operation 1: reads the table after a pointer write in the same record: the byte cannot be there yet")))
@@ -705,6 +705,57 @@ let%expect_test "F2.9: the first operation that may use the table after a start,
     a pointer write, 2 context(s): operations 2 3 4 5 6
     a pointer write, 2 context(s), the spec stores: operations 6
     a pointer write with the table off: refused
+    |}]
+;;
+
+let%expect_test "rule 24c: a table byte as a source after a wait, in a spec that stores: every path at its own length" =
+  let spec ?(short = false) wait =
+    { name = "w"
+    ; locs =
+        [ loc "a" (edge ~goto:"b" (always |> pin_lo 1) nop :: (if short then [ edge ~goto:"c" (always |> pin_hi 1) nop ] else []))
+        ; loc "b" ~entry:(nop |> reset 0) ~inv:(0, 200) ~policy:Policy.recover [ edge ~goto:"c" (always |> after wait) nop ]
+        ; compute "c" [ Op.mov (Reg 0) Table; Op.add ~flags:true (Reg 1) (R 0) (Const 1) ] ~goto:"d"
+        ; loc "d" ~entry:(nop |> reset 0) [ edge ~goto:"e" (always |> after 30) (nop |> tbl_store) ]
+        ; loc "e" [ edge ~goto:"e" (always |> pin_hi 7) nop ]
+        ]
+    }
+  in
+  let host = { Spec.Host.default with tbl = true; pkt_lanes = 0 } in
+  let verdict s = match Spec.table_spacing ~lanes:0 s with [] -> "accepted" | e -> String.concat ~sep:"; " e in
+  List.iter [ 0; 1; 2; 3; 20 ] ~f:(fun w -> printf "wait %d: %s\n" w (verdict (spec w)));
+  printf "wait 20, and a second way that does not wait: %s\n" (verdict (spec ~short:true 20));
+  (* the byte in the RTL and the model, and what goes wrong when the host starts in the record all the same *)
+  let run ?loc s =
+    let t = chip ?loc ~prep:(fun t -> H.apply_host t host; with_table t) s in
+    H.cycles t 80;
+    printf "  r0 %02x, want %02x; late %b\n" (List.hd_exn (regs t)) (content 0) (H.getb t.o.status.tbl_late)
+  in
+  let s = spec 20 in
+  ignore (Spec.compile ~warn:ignore ~host s : Bits.t array);
+  printf "started in a:\n";
+  run s;
+  printf "started in c, past the loader:\n";
+  run ~loc:2 s;
+  let i = Loader.of_spec ~host s in
+  List.iteri s.locs ~f:(fun k l ->
+    let r ?(start = 0) ?(recover = 0) () = match Loader.check_entry i ~packet_lanes:0 ~start ~recover () with Ok () -> "yes" | Error e -> e in
+    printf "%s: start %s; recover %s\n" l.name (r ~start:k ()) (r ~recover:k ()));
+  [%expect {|
+    wait 0: accepted
+    wait 1: accepted
+    wait 2: accepted
+    wait 3: accepted
+    wait 20: accepted
+    wait 20, and a second way that does not wait: w: location c operation 0 can fire 8 cycles after a start at location a: a table operation needs 12 (0 packet lanes)
+    started in a:
+      r0 03, want 03; late false
+    started in c, past the loader:
+      r0 ff, want 03; late true
+    a: start yes; recover yes
+    b: start yes; recover yes
+    c: start location 2 as start location: a table operation can follow too soon with 0 packet lanes; recover location 2 as recover location: a table operation can follow too soon with 0 packet lanes
+    d: start yes; recover yes
+    e: start yes; recover yes
     |}]
 ;;
 
