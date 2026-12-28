@@ -15,6 +15,9 @@
 | `off_equiv.sh`, `SELF=4` | for every store without a compute record the core gives the same 65 outputs in every cycle as stage 1's core with FIFOs of 16 bytes | signal correspondence over 10 steps (`PRE="scorr -F 10; dc2;"`; with one step the rest is undecided at 3000 s) |
 | the other core groups | as before | as before |
 
+**Planted bugs.** [Measured] 2026-12-28: all 204 core bugs of `vacuity.py` break their property on this design, each with every net the property reads still there (BUGS 72, 74 and 75 say which had to be corrected). The 46 lane and 37 host port bugs were not run again:
+that Verilog is stage 1's, byte for byte.
+
 # Formal results (version 4, stage 1: the 256-bit record; branch `v4`, not a finished chip)
 
 [Measured] 2026-12-27, on `out/spex_core.v`, `out/spex_lane.v` and `out/spex_host_spi.v` of the stage 1 sources. The lane RTL is byte for byte version 3's.

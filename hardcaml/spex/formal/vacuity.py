@@ -420,7 +420,8 @@ def main():
     for r in rows: print("| %s | %s | %s |" % r)
     # 2026-12-09: exit 1 if a mutant did not break its property, unless
     # formal/vacuity_allow.txt names it (one name per line, # reason)
-    caught = lambda r: any(k in r for k in ("asserted", "counterexample", "Assert failed"))
+    # UNDRIVEN: the bug removed a net that the property reads, so it fails on a free input and shows nothing (BUGS 63, 75)
+    caught = lambda r: "UNDRIVEN" not in r and any(k in r for k in ("asserted", "counterexample", "Assert failed"))
     allow_f = pathlib.Path("formal/vacuity_allow.txt")
     allow = set()
     if allow_f.exists():
