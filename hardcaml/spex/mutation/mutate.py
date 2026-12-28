@@ -23,6 +23,8 @@ LOADER = pathlib.Path("src/loader.ml")
 PAIR = pathlib.Path("src/pair.ml")
 CHECKERS = pathlib.Path("src/checkers.ml")
 LAYOUT = pathlib.Path("src/layout.ml")
+ALU = pathlib.Path("src/alu.ml")
+COMPUTE_SPECS = pathlib.Path("src/compute_specs.ml")
 
 MUTANTS = [
     # version 3, the data table (2026-12-25; ENGINE.md, Data table; test_table.ml, test_table_devices.ml, test_lockstep.ml)
@@ -54,10 +56,8 @@ MUTANTS = [
      "[ tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;"),
     ("table: start keeps the byte read ahead (rule 6)", "[ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;",
      "[ tb_ptr <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en;"),
-    ("table: start asks for no byte (rule 6)", "tb_rv <-- h.tbl_en; tb_late",
-     "tb_late"),
-    ("table: start keeps tbl_late (rule 6)", "tb_rv <-- h.tbl_en; tb_late <--. 0; tb_drops <--. 0 ]",
-     "tb_rv <-- h.tbl_en; tb_drops <--. 0 ]"),
+    ("table: start asks for no byte (rule 6)", "tb_rv <-- h.tbl_en; tb_moved", "tb_moved"),
+    ("table: start keeps tbl_late (rule 6)", "tb_moved <--. 0; tb_late <--. 0; tb_drops <--. 0 ]", "tb_moved <--. 0; tb_drops <--. 0 ]"),
     ("table: a stop does not cancel the read (rule 6)",
      "when_ (own_tbl &: (stop_me |: halt_now)) [ tb_rv <--. 0; tb_infl <--. 0 ]",
      "when_ (own_tbl &: halt_now) [ tb_rv <--. 0; tb_infl <--. 0 ]"),
@@ -96,12 +96,8 @@ MUTANTS = [
      "; tb_rv <--. 1\n"),
     ("table: an operation keeps the old byte (rule 16)", "ptr_inc)\n          ; tb_ok <--. 0\n",
      "ptr_inc)\n"),
-    ("table: an early load gives the old byte, not 0xFF (rule 16)",
-     "repeat ~:(tb_ok.value &: own_tbl) 8",
-     "repeat ~:own_tbl 8"),
-    ("table: an early load is silent (rule 16)",
-     "when_ (tb_load &: own_tbl &: ~:(tb_ok.value) |: tb_lost)",
-     "when_ tb_lost"),
+    ("table: an early load gives the old byte, not 0xFF (rule 16)", "mux2 tb_load (tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8)", "mux2 tb_load (tb_q.value |: repeat ~:own_tbl 8)"),
+    ("table: an early load is silent (rule 16)", "when_ ((tb_load &: own_tbl |: cmp_tbl) &: ~:(tb_ok.value) |: tb_lost)", "when_ (cmp_tbl &: ~:(tb_ok.value) |: tb_lost)"),
     ("table: the read goes before the waiting write (rule 17)", "let g_tw = (gt &: tb_wv.value) -- \"f_tb_wr\" in\n  let g_tr = (gt &: ~:(tb_wv.value) &: tb_rv.value) -- \"f_tb_rd\" in",
      "let g_tw = (gt &: ~:(tb_rv.value) &: tb_wv.value) -- \"f_tb_wr\" in\n  let g_tr = (gt &: tb_rv.value) -- \"f_tb_rd\" in"),
     ("table: a store overwrites the waiting one (rule 18)", "(~:(tb_wv.value) |: g_tw)) -- \"f_tb_acc\"",
@@ -264,15 +260,9 @@ MUTANTS += [
      "mux2 h.par_run par_now (xor_all (select rx_sr.value 6 0)) in"),
     ("flag 6: back to lfsr[0]", "    ; flag6\n", "    ; lfsr.value.:(0) |: (flag6 &: gnd)\n"),
     # tick ages and resets from a change (R1, R1b, 2026-12-06; test_change_age.ml, formal P17 / P18)
-    ("R1: tick ages count every cycle (the old cycle age)",
-     "(mux2 (changed.value.:(p) &: (a.value <>:. 7) &: tick) (a.value +:. 1) a.value))",
-     "(mux2 (changed.value.:(p) &: (a.value <>:. 7)) (a.value +:. 1) a.value))"),
-    ("R1: a new change's tick age starts at 1 whatever the tick",
-     "        (chg_now.:(p) &: ~:(changed.value.:(p)))\n        (uresize tick 3)",
-     "        (chg_now.:(p) &: ~:(changed.value.:(p)))\n        (of_int ~width:3 1)"),
-    ("R1b: a reset by a change-waiting edge gives 0",
-     "    mux2 entry_now (zero 3) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))",
-     "    mux2 (entry_now |: vdd) (zero 3) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))"),
+    ("R1: tick ages count every cycle (the old cycle age)", "(mux2 (changed.value.:(p) &: (a.value <>:. age_max) &: tick) (a.value +:. 1) a.value))", "(mux2 (changed.value.:(p) &: (a.value <>:. age_max)) (a.value +:. 1) a.value))"),
+    ("R1: a new change's tick age starts at 1 whatever the tick", "        (chg_now.:(p) &: ~:(changed.value.:(p)))\n        (uresize tick age_bits)", "        (chg_now.:(p) &: ~:(changed.value.:(p)))\n        (of_int ~width:age_bits 1)"),
+    ("R1b: a reset by a change-waiting edge gives 0", "    mux2 entry_now (zero age_bits) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))", "    mux2 (entry_now |: vdd) (zero age_bits) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))"),
     # partial push (R2, 2026-12-06; test_partial_push.ml, formal P19)
     ("R2: a partial push with nothing shifted pushes rx_sr",
      "reg spec (push_byte &: own_rx) --",
@@ -394,9 +384,7 @@ MUTANTS += [
     # version 3: the entry without fetch-ahead (test_speed_table.ml, test_lockstep.ml; P24)
     ('V3 entry: the entry runs one beat early', '(beat.value ==:. Layout.entry - 1)',
      '(beat.value ==:. Layout.entry - 2)'),
-    ("V3 entry: the last beat's word is not taken",
-     "when_ (beat.value ==:. k + 1) [ b <-- rec_rd ]",
-     "when_ (beat.value ==:. k + 1 &: (beat.value <>:. beats)) [ b <-- rec_rd ]"),
+    ("V3 entry: the last beat's word is not taken", "when_ (~:in_compute &: (beat.value ==:. k + 1)) [ b <-- rec_rd ]", "when_ (~:in_compute &: (beat.value ==:. k + 1) &: (beat.value <>:. beats)) [ b <-- rec_rd ]"),
     ('V3 entry: beats 2 and 3 are read swapped', '(concat_msb [ mux2 beat.value.:(1) rec_ovf rec_main; beat.value.:(0) ])',
      '(concat_msb [ mux2 beat.value.:(1) rec_ovf rec_main; beat.value.:(0) ^: beat.value.:(1) ])'),
     # packet mode and the image check sweep (test_lockstep.ml, the packet runs, 2026-12-15)
@@ -452,7 +440,7 @@ MUTANTS += [  # V1, trace mode (test_trace.ml, test_lockstep.ml, test_learn.ml)
     ("V1: lost changes do not set cov_overrun", "when_ (drop_now |: tr_lost) [ cov_ovr", "when_ drop_now [ cov_ovr"),
     ("V1: a start keeps the entry count", "tr_first <--. 1; tr_ptr <--. 0; tr_full", "tr_first <--. 1; tr_full"),
     ("V1: wrapped set by entry 256", "when_ tr_full.value [ tr_wrapped", "when_ (tr_full.value |: (tr_ptr.value ==: ones 8)) [ tr_wrapped"),
-    ("V1: coverage updates during a traced run", "any_fire &: h.cover_en &: ~:(tr_on.value) in", "any_fire &: h.cover_en in"),
+    ("V1: coverage updates during a traced run", "(any_fire |: cmp_fire) &: h.cover_en &: ~:(tr_on.value) in", "(any_fire |: cmp_fire) &: h.cover_en in"),
     ("V1: start allowed with trace and coverage",
      "let start_go = h.start &: image_valid.value &: locs_ok &: ~:(h.trace_en &: h.cover_en) in",
      "let start_go = h.start &: image_valid.value &: locs_ok in"),
@@ -887,12 +875,8 @@ TWO_MUTANTS = [
     ("two: one register for the changed pins of both (rule 2a)",
      "let changed = rvc 8 in",
      "let changed = rv 8 in"),
-    ("two: the ages are shared (rule 2a)",
-     "let ages = List.init 8 ~f:(fun _ -> rvc 3) in",
-     "let ages = List.init 8 ~f:(fun _ -> rv 3) in"),
-    ("two: the second ages are shared (rule 2a)",
-     "let ages2 = List.init 8 ~f:(fun _ -> rvc 3) in",
-     "let ages2 = List.init 8 ~f:(fun _ -> rv 3) in"),
+    ("two: the ages are shared (rule 2a)", "let ages = List.init 8 ~f:(fun _ -> rvc age_bits) in", "let ages = List.init 8 ~f:(fun _ -> rv age_bits) in"),
+    ("two: the second ages are shared (rule 2a)", "let ages2 = List.init 8 ~f:(fun _ -> rvc age_bits) in", "let ages2 = List.init 8 ~f:(fun _ -> rv age_bits) in"),
     ("two: the clocks are shared (rule 2a)",
      "let clocks = List.init 3 ~f:(fun _ -> rvc clock_bits) in",
      "let clocks = List.init 3 ~f:(fun _ -> rv clock_bits) in"),
@@ -999,9 +983,7 @@ TWO_MUTANTS = [
     ("two: updates wait with cov_wait 0 (rule 21)",
      "let wt_put = wt_want &: h.cov_wait &:",
      "let wt_put = wt_want &:"),
-    ("two: the waiting update is written with the new one's time (rule 21)",
-     "s1_raw <-- mux2 wt_pop (select wt_d.value 16 4) (clip 13 c_w)",
-     "s1_raw <-- clip 13 c_w"),
+    ("two: the waiting update is written with the new one's time (rule 21)", "s1_raw <-- mux2 wt_pop (select wt_d.value 17 5) (clip 13 c_w)", "s1_raw <-- clip 13 c_w"),
     ("two: a stop drops the waiting update (rule 21)",
      "; wt_v <-- (wt_put |: (wt_v.value &: ~:wt_pop))",
      "; wt_v <-- (~:(h.stop) &: (wt_put |: (wt_v.value &: ~:wt_pop)))"),
@@ -1207,7 +1189,7 @@ V4_MUTANTS = [
     ("F1.5: edges 2 and 3 count while they are read", "then e.valid &: ovf &: ~:late else", "then e.valid &: ovf else"),
     ("F1.5: edges 2 and 3 count without ovf", "then e.valid &: ovf &: ~:late else", "then e.valid &: ~:late else"),
     ("V6 rule 1: a change in a late cycle is dropped", "                [ beat <-- beat.value +:. 1; proc latch ]\n", "                [ beat <-- beat.value +:. 1; proc latch; changed <-- changed.value ]\n"),
-    ("V6 rule 1: a change in a late cycle does not age", "mux2 (loading &: changed_all.:(p)) a (zero 3)", "mux2 (in_fetch &: changed_all.:(p)) a (zero 3)"),
+    ("V6 rule 1: a change in a late cycle does not age", "mux2 (loading &: changed_all.:(p)) a (zero age_bits)", "mux2 (in_fetch &: changed_all.:(p)) a (zero age_bits)"),
     ("V6 rule 2: UNEXPECTED is judged in the late cycles", "let unexp_now = in_eval &: ~:late &:", "let unexp_now = in_eval &:"),
     ("V6 rule 2: TIMEOUT is judged in the late cycles", "in_eval &: ~:late &: ~:any_fire &: hdr.inv_en", "in_eval &: ~:any_fire &: hdr.inv_en"),
     ("V6 rule 2: AMBIGUOUS is judged in the late cycles", "let amb_now = in_eval &: ~:late &:", "let amb_now = in_eval &:"),
@@ -1219,12 +1201,12 @@ V4_MUTANTS = [
     ("V6 rule 5: the last read is made when an edge leaves", "(late &: (beat.value ==:. 3) &: ~:late_leaves)", "(late &: (beat.value ==:. 3) &: ~:(late_leaves &: gnd))"),
     ("V6 rule 5: the last read is dropped at a self-loop too", "(mux2 f0 l0 (f1 &: l1))", "((f0 |: f1) |: (l0 &: l1 &: gnd))"),
     ("V6 rule 5: edge 1's target decides when edge 0 fires", "(mux2 f0 l0 (f1 &: l1))", "(((f0 |: f1) &: l1) |: (l0 &: gnd))"),
-    ("F1.7: edges 2 and 3 count at the main record", "concat_msb [ mux2 winner.:(1) rec_ovf rec_main; winner.:(0) ]", "concat_msb [ rec_main; winner.:(0) ]"),
-    ("F1.7: edge 1 counts as edge 0", "concat_msb [ mux2 winner.:(1) rec_ovf rec_main; winner.:(0) ]", "concat_msb [ mux2 winner.:(1) rec_ovf rec_main; gnd ]"),
+    ("F1.7: edges 2 and 3 count at the main record", "mux2 (winner.:(1) &: ~:in_compute) rec_ovf rec_main; mux2 in_compute cmp_no winner.:(0) ]", "rec_main; mux2 in_compute cmp_no winner.:(0) ]"),
+    ("F1.7: edge 1 counts as edge 0", "mux2 (winner.:(1) &: ~:in_compute) rec_ovf rec_main; mux2 in_compute cmp_no winner.:(0) ]", "mux2 (winner.:(1) &: ~:in_compute) rec_ovf rec_main; mux2 in_compute cmp_no gnd ]"),
     ("F1.8: no context in the log", "concat_msb [ mux2 dual slot log_ts.:(31);", "concat_msb [ log_ts.:(31);"),
     ("F1.8: the context bit with one context too", "concat_msb [ mux2 dual slot log_ts.:(31);", "concat_msb [ slot |: (~:dual &: halted_viol.value);"),
     # P52 and P53 see these; the first needs a time of 2^31 cycles, which no simulation reaches
-    ("timestamp: the register for the borrow steps one clock early", "mux2 (select timestamp 3 0 ==:. 15) (x -:. 1) x", "mux2 (select timestamp 3 0 ==:. 14) (x -:. 1) x"),
+    ("timestamp: the register for the borrow steps one clock early", "mux2 (select timestamp 4 0 ==:. 31) (x -:. 1) x", "mux2 (select timestamp 4 0 ==:. 30) (x -:. 1) x"),
     ("V6 stress: B runs with A's mode", "stress = mux2 slot h.stress_mode_b h.stress_mode;", "stress = h.stress_mode;"),
     ("V6 stress: A runs with B's mode", "stress = mux2 slot h.stress_mode_b h.stress_mode;", "stress = h.stress_mode_b;"),
     ("V6: the overflow record's window from the main record's place", "(Compact.edge_lsb k + off)", "(Compact.edge_lsb (k land 1) + off)"),
@@ -1233,7 +1215,7 @@ V4_MUTANTS = [
     ("port contract: a written lane byte stays in its register", "      ; when_ written [ u.wv <--. 0 ]\n", ""),
     ("port contract: the table's read is asked for again after its grant", "      ; when_ g_tr [ tb_rv <--. 0 ]\n", ""),
     ("port contract: a written table byte stays in its register", "      ; when_ g_tw [ tb_wv <--. 0 ]\n", ""),
-    ("port contract: a start reads the table though it is off", "tb_rv <-- h.tbl_en; tb_late <--. 0; tb_drops <--. 0 ]", "tb_rv <--. 1; tb_late <--. 0; tb_drops <--. 0 ]"),
+    ("port contract: a start reads the table though it is off", "tb_rv <-- h.tbl_en; tb_moved", "tb_rv <--. 1; tb_moved"),
 ]
 
 # the shared decoder: only a test with its own decoder can see these (test_record.ml)
@@ -1259,8 +1241,8 @@ V4_SPEC_MUTANTS = [
     ("F1.9: edges 2 and 3 taken to count with edges 0 and 1", "if k >= 2 then 6 else Layout.entry + 1", "if k >= 9 then 6 else Layout.entry + 1"),
     ("F1.9: a held edge's window is not looked at", "else if held && known && e.hi < full", "else if false && held && known && e.hi < full"),
     ("F1.9: a held edge whose clock is unknown is accepted", "else if held && not known", "else if false && held && not known"),
-    ("F1.10: a start counts as a load though the spec stores", "let stores = uses (fun op -> op = Tbl_op.store) in", "let stores = false && uses (fun op -> op = Tbl_op.store) in"),
-    ("F1.10: a start always counts as a store", "let stores = uses (fun op -> op = Tbl_op.store) in", "let stores = true || uses (fun op -> op = Tbl_op.store) in"),
+    ("F1.10: a start counts as a load though the spec stores", "let stores = List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl = Tbl_op.store)) in", "let stores = false && List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl = Tbl_op.store)) in"),
+    ("F1.10: a start always counts as a store", "let stores = List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl = Tbl_op.store)) in", "let stores = true || List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl = Tbl_op.store)) in"),
     ("F1.10: a fast lane beside table operations is accepted", "let table_lane_bit = 4.", "let table_lane_bit = 2."),
 ]
 V4_LOADER_MUTANTS = [
@@ -1275,6 +1257,111 @@ V4_LOADER_MUTANTS = [
 V4_PAIR_MUTANTS = [
     ("F1.9: a pair past 128 records is accepted", "if n a + n b > 2 * num_locs then", "if n a + n b > 4 * num_locs then"),
     ("F1.9: the pair is laid out in the specs' own order", "{ s with spec = Spec.overflow_first s.spec }", "{ s with spec = Fn.id s.spec }"),
+]
+
+# version 4, stage 2: compute records (2026-12-27; ENGINE.md, F2; test_compute.ml, test_compute_demos.ml, test_lockstep.ml, P54 to P56)
+F2_MUTANTS = [
+    ("F2.1: an operation is skipped", "let cmp_run = in_compute &: ~:start_ok in", "let cmp_run = in_compute &: ~:start_ok &: ~:(beat.value ==:. 5) in"),
+    ("F2.1: `last` is ignored", "let op_last = op.:(23) |: (beat.value ==:. C.operations - 1) in", "let op_last = (op.:(23) &: gnd) |: (beat.value ==:. C.operations - 1) in"),
+    ("F2.1: a record without `last` does not end", "let op_last = op.:(23) |: (beat.value ==:. C.operations - 1) in", "let op_last = op.:(23) in"),
+    ("F2.1: source A and source B from the same field", "let op_a = source ~high (select op 9 7) in", "let op_a = source ~high (select op 12 10) in"),
+    ("F2.1: a compare writes its difference", "let writes k = cmp_run &: ~:(is_op C.Op.cmp) &:", "let writes k = cmp_run &:"),
+    ("F2.3: the branch uses the flags from before the last operation", "[ vdd; z'; ~:z'; c'; ~:c'; n'; ~:n'; gnd ]", "[ vdd; flag_z.value; ~:(flag_z.value); flag_c.value; ~:(flag_c.value); flag_n.value; ~:(flag_n.value); gnd ]"),
+    ("F2.3: carry and no carry swapped in the branch", "[ vdd; z'; ~:z'; c'; ~:c'; n'; ~:n'; gnd ]", "[ vdd; z'; ~:z'; ~:c'; c'; n'; ~:n'; gnd ]"),
+    ("F2.3: the branch goes the other way", "cur_loc <-- ~:(mux2 holds (select", "cur_loc <-- ~:(mux2 (~:holds) (select"),
+    ("F2.3: a record costs one cycle more", "when_ (hdr.policy ==:. Policy.compute) [ phase <--. phase_compute; beat <--. 0 ] ]", "when_ (hdr.policy ==:. Policy.compute) [ phase <--. phase_compute; beat <--. 7 ] ]"),
+    ("F2.3: condition 7 is always true", "n'; ~:n'; gnd ] in", "n'; ~:n'; vdd ] in"),
+    ("F2.4: a write of r0 to r3 takes the next clock too, the other context's turn", "when_ (writes k) [ r <-- result ]", "when_ (writes k |: reg spec (writes k)) [ r <-- result ]"),
+    ("F2.4: operations read the other context's registers", "(List.map regs ~f:(fun r -> r.value)\n", "(List.map regs ~f:(fun r -> mux2 dual r.other r.value)\n"),
+    ("F2.4: a start keeps r3", "proc (List.map (regs @ [", "proc (List.map (List.take regs 3 @ ["),
+    ("F2.4: a start keeps the flags", "(regs @ [ flag_z; flag_c; flag_n ])", "regs"),
+    ("F2.4: a recovery clears r0 to r3", "          , [ cur_loc <-- recover_lat.value\n", "          , [ proc (List.map regs ~f:(fun r -> r <--. 0)); cur_loc <-- recover_lat.value\n"),
+    ("F2.5: the entry action is skipped in a compute record", "let act_en = entry_now |: any_fire in", "let act_en = (entry_now &: ~:(hdr.policy ==:. Policy.compute)) |: any_fire in"),
+    ("F2.5: the entry action comes again with the last operation", "        (act_en &: drive)\n        [ pout <-- p2; poe <-- o2 ]", "        ((act_en |: (in_compute &: (beat.value ==:. 0))) &: drive)\n        [ pout <-- p2; poe <-- o2 ]"),
+    ("F2.6: a change in an operation's cycle is lost", "c2 phase_compute, (proc latch :: compute_step)", "c2 phase_compute, compute_step"),
+    ("F2.6: a second change in a record is not a double change", "multi <-- (multi.value |: (changed.value &: chg_now))", "multi <-- (multi.value |: (changed.value &: chg_now &: repeat ~:in_compute 8))"),
+    ("F2.7: the age stops at 7", "[ when_ (changed.value.:(p) &: (a.value <>:. age_max)) [ a <-- a.value +:. 1 ] ]))", "[ when_ (changed.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))"),
+    ("F2.7: a change stops ageing during the operations", "[ when_ (changed.value.:(p) &: (a.value <>:. age_max)) [ a <-- a.value +:. 1 ] ]))", "[ when_ (changed.value.:(p) &: ~:in_compute &: (a.value <>:. age_max)) [ a <-- a.value +:. 1 ] ]))"),
+    ("F2.9: the read is asked for after the first pointer write", "let cmp_ask = (cmp_fire &: own_tbl &: (cmp_ptr |: tb_moved.value))", "let cmp_ask = (own_tbl &: (cmp_ptr |: (cmp_fire &: tb_moved.value)))"),
+    ("F2.9: a pointer write before the last operation asks for no read", "(cmp_ptr |: tb_moved.value)) -- \"f_cmp_ask\"", "(cmp_ptr |: (tb_moved.value &: cmp_ptr))) -- \"f_cmp_ask\""),
+    ("F2.9: a byte read too early does not set tbl_late", "(tb_load &: own_tbl |: cmp_tbl) &: ~:(tb_ok.value)", "(tb_load &: own_tbl |: (cmp_tbl &: gnd)) &: ~:(tb_ok.value)"),
+    ("F2.9: a byte read too early is the old one", "         ; tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8\n", "         ; tb_q.value |: repeat ~:own_tbl 8\n"),
+    ("F2.9: the table is read without its ownership", "         ; tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8\n", "         ; tb_q.value |: repeat ~:(tb_ok.value) 8\n"),
+    ("F2.9: the pointer is written without its ownership", "let cmp_ptr = (cmp_ptr_any &: own_tbl)", "let cmp_ptr = (cmp_ptr_any &: (own_tbl |: vdd))"),
+    ("F2.9: own_err is not set", "~:tb_shift |: cmp_ptr_any |: cmp_tbl_any) &: ~:own_tbl", "~:tb_shift) &: ~:own_tbl"),
+    ("F2.9: a pointer write keeps the old byte", "select tb_ptr.value 2 0; result ]; tb_ok <--. 0;", "select tb_ptr.value 2 0; result ];"),
+    ("F2.10: the high byte is the low one", "mux2 high (select clk0 15 8) (select clk0 7 0)", "mux2 (high &: gnd) (select clk0 15 8) (select clk0 7 0)"),
+    ("F2.10: bit 14 of a constant reads the clock's high byte", "let high = ~:op_const &: op.:(14) in", "let high = op.:(14) in"),
+    ("F2.11: the false branch counts as true", "mux2 in_compute cmp_no winner.:(0) ]", "mux2 in_compute gnd winner.:(0) ]"),
+    ("F2.11: a compute record is not counted", "let cov_fire = (any_fire |: cmp_fire) &:", "let cov_fire = (any_fire |: (cmp_fire &: gnd)) &:"),
+    ("F2.11: the digest does not see a compute branch", "let taken_q = reg spec (any_fire |: cmp_fire) in", "let taken_q = reg spec any_fire in"),
+    ("F2.14: an operation writes though a start takes effect", "let cmp_run = in_compute &: ~:start_ok in", "let cmp_run = in_compute in"),
+    ("F2.14: a start keeps the pointer's mark", "tb_rv <-- h.tbl_en; tb_moved <--. 0; tb_late", "tb_rv <-- h.tbl_en; tb_late"),
+    ("F2.14: a branch is counted though a start takes effect", "cmp_fire <== (cmp_run &: op_last);", "cmp_fire <== (in_compute &: op_last);"),
+    ("F2.14: a stop holds back the operation in its cycle", "let cmp_run = in_compute &: ~:start_ok in", "let cmp_run = in_compute &: ~:start_ok &: ~:stop_me in"),
+]
+
+F2_ALU_MUTANTS = [
+    ("F2.2: the carry is not kept", "(sum.:(8) ^: minus)) i.c\n", "(sum.:(8) ^: minus)) gnd\n"),
+    ("F2.2: flags change without `set flags`", "z_next = mux2 i.set_flags (result ==:. 0) i.z", "z_next = (result ==:. 0)"),
+    ("F2.2: the borrow is inverted", "(sum.:(8) ^: minus)) i.c\n", "sum.:(8)) i.c\n"),
+    ("F2.2: a subtract with borrow adds it", "(i.c ^: minus) minus in", "i.c minus in"),
+    ("F2.2: a compare takes the carry", "(is_op Compute.Op.sub &: i.with_carry)", "(minus &: i.with_carry |: (is_op Compute.Op.cmp &: i.c))"),
+    ("F2.2: an add takes the carry", "mux2 (is_op Compute.Op.adc |:", "mux2 (is_op Compute.Op.adc |: is_op Compute.Op.add |:"),
+    ("F2.2: a shift brings in 0", "concat_msb [ i.with_carry &: i.c; select i.a 7 1 ]", "concat_msb [ gnd; select i.a 7 1 ]"),
+    ("F2.2: a shift always brings in the carry", "concat_msb [ i.with_carry &: i.c; select i.a 7 1 ]", "concat_msb [ i.c; select i.a 7 1 ]"),
+    ("F2.2: a shift loses the bit that goes out", "(~:(i.code.:(2)) |: shr)", "(~:(i.code.:(2)))"),
+    ("F2.2: and, xor and move change the carry", "(i.set_flags &: (~:(i.code.:(2)) |: shr))", "i.set_flags"),
+    ("F2.2: the flag N is bit 6", "mux2 i.set_flags result.:(7) i.n", "mux2 i.set_flags result.:(6) i.n"),
+    ("F2.2: and is or", "i.a &: i.b;", "i.a |: i.b;"),
+]
+F2_SPEC_MUTANTS = [
+    ("F2.6: the lost sight of a pin gives no warning", "if m.watch land bit p <> 0 && sees l land bit p = 0", "if false && m.watch land bit p <> 0 && sees l land bit p = 0"),
+    ("F2.7: a change 16 cycles old is accepted", "            if age > age_max\n", "            if age > age_max + 1\n"),
+    ("F2.7: the 2 cycles before edges 2 and 3 are not counted", "let late = if List.length l.edges > 2 then 2 else 0 in\n      let too_old", "let late = 0 in\n      let too_old"),
+    ("F2.7: a loop of compute records alone is accepted", "| Error m -> if Option.is_some l.compute then", "| Error m -> if false && Option.is_some l.compute then"),
+    ("F2.8: a window that is over before it counts is accepted", "e.guard.changed = 0 && e.guard.hi < v", "e.guard.changed = 0 && e.guard.hi < v - 1"),
+    ("F2.8: an invariant that is over before its check is accepted", "clk c' = c && hi < v &&", "clk c' = c && hi < v - 1 &&"),
+    ("F2.8: a compute record adds n + 2 cycles", "~f:(fun c -> List.length c.ops + 3)\n", "~f:(fun c -> List.length c.ops + 2)\n"),
+    ("F2.9: a table byte after a pointer write is accepted", "Some (p, _) -> p < k | None", "Some (p, _) -> p < k - 6 | None"),
+    ("F2.9: an operation that reads the table too early is accepted", "if Op.reads_table op then too_early o (t + o)", "if Op.reads_table op then too_early o (t + o + 1)"),
+    ("F2.9: a pointer write too early is accepted", "if moves_pointer locs.(k) then too_early last (t + last)", "if moves_pointer locs.(k) then too_early last (t + last + 1)"),
+    ("F2.9: a table operation with the table off is accepted", "       if (not h.tbl) && List.exists c.ops", "       if false && (not h.tbl) && List.exists c.ops"),
+    ("F2.10: the clock macro in a location with a prescaler is accepted", "bad (high && l.prescale <> 0)", "bad (false && high && l.prescale <> 0)"),
+    ("F2.13: a carry on an add is accepted", "bad (o.with_carry && o.code <> Compute.Op.sub", "bad (false && o.with_carry && o.code <> Compute.Op.sub"),
+    ("F2.13: the wires are accepted before stage 3", "bad (Op.equal_dest o.dest Wires)", "bad (false && Op.equal_dest o.dest Wires)"),
+]
+F2_LOADER_MUTANTS = [
+    ("F2.13: reserved bits are accepted", "if f 240 16 <> 0\n", "if false && f 240 16 <> 0\n"),
+    ("F2.13: condition 7 is accepted", "else if f 224 4 > 6\n", "else if f 224 4 > 7\n"),
+    ("F2.13: a watch mask or an invariant is accepted", "else if f 41 8 <> 0 || f 23 2 <> 3 || f 25 16 <> 0 ||", "else if"),
+    ("F2.13: the false way's target is not checked", "63 - f 228 6 >= main || 63 - f 234 6 >= main", "63 - f 228 6 >= main"),
+    ("F2.13: operations after the last one are accepted", "else if List.exists rest ~f:(fun k -> op k <> 0)", "else if List.exists rest ~f:(fun k -> op k < 0)"),
+    ("F2.13: a carry on another operation is accepted", "if g 3 1 = 1 && code <> Layout.Compute.Op.sub", "if false && g 3 1 = 1 && code <> Layout.Compute.Op.sub"),
+    ("F2.13: a constant without a use is accepted", "else if (constant && code = Layout.Compute.Op.shr) ||", "else if false && (constant && code = Layout.Compute.Op.shr) ||"),
+    ("F2.13: only the last operation is checked", "else List.find_map used ~f:", "else List.find_map (List.drop used last) ~f:"),
+]
+# the four demos (src/compute_specs.ml), each judged from outside (test_compute_demos.ml)
+F2_DEMO_MUTANTS = [
+    ("demo LIN: the sum drops its carry", "Op.adc (Reg 1) (R 1) (Const 0) ]", "Op.add (Reg 1) (R 1) (Const 0) ]"),
+    ("demo LIN: the checksum is sent as it is", "Op.xor Tx (R 1) (Const 0xFF) ]) ~cond:Zero ~goto:\"p_cks\"", "Op.xor Tx (R 1) (Const 0) ]) ~cond:Zero ~goto:\"p_cks\""),
+    ("demo LIN: the classic checksum, without the identifier", "[ Op.mov (Reg 1) Rx; Op.cmp Rx (Const publish) ]", "[ Op.mov (Reg 1) (Const 0); Op.cmp Rx (Const publish) ]"),
+    ("demo LIN: any sync byte is taken", "~cond:Zero ~goto:\"pid\" ~otherwise:\"idle\" ]", "~goto:\"pid\" ~otherwise:\"idle\" ]"),
+    ("demo LIN: a break of 9 bits is taken", "after ((11 * n) - 1)", "after ((8 * n) - 1)"),
+    ("demo LIN: a wrong checksum is good", "~cond:Zero ~goto:\"good\" ~otherwise:\"bad\"", "~goto:\"good\" ~otherwise:\"bad\""),
+    ("demo LIN: a bit that reads back wrong is not seen", "flag Flag.tx_bit |> pin_hi pin) same", "flag Flag.tx_bit) same"),
+    ("demo checker: 2 bytes for every length below 8", "Op.mov (Reg 2) (Const 4);", "Op.mov (Reg 2) (Const 2);"),
+    ("demo checker: a wrong checksum is not reported", "~goto:\"idle\" ~otherwise:\"wrong_checksum\"", "~goto:\"idle\" ~otherwise:\"idle\""),
+    ("demo checker: a frame that stops early is waited for", "let more = [ edge ~goto:\"idle\" (always |> after (4 * n)) nop ] in", "let more = [] in"),
+    ("demo UART: a length of 33 is taken", "Op.cmp Rx (Const 33)", "Op.cmp Rx (Const 34)"),
+    ("demo UART: a length of 0 waits for data", "[ Op.mov ~flags:true (Reg 2) (R 0) ] ~cond:Zero ~goto:\"k\"", "[ Op.mov ~flags:true (Reg 2) (R 0) ] ~cond:Zero ~goto:\"d\""),
+    ("demo UART: the length is not in the sum", "Op.mov (Reg 0) Rx; Op.mov (Reg 1) Rx;", "Op.mov (Reg 0) Rx; Op.mov (Reg 1) (Const 0);"),
+    ("demo UART: the answer's sum is one too high", "Op.sub Tx (R 3) (Const 5)", "Op.sub Tx (R 3) (Const 4)"),
+    ("demo I2C: the CRC's polynomial is wrong", "(Const 0xE0)", "(Const 0xC0)"),
+    ("demo I2C: the address is not doubled", "Op.add ~flags:true (Reg 2) Rx Rx;", "Op.mov ~flags:true (Reg 2) Rx;"),
+    ("demo I2C: the pointer's high byte is always 0", "Op.adc (Reg 3) (R 3) (Const 0);", "Op.and_ (Reg 3) (R 3) (Const 0);"),
+    ("demo I2C: the CRC keeps the frame before", "[ Op.mov (Reg 1) (Const 0) ] ~goto:\"addr\"", "[ Op.mov (Reg 2) (Const 0) ] ~goto:\"addr\""),
+    ("demo I2C: the PEC comes after one byte", "[ Op.mov (Reg 0) (Const 2) ]", "[ Op.mov (Reg 0) (Const 1) ]"),
 ]
 
 
@@ -1303,7 +1390,7 @@ TESTS = f"timeout {TEST_TIMEOUT} dune build @test/runtest 2>&1"
 
 
 def main():
-    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER, PAIR, CHECKERS, LAYOUT)}
+    originals = {f: f.read_text() for f in (SRC, SPI, LANE, SPEC, PROTO, TOOLS, TCK, LEARN, CHIP, LOADER, PAIR, CHECKERS, LAYOUT, ALU, COMPUTE_SPECS)}
     mutants = (
         [(SRC, m) for m in MUTANTS] + [(LANE, m) for m in LANE_MUTANTS] + [(SPI, m) for m in SPI_MUTANTS + SPI_MUTANTS_G2 + SPI_MUTANTS_B4]
         + [(SPEC, m) for m in SPEC_MUTANTS] + [(PROTO, m) for m in PROTO_MUTANTS]
@@ -1316,6 +1403,8 @@ def main():
         + [(CHECKERS, m) for m in CHECKER_MUTANTS]
         + [(SRC, m) for m in V4_MUTANTS] + [(LAYOUT, m) for m in V4_LAYOUT_MUTANTS] + [(SPI, m) for m in V4_SPI_MUTANTS]
         + [(SPEC, m) for m in V4_SPEC_MUTANTS] + [(LOADER, m) for m in V4_LOADER_MUTANTS] + [(PAIR, m) for m in V4_PAIR_MUTANTS]
+        + [(SRC, m) for m in F2_MUTANTS] + [(ALU, m) for m in F2_ALU_MUTANTS] + [(SPEC, m) for m in F2_SPEC_MUTANTS]
+        + [(LOADER, m) for m in F2_LOADER_MUTANTS] + [(COMPUTE_SPECS, m) for m in F2_DEMO_MUTANTS]
     )
     allow_f = pathlib.Path("mutation/allow_skip.txt")
     allow = {l.split("#")[0].strip() for l in allow_f.read_text().splitlines()} - {""} if allow_f.exists() else set()

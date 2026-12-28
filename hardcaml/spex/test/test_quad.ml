@@ -99,14 +99,15 @@ let%expect_test "quadrature decoder (Check): forward and back with an index, the
     t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 0);
     H.start t ~role:Layout.Role.check ();
     let log = ref [] in
-    let t0 = t.cycle in
+    let t0 = t.cycle and got = ref [] in
     while t.cycle - t0 < List.length wv + 50 do
+      if Queue.length t.model.rx_fifo >= 12 then got := !got @ H.drain_rx t; (* the host empties the FIFO of 16 as it fills *)
       if H.getb t.o.status.irq && not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t;
       H.cycle t
     done;
     (* the host counts from the states *)
     let pos = ref 0 and prev = ref 0 and ev = ref [] in
-    List.iter (H.drain_rx t) ~f:(fun x ->
+    List.iter (!got @ H.drain_rx t) ~f:(fun x ->
       if x = 7 then ev := !ev @ [ Printf.sprintf "Z at %d" !pos ]
       else (
         (match (idx x - idx !prev + 4) % 4 with 1 -> Int.incr pos | 3 -> Int.decr pos | 0 -> ev := !ev @ [ "repeat" ] | _ -> ev := !ev @ [ "jump" ]);
@@ -267,8 +268,9 @@ let%expect_test "STEP / DIR monitor (Check): steps, then a short DIR setup, a sh
     t.device <- (fun ~out:_ ~oe:_ -> match !w with x :: rest -> w := rest; x | [] -> 0);
     H.start t ~role:Layout.Role.check ();
     let log = ref [] in
-    let t0 = t.cycle in
+    let t0 = t.cycle and got = ref [] in
     while t.cycle - t0 < List.length wv + 50 do
+      if Queue.length t.model.rx_fifo >= 12 then got := !got @ H.drain_rx t; (* the host empties the FIFO of 16 as it fills *)
       if H.getb t.o.status.irq && not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t;
       H.cycle t
     done;

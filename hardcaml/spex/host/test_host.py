@@ -695,6 +695,58 @@ def test_packet_lanes_and_table_spacing():
     b.close()
 
 
+def test_compute_records_refused_field_by_field():
+    """F2.13: the same record, the same single changes and the same answers as test/test_compute.ml, "the loader's refusals"."""
+    rec = bytes(
+        [0, 0, 0x80, 1, 0, 0, 6, 0, 0x10, 0, 2, 0xE0, 0xC1] + [0] * 15 + [0xF1, 0xF7, 0, 0])
+    assert len(rec) == 32
+    pins = "a watch mask, an invariant or an overflow record"
+    cases = [
+        ("as compiled", [], None),
+        ("reserved bit", [(247, 1, 1)], "reserved bits are set"),
+        ("condition 7", [(224, 4, 7)], "an unknown condition"),
+        ("condition 9", [(224, 4, 9)], "an unknown condition"),
+        ("a watch mask", [(41, 8, 4)], pins),
+        ("an invariant", [(23, 2, 0)], pins),
+        ("ovf", [(55, 1, 1)], pins),
+        ("the true target", [(228, 6, 63 - 3)], "a target outside the spec"),
+        ("the false target", [(234, 6, 63 - 40)], "a target outside the spec"),
+        ("an operation after the last", [(104, 24, 6)], "operations after the last one"),
+        ("no last", [(103, 1, 0)], None),
+        ("carry on an add", [(59, 1, 1)], "operation 0: carry on an operation that has none"),
+        ("constant bits without a use", [(71, 1, 1)], "operation 0: a constant without a use"),
+        ("the clock's byte without the clock", [(70, 1, 1)], "operation 0: a constant without a use"),
+        ("the clock's high byte", [(70, 1, 1), (66, 3, 7)], None),
+        ("a shift with a constant", [(80, 3, 7)], "operation 1: a constant without a use"),
+        ("the wires", [(60, 3, 7)], "operation 0: a destination this chip does not have"),
+    ]
+    for name, sets, want in cases:
+        x = int.from_bytes(rec, "little")
+        for at, n, v in sets:
+            x = x & ~(((1 << n) - 1) << at) | v << at
+        assert sh.compute_fault(x.to_bytes(32, "little"), 3) == want, name
+    # and through the loader: record 1 of a one-context image of 3 locations
+    img = file_image("uart_tx")
+    bad = bytearray(img.store)
+    bad[32:64] = (int.from_bytes(rec, "little") | 1 << 247).to_bytes(32, "little")
+    hdr = bytearray(img.header)
+    hdr[8:12] = sh.crc32(bytes(bad)).to_bytes(4, "little")
+    b, s = new()
+    assert "compute record 1: reserved bits are set" in refused(lambda: s.load(sh.Image(bytes(hdr) + bytes(bad))))
+    b.close()
+
+
+def test_rx_watermark_above_the_fifo():
+    """The FIFOs hold 16 bytes since version 4 (32 before): a level that never comes is refused, 31 is `off`."""
+    b, s = new()
+    for level in (0, 16, 31):
+        s.set_watermarks(rx=level)
+        assert s.read_csr(sh.WATERMARK) & 0x1F == level
+    for level in (17, 30):
+        assert "never fires" in refused(lambda: s.set_watermarks(rx=level))
+    b.close()
+
+
 def test_flash_image_answers_with_the_host_away():
     """spi_flash.img as a board would use it; the controller here is written from the flash command set."""
     content = bytearray((k * 29 ^ k >> 8) & 0xFF for k in range(2048))
@@ -1273,6 +1325,13 @@ MUTANTS = [
     ("check: the warning ignores the role", "if role == CHECK and rule & bit]", "if rule & bit]"),
     ("check: no warning for a driving spec in Check", "if role == CHECK and rule & bit]", "if False]"),
     ("check: A's and B's warning bits swapped", '"", 0x20, self.read_csr(CONFIG) & 3)] + ([("B: ", 0x40,', '"", 0x40, self.read_csr(CONFIG) & 3)] + ([("B: ", 0x20,'),
+    ("an RX watermark above the FIFO accepted", "if rx is not None and 16 < rx < 31:", "if rx is not None and 20 < rx < 31:"),
+    ("F2.13: reserved bits accepted", "    if x >> 240:\n", "    if False:\n"),
+    ("F2.13: condition 7 accepted", "if (x >> 224) & 15 > 6:", "if (x >> 224) & 15 > 7:"),
+    ("F2.13: the false way's target not checked", " or 63 - ((x >> 234) & 63) >= main:", ":"),
+    ("F2.13: operations after the last one accepted", "    if any(ops[last + 1:]):", "    if False:"),
+    ("F2.13: only operation 0 checked", "enumerate(ops[:last + 1]):", "enumerate(ops[:1]):"),
+    ("F2.13: the image's compute records are not looked at", "if (rec[6] >> 1) & 3 == 3 else None", "if False else None"),
     ("table: unknown byte 14 accepted", "if h[14] & ~0x73 or (h[14] & 0x40 and h[13] != 2):", "if False:"),
     ("setup: the table stays on for the next image", "    s.table_off()\n", "", "spex_setup.py"),
     ("image CRC not checked", "        if crc32(img.store) != _of_le(h[8:12]):", "        if False:"),

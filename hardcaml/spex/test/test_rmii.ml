@@ -83,7 +83,7 @@ let%expect_test "RMII 10 Mb/s transmitter (Drive): frames sampled by a PHY at ev
       let odd = pack (0 :: List.map ds ~f:snd) and even = pack (List.map ds ~f:fst) in
       (* a byte of each in turn, lane 1 first; lane 1 may have one more *)
       let rec inter o e = match o, e with x :: o', y :: e' -> x :: y :: inter o' e' | o, [] -> o | [], e -> e in
-      H.push_tx t (inter odd even);
+      H.feed t (inter odd even);
       H.cycles t ((8 * d) + 500));
     let lv = Array.of_list (List.rev !levels) in
     (* TX_EN runs; within each, the PHY samples every 8 cycles at phase p *)

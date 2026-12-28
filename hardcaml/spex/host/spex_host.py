@@ -104,6 +104,33 @@ def _of_le(b):
     return v
 
 
+def compute_fault(rec, main):
+    """What is wrong with a compute record (docs/ENGINE.md, F2.13), or None. [main]: how many locations its context has."""
+    x = _of_le(rec)
+    ops = [(x >> (56 + 24 * k if k < 3 else 128 + 24 * (k - 3))) & 0xFFFFFF for k in range(7)]
+    last = next((k for k, o in enumerate(ops) if o >> 23), 6)
+    if x >> 240:
+        return "reserved bits are set"
+    if (x >> 224) & 15 > 6:
+        return "an unknown condition"
+    if (x >> 41) & 0xFF or (x >> 23) & 3 != 3 or (x >> 25) & 0xFFFF or (x >> 55) & 1:
+        return "a watch mask, an invariant or an overflow record"
+    if 63 - ((x >> 228) & 63) >= main or 63 - ((x >> 234) & 63) >= main:
+        return "a target outside the spec"
+    if any(ops[last + 1:]):
+        return "operations after the last one"
+    for k, o in enumerate(ops[:last + 1]):
+        code, constant, value = o & 7, (o >> 13) & 1, (o >> 14) & 0xFF
+        clock = (code != 6 and (o >> 7) & 7 == 7) or (code != 7 and not constant and (o >> 10) & 7 == 7)
+        if o & 8 and code not in (1, 7):
+            return "operation %d: carry on an operation that has none" % k
+        if (constant and code == 7) or (not constant and value and not (clock and value == 1)):
+            return "operation %d: a constant without a use" % k
+        if code != 2 and (o >> 4) & 7 == 7:
+            return "operation %d: a destination this chip does not have" % k
+    return None
+
+
 class Image:
     """A spec image file (format version 5, src/loader.ml): 20-byte header, then the spec region. Header byte 14 says how the
     spec's data table operations are spaced: bits 1:0 0 no table operation, 1 to 3 safe with at most 0 to 2 lanes in
@@ -256,6 +283,12 @@ class Spex:
         last = img.region_end("B" if two else "A")
         if last != h[12]:
             raise SpexError("the records end at record %d, the region has %d" % (last, h[12]))
+        for who, base, main in (("A: ", 0, h[15]), ("B: ", h[16], h[17])) if two else (("", 0, h[15]),):
+            for loc in range(main):
+                rec = img.store[32 * (base + loc):32 * (base + loc) + 32]
+                fault = compute_fault(rec, main) if (rec[6] >> 1) & 3 == 3 else None
+                if fault:
+                    raise SpexError("%scompute record %d: %s" % (who, loc, fault))
 
     def check_mode(self, img):
         """An image runs only with the number of contexts it was compiled for."""
@@ -383,7 +416,9 @@ class Spex:
         self.write_csr(PIN_SRC_HI, hi)
 
     def set_watermarks(self, rx=None, tx=None):
-        """RX watermark (0..31) and TX watermark (enabled when given)."""
+        """RX watermark (0..16, or 31: no interrupt by the level) and TX watermark (enabled when given). The FIFOs hold 16 bytes."""
+        if rx is not None and 16 < rx < 31:
+            raise SpexError("an RX watermark of %d never fires: the FIFO holds 16 bytes (31 turns it off)" % rx)
         if rx is not None:
             self.write_csr(WATERMARK, ((0x80 if tx is not None else 0) | (rx & 0x1F)))
         if tx is not None:

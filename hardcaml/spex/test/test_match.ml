@@ -166,7 +166,7 @@ let%expect_test "prev_rx: what sets it and what leaves it" =
     partial push: C 1 0; as worked out; ends in end; FIFO 2 bytes, last 06
     partial push with no bits: C 1 0; as worked out; ends in end; FIFO 1 bytes, last 04
     empty after a partial push: C 1 0; as worked out; ends in end; FIFO 2 bytes, last 06
-    lost to a full FIFO: C 1 0; as worked out; ends in end; FIFO 32 bytes, last 11
+    lost to a full FIFO: C 1 0; as worked out; ends in end; FIFO 16 bytes, last 11
     before the first push: C 1 0; as worked out; ends in end; FIFO 0 bytes, last 00
     restarted: C 1 0; as worked out; ends in end; FIFO 2 bytes, last 04
     a push guarded by C sees the byte before: C ; as worked out; ends in end; FIFO 3 bytes, last 04

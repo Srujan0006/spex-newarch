@@ -20,6 +20,7 @@ let () =
      | None -> eprintf "unknown image %s (image.exe list)\n" name; Stdlib.exit 2
      | Some i ->
        List.iter (snd (Spec.check_rules ~host:i.host i.spec)) ~f:(eprintf "warning: %s\n");
+       List.iter (Spec.compute_report i.spec) ~f:(printf "%s\n");
        (* the pins' speed is not known here: only edges that need no pin change *)
        List.iter (match i.pair with Some p -> p.warnings | None -> Spec.fires_twice ~gap:2 i.spec) ~f:(eprintf "warning: %s\n");
        if Option.is_none i.pair then List.iter (Spec.unconfirmed i.spec) ~f:(fun (_, w) -> eprintf "in the Check role only: %s\n" w);

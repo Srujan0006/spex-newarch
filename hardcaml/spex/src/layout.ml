@@ -147,6 +147,49 @@ module Compact = struct
       ; 2, e.rx_op; 2, e.cnt_op; 3, e.rx_pin; 6, 63 - e.target ]
 end
 
+(** The compute record (ENGINE.md, F2.1): the header in its usual place with policy 3, up to 7 operations, a branch. *)
+module Compute = struct
+  let operations = 7
+  let op_bits = 24
+  let op_lsb k = if k < 3 then Compact.hdr_bits + (op_bits * k) else 128 + (op_bits * (k - 3))
+  let branch_lsb = 224
+
+  module Op = struct
+    let add = 0
+    let sub = 1
+    let cmp = 2
+    let adc = 3
+    let and_ = 4
+    let xor = 5
+    let move = 6
+    let shr = 7
+  end
+
+  (* sources and destinations: 0 to 3 are r0 to r3 *)
+  let src_rx = 4
+  let src_table = 5
+  let src_cnt = 6
+  let src_clk = 7
+  let dst_tx = 4
+  let dst_cnt = 5
+  let dst_ptr = 6
+  let dst_wires = 7
+
+  let enc_op ~code ~with_carry ~dest ~a ~b ~use_const ~const ~set_flags ~last =
+    Compact.pack
+      [ 3, code; 1, Bool.to_int with_carry; 3, dest; 3, a; 3, b; 1, Bool.to_int use_const; 8, const; 1, Bool.to_int set_flags; 1, Bool.to_int last ]
+
+  (** [header]: 56 bits; [ops]: one to 7 of 24 bits; targets are kept inverted, as in an edge. *)
+  let record ~header ~ops ~cond ~if_true ~if_false =
+    let slot k = Option.value (List.nth ops k) ~default:(Bits.zero op_bits) in
+    Bits.concat_lsb
+      ([ header ] @ List.init operations ~f:slot
+       @ [ Compact.pack [ 4, cond; 6, 63 - if_true; 6, 63 - if_false; 16, 0 ] ])
+end
+
+(** F2.7: the ages of a pin change stop here. *)
+let age_max = 15
+
 module Tx_op = struct
   let none = 0
   let load = 1 (* pop TX FIFO into tx_sr (0xFF if empty) *)
@@ -304,6 +347,7 @@ module Policy = struct
   let halt = 0
   let continue = 1
   let recover = 2
+  let compute = 3 (* no violation: the location is a compute record (ENGINE.md, Compute records) *)
 end
 
 module Role = struct

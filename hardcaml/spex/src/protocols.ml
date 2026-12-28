@@ -4075,7 +4075,7 @@ let rmii_lane_cfg ~pin ~frame_bits : int Layout.Lane_cfg.t =
     TX_EN rises one cycle before TXD0's first bit (the lanes start the cycle after their GO)
     and falls about two cycles after the last dibit (when the engine sees lane 0 done; TXD is
     then 1, 1: dribble bits for a PHY that samples there), then [ipg] cycles of gap. A frame
-    longer than the 32-byte TX FIFO needs the host to keep it fed (a byte every 32 cycles)
+    longer than the 16-byte TX FIFO needs the host to keep it fed (a byte every 32 cycles)
     or the lanes' packet mode. *)
 let rmii10_tx ~txen ~txd0 ~txd1 ~ipg =
   { name = "rmii10_tx"

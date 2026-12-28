@@ -99,8 +99,8 @@ let run_tx ?(label = "") spec =
   let r =
     Hr2.drive spec ~cycles:(300 * n)
       ~setup:(fun t ->
-        H.push_frame t t1;
-        H.push_frame t t2)
+        H.feed ~frame:true t t1;
+        H.feed ~frame:true t t2)
       ~device:(fun ~cycle:_ ~out ~oe ->
         let tx = H.pin_level ~out ~oe txp in
         levels := tx :: !levels;

@@ -61,11 +61,12 @@ let random_spec rs =
     ; entry = { (action ()) with tx_pin = None; rx_op = 0; lane_cmd = 0 }
     ; inv = (if int 3 = 0 then Some (int 4, int 60) else None)
     ; watch = (if int 3 = 0 then int 256 else 0)
-    ; policy = int 4
+    ; policy = (match int 4 with 3 -> Layout.Policy.halt | p -> p) (* until version 4 policy 3 halted *)
     ; accepting = int 2 = 0
     ; irq = int 4 = 0
     ; prescale = (if int 4 = 0 then 1 + int 3 else 0)
     ; edges = List.init (int 5) ~f:(fun _ -> edge ())
+    ; compute = None
     }
   in
   { Spec.name = "random"; locs = List.init nlocs ~f:loc }
@@ -104,6 +105,51 @@ let with_table ~seed (spec : Spec.t) =
   }
 ;;
 
+(** The spec with up to six compute records of random legal operations among its locations, and half its edges into them (version 4, F2). *)
+let with_ops ~seed (spec : Spec.t) =
+  let rs = Random.State.make [| seed; 43 |] in
+  let int n = Random.State.int rs n in
+  let extra = 1 + int 6 in
+  let names = List.map spec.locs ~f:(fun l -> l.name) @ List.init extra ~f:(Printf.sprintf "c%d") in
+  let any () = List.nth_exn names (int (List.length names)) in
+  let op () : Spec.Op.t =
+    let code = int 8 in
+    let high = int 2 = 0 in
+    let source () : Spec.Op.source =
+      match int 9 with 4 -> Rx | 5 | 8 -> Table | 6 -> Count | 7 -> if high then Clock_high else Clock_low | r -> R r
+    in
+    let b () : Spec.Op.source = if int 3 = 0 then Const (int 256) else source () in
+    let a = if code = Layout.Compute.Op.move then None else Some (source ()) in
+    let b = if code = Layout.Compute.Op.shr then None else Some (b ()) in
+    let a = match a, b with Some Clock_high, Some (Const _) -> Some Spec.Op.Clock_low | _ -> a in
+    { code
+    ; with_carry = (code = Layout.Compute.Op.shr || code = Layout.Compute.Op.sub) && int 2 = 0
+    ; dest = (if code = Layout.Compute.Op.cmp then Nowhere else match int 8 with 4 -> Tx | 5 -> To_count | 6 -> Pointer | 7 -> Reg 0 | r -> Reg r)
+    ; a
+    ; b
+    ; set_flags = code = Layout.Compute.Op.cmp || int 3 <> 0
+    }
+  in
+  let conds = Array.of_list Spec.Op.all_of_cond in
+  let record k =
+    let ops = List.init (1 + int 7) ~f:(fun _ -> op ()) in
+    (* the compiler's refusals that random draws would run into: a byte read after a pointer write *)
+    let _, ops =
+      List.fold_map ops ~init:false ~f:(fun moved (o : Spec.Op.t) ->
+        let o = if moved && Spec.Op.reads_table o then { o with a = Option.map o.a ~f:(fun _ -> Spec.Op.R 1); b = Option.map o.b ~f:(fun _ -> Spec.Op.R 2) } else o in
+        moved || Spec.Op.moves_pointer o, o)
+    in
+    let entry = if int 2 = 0 then Spec.nop else { Spec.nop with drive_mask = int 256; out_val = int 256; out_oe = int 256; reset = List.filter [ 0; 1; 2 ] ~f:(fun _ -> int 3 = 0); tx_op = int 4; cnt_op = int 4 } in
+    Spec.compute (Printf.sprintf "c%d" k) ~entry ~accepting:(int 2 = 0) ~irq:(int 4 = 0) ops ~cond:conds.(int (Array.length conds)) ~goto:(any ()) ~otherwise:(any ())
+  in
+  let edge (e : Spec.edge) = if int 2 = 0 then { e with goto = Printf.sprintf "c%d" (int extra) } else e in
+  { spec with
+    locs =
+      List.map spec.locs ~f:(fun l -> { l with policy = (if int 3 = 0 then l.policy else 1 + int 2); edges = List.map l.edges ~f:edge })
+      @ List.init extra ~f:record
+  }
+;;
+
 let lane_active = ref 0
 let wait_used = ref 0
 let sweeps_matched = ref 0
@@ -129,12 +175,71 @@ let table_settings_refused = ref 0
 let two_seen = Hashtbl.create (module String)
 let saw name b = if b then Hashtbl.incr two_seen name
 
-let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
+(* compute records: what an operation's turn met, counted from the model's state before the clock *)
+let ops_seen = Hashtbl.create (module String)
+let met name b = if b then Hashtbl.incr ops_seen name
+
+let count_op (t : H.t) =
+  let m = t.model in
+  (* whose turn comes: with two contexts the parked one's *)
+  let dual = H.get t.i.host.dual = 1 in
+  let phase, loc_state =
+    match m.parked with
+    | Some h when dual && m.two -> h.h_phase, Some h
+    | _ -> m.phase, None
+  in
+  match phase with
+  | Model.Compute k ->
+    let beats, changed, z, c, n = match loc_state with Some h -> h.h_beats, h.h_changed, h.h_z, h.h_c, h.h_n | None -> m.beats, m.changed, m.z, m.c, m.n in
+    let record = Hardcaml.Bits.concat_lsb (Array.to_list beats) in
+    let o = Model.Compute.op_of record k in
+    let cond, _, _ = Model.Compute.branch_of record in
+    met (Printf.sprintf "operation %d" o.code) true;
+    met (Printf.sprintf "place %d" k) true;
+    met "with carry, C set" (o.with_carry && c);
+    met (Printf.sprintf "to %d" o.dest) (Model.Compute.writes o);
+    met (Printf.sprintf "from %d" o.a) (Model.Compute.reads_a o);
+    met (Printf.sprintf "from %d" o.b) (Model.Compute.reads_b o);
+    met "clock high" o.clock_high;
+    met "flags kept" (not o.set_flags);
+    met "a change waits" (changed <> 0);
+    met "stop in an operation" (H.getb t.i.host.stop);
+    met "start in an operation" (H.getb t.i.host.start && m.image_valid);
+    met (Printf.sprintf "condition %d" cond) (o.last);
+    met "first operation of B" (k = 0 && dual && m.turn = 0);
+    ignore (z, n)
+  | _ -> ()
+;;
+
+(* any bits at all in the compute records, but for the header: no content may hurt (F2.13) *)
+let scramble (t : H.t) ~seed =
+  let rs = Random.State.make [| seed; 47 |] in
+  let int n = Random.State.int rs n in
+  let random w = Hardcaml.Bits.concat_lsb (List.init w ~f:(fun _ -> Hardcaml.Bits.of_int ~width:1 (int 2))) in
+  let m = t.model in
+  for r = 0 to m.spec_locs - 1 do
+    let w = m.rec_mem.(2 * r) in
+    if Hardcaml.Bits.to_int (Hardcaml.Bits.select w 50 49) = Layout.Policy.compute
+    then (
+      H.write_word t (2 * r) (Hardcaml.Bits.concat_lsb [ Hardcaml.Bits.select w 54 0; random 73 ]);
+      (* the targets, bits 228 and 234, stored inverted: mostly a location of the spec, or a run would soon end in a halt *)
+      let target () = if int 8 = 0 then int 64 else 63 - int (min m.main_locs m.main_b) in
+      let b = random 128 in
+      let targets = Hardcaml.Bits.of_int ~width:12 (target () lor (target () lsl 6)) in
+      H.write_word t ((2 * r) + 1) (Hardcaml.Bits.concat_lsb [ Hardcaml.Bits.select b 99 0; targets; Hardcaml.Bits.select b 127 112 ]))
+  done;
+  H.set t.i.host.crc_expect (Model.store_crc32 ~words:(2 * m.spec_locs) m.rec_mem);
+  H.pulse t t.i.host.crc_expect_we 1;
+  H.verify t
+;;
+
+let run_one ?(ops = false) ?(any_bits = false) ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?(clock = false) ?(compare = false) ?(align = false) ~seed ~cycles () =
   let rs = Random.State.make [| seed |] in
   let int n = Random.State.int rs n in
   let t = H.create ~internal:trace () in
   let spec = random_spec rs in
   let spec = if table then with_table ~seed spec else spec in
+  let spec = if ops then with_ops ~seed spec else spec in
   (* with two contexts nearly every random action takes a pin that is not owned, and only the first case is kept: half the specs drive no pin *)
   let quiet (a : Spec.action) = { a with drive_mask = 0; tx_pin = None } in
   let spec =
@@ -151,6 +256,7 @@ let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?
     let copy = { spec with locs = (Pair.rename "a:" spec).locs @ (Pair.rename "b:" spec).locs } in
     H.load ~lane_check:false ~start_b:nlocs t copy)
   else H.load ~lane_check:false ~main:nlocs_main t spec;
+  if any_bits then scramble t ~seed;
   let h = t.i.host in
   let pins = ref (int 256) in
   t.device <- (fun ~out ~oe ->
@@ -379,6 +485,7 @@ let run_one ?(two = false) ?(packet = false) ?(table = false) ?(trace = false) ?
         if tint 4 <> 0 then H.set h.cover_en 0))
     else H.set h.start 0;
     if trace && t.model.tr_on && tint 400 = 0 then H.preload_trace_gap t (Model.trace_gap_max - tint 6);
+    if ops then count_op t;
     let was_valid = t.model.image_valid in
     let m = t.model in
     let host_before = Option.is_some m.host_req in
@@ -492,7 +599,7 @@ let%expect_test "packet mode keeps the store port busy: RTL and model agree" =
   printf "host accesses served %d\n" !pkt_reads;
   printf "%d specs x %d cycles in lockstep, no mismatch\n" specs cycles;
   [%expect {|
-    host accesses served 93216
+    host accesses served 93213
     200 specs x 3000 cycles in lockstep, no mismatch
     |}]
 ;;
@@ -645,4 +752,55 @@ let%expect_test "version 3: the data table in random runs: RTL and model agree (
 let%expect_test "version 3: the data table in random runs: RTL and model agree (3)" =
   table_part 5200;
   [%expect {| 100 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+(* ---- version 4: compute records (ENGINE.md, F2). [ops]: legal random operations; [any_bits]: then every bit after the header is random. Split, so that no
+   part takes long ---- *)
+let ops_part ?(any_bits = false) ?(two = false) ?(packet = false) ~from () =
+  Hashtbl.clear ops_seen;
+  for seed = from to from + 39 do
+    ignore (run_one ~ops:true ~any_bits ~two ~packet:(packet && seed % 2 = 0) ~table:(seed % 4 <> 0) ~seed ~cycles:3000 () : H.t)
+  done;
+  let least = if any_bits then 10 else if two then 20 else 40 in
+  H.reached "compute records"
+    (List.map
+       (List.init 8 ~f:(Printf.sprintf "operation %d")
+        @ List.init 7 ~f:(Printf.sprintf "place %d")
+        @ List.init (if any_bits then 8 else 7) ~f:(Printf.sprintf "to %d")
+        @ List.init 8 ~f:(Printf.sprintf "from %d")
+        @ List.init (if any_bits then 8 else 7) ~f:(Printf.sprintf "condition %d")
+        @ [ "with carry, C set"; "clock high"; "flags kept"; "a change waits" ])
+       ~f:(fun n -> n, Option.value (Hashtbl.find ops_seen n) ~default:0, least)
+     @ List.map [ "stop in an operation"; "start in an operation" ] ~f:(fun n -> n, Option.value (Hashtbl.find ops_seen n) ~default:0, 1));
+  print_endline "40 specs x 3000 cycles in lockstep, no mismatch"
+;;
+
+let%expect_test "version 4: compute records in random runs, legal operations, one context (1)" =
+  ops_part ~from:0 ();
+  [%expect {| 40 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 4: compute records in random runs, legal operations, one context, packet lanes (2)" =
+  ops_part ~packet:true ~from:100 ();
+  [%expect {| 40 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 4: compute records in random runs, legal operations, two contexts (3)" =
+  ops_part ~two:true ~from:200 ();
+  [%expect {| 40 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 4: compute records in random runs, legal operations, two contexts, packet lanes (4)" =
+  ops_part ~two:true ~packet:true ~from:300 ();
+  [%expect {| 40 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 4: compute records in random runs, any bits in the record, one context (5)" =
+  ops_part ~any_bits:true ~from:400 ();
+  [%expect {| 40 specs x 3000 cycles in lockstep, no mismatch |}]
+;;
+
+let%expect_test "version 4: compute records in random runs, any bits in the record, two contexts (6)" =
+  ops_part ~any_bits:true ~two:true ~from:500 ();
+  [%expect {| 40 specs x 3000 cycles in lockstep, no mismatch |}]
 ;;

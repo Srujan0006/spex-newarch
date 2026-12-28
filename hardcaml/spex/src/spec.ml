@@ -44,6 +44,77 @@ type edge =
   }
 [@@deriving sexp_of]
 
+(** Compute records (version 4; ENGINE.md, Compute records). *)
+module Op = struct
+  type source =
+    | R of int (** r0 to r3 *)
+    | Rx (** the byte in [rx_sr] *)
+    | Table (** the table's byte at the pointer; the pointer stays *)
+    | Count
+    | Clock_low (** clock 0, as it is in this operation's cycle *)
+    | Clock_high
+    | Const of int
+  [@@deriving sexp_of, equal]
+
+  type dest =
+    | Reg of int
+    | Tx
+    | To_count
+    | Pointer (** the table's pointer: the byte goes in at the bottom, high byte first *)
+    | Wires (** stage 3 *)
+    | Nowhere
+  [@@deriving sexp_of, equal]
+
+  type t =
+    { code : int
+    ; with_carry : bool
+    ; dest : dest
+    ; a : source option
+    ; b : source option
+    ; set_flags : bool
+    }
+  [@@deriving sexp_of]
+
+  type cond =
+    | Always
+    | Zero
+    | Not_zero
+    | Carry
+    | No_carry
+    | Negative
+    | Not_negative
+  [@@deriving sexp_of, equal, enumerate]
+
+  let two ?(flags = false) ?(with_carry = false) code dest a b = { code; with_carry; dest; a = Some a; b = Some b; set_flags = flags }
+
+  (* [flags]: Z, N and C take the result's *)
+  let add ?flags d a b = two ?flags Compute.Op.add d a b
+  let sub ?flags d a b = two ?flags Compute.Op.sub d a b
+  let adc ?flags d a b = two ?flags Compute.Op.adc d a b
+  let sbc ?flags d a b = two ?flags ~with_carry:true Compute.Op.sub d a b
+  let and_ ?flags d a b = two ?flags Compute.Op.and_ d a b
+  let xor ?flags d a b = two ?flags Compute.Op.xor d a b
+  let cmp a b = two ~flags:true Compute.Op.cmp Nowhere a b
+  let mov ?(flags = false) d b = { code = Compute.Op.move; with_carry = false; dest = d; a = None; b = Some b; set_flags = flags }
+  let shr ?(flags = false) d a = { code = Compute.Op.shr; with_carry = false; dest = d; a = Some a; b = None; set_flags = flags }
+
+  (** The carry comes in at the top: 16-bit shifts. *)
+  let rrc ?flags d a = { (shr ?flags d a) with with_carry = true }
+
+  (** F2.10: clock 0 as it is in the first of these three operations; 0xFFFF reads as 0xFFFE. *)
+  let clock ~high ~low = [ mov (Reg high) Clock_high; mov (Reg low) Clock_low; sub (Reg low) (R low) (Const 1) ]
+
+  let reads o = List.filter_opt [ o.a; o.b ]
+  let reads_table o = List.mem (reads o) Table ~equal:equal_source
+  let moves_pointer o = equal_dest o.dest Pointer
+end
+
+type compute =
+  { ops : Op.t list
+  ; cond : Op.cond
+  }
+[@@deriving sexp_of]
+
 type loc =
   { name : string
   ; entry : action
@@ -53,7 +124,8 @@ type loc =
   ; accepting : bool
   ; irq : bool
   ; prescale : int (** [Prescale]: clocks count every 1, 8, 64 or 512 cycles here *)
-  ; edges : edge list
+  ; edges : edge list (** of a compute record: the way taken if the condition holds, then the other one *)
+  ; compute : compute option
   }
 [@@deriving sexp_of]
 
@@ -202,8 +274,20 @@ let edge ?(stress = Stress.asap) ~goto guard action = { guard; action; stress; g
 let loc ?(entry = nop) ?inv ?(watch = 0) ?(policy = Policy.halt) ?(accepting = false)
   ?(irq = false) ?(prescale = Prescale.div1) name edges
   =
-  { name; entry; inv; watch; policy; accepting; irq; prescale; edges }
+  { name; entry; inv; watch; policy; accepting; irq; prescale; edges; compute = None }
 ;;
+
+(** A compute record: its operations, then [goto] if [cond] holds (after the last operation), else [otherwise]. *)
+let compute ?(entry = nop) ?(accepting = false) ?(irq = false) ?(prescale = Prescale.div1) ?(cond = Op.Always) ?otherwise name ops ~goto =
+  let way goto = edge ~goto always nop in
+  { name; entry; inv = None; watch = 0; policy = Policy.compute; accepting; irq; prescale
+  ; edges = [ way goto; way (Option.value otherwise ~default:goto) ]
+  ; compute = Some { ops; cond }
+  }
+;;
+
+(** Cycles a compute record adds to the way through it (F2.3). *)
+let compute_cycles (l : loc) = Option.map l.compute ~f:(fun c -> List.length c.ops + 3)
 
 (* ---- compiler ---- *)
 
@@ -304,6 +388,104 @@ end
 module Pack_header = Pack (Header)
 module Pack_edge = Pack (Edge)
 
+(* ---- compute records ---- *)
+
+(** What is wrong with the operations themselves (F2.13). *)
+let op_errors (l : loc) (c : compute) =
+  let n = List.length c.ops in
+  let ptr = List.findi c.ops ~f:(fun _ o -> Op.moves_pointer o) in
+  (if n < 1 || n > Compute.operations then [ Printf.sprintf "%d operations: 1 to %d" n Compute.operations ] else [])
+  @ (if l.watch <> 0 || Option.is_some l.inv || l.policy <> Policy.compute || List.length l.edges <> 2
+     then [ "a compute record has no watch, invariant, policy or edges of its own" ]
+     else [])
+  @ List.concat_mapi c.ops ~f:(fun k o ->
+    let bad b m = if b then [ Printf.sprintf "operation %d: %s" k m ] else [] in
+    let high = List.mem (Op.reads o) Op.Clock_high ~equal:Op.equal_source and low = List.mem (Op.reads o) Op.Clock_low ~equal:Op.equal_source in
+    let const = List.exists (Op.reads o) ~f:(function Const _ -> true | _ -> false) in
+    bad (o.code = Compute.Op.cmp && not o.set_flags) "a compare without flags does nothing"
+    @ bad (o.with_carry && o.code <> Compute.Op.sub && o.code <> Compute.Op.shr) "only a subtract and a shift take the carry this way"
+    @ bad (match o.a with Some (Const _) -> true | _ -> false) "a constant can be the second source only"
+    @ bad (match o.b with Some (Const v) -> v < 0 || v > 255 | _ -> false) "the constant has 8 bits"
+    @ bad (List.exists (Op.reads o) ~f:(function R r -> r < 0 || r > 3 | _ -> false) || match o.dest with Reg r -> r < 0 || r > 3 | _ -> false)
+        "the registers are r0 to r3"
+    @ bad (Bool.( <> ) (Option.is_some o.a) (o.code <> Compute.Op.move) || Bool.( <> ) (Option.is_some o.b) (o.code <> Compute.Op.shr))
+        "this operation's sources"
+    @ bad (Bool.( <> ) (Op.equal_dest o.dest Nowhere) (o.code = Compute.Op.cmp)) "a compare writes nothing, every other operation does"
+    @ bad (Op.equal_dest o.dest Wires) "the wires come with stage 3"
+    @ bad (high && low) "both bytes of clock 0 in one operation"
+    @ bad (high && const) "the high byte of clock 0 beside a constant"
+    @ bad (high && l.prescale <> 0) "clock 0 in two bytes with a prescaler: it may not count between the two reads"
+    @ bad (Op.reads_table o && match ptr with Some (p, _) -> p < k | None -> false)
+        "reads the table after a pointer write in the same record: the byte cannot be there yet")
+;;
+
+let compute_record t (l : loc) (c : compute) =
+  (match op_errors l c with
+   | [] -> ()
+   | errs -> raise_s [%message "compute record" (t.name : string) (l.name : string) (errs : string list)]);
+  let src = function
+    | Op.R r -> r
+    | Rx -> Compute.src_rx
+    | Table -> Compute.src_table
+    | Count -> Compute.src_cnt
+    | Clock_low | Clock_high -> Compute.src_clk
+    | Const _ -> 0
+  in
+  let dst = function
+    | Op.Reg r -> r
+    | Tx -> Compute.dst_tx
+    | To_count -> Compute.dst_cnt
+    | Pointer -> Compute.dst_ptr
+    | Wires -> Compute.dst_wires
+    | Nowhere -> 0
+  in
+  let last = List.length c.ops - 1 in
+  let ops =
+    List.mapi c.ops ~f:(fun k (o : Op.t) ->
+      let use_const, const =
+        match o.b with
+        | Some (Const v) -> true, v
+        | _ -> false, Bool.to_int (List.mem (Op.reads o) Op.Clock_high ~equal:Op.equal_source)
+      in
+      let field = Option.value_map ~default:0 ~f:src in
+      Compute.enc_op ~code:o.code ~with_carry:o.with_carry ~dest:(dst o.dest) ~a:(field o.a) ~b:(field o.b) ~use_const ~const ~set_flags:o.set_flags
+        ~last:(k = last))
+  in
+  let cond = List.findi_exn Op.all_of_cond ~f:(fun _ x -> Op.equal_cond x c.cond) |> fst in
+  match l.edges with
+  | [ yes; no ] ->
+    Compute.record
+      ~header:(Compact.enc_header ~ovf:false (header_of l))
+      ~ops ~cond ~if_true:(index_of t yes.goto) ~if_false:(index_of t no.goto)
+  | _ -> assert false
+;;
+
+(** The chains of compute records that lead into [name], each as its records in order (without the empty chain): a chain begins where an edge of an
+    ordinary location, a start or a recovery enters it, so every record on the way begins one too. [Error] names a loop. *)
+let chains_into (t : t) name =
+  let exception Loop of string in
+  let rec back name seen =
+    List.concat_map t.locs ~f:(fun (m : loc) ->
+      if Option.is_none m.compute || not (List.exists m.edges ~f:(fun e -> String.equal e.goto name))
+      then []
+      else if List.mem seen m.name ~equal:String.equal
+      then raise (Loop m.name)
+      else [ m ] :: List.map (back m.name (m.name :: seen)) ~f:(fun c -> c @ [ m ]))
+  in
+  match back name [ name ] with
+  | c -> Ok c
+  | exception Loop l -> Error l
+;;
+
+let chain_cycles c = List.sum (module Int) c ~f:(fun l -> Option.value_exn (compute_cycles l))
+
+(** The most cycles that compute records add to a way into [name]; a loop of them is refused elsewhere. *)
+let longest_chain t name =
+  match chains_into t name with
+  | Ok c -> List.fold c ~init:0 ~f:(fun a c -> max a (chain_cycles c))
+  | Error _ -> 0
+;;
+
 (** Cycles from an edge into a location to the first cycle in which its edge [k] counts (ENGINE.md, F1.5). *)
 let first_check k = if k >= 2 then 6 else Layout.entry + 1
 
@@ -326,7 +508,7 @@ let warnings (t : t) =
       List.filter_mapi l.edges ~f:(fun j e ->
         let g = e.guard in
         let width = g.hi - g.lo + 1 in
-        let late = first_check j - 1 in
+        let late = first_check j - 1 + longest_chain t l.name in
         if g.changed <> 0 && g.hi < max_clock && width <= late
         then
           Some
@@ -384,6 +566,111 @@ end
 (** Cycles per bit that a packet lane needs beside a table operation, for the distances above (32 cycles per byte; every divider gives that). *)
 let table_lane_bit = 4.
 
+(** For every way into [name] whose last part is a chain of compute records: what clock [c] reads at the first check (None: not reset on that way,
+    so not known; a clock reset by the [start] or on the edge into the chain counts through it), and the chain. A chain that begins with a start or a
+    recovery counts as one from an edge that resets nothing. The second list: the same as text, for messages. *)
+let chain_clocks (t : t) name c =
+  let chains = match chains_into t name with Ok l -> l | Error _ -> [] in
+  let ways =
+    List.concat_map chains ~f:(fun chain ->
+      let through v = List.fold chain ~init:v ~f:(fun v (m : loc) ->
+        (* [v]: what it reads in this record's first operation *)
+        let v = if List.mem m.entry.reset c ~equal:Int.equal then Some 0 else v in
+        Option.map v ~f:(fun v -> v + Option.value_exn (compute_cycles m)))
+      in
+      let head = (List.hd_exn chain).name in
+      List.concat_map t.locs ~f:(fun m ->
+        if Option.is_some m.compute
+        then []
+        else
+          List.filter_map m.edges ~f:(fun e ->
+            if String.equal e.goto head
+            then Some (through (if List.mem e.action.reset c ~equal:Int.equal then Some 3 else None), chain)
+            else None)))
+  in
+  ways, List.map ways ~f:(fun (_, chain) -> String.concat ~sep:", " (List.map chain ~f:(fun (l : loc) -> l.name)))
+;;
+
+(** F2.6 to F2.8, the rules for whole ways: errors and warnings. *)
+let compute_rules (t : t) =
+  let clk c = if c = 3 then 2 else c in
+  let sees (l : loc) = List.fold l.edges ~init:l.watch ~f:(fun a e -> a lor e.guard.changed) in
+  let names chain = String.concat ~sep:", " (List.map chain ~f:(fun (l : loc) -> l.name)) in
+  let first_loc = (List.hd_exn t.locs).name in
+  List.concat_map t.locs ~f:(fun (l : loc) ->
+    match chains_into t l.name with
+    | Error m -> if Option.is_some l.compute then [ `Error (Printf.sprintf "location %s: a loop of compute records alone (%s)" l.name m) ] else []
+    | Ok _ when Option.is_some l.compute -> []
+    | Ok chains ->
+      let late = if List.length l.edges > 2 then 2 else 0 in
+      let too_old =
+        if sees l = 0
+        then []
+        else
+          List.filter_map chains ~f:(fun c ->
+            let age = chain_cycles c + 3 + late in
+            if age > age_max
+            then Some (`Error (Printf.sprintf "location %s: a pin change can be %d cycles old after the compute records %s, at most %d" l.name age (names c) age_max))
+            else None)
+      in
+      let over =
+        List.concat_map [ 0; 1; 2 ] ~f:(fun c ->
+          if List.mem l.entry.reset c ~equal:Int.equal || l.prescale <> 0
+          then []
+          else
+            List.concat_map (fst (chain_clocks t l.name c)) ~f:(fun (v, chain) ->
+              match v with
+              | None -> []
+              | Some v ->
+                let inv = match l.inv, auto_invariant l with Some i, _ | None, Some i -> Some i | None, None -> None in
+                (match inv with
+                 (* a location without edges only reports (F2.12): its invariant is meant to be over *)
+                 | Some (c', hi) when clk c' = c && hi < v && not (List.is_empty l.edges) ->
+                   [ `Error (Printf.sprintf "location %s: its invariant (at most %d) is over before its first check, clock %d reads %d after %s" l.name hi c v (names chain)) ]
+                 | _ -> [])
+                @ List.filter_mapi l.edges ~f:(fun k e ->
+                  let v = if k >= 2 then v + 2 else v in
+                  if clk e.guard.clk = c && e.guard.changed = 0 && e.guard.hi < v
+                  then
+                    Some
+                      (`Error
+                          (Printf.sprintf "location %s edge %d: its window (up to %d) is over before it counts, clock %d reads %d after %s" l.name k e.guard.hi c v
+                             (names chain)))
+                  else None)))
+      in
+      let blind =
+        List.concat_map chains ~f:(fun chain ->
+          let head = (List.hd_exn chain).name in
+          List.concat_map t.locs ~f:(fun (m : loc) ->
+            let leads = List.exists m.edges ~f:(fun e -> String.equal e.goto head) || (m.policy = Policy.recover && String.equal head first_loc) in
+            if Option.is_some m.compute || not leads
+            then []
+            else
+              List.filter_map (List.range 0 8) ~f:(fun p ->
+                if m.watch land bit p <> 0 && sees l land bit p = 0
+                then Some (`Warning (Printf.sprintf "pin %d is not watched for %d cycles between %s and %s" p (chain_cycles chain + 3) m.name l.name))
+                else None)))
+      in
+      too_old @ over @ blind)
+  |> List.dedup_and_sort ~compare:Poly.compare
+;;
+
+(** Per compute record, for the listing: operations, cycles added, the oldest change after it. *)
+let compute_report (t : t) =
+  List.filter_map t.locs ~f:(fun l ->
+    Option.map l.compute ~f:(fun c ->
+      let used =
+        List.concat_map t.locs ~f:(fun (m : loc) ->
+          match chains_into t m.name with
+          | Ok chains when Option.is_none m.compute ->
+            List.filter chains ~f:(List.exists ~f:(fun (x : loc) -> String.equal x.name l.name))
+            |> List.map ~f:(fun c -> chain_cycles c + 3 + if List.length m.edges > 2 then 2 else 0)
+          | _ -> [])
+        |> List.fold ~init:0 ~f:max
+      in
+      Printf.sprintf "%s: compute record %s: %d operations, %d cycles added, age %d of %d" t.name l.name (List.length c.ops) (List.length c.ops + 3) used age_max))
+;;
+
 (** V6 (ENGINE.md, 256-bit records): what each edge can lose to the entry. For an edge without a pin change (one with a change
     is judged by the clock as it was when seen) and with an upper bound: the largest value its clock can have when the edge first
     counts, if every way into the location resets it. Kinds: [`Never]: the window is closed before the edge counts at all;
@@ -392,14 +679,20 @@ let table_lane_bit = 4.
     as the end of the hold, so it saves a [`Held] edge only if the entry action resets the clock. *)
 let entry_risks (t : t) =
   let clk c = if c = 3 then 2 else c in
-  List.concat_map t.locs ~f:(fun l ->
+  List.concat_map (List.filter t.locs ~f:(fun l -> Option.is_none l.compute)) ~f:(fun l ->
     let edges = List.map l.edges ~f:(edge_of t) in
     let ovf = List.length edges > 2 in
     let hdr = header_of l in
     let index = index_of t l.name in
-    let into =
-      List.concat_map t.locs ~f:(fun m -> List.map m.edges ~f:(edge_of t)
-        |> List.filter ~f:(fun e -> e.Edge.target = index && not (String.equal m.name l.name)))
+    (* what clock [c] reads at the first check, one entry per way in; None: not reset on the way *)
+    let into c =
+      List.concat_map t.locs ~f:(fun m ->
+        if Option.is_some m.compute || String.equal m.name l.name
+        then []
+        else
+          List.filter_map m.edges ~f:(fun e ->
+            if index_of t e.goto = index then Some (if List.mem e.action.reset c ~equal:Int.equal then Some 3 else None) else None))
+      @ List.map (fst (chain_clocks t l.name c)) ~f:fst
     in
     (* from a location with a prescaler the clock may count one cycle only until the new header is in *)
     let slow_from =
@@ -413,8 +706,10 @@ let entry_risks (t : t) =
       else (
         let b = 1 lsl clk e.clk in
         let at_entry = hdr.Header.clk_reset land b <> 0 in
-        let at_edge = (not (List.is_empty into)) && List.for_all into ~f:(fun i -> i.Edge.clk_reset land b <> 0) in
-        let first, full = if at_entry then 0, 2 else 3, 5 in
+        let ways = into (clk e.clk) in
+        let at_edge = (not (List.is_empty ways)) && List.for_all ways ~f:Option.is_some in
+        let latest = List.fold (List.filter_opt ways) ~init:3 ~f:max in
+        let first, full = if at_entry then 0, 2 else latest, latest + 2 in
         let counts = if k >= 2 then full else first in
         let held = ovf && k < 2 && hdr.watch lor chg 0 lor chg 1 <> 0 in
         let known = at_entry || at_edge in
@@ -451,6 +746,9 @@ let records (t : t) =
     if List.length l.edges > num_edges
     then raise_s [%message "too many edges" (l.name : string)];
     ignore (Pack_header.pack (header_of l) : Bits.t);
+    match l.compute with
+    | Some c -> Bits.uresize (compute_record t l c) record_bits
+    | None ->
     let hdr = Compact.enc_header ~ovf:(List.length l.edges > 2) (header_of l) in
     let edge k =
       match List.nth l.edges k with
@@ -506,6 +804,10 @@ let check_rules ?host ?(contexts = 1) (t : t) =
       then err "location %s %s: a TX shift on an edge with a table operation (it would shift by the operation's code)" l w;
       if a.tbl = Tbl_op.load && a.tx_op <> Tx_op.load && a.tx_op <> Tx_op.load_rev
       then err "location %s %s: a table load without a TX load" l w));
+  List.iter (compute_rules t) ~f:(function `Error m -> err "%s" m | `Warning m -> warn "%s" m);
+  let computes = List.filter_map t.locs ~f:(fun l -> Option.map l.compute ~f:(fun c -> l, c)) in
+  List.iter t.locs ~f:(fun l ->
+    if l.policy = Policy.compute && Option.is_none l.compute then err "location %s: policy 3 belongs to compute records" l.name);
   let width code = 1 lsl code in
   List.iter acts ~f:(fun (l, w, a) ->
     match a.tx_pin with
@@ -594,6 +896,9 @@ let check_rules ?host ?(contexts = 1) (t : t) =
        if a.tbl = Tbl_op.none && h.tbl
           && ((a.rx_op = Rx_op.none && Option.is_none a.tx_pin && a.rx_pin land 3 <> 0) || (a.rx_op = Rx_op.push && a.rx_pin land 4 <> 0))
        then err "location %s %s: with the table on this tx_width without a send_bit (or push with rx_pin bit 2) is a table operation" l w);
+     List.iter computes ~f:(fun (l, c) ->
+       if (not h.tbl) && List.exists c.ops ~f:(fun o -> Op.reads_table o || Op.moves_pointer o)
+       then err "location %s: an operation on the table with the table off" l.name);
      if h.pkt_lanes < 0 || h.pkt_lanes > 2 then err "pkt_lanes %d: 0, 1 or 2" h.pkt_lanes;
      if h.keep_chg
      then
@@ -741,7 +1046,14 @@ let table_start_distance ?(contexts = 1) ?(stores = true) ~lanes () =
 let max_change_age = 5
 
 (** The same in one location: 3 where only edges 0 and 1 exist, since they count 3 cycles after the earliest change; else 5, as they can be held. *)
-let change_age (l : loc) = if List.length l.edges > 2 then max_change_age else Layout.entry
+let change_age ?(chain = 0) (l : loc) = chain + if List.length l.edges > 2 then max_change_age else Layout.entry
+
+(** An edge or an operation of a compute record uses the data table. *)
+let uses_table (t : t) =
+  List.exists t.locs ~f:(fun l ->
+    List.exists l.edges ~f:(fun e -> e.action.tbl <> Tbl_op.none)
+    || match l.compute with Some c -> List.exists c.ops ~f:(fun o -> Op.reads_table o || Op.moves_pointer o) | None -> false)
+;;
 
 (** Every way to reach a table operation too soon after another one or after a [start], one message per pair of edges.
 
@@ -753,6 +1065,9 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
   let locs = Array.of_list t.locs in
   let errors = ref [] in
   let name k j = Printf.sprintf "location %s edge %d" locs.(k).name j in
+  let chain = Array.map locs ~f:(fun l -> longest_chain t l.name) in
+  (* F2.9: a pointer write counts in the cycle of the record's last operation, a byte read in its own operation's *)
+  let moves_pointer (l : loc) = match l.compute with Some c -> List.exists c.ops ~f:Op.moves_pointer | None -> false in
   let reset off cs v = Array.mapi off ~f:(fun c o -> if List.mem cs c ~equal:Int.equal then Some v else o) in
   let search ~from ~need ~add_first =
     let seen = Array.map locs ~f:(fun _ -> ref []) in
@@ -770,7 +1085,7 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
     (* a change of location in cycle [t]: FETCH and the entry action, then the first EVAL; an entry reset reads 0 then *)
     let enter k t off = let first = t + first_check 0 in add k first (t + first_check 2) (reset off locs.(k).entry.reset (-first)) in
     let fire k (e : edge) t w off =
-      let age = if e.guard.changed <> 0 then change_age locs.(k) else 0 in
+      let age = if e.guard.changed <> 0 then change_age ~chain:chain.(k) locs.(k) else 0 in
       let off = reset off e.action.reset (age - t - 1) in
       let target = index_of { name = ""; locs = Array.to_list locs } e.goto in
       if target = k then add k (t + 1) w off else enter target t off
@@ -778,6 +1093,14 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
     add_first ~enter ~fire;
     while not (Queue.is_empty todo) do
       let k, t, w, off = Queue.dequeue_exn todo in
+      match locs.(k).compute with
+      | Some c ->
+        let too_early o at = if at < need then errors := (from, Printf.sprintf "location %s operation %d" locs.(k).name o, at, need) :: !errors in
+        List.iteri c.ops ~f:(fun o op -> if Op.reads_table op then too_early o (t + o));
+        let last = List.length c.ops - 1 in
+        if moves_pointer locs.(k) then too_early last (t + last);
+        if t + last < need then List.iter locs.(k).edges ~f:(fun e -> fire k e (t + last) w off)
+      | None ->
       List.iteri locs.(k).edges ~f:(fun j e ->
         let g = e.guard in
         let t = if j >= 2 then max t w else t in
@@ -790,15 +1113,20 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
       if locs.(k).policy = Policy.recover then Array.iteri locs ~f:(fun r _ -> enter r t off)
     done
   in
-  let uses f = List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> f e.action.tbl)) in
-  let stores = uses (fun op -> op = Tbl_op.store) in
-  if uses (fun op -> op <> Tbl_op.none)
+  let stores = List.exists t.locs ~f:(fun l -> List.exists l.edges ~f:(fun e -> e.action.tbl = Tbl_op.store)) in
+  if uses_table t
   then (
     Array.iteri locs ~f:(fun k l ->
       search
         ~from:(Printf.sprintf "a start at location %s" l.name)
         ~need:(table_start_distance ~contexts ~stores ~lanes ())
         ~add_first:(fun ~enter ~fire:_ -> enter k 0 (Array.create ~len:3 (Some (-1))));
+      if moves_pointer l
+      then
+        search
+          ~from:(Printf.sprintf "the pointer write of location %s" l.name)
+          ~need:(table_distance ~contexts ~lanes Tbl_op.addr)
+          ~add_first:(fun ~enter:_ ~fire -> List.iter l.edges ~f:(fun e -> fire k e 0 0 (Array.create ~len:3 None)));
       List.iteri l.edges ~f:(fun j e ->
         if e.action.tbl <> Tbl_op.none
         then
@@ -816,7 +1144,7 @@ let table_spacing ?(contexts = 1) ~lanes (t : t) =
 
 (** Header byte 14 of the image: 0 no table operation, else 1 + the most packet lanes the spec is safe for (-1: not even none). *)
 let table_level ?(contexts = 1) (t : t) =
-  if not (List.exists (all_actions t) ~f:(fun (_, _, a) -> a.tbl <> Tbl_op.none))
+  if not (uses_table t)
   then 0
   else (
     match List.find [ 2; 1; 0 ] ~f:(fun lanes -> List.is_empty (table_spacing ~contexts ~lanes t)) with
@@ -838,7 +1166,7 @@ let fires_twice ?(gap = 1) (t : t) =
           let g = e.guard and h = f.guard in
           let closed =
             if List.mem e.action.reset h.clk ~equal:Int.equal
-            then h.lo > (if g.changed <> 0 then change_age l else 0)
+            then h.lo > (if g.changed <> 0 then change_age ~chain:(longest_chain t l.name) l else 0)
             else g.clk = h.clk && l.prescale = 0 && (h.lo > g.hi + 1 || h.hi <= g.lo)
           in
           let pins = h.changed <> 0 || g.mask land h.mask land (g.value lxor h.value) <> 0 in
@@ -1052,8 +1380,9 @@ let listing (t : t) =
       (if hdr.inv_en = 1 then Printf.sprintf "c%d<=%d" hdr.inv_clk hdr.inv_hi else "-")
       hdr.watch
       hdr.policy;
+    Option.iter l.compute ~f:(fun c -> Stdio.print_s [%sexp (c : compute)]);
     Array.iteri edges ~f:(fun j (e : int Edge.t) ->
-      if e.valid = 1
+      if e.valid = 1 && Option.is_none l.compute
       then
         Stdio.printf
           "     e%d pins %02x/%02x chg %02x c%d in [%d,%d] flag %s%d -> %d\n"

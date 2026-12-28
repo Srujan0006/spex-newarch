@@ -454,8 +454,8 @@ let%expect_test "batch 4 options over SPI" =
   [%expect {|
     CONFIG2 00: RX e7 ea 9d 4d ff a2 55 08; digest 1f 25 5d c6; tripwires 00; 0x13 90
     CONFIG2 04: RX 0a bd 6d 10 c3 75 28 db; digest d8 31 35 87; tripwires 00; 0x13 90
-    CONFIG2 08: RX de 8e 30 e3 96 49 fb fe; digest 03 8e 6e 63; tripwires 00; 0x13 90
-    CONFIG2 10: RX a1 b6 04 51 5e ae fb 49; digest 38 1c 81 1c; tripwires 00; 0x13 90
-    CONFIG2 1c: RX 96 e3 30 3e 8b db 28 75; digest 21 a6 2d 22; tripwires 00; 0x13 90
+    CONFIG2 08: RX b6 04 51 5e ae fb 49 96; digest 03 8e 6e 63; tripwires 00; 0x13 90
+    CONFIG2 10: RX aa 5d 00 b2 65 68 18 cb; digest 38 1c 81 1c; tripwires 00; 0x13 90
+    CONFIG2 1c: RX be 61 17 79 2c df 34 e7; digest 21 a6 2d 22; tripwires 00; 0x13 90
     |}]
 ;;

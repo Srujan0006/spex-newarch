@@ -155,7 +155,7 @@ let record ?(v2 = false) ?(delay = ms 10.) ?(bad = -1) ?(response = "0\r\n") com
          0xFE lor v);
     H.start t ();
     let t0 = t.cycle in
-    H.push_tx t (List.map (String.to_list command) ~f:(fun c -> host_byte (Char.to_int c)));
+    H.feed t (List.map (String.to_list command) ~f:(fun c -> host_byte (Char.to_int c)));
     let got = ref [] and log = ref [] and irqs = ref 0 in
     while t.cycle - t0 < 600 * ub do
       if not (H.getb t.o.status.irq)
@@ -264,7 +264,7 @@ let monitor ?(v2 = false) wave =
      H.load t spec;
      H.set t.i.host.match_addr 0x6F));
   H.set t.i.host.recover_loc 0;
-  H.set t.i.host.rx_wm 31;
+  H.set t.i.host.rx_wm 12; (* the FIFO holds 16 bytes *)
   let w = ref wave in
   let t0 = t.cycle in
   t.device

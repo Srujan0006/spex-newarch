@@ -27,6 +27,7 @@ let phase_name (t : H.t) =
   | Model.Idle -> "idle"
   | Fetch b -> Printf.sprintf "fetch %d" b
   | Eval -> "eval"
+  | Compute k -> Printf.sprintf "operation %d" k
 ;;
 
 (** Apply [access] for one cycle when the engine is in [want] (a phase name). *)

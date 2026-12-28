@@ -28,6 +28,7 @@ type t =
   ; mutable cov_loc : int (** cur_loc as last observed *)
   ; mutable start_b : int (** two contexts: how many locations are A's, 0 with one *)
   ; mutable cov_last : int (** the cycle and edge of the last taken edge, for merges *)
+  ; refill : (int * int) Queue.t (** bytes that [feed] still has to push, with their marks *)
   }
 
 (* Suite coverage (F-13): with SPEX_COVER=<dir> set, every taken edge of every loaded spec is
@@ -114,7 +115,7 @@ and create_raw ~waves ~internal =
   i.host.trace_mask := Bits.ones 8;
   i.host.match_mask := Bits.ones 8;
   { sim; i; o; model = Model.create (); cycle = 0; device = pullups; trace = None; half = None; waves; on_cycle = None
-  ; cov = None; cov_loc = 0; start_b = 0; cov_last = -1 }
+  ; cov = None; cov_loc = 0; start_b = 0; cov_last = -1; refill = Queue.create () }
 ;;
 
 (** G2: the RX map as the engine port holds it (entry r in bits 5r+4:5r) *)
@@ -264,7 +265,22 @@ let rtl_outputs (t : t) : Model.outputs =
 ;;
 
 (** One clock cycle. The pins seen this cycle come from [t.device]. *)
-let cycle t =
+let rec cycle t =
+  (* [feed]: a byte goes in as soon as the TX FIFO has room and the test itself pushes nothing in this cycle *)
+  if (not (Queue.is_empty t.refill)) && Queue.length t.model.tx_fifo < Model.fifo_depth && get t.i.host.tx_push = 0
+  then (
+    let data = get t.i.host.tx_data and mark = get t.i.host.tx_mark in
+    let b, m = Queue.dequeue_exn t.refill in
+    set t.i.host.tx_data b;
+    set t.i.host.tx_mark m;
+    set t.i.host.tx_push 1;
+    one_cycle t;
+    set t.i.host.tx_push 0;
+    set t.i.host.tx_data data;
+    set t.i.host.tx_mark mark)
+  else one_cycle t
+
+and one_cycle t =
   let pins = t.device ~out:(get t.o.pins_out) ~oe:(get t.o.pins_oe) land 0xFF in
   set t.i.pins_hn (match t.half with Some v -> v land 0xFF | None -> get t.i.pins_in);
   t.half <- None;
@@ -398,6 +414,21 @@ let push_tx t bytes =
     pulse t t.i.host.tx_push 1)
 ;;
 
+(** As [push_tx], one cycle a byte, but what the FIFO has no room for waits outside and goes in while the engine empties it: a host that keeps a long
+    message fed. (Version 4 has FIFOs of 16 bytes, version 3 had 32.) *)
+let feed ?(frame = false) t bytes =
+  List.iteri bytes ~f:(fun k b ->
+    let mark = Bool.to_int (frame && k = List.length bytes - 1) in
+    if Queue.is_empty t.refill && Queue.length t.model.tx_fifo < Model.fifo_depth
+    then (
+      set t.i.host.tx_mark mark;
+      push_tx t [ b ];
+      set t.i.host.tx_mark 0)
+    else (
+      cycle t;
+      Queue.enqueue t.refill (b, mark)))
+;;
+
 (** Push a frame: its last byte marked as the frame's last (R3). *)
 let push_frame t bytes =
   List.iteri bytes ~f:(fun k b ->
@@ -507,7 +538,7 @@ let preload_timestamp t ts =
     | None -> failwith ("no register " ^ name)
   in
   Cyclesim.Reg.of_int (reg "ts_reg") ts;
-  Cyclesim.Reg.of_int (reg "ts_hi_m1_n") (lnot ((ts lsr 4) - 1) land 0xFFF_FFFF)  (* held complemented *);
+  Cyclesim.Reg.of_int (reg "ts_hi_m1_n") (lnot ((ts lsr 5) - 1) land 0x7FF_FFFF)  (* held complemented *);
   t.model.timestamp <- ts
 ;;
 

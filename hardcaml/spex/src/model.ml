@@ -268,12 +268,14 @@ type table =
   ; mutable late : bool
   ; mutable lost : int (** stores dropped or refused, stops at 15 *)
   ; mutable event : table_event (** what the last cycle did, for the tests' counts *)
+  ; mutable moved : bool (** a compute record has written the pointer and its last operation is still to come (F2.9) *)
   }
 
 type phase =
   | Idle
   | Fetch of int
   | Eval
+  | Compute of int (** the operation of a compute record that runs in this turn (ENGINE.md, Compute records) *)
 
 (** The state of one spec (ENGINE.md, Two contexts, rule 2a), while the other context has its turn. *)
 type held =
@@ -304,6 +306,10 @@ type held =
   ; h_par : bool
   ; h_ent_rst : int
   ; h_late : int
+  ; h_regs : int array
+  ; h_z : bool
+  ; h_c : bool
+  ; h_n : bool
   }
 
 type t =
@@ -425,12 +431,16 @@ type t =
   ; mutable cov_waiting : (int * int) option (** rule 21: address, offset *)
   ; mutable own_err : int option
   ; mutable late : int (** late overflow: 3 or 4 in the two turns before edges 2 and 3 count *)
+  ; mutable regs : int array (** r0 to r3 and the flags of compute records *)
+  ; mutable z : bool
+  ; mutable c : bool
+  ; mutable n : bool
   ; mutable base_b : int (** B's first record *)
   ; mutable main_b : int
   }
 
-(* ENGINE.md, Limits: TX and RX 32 bytes (review F2, 2026-11-14), the violation log 8 *)
-let fifo_depth = 32
+(* ENGINE.md, Limits: TX and RX 16 bytes (32 until version 4), the violation log 4 *)
+let fifo_depth = 16
 let vlog_depth = 4
 
 (** Bit lanes in the chip; must match [Engine.num_lanes]. *)
@@ -552,8 +562,12 @@ let create () =
     ; crc_commit = false
     ; cov_waiting = None
     ; own_err = None
-    ; table = { ptr = 0; ahead = None; want = false; coming = None; waiting = None; late = false; lost = 0; event = Nothing }
+    ; table = { ptr = 0; ahead = None; want = false; coming = None; waiting = None; late = false; lost = 0; event = Nothing; moved = false }
     ; late = 0
+    ; regs = Array.create ~len:4 0
+    ; z = false
+    ; c = false
+    ; n = false
     ; base_b = 0
     ; main_b = 64
     }
@@ -597,6 +611,10 @@ let hold t =
   ; h_par = t.par
   ; h_ent_rst = t.ent_rst
   ; h_late = t.late
+  ; h_regs = Array.copy t.regs
+  ; h_z = t.z
+  ; h_c = t.c
+  ; h_n = t.n
   }
 ;;
 
@@ -627,7 +645,11 @@ let take t (h : held) =
   t.recover_lat <- h.h_recover_lat;
   t.par <- h.h_par;
   t.ent_rst <- h.h_ent_rst;
-  t.late <- h.h_late
+  t.late <- h.h_late;
+  t.regs <- h.h_regs;
+  t.z <- h.h_z;
+  t.c <- h.h_c;
+  t.n <- h.h_n
 ;;
 
 (** The chip is Idle: with two contexts, both. *)
@@ -696,11 +718,11 @@ let outputs t (i : inputs) =
   { pins_out = v land lnot i.open_drain land 0xFF
   ; pins_oe = poe land lnot (i.open_drain land v) land 0xFF
   ; running = not (is_idle phase_a)
-  ; in_entry = (match phase_a with Fetch _ -> true | _ -> false)
+  ; in_entry = (match phase_a with Fetch _ | Compute _ -> true | _ -> false)
   ; cur_loc = loc_a
   ; accepting = acc_a
   ; running_b = not (is_idle phase_b)
-  ; in_entry_b = (match phase_b with Fetch _ -> true | _ -> false)
+  ; in_entry_b = (match phase_b with Fetch _ | Compute _ -> true | _ -> false)
   ; cur_loc_b = loc_b
   ; accepting_b = acc_b
   ; halted_viol_b = halted_b
@@ -807,6 +829,98 @@ let clock_sel t c = t.clocks.(if c = 3 then 2 else c)
 
 (** V1: the longest delta a trace entry holds. *)
 let trace_gap_max = (1 lsl 24) - 1
+
+(** One operation of a compute record (F2.1, F2.2), on the values of its sources. *)
+module Compute = struct
+  type op =
+    { code : int
+    ; with_carry : bool
+    ; dest : int
+    ; a : int
+    ; b : int
+    ; constant : int option
+    ; clock_high : bool (** clock 0 as a source: its high byte *)
+    ; set_flags : bool
+    ; last : bool
+    }
+
+  type result =
+    { value : int
+    ; z : bool
+    ; c : bool
+    ; n : bool
+    }
+
+  let operations = 7
+  let field record hi lo = Hardcaml.Bits.to_int (Hardcaml.Bits.select record hi lo)
+
+  let op_of record k =
+    let low = if k < 3 then 56 + (24 * k) else 128 + (24 * (k - 3)) in
+    let f hi lo = field record (low + hi) (low + lo) in
+    let use_constant = f 13 13 = 1 in
+    { code = f 2 0
+    ; with_carry = f 3 3 = 1
+    ; dest = f 6 4
+    ; a = f 9 7
+    ; b = f 12 10
+    ; constant = (if use_constant then Some (f 21 14) else None)
+    ; clock_high = (not use_constant) && f 14 14 = 1
+    ; set_flags = f 22 22 = 1
+    ; last = f 23 23 = 1 || k = operations - 1
+    }
+  ;;
+
+  (** condition, target if true, target if false *)
+  let branch_of record = field record 226 224, 63 - field record 233 228, 63 - field record 239 234
+
+  let reads_a op = op.code <> 6
+  let reads_b op = op.code <> 7 && Option.is_none op.constant
+  let writes op = op.code <> 2
+
+  (** [c]: the carry flag before. The flags of the result are those the operation would set. *)
+  let run op ~a ~b ~c =
+    let carry_in = if c then 1 else 0 in
+    let value, carry =
+      match op.code with
+      | 0 -> a + b, a + b > 255
+      | 1 ->
+        let d = a - b - if op.with_carry then carry_in else 0 in
+        d, d < 0
+      | 2 -> a - b, a < b
+      | 3 -> a + b + carry_in, a + b + carry_in > 255
+      | 4 -> a land b, c
+      | 5 -> a lxor b, c
+      | 6 -> b, c
+      | _ -> (a / 2) + (if op.with_carry then 128 * carry_in else 0), a % 2 = 1
+    in
+    let value = value land 255 in
+    { value; z = value = 0; c = carry; n = value >= 128 }
+  ;;
+
+  let holds condition ~z ~c ~n =
+    match condition with
+    | 0 -> true
+    | 1 -> z
+    | 2 -> not z
+    | 3 -> c
+    | 4 -> not c
+    | 5 -> n
+    | 6 -> not n
+    | _ -> false
+  ;;
+end
+
+(** The start and recover locations lie in the spec. *)
+let locations_ok t (i : inputs) =
+  i.start_loc < t.main_locs && i.recover_loc < t.main_locs && t.main_locs <= t.spec_locs
+  && ((not i.dual)
+      || (i.start_loc_b < t.main_b && i.recover_loc_b < t.main_b && t.base_b >= t.main_locs && t.base_b + t.main_b <= t.spec_locs))
+;;
+
+let start_accepted t (i : inputs) = i.start && t.image_valid && locations_ok t i && not (i.trace_en && i.cover_en)
+
+(** Rule 12: a start takes effect in this turn, for context [me]. *)
+let starts_now t (i : inputs) ~me = (me = 0 && (start_accepted t i || t.start_waits)) || (me = 1 && t.start_b)
 
 (** Advance one clock cycle with inputs [i]. *)
 let step t (i : inputs) =
@@ -995,6 +1109,38 @@ let step t (i : inputs) =
         ~f:(fun (b, k) -> if b then Some ((8 * me) + k) else None))
   in
   let table_op = if own_table then table_op else `None in
+  (* ---- compute records (F2): the operation of this turn, on the state as it is now; a [start] in this turn wins (F2.14) ---- *)
+  let computing =
+    match t.phase with
+    | Compute k when not (starts_now t i ~me) ->
+      let record = Hardcaml.Bits.concat_lsb (Array.to_list t.beats) in
+      let op = Compute.op_of record k in
+      let source s =
+        match s with
+        | 4 -> t.rx_sr
+        | 5 -> if i.tbl_en && own_table then Option.value t.table.ahead ~default:0xFF else 0xFF
+        | 6 -> t.cnt
+        | 7 -> if op.clock_high then t.clocks.(0) / 256 else t.clocks.(0) land 0xFF
+        | r -> t.regs.(r)
+      in
+      let r = Compute.run op ~a:(source op.a) ~b:(match op.constant with Some k -> k | None -> source op.b) ~c:t.c in
+      let z, c, n = if op.set_flags then r.z, r.c, r.n else t.z, t.c, t.n in
+      let condition, yes, no = Compute.branch_of record in
+      let truth = Compute.holds condition ~z ~c ~n in
+      Some (op, r.value, (z, c, n), if op.last then Some (truth, if truth then yes else no) else None)
+    | _ -> None
+  in
+  let comp_reads_table =
+    match computing with
+    | Some (op, _, _, _) -> i.tbl_en && ((Compute.reads_a op && op.a = 5) || (Compute.reads_b op && op.b = 5))
+    | None -> false
+  in
+  let comp_dest = match computing with Some (op, v, _, _) when Compute.writes op -> Some (op.dest, v) | _ -> None in
+  let comp_pointer = match comp_dest with Some (6, v) when i.tbl_en -> Some v | _ -> None in
+  let branch = match computing with Some (_, _, _, b) -> b | None -> None in
+  let not_owned = if i.dual && (comp_reads_table || Option.is_some comp_pointer) && not own_table then Some ((8 * me) + 5) else not_owned in
+  let comp_reads_table = comp_reads_table && own_table in
+  let comp_pointer = if own_table then comp_pointer else None in
   (* ---- compute next state ---- *)
   (* R8 (2026-12-08): an edge with no RX op takes its send_bit / shift width from rx_pin
      bits 1:0 (1, 2, 4 or 8 pins); the RX group from CSR rx_group *)
@@ -1122,12 +1268,8 @@ let step t (i : inputs) =
   let lane_active l = l < num_lanes && Lane_model.active t.lanes.(l) in
   (* ENGINE.md, Packet mode: the spec region is locations 0 .. spec_locs - 1 *)
   let spec_end = 32 * t.spec_locs in
-  let locs_ok =
-    i.start_loc < t.main_locs && i.recover_loc < t.main_locs && t.main_locs <= t.spec_locs
-    && ((not i.dual)
-        || (i.start_loc_b < t.main_b && i.recover_loc_b < t.main_b && t.base_b >= t.main_locs && t.base_b + t.main_b <= t.spec_locs))
-  in
-  let start_go = i.start && t.image_valid && locs_ok && not (i.trace_en && i.cover_en) in
+  let locs_ok = locations_ok t i in
+  let start_go = start_accepted t i in
   (* rule 12: A starts in its next turn, B in the clock after; [start_ok] is this context's start, [start_chip] A's *)
   let start_chip = me = 0 && (start_go || t.start_waits) in
   let start_ok = start_chip || (me = 1 && t.start_b) in
@@ -1249,12 +1391,15 @@ let step t (i : inputs) =
   then t.own_err <- Option.first_some not_owned (Option.first_some (not_owned_lane 0) (not_owned_lane 1));
   (* coverage *)
   (* V1: no coverage in a traced run, nor in the cycle of a start that begins one *)
-  let cov_fire = any_fire && i.cover_en && (not t.tr_on) && not (start_chip && i.trace_en) in
+  let cov_fire = (any_fire || Option.is_some branch) && i.cover_en && (not t.tr_on) && not (start_chip && i.trace_en) in
   (* the record that holds word [b] of the location, or edge b: the context's base, then its main records, then the overflow *)
   let base = if me = 1 then t.base_b else 0 and main = if me = 1 then t.main_b else t.main_locs in
   let record_of k = (base + t.cur_loc + if k >= 2 then main else 0) land 127 in
-  let cov_addr_now = (record_of w lsl 1) lor (w land 1) in
-  let off_now = min 4095 (clock_seen we) in
+  (* F2.11: a compute branch counts as edge 0 (true) or 1 (false) of its record, with clock 0 as it is now *)
+  let taken_now = match branch with Some (truth, _) -> Some (if truth then 0 else 1) | None -> winner in
+  let cov_edge = Option.value taken_now ~default:w in
+  let cov_addr_now = (record_of cov_edge lsl 1) lor (cov_edge land 1) in
+  let off_now = min 4095 (if Option.is_some branch then t.clocks.(0) else clock_seen we) in
   let merge_now, drop_now =
     match t.s1 with
     | Some (a, _) when cov_fire && a = cov_addr_now -> true, false
@@ -1622,13 +1767,13 @@ let step t (i : inputs) =
       if top then t.digest <- t.digest lxor 0x0040_0007
     done);
   t.dig_ev
-  <- (if any_fire || viol_now
+  <- (if Option.is_some taken_now || viol_now
       then
         Some
-          ((b2i any_fire lsl 19)
+          ((b2i (Option.is_some taken_now) lsl 19)
            lor (b2i viol_now lsl 18)
            lor (viol_kind_now lsl 16)
-           lor ((if any_fire then w else 0) lsl 14)
+           lor (Option.value taken_now ~default:0 lsl 14)
            lor (t.cur_loc lsl 8)
            lor t.pins_s)
       else None);
@@ -1650,14 +1795,14 @@ let step t (i : inputs) =
     for p = 0 to 7 do
       if bit chg_now p && not (bit t.changed p)
       then t.ages.(p) <- 1
-      else if bit t.changed p && t.ages.(p) < 7
+      else if bit t.changed p && t.ages.(p) < age_max
       then t.ages.(p) <- t.ages.(p) + 1
     done;
     (* tick ages: a new change starts at this cycle's tick, a latched one adds it *)
     for p = 0 to 7 do
       if bit chg_now p && not (bit t.changed p)
       then t.tages.(p) <- (if tick then 1 else 0)
-      else if bit t.changed p && t.tages.(p) < 7 && tick
+      else if bit t.changed p && t.tages.(p) < age_max && tick
       then t.tages.(p) <- t.tages.(p) + 1;
       (* pre_entry: at the switch to the new rate, every latched change starts over *)
       if pre_entry_now && (bit chg_now p || bit t.changed p)
@@ -1666,7 +1811,7 @@ let step t (i : inputs) =
     for p = 0 to 7 do
       if bit chg_now p && bit t.changed p && not (bit t.multi p)
       then t.ages2.(p) <- 1
-      else if bit t.multi p && t.ages2.(p) < 7
+      else if bit t.multi p && t.ages2.(p) < age_max
       then t.ages2.(p) <- t.ages2.(p) + 1
     done;
     t.multi <- t.multi lor (t.changed land chg_now);
@@ -1679,8 +1824,18 @@ let step t (i : inputs) =
      if b >= 1 && (b < 3 || ovf) then t.beats.(b - 1) <- arrived;
      latch ();
      if entry_now then t.late <- (if ovf && not Layout.padded then 3 else 0);
-     t.phase <- (if entry_now then Eval else Fetch (b + 1));
+     let compute = h.policy = Policy.compute in
+     if entry_now && compute then t.late <- 0;
+     t.phase <- (if not entry_now then Fetch (b + 1) else if compute then Compute 0 else Eval);
      if b >= 1 then decode_now t
+   | Compute k ->
+     (* F2.6: pin changes latch and age as in FETCH *)
+     latch ();
+     (match branch with
+      | Some (_, target) ->
+        t.cur_loc <- target;
+        t.phase <- Fetch 0
+      | None -> t.phase <- Compute (k + 1))
    | Eval ->
      (* M1: every change visible this cycle (latched in FETCH, new or kept) that the
         taken edge did not use *)
@@ -1720,6 +1875,15 @@ let step t (i : inputs) =
          | _ ->
            t.phase <- Idle;
            t.halted_viol <- true)));
+  Option.iter computing ~f:(fun (_, _, (z, c, n), _) ->
+    t.z <- z;
+    t.c <- c;
+    t.n <- n);
+  (match comp_dest with
+   | Some (d, v) when d < 4 -> t.regs.(d) <- v
+   | Some (4, v) -> t.tx_sr <- v
+   | Some (5, v) -> t.cnt <- v
+   | _ -> () (* the pointer: below; the wires: stage 3 *));
   t.halt_q <- in_eval && viol_now && (not any_fire) && (h.policy = Policy.halt || h.policy = 3);
   if stop_me
   then (
@@ -1752,14 +1916,18 @@ let step t (i : inputs) =
       t.crc <- (if i.crc_cfg land 3 = 2 then 0xFFFF else 0);
       t.crc_good <- false;
       t.crc_fresh <- false);
+    t.regs <- Array.create ~len:4 0;
+    t.z <- false;
+    t.c <- false;
+    t.n <- false;
     t.par <- false;
     t.prev_rx <- 0;
     t.digest <- 0;
     t.dig_ev <- None;
     t.ent_rst <- 7;
     t.pre <- 0);
-  t.taken <- any_fire;
-  t.taken_edge <- (match winner with Some k -> k | None -> 3);
+  t.taken <- Option.is_some taken_now;
+  t.taken_edge <- Option.value taken_now ~default:3;
   t.viol <- viol_now;
   t.viol_kind <- viol_kind_now;
   (* packet mode, end of cycle: a read granted last cycle lands in its register; GO
@@ -1846,6 +2014,18 @@ let step t (i : inputs) =
         b.event <- Store;
         b.waiting <- Some (a, t_rx_sr));
       moved_to (b.ptr + 1));
+   (* F2.9: a compute record's source is the byte at the pointer, which stays; its pointer writes are one operation for the port, asked for
+      after the record's last operation *)
+   if comp_reads_table && not table_byte_ready then b.late <- true;
+   Option.iter comp_pointer ~f:(fun v ->
+     b.event <- Addr;
+     moved_to ((b.ptr * 256) + v);
+     b.want <- false;
+     b.moved <- true);
+   if b.moved && Option.is_some branch && own_table
+   then (
+     b.want <- true;
+     b.moved <- false);
    (* 6: no read outside a run; a waiting store stays *)
    if turn_idle t && own_table
    then (
@@ -1858,6 +2038,7 @@ let step t (i : inputs) =
      b.ahead <- None;
      b.coming <- None;
      b.want <- i.tbl_en;
+     b.moved <- false;
      b.late <- false;
      b.lost <- 0));
   t.bank_out.(me) <- t.pout;

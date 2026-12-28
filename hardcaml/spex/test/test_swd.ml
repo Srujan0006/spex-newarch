@@ -240,7 +240,7 @@ let host ?(hp = 8) () =
 (* push a command stream in FIFO-sized pieces, running until the engine is idle *)
 let run t (d : target) cmds =
   List.iter (List.chunks_of cmds ~length:16) ~f:(fun ch ->
-    H.push_tx t ch;
+    H.feed t ch;
     H.cycles t 3000);
   printf "RX [%s]\n" (hex (H.drain_rx t));
   List.iter (List.rev d.log) ~f:(printf "  target: %s\n");
@@ -410,8 +410,11 @@ let swd_monitor_run periods =
   let d = create_target () in
   t.device <- swd_bus ~hp periods d;
   let t0 = t.cycle in
-  H.cycles t ((List.length periods * 2 * hp) + 200);
-  printf "RX [%s]\n" (hex (H.drain_rx t));
+  let got = ref [] in
+  while t.cycle - t0 < (List.length periods * 2 * hp) + 200 do
+    if Queue.length t.model.rx_fifo >= 12 then got := !got @ H.drain_rx t (* the FIFO holds 16 bytes *) else H.cycle t
+  done;
+  printf "RX [%s]\n" (hex (!got @ H.drain_rx t));
   List.iter (List.rev d.log) ~f:(printf "  target: %s\n");
   List.iter (H.drain_vlog t) ~f:(fun v ->
     printf "  %s at bus cycle %d in %s\n" (H.kind_name v.kind) (v.ts - t0) (List.nth_exn spec.locs v.loc).name);

@@ -111,7 +111,7 @@ let run_tx ?(label = "") spec =
   let levels = ref [] in
   let r =
     Hr2.drive spec ~cycles:((List.length stream + 2) * 11 * n)
-      ~setup:(fun t -> H.push_tx t stream)
+      ~setup:(fun t -> H.feed t stream)
       ~device:(fun ~cycle:_ ~out ~oe ->
         levels := H.pin_level ~out ~oe pin :: !levels;
         H.pullups ~out ~oe)

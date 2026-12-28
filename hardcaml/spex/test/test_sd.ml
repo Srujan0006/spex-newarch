@@ -129,15 +129,16 @@ let check_run ?(v2 = false) ?(hp = hp) ?(bad_resp = false) ?(mute = false) index
        prev := lv;
        step c lv);
   H.start t ();
-  H.push_tx t ([ 0x40 lor index; arg lsr 24; (arg lsr 16) land 0xFF; (arg lsr 8) land 0xFF; arg land 0xFF ] @ List.init nbytes ~f:(fun _ -> 0));
-  let irqs = ref 0 and log = ref [] in
+  H.feed t ([ 0x40 lor index; arg lsr 24; (arg lsr 16) land 0xFF; (arg lsr 8) land 0xFF; arg land 0xFF ] @ List.init nbytes ~f:(fun _ -> 0));
+  let irqs = ref 0 and log = ref [] and got = ref [] in
   let t0 = t.cycle in
   while t.cycle - t0 < 40_000 do
-    if not (H.getb t.o.status.irq) then H.cycle t
+    if Queue.length t.model.rx_fifo >= 12 then got := !got @ H.drain_rx t (* the FIFO holds 16 bytes, the answer has 24 *)
+    else if not (H.getb t.o.status.irq) then H.cycle t
     else if not (H.getb t.o.status.vlog_empty) then log := !log @ H.drain_vlog t
     else (Int.incr irqs; H.pulse t t.i.host.irq_ack 1)
   done;
-  let got = H.drain_rx t in
+  let got = !got @ H.drain_rx t in
   printf "card saw: %s\n" (String.concat ~sep:"; " (List.rev c.seen));
   let resp, data = List.split_n got 6 in
   printf "  response bytes %s (direction, index, status, CRC7, end, idle)\n" (hex resp);

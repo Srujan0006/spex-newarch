@@ -44,7 +44,7 @@
     bit 4 = verify (ENGINE.md, Image validation).
 
     CSR 0x1C (read/write) WATERMARK {tx_wm_en, 0, 0, rx_wm 5}, 0x1D (read/write) TX_WM
-    {0, 0, 0, tx_wm 5} (since F2, 2026-11-14: FIFOs 32 deep); 0x1E (read/write) SPEC_LOCS
+    {0, 0, 0, tx_wm 5} (version 4: FIFOs 16 deep, 32 before); 0x1E (read/write) SPEC_LOCS
     (1..64, reset 64; a write while Idle clears image_valid, while running it is ignored,
     host_err cause 1); 0x1F (read/write) CRC_CFG {src 2, mode 1:0} (R7: the byte CRC unit; mode 0
     off, 1 CRC-8 0x07, 2 CRC-16/Modbus, 3 8-bit sum; src 0 engine RX pushes, 1 engine TX loads). CSRs 0x20..0x24 (read) drop counters: RX lane 0, RX

@@ -265,7 +265,7 @@ end
     the head combinationally. *)
 (** FIFO depths (ENGINE.md, Limits): TX and RX 32 bytes since review F2 (2026-11-14; 8
     before), the violation log 4 entries since version 3 (8 before; 48 bits each, the costly one). *)
-let data_fifo_depth = 32
+let data_fifo_depth = 16
 let vlog_depth = 4
 
 let small_fifo spec ~depth ~push ~pop ~d =
@@ -317,6 +317,8 @@ let rx_commit_fifo spec ~depth ~push ~pop ~d ~commit ~rewind ~mode =
 let phase_idle = 0
 let phase_fetch = 1
 let phase_eval = 2
+let phase_compute = 3
+let age_bits = 4
 let c2 n = Signal.of_int ~width:2 n
 
 (** Bit lanes in the chip (1 or 2; ENGINE.md). *)
@@ -355,12 +357,17 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     mux2 dual (reg spec first) first, first
   in
   let regc d = fst (regc2 d) in
+  (* names for formal P55: every register pair of the two contexts, so that a new one is in the proof by itself *)
+  let pairs = ref 0 in
   let rvc w =
     let value = wire w in
     let v =
       Variable.read_as ~value ~make:(fun next ->
         let mine, other = regc2 next in
         value <== mine;
+        ignore (value -- Printf.sprintf "x_v%d" !pairs : Signal.t);
+        ignore (other -- Printf.sprintf "x_o%d" !pairs : Signal.t);
+        Int.incr pairs;
         other)
     in
     v
@@ -410,6 +417,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let rec_b = List.init beats ~f:(fun _ -> rvc beat_bits) in
   let changed = rvc 8 in
   let clocks = List.init 3 ~f:(fun _ -> rvc clock_bits) in
+  ignore ((List.hd_exn clocks).other -- "ck0_reg" : Signal.t); (* test_compute.ml sets it *)
   let pout, pout_a, pout_b = rvb 8 in
   let poe, poe_a, poe_b = rvb 8 in
   let tx_sr = rvc 8 in
@@ -436,6 +444,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let in_idle = phase.value ==:. phase_idle &: (~:dual |: (phase.other ==:. phase_idle)) in
   let in_fetch = phase.value ==:. phase_fetch in
   let in_eval = phase.value ==:. phase_eval in
+  let in_compute = phase.value ==:. phase_compute in
   (* the store's word comes one clock after the read, in the other context's turn: it is held for one more *)
   let rec_rd = mux2 dual (reg spec i.ram.rec_rdata) i.ram.rec_rdata in
   (* ---- the active record (flops) ---- *)
@@ -637,9 +646,9 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       ]
   in
   (* each pin keeps the age of its latched change (cycles since it was seen) *)
-  let ages = List.init 8 ~f:(fun _ -> rvc 3) in
+  let ages = List.init 8 ~f:(fun _ -> rvc age_bits) in
   (* and its tick age: the clock increments since then (R1, 2026-12-06; = age at /1) *)
-  let tages = List.init 8 ~f:(fun _ -> rvc 3) in
+  let tages = List.init 8 ~f:(fun _ -> rvc age_bits) in
   (* pre_entry (CSR 0x2D bit 4): the cycle in which FETCH starts to count at the new
      record's rate (beat 2), if that has a prescaler. The ages of
      changes already latched restart there, as the clocks the entering edge reset do *)
@@ -647,11 +656,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   ignore (pre_fix -- "f_pre_fix" : Signal.t);
   let tage_fetch =
     List.mapi tages ~f:(fun p a ->
-      mux2 (pre_fix &: (chg_now.:(p) |: changed.value.:(p))) (uresize tick 3)
+      mux2 (pre_fix &: (chg_now.:(p) |: changed.value.:(p))) (uresize tick age_bits)
       @@ mux2
         (chg_now.:(p) &: ~:(changed.value.:(p)))
-        (uresize tick 3)
-        (mux2 (changed.value.:(p) &: (a.value <>:. 7) &: tick) (a.value +:. 1) a.value))
+        (uresize tick age_bits)
+        (mux2 (changed.value.:(p) &: (a.value <>:. age_max) &: tick) (a.value +:. 1) a.value))
   in
   let max3 l =
     tree l ~arity:2 ~f:(function
@@ -684,11 +693,11 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
       f 0 8, lo, hi)
   in
   (* in FETCH a latched change ages, a new one starts; EVAL clears them *)
-  let taged_next = List.mapi tage_fetch ~f:(fun p a -> mux2 (loading &: changed_all.:(p)) a (zero 3)) in
+  let taged_next = List.mapi tage_fetch ~f:(fun p a -> mux2 (loading &: changed_all.:(p)) a (zero age_bits)) in
   let adj =
     List.map edges_next ~f:(fun (chg_mask, lo, hi) ->
       let age_next =
-        List.mapi taged_next ~f:(fun p a -> mux2 chg_mask.:(p) a (zero 3)) |> max3
+        List.mapi taged_next ~f:(fun p a -> mux2 chg_mask.:(p) a (zero age_bits)) |> max3
       in
       let a17 = uresize age_next (clock_bits + 1) in
       ( regc age_next
@@ -736,7 +745,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      ambiguity only the continue policy lets an edge fire. *)
   let multi = rvc 8 in
   (* age of each pin's second change (the AMBIGUOUS timestamp) *)
-  let ages2 = List.init 8 ~f:(fun _ -> rvc 3) in
+  let ages2 = List.init 8 ~f:(fun _ -> rvc age_bits) in
   let multi_eff = multi.value |: (changed.value &: chg_now) in
   (* named here and used below, so the f_valid probes stay in the netlist (N27) *)
   let valids = List.mapi edges ~f:(fun k e -> e.valid -- Printf.sprintf "f_valid%d" k) in
@@ -831,14 +840,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
      cycle EVAL got to it. *)
   let watched_age =
     List.mapi ages ~f:(fun p a ->
-      mux2 (changed.value.:(p) &: hdr.watch.:(p)) a.value (zero 3))
+      mux2 (changed.value.:(p) &: hdr.watch.:(p)) a.value (zero age_bits))
     |> max3
   in
-  (* timestamp - age without a 32-bit subtract: a 4-bit subtract on the low bits,
-     and a register that always holds timestamp[31:4] - 1 for the borrow case *)
+  (* timestamp - age without a 32-bit subtract: a 5-bit subtract on the low bits (an age is at most 2 x 15),
+     and a register that always holds timestamp[31:5] - 1 for the borrow case *)
   let ts_hi_m1 =
     (* held complemented, so it clears to 0: ~(x + 1) = ~x - 1 *)
-    ~:(reg_fb spec ~width:28 ~f:(fun x -> mux2 (select timestamp 3 0 ==:. 15) (x -:. 1) x) -- "ts_hi_m1_n")
+    ~:(reg_fb spec ~width:27 ~f:(fun x -> mux2 (select timestamp 4 0 ==:. 31) (x -:. 1) x) -- "ts_hi_m1_n")
     -- "ts_hi_m1"
   in
   (* AMBIGUOUS: the second change on the lowest ambiguous pin (age 0 if it is seen in
@@ -846,16 +855,16 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let amb_age =
     priority_select_with_default
       (List.mapi ages2 ~f:(fun p a ->
-         { With_valid.valid = amb_pins.:(p); value = mux2 multi.value.:(p) a.value (zero 3) }))
-      ~default:(zero 3)
+         { With_valid.valid = amb_pins.:(p); value = mux2 multi.value.:(p) a.value (zero age_bits) }))
+      ~default:(zero age_bits)
   in
-  let age = mux2 amb_now amb_age (mux2 unexp_now watched_age (zero 3)) in
+  let age = mux2 amb_now amb_age (mux2 unexp_now watched_age (zero age_bits)) in
   (* an age counts turns: 2 clocks each with two contexts (rule 16) *)
   let age = mux2 dual (concat_msb [ age; gnd ]) (concat_msb [ gnd; age ]) in
-  let ts_lo = select timestamp 3 0 in
+  let ts_lo = select timestamp 4 0 in
   let log_ts =
     concat_msb
-      [ mux2 (ts_lo <: age) ts_hi_m1 (select timestamp 31 4); ts_lo -: age ]
+      [ mux2 (ts_lo <: age) ts_hi_m1 (select timestamp 31 5); ts_lo -: age ]
   in
   vlog_d <== reg spec (concat_msb [ mux2 dual slot log_ts.:(31); select log_ts 30 0; cur_loc.value; viol_kind_now; pins_s ]);
   (* ---- the action: entry actions (last fetch beat) or the winning edge ---- *)
@@ -1071,11 +1080,14 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* V1 (ENGINE.md, Trace): a traced run has no coverage: the two share the SRAM port. The start
      that begins one needs cover_en = 0, so its own cycle updates none either *)
   let tr_on = rv 1 in
-  let cov_fire = any_fire &: h.cover_en &: ~:(tr_on.value) in
-  let cov_addr_now = concat_msb [ mux2 winner.:(1) rec_ovf rec_main; winner.:(0) ] in
+  (* a compute record's branch: taken in its last operation's cycle; [cmp_no] = the condition is false. Assigned by the compute unit *)
+  let cmp_fire = wire 1 in
+  let cmp_no = wire 1 in
+  let cov_fire = (any_fire |: cmp_fire) &: h.cover_en &: ~:(tr_on.value) in
+  let cov_addr_now = concat_msb [ mux2 (winner.:(1) &: ~:in_compute) rec_ovf rec_main; mux2 in_compute cmp_no winner.:(0) ] in
   (* the fired edge's clock and age; the subtract happens in S1 -> S2, off the EVAL path *)
-  let c_w = clk_of we.clk in
-  let a_w = mux winner (List.map adj ~f:(fun (a, _, _) -> a)) in
+  let c_w = clk_of (we.clk &: repeat ~:in_compute 2) in
+  let a_w = mux winner (List.map adj ~f:(fun (a, _, _) -> a)) &: repeat ~:in_compute age_bits in
   let clip w v = mux2 (v >:. (1 lsl w) - 1) (ones w) (select v (w - 1) 0) in
   (* only a merge uses this: a fire of the same edge in the cycle after another one is never a first EVAL cycle, so its age is
      0 and the raw clock is its offset. The other context is never at the same address (F1.4; on version 3 it could be, BUGS 62) *)
@@ -1084,7 +1096,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let s1_addr = rv 8 in
   let s1_raw = rv 13 in
   let s1_sat = rv 1 in
-  let s1_age = rv 3 in
+  let s1_age = rv age_bits in
   let s1_off =
     mux2
       s1_sat.value
@@ -1108,7 +1120,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   let merge_now = cov_fire &: s1_v.value &: (cov_addr_now ==: s1_addr.value) in
   (* rule 21: one update of either context may wait. S1 takes the waiting one first, else a new one *)
   let wt_v = rv 1 in
-  let wt_d = rv 25 in
+  let wt_d = rv 26 in
   let wt_pop = wt_v.value &: ~:(s1_v.value) in
   let wt_want = cov_fire &: ~:merge_now &: (s1_v.value |: wt_v.value) in
   let wt_put = wt_want &: h.cov_wait &: (~:(wt_v.value) |: wt_pop) in
@@ -1310,7 +1322,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* R1b (2026-12-06): a clock the winning edge resets reads that edge's tick age (0
      for an edge without a change, and for an entry action) *)
   let rst_val =
-    mux2 entry_now (zero 3) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))
+    mux2 entry_now (zero age_bits) (mux winner (List.map adj ~f:(fun (a, _, _) -> a)))
   in
   (* names for formal P17 / P18 (formal/spex_props.sv) *)
   List.iteri tages ~f:(fun p a -> ignore (a.value -- Printf.sprintf "f_tage%d" p : Signal.t));
@@ -1353,7 +1365,74 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         [ c <-- uresize (pre_fix &: tick) clock_bits ]
         [ when_ (tick &: (c.value <>:. 0xFFFF)) [ c <-- c.value +:. 1 ] ])
   in
-  (* FETCH and the late cycles: changes latch and age, the record's words land *)
+  (* ---- compute records (version 4; ENGINE.md, F2): one operation a turn, from the record's registers ---- *)
+  let module C = Compute in
+  let regs = List.init 4 ~f:(fun _ -> rvc 8) in
+  let flag_z = rvc 1 in
+  let flag_c = rvc 1 in
+  let flag_n = rvc 1 in
+  (* a [start] in the operation's turn wins: the operation writes nothing (F2.14) *)
+  let cmp_run = in_compute &: ~:start_ok in
+  let op = mux beat.value (List.init C.operations ~f:(fun k -> select record (C.op_lsb k + C.op_bits - 1) (C.op_lsb k))) in
+  let op_code = select op 2 0 in
+  let is_op k = op_code ==:. k in
+  let op_const = op.:(13) in
+  let source ~high sel =
+    let clk0 = List.hd_exn clock_v in
+    mux
+      sel
+      (List.map regs ~f:(fun r -> r.value)
+       @ [ rx_sr.value
+         ; tb_q.value |: repeat ~:(tb_ok.value &: own_tbl) 8
+         ; cnt.value
+         ; mux2 high (select clk0 15 8) (select clk0 7 0)
+         ])
+  in
+  let high = ~:op_const &: op.:(14) in
+  let op_a = source ~high (select op 9 7) in
+  let op_b = mux2 op_const (select op 21 14) (source ~high (select op 12 10)) in
+  let { Alu.O.result; z_next = z'; c_next = c'; n_next = n' } =
+    Alu.create { code = op_code; with_carry = op.:(3); set_flags = op.:(22); a = op_a; b = op_b; z = flag_z.value; c = flag_c.value; n = flag_n.value }
+  in
+  let op_last = op.:(23) |: (beat.value ==:. C.operations - 1) in
+  let branch = select record (C.branch_lsb + 15) C.branch_lsb in
+  let holds = mux (select branch 2 0) [ vdd; z'; ~:z'; c'; ~:c'; n'; ~:n'; gnd ] in
+  cmp_fire <== (cmp_run &: op_last);
+  cmp_no <== ~:holds;
+  let writes k = cmp_run &: ~:(is_op C.Op.cmp) &: (select op 6 4 ==:. k) in
+  let cmp_ptr_any = writes C.dst_ptr &: h.tbl_en in
+  let cmp_ptr = (cmp_ptr_any &: own_tbl) -- "f_cmp_ptr" in
+  let cmp_tbl_any =
+    cmp_run &: h.tbl_en
+    &: ((select op 9 7 ==:. C.src_table) &: ~:(is_op C.Op.move)
+        |: ((select op 12 10 ==:. C.src_table) &: ~:op_const &: ~:(is_op C.Op.shr)))
+  in
+  List.iter
+    [ in_compute, "f_in_compute"; cmp_run, "f_cmp_run"; cmp_fire, "f_cmp_fire"; op, "f_cmp_op"; op_a, "f_cmp_a"; op_b, "f_cmp_b"; result, "f_cmp_res"
+    ; z', "f_cmp_z1"; c', "f_cmp_c1"; n', "f_cmp_n1"; cmp_no, "f_cmp_no"; flag_z.value, "f_cmp_z"; flag_c.value, "f_cmp_c"; flag_n.value, "f_cmp_n" ]
+    ~f:(fun (x, n) -> ignore (x -- n : Signal.t));
+  List.iteri regs ~f:(fun k r ->
+    ignore (r.value -- Printf.sprintf "f_cmp_r%d" k : Signal.t);
+    ignore (r.other -- Printf.sprintf "f_cmp_o%d" k : Signal.t));
+  List.iteri ages ~f:(fun p a -> ignore (a.value -- Printf.sprintf "f_age%d" p : Signal.t));
+  let cmp_tbl = (cmp_tbl_any &: own_tbl) -- "f_cmp_tbl" in
+  let compute_step =
+    [ beat <-- beat.value +:. 1
+    ; when_
+        cmp_run
+        [ flag_z <-- z'
+        ; flag_c <-- c'
+        ; flag_n <-- n'
+        ; proc (List.mapi regs ~f:(fun k r -> when_ (writes k) [ r <-- result ]))
+        ; when_ (writes C.dst_tx) [ tx_sr <-- result ]
+        ; when_ (writes C.dst_cnt) [ cnt <-- result ]
+        ; when_
+            op_last
+            [ cur_loc <-- ~:(mux2 holds (select branch 9 4) (select branch 15 10)); phase <--. phase_fetch; beat <--. 0 ]
+        ]
+    ]
+  in
+  (* FETCH and the late cycles, and the operations of a compute record: changes latch and age, the record's words land *)
   let latch =
     [ changed <-- changed_all
     ; multi <-- (multi.value |: (changed.value &: chg_now))
@@ -1362,17 +1441,17 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                    if_
                      (chg_now.:(p) &: changed.value.:(p) &: ~:(multi.value.:(p)))
                      [ a <--. 1 ]
-                     [ when_ (multi.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))
+                     [ when_ (multi.value.:(p) &: (a.value <>:. age_max)) [ a <-- a.value +:. 1 ] ]))
             ; proc
                 (List.mapi ages ~f:(fun p a ->
                    if_
                      (chg_now.:(p) &: ~:(changed.value.:(p)))
                      [ a <--. 1 ]
-                     [ when_ (changed.value.:(p) &: (a.value <>:. 7)) [ a <-- a.value +:. 1 ] ]))
+                     [ when_ (changed.value.:(p) &: (a.value <>:. age_max)) [ a <-- a.value +:. 1 ] ]))
             ; proc (List.map2_exn tages tage_fetch ~f:(fun a n -> a <-- n))
             ; proc
                 (List.mapi rec_b ~f:(fun k b ->
-                   when_ (beat.value ==:. k + 1) [ b <-- rec_rd ]))
+                   when_ (~:in_compute &: (beat.value ==:. k + 1)) [ b <-- rec_rd ]))
     ]
   in
   compile
@@ -1411,10 +1490,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; when_ (drop_now |: tr_lost) [ cov_ovr <--. 1 ]
     ; (* coverage pipeline *)
       s1_v <-- ((cov_fire |: wt_v.value) &: ~:(s1_v.value))
-    ; s1_addr <-- mux2 wt_pop (select wt_d.value 24 17) cov_addr_now
-    ; s1_raw <-- mux2 wt_pop (select wt_d.value 16 4) (clip 13 c_w)
-    ; s1_sat <-- mux2 wt_pop wt_d.value.:(3) (c_w ==:. 0xFFFF)
-    ; s1_age <-- mux2 wt_pop (select wt_d.value 2 0) a_w
+    ; s1_addr <-- mux2 wt_pop (select wt_d.value 25 18) cov_addr_now
+    ; s1_raw <-- mux2 wt_pop (select wt_d.value 17 5) (clip 13 c_w)
+    ; s1_sat <-- mux2 wt_pop wt_d.value.:(4) (c_w ==:. 0xFFFF)
+    ; s1_age <-- mux2 wt_pop (select wt_d.value 3 0) a_w
     ; wt_v <-- (wt_put |: (wt_v.value &: ~:wt_pop))
     ; when_ wt_put [ wt_d <-- concat_msb [ cov_addr_now; clip 13 c_w; c_w ==:. 0xFFFF; a_w ] ]
     ; s2_v <-- s1_v.value
@@ -1429,7 +1508,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ; ( c2 phase_fetch
           , [ beat <-- beat.value +:. 1
             ; proc latch
-            ; when_ entry_now [ phase <--. phase_eval ]
+            ; when_ entry_now [ phase <--. phase_eval; when_ (hdr.policy ==:. Policy.compute) [ phase <--. phase_compute; beat <--. 0 ] ]
             ] )
         ; ( c2 phase_eval
           , [ if_
@@ -1463,7 +1542,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
                     ]
                 ]
             ] )
-        ; c2 3, [ phase <--. phase_idle ]
+        ; c2 phase_compute, (proc latch :: compute_step)
         ]
     ; when_ stop_me [ phase <--. phase_idle; poe <--. 0 ]
     ; (* image check *)
@@ -1504,6 +1583,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
         ; halted_viol <--. 0
         ; when_ start_chip [ irq_flag <--. 0; rx_ovf <--. 0; vlog_ovf <--. 0; cov_ovr <--. 0 ]
         ; proc (List.map clocks ~f:(fun c -> c <--. 0))
+        ; proc (List.map (regs @ [ flag_z; flag_c; flag_n ]) ~f:(fun r -> r <--. 0))
         ; pre <--. 0
         ]
     ];
@@ -1659,6 +1739,10 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- data table registers (ENGINE.md, Data table) ---- *)
   let tb_late = rv 1 in
   let tb_drops = rv 4 in
+  (* a compute record has moved the pointer; the byte is asked for after its last operation (F2.9) *)
+  let tb_moved = rv 1 in
+  ignore (tb_moved.value -- "f_tb_moved" : Signal.t);
+  let cmp_ask = (cmp_fire &: own_tbl &: (cmp_ptr |: tb_moved.value)) -- "f_cmp_ask" in
   let tb_room = uresize tb_addr_now 13 >=: spec_end in
   let tb_st = tb_store &: own_tbl &: ~:(h.tbl_ro) in
   let tb_acc = (tb_st &: tb_room &: (~:(tb_wv.value) |: g_tw)) -- "f_tb_acc" in
@@ -1680,13 +1764,17 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
           ; tb_infl <--. 0
           ; tb_rv <--. 1
           ]
+      ; when_
+          cmp_ptr
+          [ tb_ptr <-- concat_msb [ select tb_ptr.value 2 0; result ]; tb_ok <--. 0; tb_infl <--. 0; tb_rv <--. 0; tb_moved <--. 1 ]
+      ; when_ cmp_ask [ tb_rv <--. 1; tb_moved <--. 0 ]
       ; when_ (own_tbl &: (stop_me |: halt_now)) [ tb_rv <--. 0; tb_infl <--. 0 ]
       ; when_ spec_we [ tb_wv <--. 0 ]
-      ; when_ (tb_load &: own_tbl &: ~:(tb_ok.value) |: tb_lost) [ tb_late <--. 1 ]
+      ; when_ ((tb_load &: own_tbl |: cmp_tbl) &: ~:(tb_ok.value) |: tb_lost) [ tb_late <--. 1 ]
       ; when_ (tb_lost &: (tb_drops.value <>:. 15)) [ tb_drops <-- tb_drops.value +:. 1 ]
       ; when_
           (start_ok &: own_tbl)
-          [ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en; tb_late <--. 0; tb_drops <--. 0 ]
+          [ tb_ptr <--. 0; tb_ok <--. 0; tb_infl <--. 0; tb_rv <-- h.tbl_en; tb_moved <--. 0; tb_late <--. 0; tb_drops <--. 0 ]
       ]);
   (* names for formal P37 to P41 *)
   List.iter
@@ -1723,8 +1811,8 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   (* ---- execution digest (ENGINE.md): one 20-bit word per cycle with a taken edge or a
      violation, folded one cycle later from registers: d <- 20 steps of the LFSR
      x^32 + x^22 + x^2 + x + 1 over d xor (word << 12). Cleared by an accepted start ---- *)
-  let taken_q = reg spec any_fire in
-  let taken_edge_q = reg spec winner in
+  let taken_q = reg spec (any_fire |: cmp_fire) in
+  let taken_edge_q = reg spec (mux2 cmp_fire (concat_msb [ gnd; cmp_no ]) winner) in
   let viol_q = reg spec viol_now in
   let viol_kind_q = reg spec viol_kind_now in
   let digest = rv 32 in
@@ -1756,7 +1844,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     ; push_byte &: ~:own_rx &: not_checking, 2
     ; of_lane 1 Lane_cmd.reset &: ~:(own_lane 0) |: own_cmd 0, 3
     ; own_cmd 1, 4
-    ; tb_any &: ~:own_tbl &: ~:tb_shift, 5
+    ; (tb_any &: ~:tb_shift |: cmp_ptr_any |: cmp_tbl_any) &: ~:own_tbl, 5
     ]
     |> List.map ~f:(fun (valid, k) -> { With_valid.valid; value = concat_msb [ slot; of_int ~width:3 k ] })
   in
@@ -1782,7 +1870,7 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
     concat_lsb
       [ role.value ==:. Role.check &: (poe.value <>:. 0)
       ; po_q &: oe_q &: od_q <>:. 0
-      ; phase.value ==:. 3 |: (in_fetch &: (beat.value >:. beats))
+      ; in_compute &: (beat.value ==:. C.operations) |: (in_fetch &: (beat.value >:. beats))
       ; tx_used >:. data_fifo_depth |: rx_bad
       ]
     -- "f_trip_now"
@@ -1802,12 +1890,12 @@ let create (_ : Scope.t) (i : _ I.t) : _ O.t =
   in
   let status : _ Status.t =
     { running = of_a phase <>:. phase_idle
-    ; in_entry = of_a phase ==:. phase_fetch
+    ; in_entry = (of_a phase ==:. phase_fetch) |: (of_a phase ==:. phase_compute)
     ; cur_loc = of_a cur_loc
     ; accepting = of_a phase ==:. phase_eval &: accepts of_a
     ; busy = ~:in_idle
     ; running_b = dual &: (of_b phase <>:. phase_idle)
-    ; in_entry_b = dual &: (of_b phase ==:. phase_fetch)
+    ; in_entry_b = dual &: ((of_b phase ==:. phase_fetch) |: (of_b phase ==:. phase_compute))
     ; cur_loc_b = repeat dual 6 &: of_b cur_loc
     ; accepting_b = dual &: (of_b phase ==:. phase_eval) &: accepts of_b
     ; halted_viol_b = dual &: halted_b

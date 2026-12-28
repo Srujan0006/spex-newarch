@@ -154,6 +154,54 @@ let region_end (i : image) ~base ~main =
     if byte < Array.length store && (store.(byte) lsr snd at) land 1 = 1 then max e (base + main + l + 1) else e)
 ;;
 
+(** F2.13: what is wrong with a compute record. [main]: how many locations its context has. *)
+let compute_fault record ~main =
+  let b = Array.of_list record in
+  let f at n = List.fold (List.range 0 n) ~init:0 ~f:(fun v k -> v lor (((b.((at + k) / 8) lsr ((at + k) % 8)) land 1) lsl k)) in
+  let op k = f (Layout.Compute.op_lsb k) Layout.Compute.op_bits in
+  let of_op k =
+    let o = op k in
+    let g at n = (o lsr at) land ((1 lsl n) - 1) in
+    let code = g 0 3 and constant = g 13 1 = 1 in
+    let reads_b = code <> Layout.Compute.Op.shr && not constant in
+    let clock = (code <> Layout.Compute.Op.move && g 7 3 = Layout.Compute.src_clk) || (reads_b && g 10 3 = Layout.Compute.src_clk) in
+    if g 3 1 = 1 && code <> Layout.Compute.Op.sub && code <> Layout.Compute.Op.shr
+    then Some "carry on an operation that has none"
+    else if (constant && code = Layout.Compute.Op.shr) || ((not constant) && g 14 8 <> 0 && not (clock && g 14 8 = 1))
+    then Some "a constant without a use"
+    else if code <> Layout.Compute.Op.cmp && g 4 3 = Layout.Compute.dst_wires
+    then Some "a destination this chip does not have"
+    else None
+  in
+  let last = List.find (List.range 0 Layout.Compute.operations) ~f:(fun k -> op k lsr 23 = 1) |> Option.value ~default:(Layout.Compute.operations - 1) in
+  let used, rest = List.partition_tf (List.range 0 Layout.Compute.operations) ~f:(fun k -> k <= last) in
+  if f 240 16 <> 0
+  then Some "reserved bits are set"
+  else if f 224 4 > 6
+  then Some "an unknown condition"
+  else if f 41 8 <> 0 || f 23 2 <> 3 || f 25 16 <> 0 || f Layout.Compact.ovf_bit 1 <> 0
+  then Some "a watch mask, an invariant or an overflow record"
+  else if 63 - f 228 6 >= main || 63 - f 234 6 >= main
+  then Some "a target outside the spec"
+  else if List.exists rest ~f:(fun k -> op k <> 0)
+  then Some "operations after the last one"
+  else List.find_map used ~f:(fun k -> Option.map (of_op k) ~f:(Printf.sprintf "operation %d: %s" k))
+;;
+
+let compute_faults (i : image) =
+  let store = Array.of_list i.store in
+  let part who base main =
+    List.find_map (List.range 0 main) ~f:(fun l ->
+      let record = List.init record_bytes ~f:(fun k -> store.(((base + l) * record_bytes) + k)) in
+      if (List.nth_exn record 6 lsr 1) land 3 = Layout.Policy.compute
+      then Option.map (compute_fault record ~main) ~f:(Printf.sprintf "%scompute record %d: %s" who l)
+      else None)
+  in
+  if List.nth_exn i.header 13 = 2
+  then Option.first_some (part "A: " 0 (main_a i)) (part "B: " (base_b i) (main_b i))
+  else part "" 0 (main_a i)
+;;
+
 (** Every check that needs no write: the file's own CRC, the magic, and the header
     against the chip. *)
 let check (i : image) (c : chip) =
@@ -194,7 +242,8 @@ let check (i : image) (c : chip) =
     then Error (Printf.sprintf "context A's records end at record %d, context B starts at %d" end_a h.(16))
     else (
       let last = if h.(13) = 2 then region_end i ~base:h.(16) ~main:h.(17) else end_a in
-      if misfit last h.(12) then Error (Printf.sprintf "the records end at record %d, the region has %d" last h.(12)) else Ok ()))
+      if misfit last h.(12) then Error (Printf.sprintf "the records end at record %d, the region has %d" last h.(12))
+      else (match compute_faults i with Some e -> Error e | None -> Ok ())))
 ;;
 
 (** The write frames, in order: stop, SPEC_LOCS (CSR 0x1E), the main counts and B's base (0x40 to 0x42; all taken while Idle, each clears

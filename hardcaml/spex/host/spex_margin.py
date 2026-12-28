@@ -19,7 +19,7 @@ Runs on CPython and MicroPython. Tested in RTL simulation only.
 import spex_host as sh
 
 # the 256-bit records (src/layout.ml, Compact): a header of 56 bits, then two edges of 100; edges 2 and 3 are in the overflow record
-INV_CLK, INV_HI, PRESCALE_AT = 23, 25, 53
+INV_CLK, INV_HI, POLICY, PRESCALE_AT = 23, 25, 49, 53
 LO, HI, SCALE, PINS, SEND, TARGET = 8, 23, 38, 62, 78, 94
 MIN_VALUE = 4, 4, 6, 6  # cycles a change of location needs, by edge: an earlier window is missed by the chip, not by the device
 PRESCALE = (1, 8, 64, 512)
@@ -51,6 +51,8 @@ class Location:
         return lo << k, 0xFFFF if hi == 0x7FFF else hi << k
 
     def valid(self, e):
+        if _bits(self.rec, POLICY, 2) == 3:
+            return False  # a compute record: it has no edges
         return _bits(self.rec, self.at(e, TARGET), 6) != 0  # the target is stored inverted; location 63 cannot be one
 
     def prescale(self):
