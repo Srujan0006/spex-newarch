@@ -1,13 +1,11 @@
-"""Find each protocol pin's synchroniser and change-detector cells in a placed design.
+"""Find each protocol input's second synchroniser flop in a placed design: uio_in[0..7] and ui_in[3..7] (13 cells).
 
     python3 harden/pin_cells.py <run>/29-openroad-globalplacement/<top>.def
     python3 harden/pin_cells.py --check config.json <run>/29-openroad-globalplacement/<top>.def
 
-Prints, per pin, the second synchroniser flop, the previous-value flop and the change xor with their places, then the
-PIN_CELLS table for harden/gen_config.py. The cells are found by their connections (uio_in[i] through flops to a flop
-whose output feeds both another flop and an xor of the two), so this works after the RTL, and so the names, change.
-Version 4 (2026-12-28): also the second synchroniser flops of ui[3..7] (ENGINE.md, More pins). They have no xor of their own: the logical pins'
-multiplexer comes first. There the cell is the only flop behind the port's only flop, and it feeds a third one, the last turn's sample.
+Prints, per input, that flop and the last sample's flop behind it with their places, then the PIN_SYNC list for harden/gen_config.py. The cells are found
+by their connections, so this works after the RTL, and so the names, change: the port feeds one flop, that one feeds one, and that one feeds a third.
+Anything else stops the script. (Until version 3 it looked for the change detector's xor; in version 4 synthesis dissolves some of them, 2026-12-28.)
 --check: every cell that MANUAL_GLOBAL_PLACEMENTS names must be in the design, and the 13 synchroniser flops must be the ones found here. A name
 that exists but belongs to another flop moves the wrong cell without an error in the flow (run 51261995960), so existence alone is not enough.
 """
@@ -42,24 +40,12 @@ def sinks(net, pos, nets, pins):
             yield inst, pin
 
 
-def detector(net, pos, nets, pins):
-    """(previous-value flop, xor) fed by this net, or None."""
-    loads = list(sinks(net, pos, nets, pins))
-    for prev, pin in loads:
-        if pin == "D":
-            after = {i for i, _ in sinks(pins[prev]["Q"], pos, nets, pins)}
-            for x, _ in loads:
-                if x in after and re.search(r"xn?or2", pos[x][0]):
-                    return prev, x
-    return None
-
-
 def flops_after(net, pos, nets, pins):
     return [i for i, pin in sinks(net, pos, nets, pins) if pin == "D"]
 
 
-def ui_flop(net, pos, nets, pins):
-    """(second synchroniser flop, last sample's flop) of a ui input."""
+def chain(net, pos, nets, pins):
+    """(second synchroniser flop, last sample's flop) of an input port."""
     first = flops_after(net, pos, nets, pins)
     second = [f for a in first for f in flops_after(pins[a]["Q"], pos, nets, pins)]
     third = [f for a in second for f in flops_after(pins[a]["Q"], pos, nets, pins)]
@@ -70,32 +56,15 @@ def main():
     check = sys.argv[1] == "--check"
     pos, nets, pins = load(sys.argv[-1])
     port = {pin: net for net, loads in nets.items() for inst, pin in loads if inst == "PIN"}
-    rows = []
-    for i in range(8):
-        todo = [port.get(f"uio_in[{i}]") or port[f"uio_in\\[{i}\\]"]]
-        hit = None
-        for _ in range(5):  # input sample flop, two synchroniser stages
-            flops = [inst for n in todo for inst, pin in sinks(n, pos, nets, pins) if pin == "D"]
-            for f in flops:
-                d = detector(pins[f]["Q"], pos, nets, pins)
-                if d:
-                    hit = (f,) + d
-            if hit:
-                break
-            todo = [pins[f]["Q"] for f in flops]
+    sync = []
+    for bus, i in [("uio_in", i) for i in range(8)] + [("ui_in", i) for i in range(3, 8) if "--uio-only" not in sys.argv]:
+        hit = chain(port.get(f"{bus}[{i}]") or port[f"{bus}\\[{i}\\]"], pos, nets, pins)
         if not hit:
-            raise SystemExit(f"pin {i}: no change detector found")
-        rows.append(hit)
-        print(f"pin {i}: " + "  ".join(f"{n} {c} ({pos[c][1]:.0f}, {pos[c][2]:.0f})" for n, c in zip(("sync", "prev", "xor"), hit)))
-    print("PIN_CELLS =", rows)
-    sync = [r[0] for r in rows]
-    for i in range(3, 8):
-        net = port.get(f"ui_in[{i}]") or port[f"ui_in\\[{i}\\]"]
-        hit = ui_flop(net, pos, nets, pins)
-        if not hit:
-            raise SystemExit(f"ui {i}: not one chain of three flops")
+            raise SystemExit(f"{bus}[{i}]: not one chain of three flops")
         sync.append(hit[0])
-        print(f"ui {i}: " + "  ".join(f"{n} {c} ({pos[c][1]:.0f}, {pos[c][2]:.0f})" for n, c in zip(("sync", "prev"), hit)))
+        print(f"{bus}[{i}]: " + "  ".join(f"{n} {c} ({pos[c][1]:.0f}, {pos[c][2]:.0f})" for n, c in zip(("sync", "prev"), hit)))
+    if "--uio-only" in sys.argv:  # version 3's netlists
+        return print("PIN_SYNC =", sync)
     if len(set(sync)) != 13:
         raise SystemExit("the 13 synchroniser flops are not 13 different cells")
     print("PIN_SYNC =", sync)

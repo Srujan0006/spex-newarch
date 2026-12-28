@@ -49,11 +49,13 @@ def macro(name):
             "nl": [f"dir::{name}.v"], "spice": [f"{P}/cdl/{name}.cdl"]}
 
 
-# second synchroniser flop of protocol pins 0..7 (Yosys names in this netlist; harden/pin_cells.py finds them)
+# second synchroniser flop of each protocol input (Yosys names in this netlist; harden/pin_cells.py finds them)
 # V4 on branch v2 (2026-12-23): found in gds run 51261995960. The old names still exist there, on other flops, so that run
 # moved the wrong cells without an error: after every RTL change, run pin_cells.py on a new global placement
-# version 4 (2026-12-28): empty until pin_cells.py has read version 4's first global placement; version 3's names would move other flops here
-PIN_SYNC = []
+# version 4 (2026-12-28): uio_in[0..7], then ui_in[3..7], read by pin_cells.py from version 4's own first global placement; lay.sh and the build run
+# pin_cells.py --check against the placement
+PIN_SYNC = ["_34524_", "_34525_", "_34526_", "_34527_", "_34528_", "_34529_", "_34530_", "_34531_",
+            "_35511_", "_35512_", "_35513_", "_35514_", "_35515_"]
 
 # buffered pin, buf_4 position (free space with 0.48 um clear each side in this layout). Empty on branch v2 (2026-12-23): the
 # frozen chip's list (6bd1895) names cells and gaps of its own layout, and run 51261995960 stopped at the first missing

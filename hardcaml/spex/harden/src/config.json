@@ -188,6 +188,97 @@
   "RT_CLOCK_MIN_LAYER": "Metal3",
   "GRT_OVERFLOW_ITERS": 150,
   "MANUAL_GLOBAL_PLACEMENTS": {
+    "_34524_": {
+      "location": [
+        850.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_34525_": {
+      "location": [
+        866.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_34526_": {
+      "location": [
+        882.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_34527_": {
+      "location": [
+        898.0,
+        190.0
+      ],
+      "orientation": "N"
+    },
+    "_34528_": {
+      "location": [
+        850.0,
+        198.0
+      ],
+      "orientation": "N"
+    },
+    "_34529_": {
+      "location": [
+        866.0,
+        198.0
+      ],
+      "orientation": "N"
+    },
+    "_34530_": {
+      "location": [
+        882.0,
+        198.0
+      ],
+      "orientation": "N"
+    },
+    "_34531_": {
+      "location": [
+        898.0,
+        198.0
+      ],
+      "orientation": "N"
+    },
+    "_35511_": {
+      "location": [
+        850.0,
+        206.0
+      ],
+      "orientation": "N"
+    },
+    "_35512_": {
+      "location": [
+        866.0,
+        206.0
+      ],
+      "orientation": "N"
+    },
+    "_35513_": {
+      "location": [
+        882.0,
+        206.0
+      ],
+      "orientation": "N"
+    },
+    "_35514_": {
+      "location": [
+        898.0,
+        206.0
+      ],
+      "orientation": "N"
+    },
+    "_35515_": {
+      "location": [
+        850.0,
+        214.0
+      ],
+      "orientation": "N"
+    },
     "u_chip.rec_rdata_buf_0": {
       "location": [
         495.51,
