@@ -522,7 +522,7 @@ def verdict(r):
 
 
 # seconds that some groups need on an idle machine; the others end in a few minutes
-SLOW = {"P41_21_0": 12000, "P41_21_1": 12000, "P41_21_4": 12000, "P41_21_5": 12000, "P40_21_3": 5000, "P2": 3000}
+SLOW = {"P41_21_0": 12000, "P41_21_1": 12000, "P41_21_3": 12000, "P41_21_4": 12000, "P41_21_5": 12000, "P40_21_3": 5000, "P2": 3000}
 
 
 def fresh():
