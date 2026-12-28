@@ -8,8 +8,8 @@ usage: python3 formal/vacuity.py      (from the repo root, with opam env loaded)
 """
 import subprocess, pathlib, sys, re, os
 sys.path.insert(0, "mutation")
-from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4, TWO_SPI_MUTANTS, V4_MUTANTS
-MUTANTS = CORE_MUTANTS + TWO_MUTANTS + V4_MUTANTS
+from mutate import MUTANTS as CORE_MUTANTS, TWO_MUTANTS, LANE_MUTANTS as LANE_BASE, TWO_LANE_MUTANTS, SPI_MUTANTS as SPI_BASE, SPI_MUTANTS_G2, SPI_MUTANTS_B4, TWO_SPI_MUTANTS, V4_MUTANTS, F2_MUTANTS
+MUTANTS = CORE_MUTANTS + TWO_MUTANTS + V4_MUTANTS + F2_MUTANTS
 LANE_MUTANTS = LANE_BASE + TWO_LANE_MUTANTS
 SPI_MUTANTS = SPI_BASE + SPI_MUTANTS_G2 + SPI_MUTANTS_B4 + TWO_SPI_MUTANTS
 
@@ -18,6 +18,20 @@ LANE = pathlib.Path("src/lane.ml")
 SPI = pathlib.Path("src/host_spi.ml")
 # mutant name -> property it should break
 TARGETS = {
+    "F2.1: an operation is skipped": "P54 (a compute record takes n + 3 turns)",
+    "F2.1: `last` is ignored": "P54 (a compute record takes n + 3 turns)",
+    "F2.1: a record without `last` does not end": "P54 (a compute record takes n + 3 turns)",
+    "F2.3: the branch goes the other way": "P54 (a compute record takes n + 3 turns)",
+    "F2.3: a record costs one cycle more": "P54 (a compute record takes n + 3 turns)",
+    "F2.4: a write of r0 to r3 takes the next clock too, the other context's turn": "P55 (one context's operation never changes the other's state)",
+    "F2.9: the pointer is written without its ownership": "P55 (one context's operation never changes the other's state)",
+    "F2.6: a change in an operation's cycle is lost": "P56 (no pin change is lost, its age is right)",
+    "F2.6: a second change in a record is not a double change": "P56 (no pin change is lost, its age is right)",
+    "F2.7: the age stops at 7": "P56 (no pin change is lost, its age is right)",
+    "F2.7: a change stops ageing during the operations": "P56 (no pin change is lost, its age is right)",
+    "F2.9: a pointer write before the last operation asks for no read": "P37 (the data table: operations, pointer, the byte a load takes)",
+    "F2.9: a byte read too early does not set tbl_late": "P38 (the data table: lost stores and early loads are flagged)",
+    "F2.11: a compute record is not counted": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
     "F1.8: the context bit with one context too": "P52 (a log entry's time and context)",
     "F1.8: no context in the log": "P52 (a log entry's time and context)",
     "timestamp: the register for the borrow steps one clock early": "P53 (the timestamp's two registers agree)",
@@ -35,7 +49,7 @@ TARGETS = {
     "F1.5: edges 2 and 3 count one cycle early": "P24 (the evaluated record is the store's)",
     "V6 rule 5: the last read is made when an edge leaves": "P36 (the engine's read cycles)",
     "V6 rule 5: the last read is dropped at a self-loop too": "P36 (the engine's read cycles)",
-    "V6 rule 1: a change in a late cycle does not age": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
+    "V6 rule 1: a change in a late cycle does not age": "P18 (a reset by the winning edge gives its tick age)",
     "V6 rule 2: AMBIGUOUS is judged in the late cycles": "P3 (first change and its time are kept)",
     "V6 rule 3: a fast edge fires beside a double change": "P7 (ambiguous input never selects an edge)",
     "F1.7: edges 2 and 3 count at the main record": "P25 (coverage accounting: merge, drop, cov_overrun, drop counter)",
@@ -160,8 +174,8 @@ TARGETS = {
     "spec_locs write keeps a waiting lane byte": "P8 (nothing written inside the spec region while running)",
     "lane write register overwritten while full": "P15 (each accepted lane byte is written once)",
     "flag 6: parity of rx_sr[6:0] only": "P16 (flag 6 is the parity of rx_sr)",
-    "R1: tick ages count every cycle (the old cycle age)": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
-    "R1: a new change's tick age starts at 1 whatever the tick": "P17 (clock 0 minus a tick age is clock 0 when the change was seen)",
+    "R1: tick ages count every cycle (the old cycle age)": "P17_3 (clock 0 minus a tick age is clock 0 when the change was seen)",
+    "R1: a new change's tick age starts at 1 whatever the tick": "P17_3 (clock 0 minus a tick age is clock 0 when the change was seen)",
     "R1b: a reset by a change-waiting edge gives 0": "P18 (a reset by the winning edge gives its tick age)",
     "R8: TX width ignored (one pin)": "P22 (an action changes only drive_mask and send-group pins, group pins take tx_sr)",
     "R8: TX width read with an RX op too": "P22 (an action changes only drive_mask and send-group pins, group pins take tx_sr)",
@@ -340,7 +354,7 @@ def main():
             g = subprocess.run(f"dune exec bin/gen.exe -- {out}", shell=True, capture_output=True, text=True)
             if g.returncode != 0:
                 rows.append((name, TARGETS[name], "BUILD FAILED")); continue
-            group = re.match(r"(P4[01]_\d\d_\d|P34[a-j]\d?|[PL]\d+[a-j]?)", TARGETS[name]).group(1)
+            group = re.match(r"(P4[01]_\d\d_\d|P17_\d|P34[a-j]\d?|[PL]\d+[a-j]?)", TARGETS[name]).group(1)
             group = "CHECK_ROLE" if group == "P2" else group
             # P5's counterexample needs 32 pushes to fill the TX FIFO: frame 176, about 1400 s
             # since the packet RTL (2026-12-02), past the default 900 s PDR limit

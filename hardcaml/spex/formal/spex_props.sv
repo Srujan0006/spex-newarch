@@ -54,7 +54,7 @@ module spex_props (
 `endif
     wire st_busy, st_running_b, st_halted_viol_b, st_accepting_b, st_in_entry_b, st_own_err; wire [5:0] st_cur_loc_b; wire [3:0] st_own_err_what;
     wire f_slot, f_stop_me;  // whose turn it is (0 = A); this context stops now
-    wire f_cov_fire, f_cov_drop, f_wt_v, f_s1_v, f_s2_v, f_s2_two; wire [7:0] f_cov_addr, f_s1_addr, f_s2_addr; wire [24:0] f_wt_d;
+    wire f_cov_fire, f_cov_drop, f_wt_v, f_s1_v, f_s2_v, f_s2_two; wire [7:0] f_cov_addr, f_s1_addr, f_s2_addr; wire [25:0] f_wt_d;
     wire \f_cov_fire.i ; wire [7:0] \f_cov_addr.i ;  // the old values where P46 to P49 cut them
     reg init = 1'b1;
     always @(posedge clock) init <= 1'b0;
@@ -77,7 +77,20 @@ module spex_props (
     wire st_pkt_busy; wire [7:0] st_pkt_rdata; wire [23:0] st_pkt_cnt; wire [7:0] st_spec_locs; wire [6:0] st_main_locs, st_base_b, st_main_b;
     wire [511:0] f_rec;  // the active record (P24)
     wire f_late, f_late_leaves;  // version 4: the two EVAL cycles in which edges 2 and 3 are not there yet; an edge leaves the location in one
-    wire f_loading = f_in_fetch || f_late;
+    // compute records (version 4, F2): the unit's state, and what a record's own bits say, read here from F2.1's table
+    wire f_in_compute, f_cmp_run, f_cmp_fire, f_cmp_no, f_cmp_z, f_cmp_c, f_cmp_n, f_cmp_z1, f_cmp_c1, f_cmp_n1, f_cmp_ptr, f_cmp_ask, f_cmp_tbl, f_tb_moved;
+    wire \f_cmp_ptr.i , \f_cmp_ask.i , \f_cmp_tbl.i ;  // the old values where P40 and P41 cut them
+    wire [7:0] f_cmp_a, f_cmp_b, f_cmp_res, f_cmp_r0, f_cmp_r1, f_cmp_r2, f_cmp_r3, f_cmp_o0, f_cmp_o1, f_cmp_o2, f_cmp_o3; wire [23:0] f_cmp_op;
+    wire [3:0] f_age0, f_age1, f_age2, f_age3, f_age4, f_age5, f_age6, f_age7;  // cycles since a pin's first change (P56)
+    wire g_is_c = f_rec[50:49] == 2'd3;
+    wire [6:0] g_lasts = {f_rec[223], f_rec[199], f_rec[175], f_rec[151], f_rec[127], f_rec[103], f_rec[79]};
+    wire [2:0] g_nops = g_lasts[0] ? 3'd1 : g_lasts[1] ? 3'd2 : g_lasts[2] ? 3'd3 : g_lasts[3] ? 3'd4 : g_lasts[4] ? 3'd5 : g_lasts[5] ? 3'd6 : 3'd7;
+    wire [2:0] g_cond = f_rec[226:224];
+    wire g_true = g_cond == 3'd0 || (g_cond == 3'd1 && f_cmp_z1) || (g_cond == 3'd2 && !f_cmp_z1) || (g_cond == 3'd3 && f_cmp_c1) || (g_cond == 3'd4 && !f_cmp_c1)
+                || (g_cond == 3'd5 && f_cmp_n1) || (g_cond == 3'd6 && !f_cmp_n1);
+    wire [5:0] g_goto = g_true ? ~f_rec[233:228] : ~f_rec[239:234];
+    wire g_cbr = f_in_compute && f_beat == g_nops - 3'd1 && !f_start_ok;  // the record's last operation: it branches
+    wire f_loading = f_in_fetch || f_late, g_waiting = f_loading || f_in_compute;  // the store is being read; pin changes wait to be judged
     // an accepted start, one context (F1.4)
     wire g_ok = host_start && f_image_valid && {1'b0, host_start_loc} < st_main_locs && {1'b0, host_recover_loc} < st_main_locs
                 && {1'b0, st_main_locs} <= st_spec_locs && !t_refuse;
@@ -108,8 +121,8 @@ module spex_props (
     wire [7:0] f_strobes; wire f_strobe0, f_strobe1, f_samp0, f_samp1; wire [2:0] f_lane_cmd;  // V2 (P32)
     wire [7:0] f_pout, f_poe;
     wire f_rx_push, f_eng_push;  // RX FIFO push; engine rx_op push (P12)
-    wire [2:0] f_adjage0, f_adjage1, f_adjage2, f_adjage3;  // each edge's registered tick age (P18 lemma)
-    wire [2:0] f_tage0, f_tage1, f_tage2, f_tage3, f_tage4, f_tage5, f_tage6, f_tage7;  // tick ages (P17, P18)
+    wire [3:0] f_adjage0, f_adjage1, f_adjage2, f_adjage3;  // each edge's registered tick age (P18 lemma)
+    wire [3:0] f_tage0, f_tage1, f_tage2, f_tage3, f_tage4, f_tage5, f_tage6, f_tage7;  // tick ages (P17, P18)
     wire [15:0] f_clk0; wire f_tick, f_act_en, f_entry_now; wire [7:0] f_changed; wire [2:0] f_a_rst;
     wire f_match_a, f_flag13, f_flag15; wire [7:0] f_prev_rx;  // V3 (P33)
     wire f_flag6; wire [7:0] f_rx_sr;  // data flag 6 at the guards' flag mux input; rx_sr (P16)
@@ -128,8 +141,8 @@ module spex_props (
     spex_core dut (.*, .f_pkt_wv0(f_pkt_wv0_own), .\f_pkt_wv0.i (f_pkt_wv0), .f_pkt_wv1(f_pkt_wv1_own), .\f_pkt_wv1.i (f_pkt_wv1), .f_tb_rv(f_tb_rv_own), .\f_tb_rv.i (f_tb_rv), .f_tb_wv(f_tb_wv_own), .\f_tb_wv.i (f_tb_wv), .f_pkt_host_v(f_pkt_host_v_own), .\f_pkt_host_v.i (f_pkt_host_v), .f_sweeping(f_sweeping_own), .\f_sweeping.i (f_sweeping));
 `elsif P52
     // the timestamp is a free input here, so that its bit 31 (reached after 2^31 cycles) can be 1; P53 proves what is assumed of the two registers
-    wire [31:0] ts52; wire [27:0] hm52, ts_hi_m1_n; wire [31:0] ts_reg;
-    always @* assume (hm52 == ~(ts52[31:4] - 28'd1));
+    wire [31:0] ts52; wire [26:0] hm52, ts_hi_m1_n; wire [31:0] ts_reg;
+    always @* assume (hm52 == ~(ts52[31:5] - 27'd1));
     spex_core dut (.*, .\ts_reg.i (ts52), .\ts_hi_m1_n.i (hm52));
 `else
     spex_core dut (.*);
@@ -156,7 +169,7 @@ module spex_props (
     reg [7:0] pend = 8'd0;
     always @(posedge clock) begin
         // a host start or stop restarts the engine and drops pending changes
-        if (init || !(f_in_fetch || f_in_eval) || host_start || host_stop) pend <= 8'd0;
+        if (init || !(f_in_fetch || f_in_compute || f_in_eval) || host_start || host_stop) pend <= 8'd0;
         else if (f_in_eval && (!f_late || f_late_leaves)) pend <= 8'd0;
         else pend <= pend | f_chg_now;
     end
@@ -297,13 +310,13 @@ module spex_props (
     end
     wire [31:0] d52 = t52b - st_vlog_data[47:16];
     always @* if (!init && v52b) begin
-        if (!host_dual) assert (!st_vlog_empty && d52 <= 32'd7);
-        if (host_dual) assert (!st_vlog_empty && st_vlog_data[47] == c52b && d52[30:0] <= 31'd14);
+        if (!host_dual) assert (!st_vlog_empty && d52 <= 32'd15);
+        if (host_dual) assert (!st_vlog_empty && st_vlog_data[47] == c52b && d52[30:0] <= 31'd30);
     end
 `endif
 `ifdef P53
-    wire [27:0] ts_hi_m1_n; wire [31:0] ts_reg;
-    always @* if (!init) assert (ts_hi_m1_n == ~(ts_reg[31:4] - 28'd1) && st_timestamp == ts_reg);
+    wire [26:0] ts_hi_m1_n; wire [31:0] ts_reg;
+    always @* if (!init) assert (ts_hi_m1_n == ~(ts_reg[31:5] - 27'd1) && st_timestamp == ts_reg);
 `endif
 `ifdef P6
     always @(posedge clock) if (!init && !$past(init)) assert (st_timestamp == $past(st_timestamp) + 32'd1);
@@ -369,39 +382,42 @@ module spex_props (
     // at the largest tick age among the latched changes on that edge's change pins.
     // With pre_entry (CSR 0x2D bit 4) the count restarts where the new rate starts
     // (f_pre_fix), so P17 speaks of the cycles after it; P28 states the restart itself.
-    wire [2:0] tage [0:7];
+    wire [3:0] tage [0:7];
     assign tage[0] = f_tage0; assign tage[1] = f_tage1; assign tage[2] = f_tage2; assign tage[3] = f_tage3;
     assign tage[4] = f_tage4; assign tage[5] = f_tage5; assign tage[6] = f_tage6; assign tage[7] = f_tage7;
 `ifdef P17
     genvar gp;
-    generate for (gp = 0; gp < 8; gp = gp + 1) begin : p17
+    // P17_0 to P17_7: a pin each, since the ages have 4 bits (version 4): all eight at once are undecided at 900 s; one takes seconds by k-induction
+    generate for (gp = `P17_PIN; gp <= `P17_PIN; gp = gp + 1) begin : p17
         reg [15:0] snap; reg ok;
         always @(posedge clock)
             if (clear || (f_act_en && f_a_rst[0]) || f_clk0 == 16'hFFFF || (f_in_eval && !f_late) || f_pre_fix) ok <= 1'b0;
-            else if (f_loading && f_chg_now[gp] && !f_changed[gp]) begin snap <= f_clk0; ok <= 1'b1; end
-        always @* if (!init && ok && f_changed[gp] && f_clk0 != 16'hFFFF && (f_in_fetch || f_in_eval))
-            assert (f_clk0 - {13'd0, tage[gp]} == snap);
+            else if (g_waiting && f_chg_now[gp] && !f_changed[gp]) begin snap <= f_clk0; ok <= 1'b1; end
+        // an age stops at 15 (F2.7); the compiler keeps every load below that
+        always @* if (!init && ok && f_changed[gp] && f_clk0 != 16'hFFFF && (f_in_fetch || f_in_compute || f_in_eval)) begin
+            if (tage[gp] != 4'd15) assert ({1'b0, f_clk0} == {1'b0, snap} + tage[gp]); else assert ({1'b0, f_clk0} >= {1'b0, snap} + 17'd15);
+        end
     end endgenerate
 `endif
 `ifdef P18
     wire [7:0] wmask = f_winner == 2'd0 ? f_chgmask0 : f_winner == 2'd1 ? f_chgmask1 : f_winner == 2'd2 ? f_chgmask2 : f_chgmask3;
-    reg [2:0] wage; integer q;
+    reg [3:0] wage; integer q;
     always @* begin
-        wage = 3'd0;
+        wage = 4'd0;
         for (q = 0; q < 8; q = q + 1) if (wmask[q] && f_changed[q] && tage[q] > wage) wage = tage[q];
     end
-    reg p18_was; reg [2:0] p18_age;
+    reg p18_was; reg [3:0] p18_age;
     always @(posedge clock) begin
         // a host start in the same cycle resets the clocks to 0 instead (it overrides)
         p18_was <= !clear && !host_start && f_in_eval && f_act_en && !f_entry_now && f_a_rst[0];
         p18_age <= wage;
     end
-    always @* if (!init && p18_was) assert (f_clk0 == {13'd0, p18_age});
+    always @* if (!init && p18_was) assert (f_clk0 == {12'd0, p18_age});
     // lemma: in EVAL each edge's registered age is the largest tick age among the latched
     // changes on its change pins (it strengthens the induction for P18; not in FETCH,
     // where the edge registers still hold the old record's change masks)
-    function [2:0] emax(input [7:0] m);
-        integer r; begin emax = 3'd0;
+    function [3:0] emax(input [7:0] m);
+        integer r; begin emax = 4'd0;
         for (r = 0; r < 8; r = r + 1) if (m[r] && f_changed[r] && tage[r] > emax) emax = tage[r]; end
     endfunction
     always @* if (!init && f_in_eval) begin
@@ -448,7 +464,7 @@ module spex_props (
     // the fill level; the host's empty is rc = 0; without rx_commit rc follows the fill
     // level; after a violation's rewind nothing uncommitted is left and the engine's wait
     // buffer is empty.
-    wire [5:0] f_rx_rc, f_rx_used; wire f_eng_wait;
+    wire [4:0] f_rx_rc, f_rx_used; wire f_eng_wait;
 `ifdef P21
     // the rewind cycle is the log-write cycle, the one after f_viol_now
     reg p21_ok = 1'b0, was_off = 1'b0, was_rewind = 1'b0, v1 = 1'b0;
@@ -457,8 +473,8 @@ module spex_props (
         v1 <= f_viol_now && !init; was_rewind <= v1 && host_rx_commit;
     end
     always @* if (!init && p21_ok) begin
-        assert (f_rx_rc <= f_rx_used && f_rx_used <= 6'd32);
-        assert (st_rx_empty == (f_rx_rc == 6'd0));
+        assert (f_rx_rc <= f_rx_used && f_rx_used <= 5'd16);
+        assert (st_rx_empty == (f_rx_rc == 5'd0));
         if (was_off || was_rewind) assert (f_rx_rc == f_rx_used);
         if (was_rewind) assert (!f_eng_wait);
     end
@@ -578,6 +594,7 @@ module spex_props (
         wire at = here && ga == {{1'b0, st_cur_loc} + (g4 >= 2 ? st_main_locs : 7'd0), g4 % 2 == 1} && (g4 < 2 || f_rec[55]);
         always @* if (!init && at) begin
             if (f_in_eval && (g4 < 2 || !f_late)) assert (f_rec[128 * g4 + gi] == gd);
+            if (f_in_compute && g4 < 2) assert (f_rec[128 * g4 + gi] == gd);  // the operations and the branch too
             // lemmas for the induction: what the counter says has been read is there
             if (f_loading && g4 + 1 < f_beat && (g4 < 2 || f_beat >= 3'd3)) assert (f_rec[128 * g4 + gi] == gd);
             if (f_loading && g4 + 1 == f_beat && !(f_in_fetch && g4 >= 2)) assert (g_rd);
@@ -671,7 +688,7 @@ module spex_props (
     // P36 (version 3; version 4: F1.5, F1.10): the engine reads as the contexts of P34, P40 and P41 do. FETCH beats 0 and 1 read, beat 2 only for a location
     // with an overflow record; its second word is read in the first EVAL cycle, but not if an edge leaves the location then. Beat k is followed by
     // k + 1, beat 2 by EVAL; only a start or stop breaks that. So after at most 4 reads in a row comes a cycle without one, and a FETCH that no
-    // start began comes after an EVAL cycle without a read.
+    // start began comes after an EVAL cycle without a read. A compute record's operations read nothing (F2.3): to the port they are such EVAL cycles.
 `ifdef P36
     // "an edge leaves" from the record's own bits (F1.1: a target is stored as 63 - location), not the RTL's f_late_leaves: a bug in that wire must fail here
     wire [5:0] t36_0 = 6'd63 - f_rec[155:150], t36_1 = 6'd63 - f_rec[255:250];
@@ -684,8 +701,8 @@ module spex_props (
         if (f_late) assert (f_fetch_rd == ($past(f_in_fetch) && !leaves36));
         if (!$past(host_start) && !$past(host_stop)) begin
             if ($past(f_in_fetch) && $past(f_beat) < 3'd2) assert (f_in_fetch && f_beat == $past(f_beat) + 3'd1);
-            if ($past(f_in_fetch) && $past(f_beat) == 3'd2) assert (f_in_eval && f_late == f_rec[55]);
-            if (!$past(f_in_fetch) && f_in_fetch) assert ($past(f_in_eval) && !$past(f_fetch_rd) && f_beat == 3'd0);
+            if ($past(f_in_fetch) && $past(f_beat) == 3'd2) assert (g_is_c ? f_in_compute : (f_in_eval && f_late == f_rec[55]));
+            if (!$past(f_in_fetch) && f_in_fetch) assert (($past(f_in_eval) || $past(f_in_compute)) && !$past(f_fetch_rd) && f_beat == 3'd0);
         end
     end
 `endif
@@ -711,12 +728,12 @@ module spex_props (
     reg [3:0] pw = 4'd0; reg [3:0] pcfg; wire [3:0] pcfg_now = {host_pkt0_en, host_pkt1_en, host_lane0_dir, host_lane1_dir};
     always @(posedge clock) pcfg <= pcfg_now;
     reg toff = 1'b1; always @(posedge clock) toff <= init || (toff && !host_tbl_en);
-    always @* assume (host_tbl_en || !(f_tb_home || f_tb_addr || f_tb_load || f_tb_store));  // P37
+    always @* assume (host_tbl_en || !(f_tb_home || f_tb_addr || f_tb_load || f_tb_store || f_cmp_ask));  // P37
     // as in the limits: the lane settings stay, and only an RX lane pushes a byte, only a TX lane asks for one
     always @* assume ((init || pcfg == pcfg_now) && (!f_pkt_push0 || (host_pkt0_en && host_lane0_dir)) && (!f_pkt_push1 || (host_pkt1_en && host_lane1_dir))
                       && (!f_pkt_tx_req0 || (host_pkt0_en && !host_lane0_dir)) && (!f_pkt_tx_req1 || (host_pkt1_en && !host_lane1_dir)));
     always @(posedge clock) begin
-        pw <= init ? 4'd0 : {f_tb_store || (f_tb_wv && !f_tb_wr), f_tb_home || f_tb_addr || f_tb_load || f_tb_store || f_start_ok || (f_tb_rv && !f_tb_rd),
+        pw <= init ? 4'd0 : {f_tb_store || (f_tb_wv && !f_tb_wr), f_tb_home || f_tb_addr || f_tb_load || f_tb_store || f_cmp_ask || f_start_ok || (f_tb_rv && !f_tb_rd),
                              f_pkt_push1 || (f_pkt_wv1 && !f_pkt_g1), f_pkt_push0 || (f_pkt_wv0 && !f_pkt_g0)};
     end
     always @* if (!init) begin
@@ -801,15 +818,27 @@ module spex_props (
     wire t_ld = f_a_tx_op == 2'd1 || f_a_tx_op == 2'd2;
     wire w_home = t_none && f_w_rx_pin[1:0] == 2'd1, w_addr = t_none && f_w_rx_pin[1:0] == 2'd2, w_load = t_none && f_w_rx_pin[1:0] == 2'd3 && t_ld;
     wire w_store = t_edge && f_w_rx_op == 2'd3 && f_w_rx_pin[2];
+    // F2.9: an operation of a compute record moves the pointer like addr; the byte is asked for once, after the record's last operation
+    wire g_crun = f_in_compute && !f_start_ok && host_tbl_en;
+    wire w_cptr = g_crun && f_cmp_op[2:0] != 3'd2 && f_cmp_op[6:4] == 3'd6;
+    wire w_ctbl = g_crun && ((f_cmp_op[9:7] == 3'd5 && f_cmp_op[2:0] != 3'd6) || (f_cmp_op[12:10] == 3'd5 && !f_cmp_op[13] && f_cmp_op[2:0] != 3'd7));
+    reg moved = 1'b0; always @(posedge clock) moved <= !init && !f_start_ok && (w_cptr || moved) && !g_cbr;
+    reg still_q = 1'b0, en_w; wire still = still_q && en_w == host_tbl_en; always @(posedge clock) begin en_w <= host_tbl_en; still_q <= !init && (f_start_ok || still); end  // on or off since the last start
+    reg cp_q = 1'b0, ca_q = 1'b0, ct_q = 1'b0;
     reg [10:0] pq; reg pv = 1'b0, lv = 1'b0, lb = 1'b0, off = 1'b0; reg [7:0] lq;
     integer t7;
     always @(posedge clock) begin
         pv <= !init; off <= !host_tbl_en;
-        pq <= f_start_ok || w_home ? 11'd0 : w_addr ? {f_tb_ptr[2:0], f_rx_sr} : w_load || w_store ? f_tb_ptr + 11'd1 : f_tb_ptr;
+        pq <= f_start_ok || w_home ? 11'd0 : w_addr ? {f_tb_ptr[2:0], f_rx_sr} : w_load || w_store ? f_tb_ptr + 11'd1 : w_cptr ? {f_tb_ptr[2:0], f_cmp_res} : f_tb_ptr;
         lv <= !init && w_load && !f_start_ok; lb <= !f_tb_ok;
         for (t7 = 0; t7 < 8; t7 = t7 + 1) lq[t7] <= !f_tb_ok || f_tb_q[f_a_tx_op == 2'd2 ? 7 - t7 : t7];
     end
     always @* if (!init) begin
+        assert (f_cmp_ptr == w_cptr && f_cmp_tbl == w_ctbl && f_cmp_ask == (g_cbr && (w_cptr || moved)));
+        if (still && moved) assert (host_tbl_en);
+        if (still && f_cmp_ask) assert (host_tbl_en);   // the setting changes only while no context runs (S7): then a table that is off is never asked (P34 uses it)
+        if (f_in_compute && f_cmp_op[9:7] == 3'd5 && !f_tb_ok) assert (f_cmp_a == 8'hFF);
+        if (f_in_compute && f_cmp_op[9:7] == 3'd5 && f_tb_ok) assert (f_cmp_a == f_tb_q);
         assert (f_tb_home == w_home && f_tb_addr == w_addr && f_tb_load == w_load && f_tb_store == w_store);
         assert (f_tb_addr_now == t_now);
     end
@@ -821,10 +850,14 @@ module spex_props (
     // every operation and every start drops the byte held and asks again; only a start with the table on asks at all
     reg op_q = 1'b0, st_q = 1'b0, en_q = 1'b0, end_q = 1'b0;  // last cycle: an operation, a start, the table on, a stop
     always @(posedge clock) begin
-        op_q <= !init && (w_home || w_addr || w_load || w_store); st_q <= !init && f_start_ok; en_q <= host_tbl_en; end_q <= host_stop;
+        op_q <= !init && (w_home || w_addr || w_load || w_store); cp_q <= !init && w_cptr; ca_q <= !init && g_cbr && (w_cptr || moved); ct_q <= !init && w_ctbl && !f_tb_ok; st_q <= !init && f_start_ok; en_q <= host_tbl_en; end_q <= host_stop;
     end
     always @* if (!init && pv) begin
-        if (op_q || st_q) assert (!f_tb_ok && !f_tb_infl);
+        if (op_q || st_q || cp_q) assert (!f_tb_ok && !f_tb_infl);
+        if (f_in_compute && moved) assert (!f_tb_ok && !f_tb_infl && !f_tb_rv);   // no read before the last operation
+        if (ca_q && !end_q) assert (f_tb_rv);
+        if (f_in_compute || f_in_fetch) assert (f_tb_moved == moved);  // lemma
+        if (ct_q && !st_q) assert (st_tbl_late);
         if (st_q) assert (f_tb_rv == en_q && !st_tbl_late && st_tbl_drops == 4'd0);
         if (op_q && !st_q && !end_q) assert (f_tb_rv);
         if (!st_running) assert (!f_tb_rv && !f_tb_infl);  // rule 6: Idle has no table read
@@ -861,7 +894,7 @@ module spex_props (
     end
     reg v8 = 1'b0, l8 = 1'b0, s8 = 1'b0, e8 = 1'b0, late8 = 1'b0; reg [3:0] n8;
     always @(posedge clock) begin
-        v8 <= !init; l8 <= lose; s8 <= f_start_ok; e8 <= f_tb_load && !f_tb_ok; late8 <= st_tbl_late; n8 <= st_tbl_drops;
+        v8 <= !init; l8 <= lose; s8 <= f_start_ok; e8 <= (f_tb_load || f_cmp_tbl) && !f_tb_ok; late8 <= st_tbl_late; n8 <= st_tbl_drops;
     end
     always @* if (!init && v8) begin
         assert (st_tbl_drops == (s8 ? 4'd0 : l8 && n8 != 4'd15 ? n8 + 4'd1 : n8));
@@ -889,7 +922,7 @@ module spex_props (
             else if (f_spec_we && mine) gl <= wrA ? wbyte : m;  // the waiting store is discarded (Idle only)
         end
         mine <= !init && !f_spec_we && (put || (mine && !f_tb_wr));
-        stale <= !init && !t_op && !f_start_ok && (stale || (other && !f_tb_rv));
+        stale <= !init && !t_op && !f_cmp_ask && !f_start_ok && (stale || (other && !f_tb_rv));
         rdA <= !init && ram_rec_re && !ram_rec_we && at_a; mq <= m;
     end
     always @* if (!init && rdA) assume (ram_rec_rdata[8 * A[3:0] +: 8] == mq);
@@ -914,6 +947,7 @@ module spex_props (
         if (st_running && f_tb_infl && t_now == A) assert (rdA && (stale || mq == gl));
         if (st_running && f_tb_ok && t_now == A && !stale) assert (f_tb_q == gl && !f_tb_rv);
         if (st_running && f_tb_ok) assert (!f_tb_rv && !mine);
+        if (st_running && f_tb_moved) assert (f_in_compute && !f_tb_ok && !f_tb_infl && !f_tb_rv);  // moved by an operation, not asked for yet
         if (!st_running && !f_start_ok) assert (!f_tb_load);
         if (f_tb_load) assert (st_running);
     end
@@ -931,8 +965,13 @@ module spex_props (
     // spec_locs is written once, in the first cycle after reset (with its reset value, 64, every store is refused)
     reg boot = 1'b1; always @(posedge clock) boot <= init;
     always @* assume (!host_verify && !host_rec_we && (!host_spec_locs_we || boot) && !f_sweeping && host_tbl_en);
-    wire t_op = f_tb_home || f_tb_addr || f_tb_load || f_tb_store;
-    always @* assume (!(t_op && (boot || rs)) && (!t_op || (pn >= 3'd3 && pn != 3'd7)) && f_tb_home + f_tb_addr + f_tb_load + f_tb_store <= 3'd1);
+    wire t_op = f_tb_home || f_tb_addr || f_tb_load || f_tb_store || f_cmp_ask;
+    always @* assume (!(t_op && (boot || rs)) && (!t_op || (pn >= 3'd3 && pn != 3'd7)) && f_tb_home + f_tb_addr + f_tb_load + f_tb_store + f_cmp_ask <= 3'd1);
+    // a compute record (F2.9): pointer writes, at the operations' distance from what came before; then nothing but its own request for the byte, which
+    // counts as the operation. An operation that uses the byte keeps the distance too. Its cycles read nothing, like an EVAL cycle (P36)
+    reg cm = 1'b0; always @(posedge clock) cm <= !init && !rs && (f_cmp_ptr || cm) && !f_cmp_ask;
+    always @* assume ((!f_cmp_ask || f_cmp_ptr || cm) && (!cm || !(f_tb_home || f_tb_addr || f_tb_load || f_tb_store || f_cmp_tbl))
+                      && (!(f_cmp_ptr || f_cmp_tbl) || (!boot && !rs && pn >= 3'd3 && pn != 3'd7 && !(f_tb_home || f_tb_addr || f_tb_load || f_tb_store))));
     // Idle after a stop or a halting violation: no operation until a start
     reg idle = 1'b0;
     always @(posedge clock) idle <= !init && !rs &&
@@ -942,9 +981,9 @@ module spex_props (
             (idle ||
 `endif
             host_stop || (f_in_eval && fires == 4'd0 && f_viol_now && f_policy != 2'd1 && f_policy != 2'd2));
-    always @* if (idle) assume (!t_op);
+    always @* if (idle) assume (!t_op && !f_cmp_ptr && !f_cmp_tbl);
     reg [5:0] gap; reg after_st = 1'b0, from_rs = 1'b0;  // cycles until the next operation is allowed; the last one was a store
-    always @* if (gap != 6'd0) assume (!t_op);
+    always @* if (gap != 6'd0) assume (!t_op && !f_cmp_ptr && !f_cmp_tbl);
     always @(posedge clock) begin
         gap <= init ? 6'd0 : rs ? 6'd`P40_DR - 6'd1 : f_tb_store ? 6'd`P40_DS - 6'd1 : t_op ? 6'd`P40_D - 6'd1 : gap == 6'd0 ? 6'd0 : gap - 6'd1;
         if (init) from_rs <= 1'b0; else if (t_op || rs) from_rs <= rs;
@@ -1003,7 +1042,7 @@ module spex_props (
         if (`P40_SEL == 2 && f_tb_rv && !f_tb_rd && (after_st || from_rs)) assert (nr < (from_rs ? 7'd`P40_LX : 7'd`P40_LS) - 7'd1);
         if (`P40_SEL == 3 && f_pkt_host_v && !f_pkt_gh) assert (nh < 7'd`P40_LH - 7'd1);
         if (`P40_SEL == 4) assert (!f_tb_lost || !(({1'b0, t_now} >= {st_spec_locs, 5'd0})));  // rule 23: no store finds another waiting
-        if (`P40_SEL == 5 && f_tb_load) assert (f_tb_ok || nl);                                    // and no load comes too early
+        if (`P40_SEL == 5 && (f_tb_load || f_cmp_tbl)) assert (f_tb_ok || nl);                                    // and no load comes too early
     end
     always @* if (!init && !`P40_RST) assert (!bud);  // lemma
 `ifdef P40_KIND
@@ -1014,7 +1053,8 @@ module spex_props (
         if (f_tb_wv && !f_tb_wr) assert (nw < 7'd`P40_LW - 7'd1);
         if (f_tb_rv && !f_tb_rd) assert (nr < (from_rs ? 7'd`P40_LX : after_st ? 7'd`P40_LS : 7'd`P40_LR) - 7'd1);
         if (f_tb_ok || f_tb_infl) assert (!f_tb_rv);
-        if (!nl && !idle && !f_tb_ok && !f_tb_infl) assert (f_tb_rv);
+        if (cm) assert (!f_tb_ok && !f_tb_infl && !f_tb_rv);  // F2.9: an operation has moved the pointer and the byte is not asked for yet
+        if (!nl && !idle && !cm && !f_tb_ok && !f_tb_infl) assert (f_tb_rv);
     end
 `endif
 `endif
@@ -1036,16 +1076,17 @@ module spex_props (
     // V1: no coverage in a traced run, nor in the cycle of the start that turns trace on; a change lost
     // to a full trace counts as a drop
     wire sok = g_ok;
-    wire cfire = (f_fire0 | f_fire1 | f_fire2 | f_fire3) & host_cover_en & !f_tr_on & !(sok & host_trace_en);
+    wire [1:0] cw = f_in_compute ? {1'b0, !g_true} : f_winner;  // F2.11: a compute record counts its branch, 0 true, 1 false
+    wire cfire = (f_fire0 | f_fire1 | f_fire2 | f_fire3 | g_cbr) & host_cover_en & !f_tr_on & !(sok & host_trace_en);
     wire tlost = f_tr_on && st_running && !f_tr_first && (f_chg_now & host_trace_mask) != 8'd0 && st_trace_full && !host_trace_wrap;
     reg q1v = 1'b0, q2v = 1'b0, q2two = 1'b0; reg [1:0] q1w = 2'd0, q2w = 2'd0; reg [7:0] q1a = 8'd0, q2a = 8'd0;
     reg d_was = 1'b0, clr_was = 1'b0, st_was = 1'b0;
-    wire drop = (cfire & q1v & (f_winner != q1w)) | tlost;
+    wire drop = (cfire & q1v & (cw != q1w)) | tlost;
     always @(posedge clock) begin
-        q1v <= cfire & !q1v; q1w <= f_winner;
+        q1v <= cfire & !q1v; q1w <= cw;
         // F1.7: edges 0 and 1 count at the main record, 2 and 3 at the overflow record
-        q1a <= {{1'b0, st_cur_loc} + (f_winner[1] ? st_main_locs : 7'd0), f_winner[0]}; q2a <= q1a;
-        q2v <= q1v; q2w <= q1w; q2two <= cfire & q1v & (f_winner == q1w);
+        q1a <= {{1'b0, st_cur_loc} + (cw[1] ? st_main_locs : 7'd0), cw[0]}; q2a <= q1a;
+        q2v <= q1v; q2w <= q1w; q2two <= cfire & q1v & (cw == q1w);
         d_was <= !init && drop; clr_was <= host_drop_clear; st_was <= sok;
     end
     wire [8:0] want = {1'b0, ram_cov_rdata[31:24]} + (q2two ? 9'd2 : 9'd1);
@@ -1106,7 +1147,7 @@ module spex_props (
     integer t8;
     always @* if (!init && pf_q) begin
         if (er_q[0]) assert (f_clk0 <= 16'd1);
-        for (t8 = 0; t8 < 8; t8 = t8 + 1) if (ch_q[t8] && f_changed[t8]) assert (tage[t8] <= 3'd1);
+        for (t8 = 0; t8 < 8; t8 = t8 + 1) if (ch_q[t8] && f_changed[t8]) assert (tage[t8] <= 4'd1);
     end
 `endif
     // P29 (2026-12-18; ENGINE.md, TX underrun): the flag rises only on an engine load from an
@@ -1230,7 +1271,7 @@ module spex_props (
         // every update that is not dropped is in S1, S2 or the waiting register, once and at its own address
         assert (!f_cov_drop || f_cov_fire);
         assert (n_all == f_s1_v + f_wt_v + (f_s2_v ? (f_s2_two ? 4'd2 : 4'd1) : 4'd0));
-        assert (n_k == (f_s1_v && f_s1_addr == k0) + (f_wt_v && f_wt_d[24:17] == k0) + (f_s2_v && f_s2_addr == k0 ? (f_s2_two ? 4'd2 : 4'd1) : 4'd0));
+        assert (n_k == (f_s1_v && f_s1_addr == k0) + (f_wt_v && f_wt_d[25:18] == k0) + (f_s2_v && f_s2_addr == k0 ? (f_s2_two ? 4'd2 : 4'd1) : 4'd0));
  `endif
  `ifdef P47
         // cov_wait on and no context takes two edges in two turns in a row: nothing is lost
@@ -1268,8 +1309,13 @@ module spex_props (
     end
     reg boot = 1'b1; always @(posedge clock) boot <= init;
     always @* assume (!host_verify && !host_rec_we && (!host_spec_locs_we || boot) && !f_sweeping && host_tbl_en);
-    wire t_op = f_tb_home || f_tb_addr || f_tb_load || f_tb_store, ost = st && mine;
-    always @* assume (!(t_op && (boot || st || !mine)) && (!t_op || (pn >= 3'd3 && pn != 3'd7)) && f_tb_home + f_tb_addr + f_tb_load + f_tb_store <= 3'd1);
+    wire t_op = f_tb_home || f_tb_addr || f_tb_load || f_tb_store || f_cmp_ask, ost = st && mine;
+    always @* assume (!(t_op && (boot || st || !mine)) && (!t_op || (pn >= 3'd3 && pn != 3'd7)) && f_tb_home + f_tb_addr + f_tb_load + f_tb_store + f_cmp_ask <= 3'd1);
+    // a compute record (F2.9): pointer writes, at the operations' distance from what came before; then nothing but its own request for the byte, which
+    // counts as the operation. An operation that uses the byte keeps the distance too. Its cycles read nothing, like an EVAL cycle (P36)
+    reg cm = 1'b0; always @(posedge clock) cm <= !init && !ost && (f_cmp_ptr || cm) && !f_cmp_ask;
+    always @* assume ((!f_cmp_ask || f_cmp_ptr || cm) && (!cm || !(f_tb_home || f_tb_addr || f_tb_load || f_tb_store || f_cmp_tbl))
+                      && (!(f_cmp_ptr || f_cmp_tbl) || (!boot && !st && mine && pn >= 3'd3 && pn != 3'd7 && !(f_tb_home || f_tb_addr || f_tb_load || f_tb_store))));
     reg idle = 1'b0;
     always @(posedge clock) idle <= !init && !ost &&
 `ifdef PORT_ABS
@@ -1278,8 +1324,8 @@ module spex_props (
             (idle ||
 `endif
             (mine && (f_stop_me || (f_in_eval && fires == 4'd0 && f_viol_now && f_policy != 2'd1 && f_policy != 2'd2))));
-    always @* if (idle) assume (!t_op);
-    reg [5:0] gap; always @* if (gap != 6'd0) assume (!t_op);
+    always @* if (idle) assume (!t_op && !f_cmp_ptr && !f_cmp_tbl);
+    reg [5:0] gap; always @* if (gap != 6'd0) assume (!t_op && !f_cmp_ptr && !f_cmp_tbl);
     always @(posedge clock)
         gap <= init ? 6'd0 : ost ? 6'd`P40_DR - 6'd1 : f_tb_store ? 6'd`P40_DS - 6'd1 : t_op ? 6'd`P40_D - 6'd1 : gap == 6'd0 ? 6'd0 : gap - 6'd1;
     wire [3:0] cfg = {host_pkt0_en, host_pkt1_en, host_lane0_dir, host_lane1_dir};
@@ -1312,7 +1358,7 @@ module spex_props (
     always @* if (!init) begin
         if (`P40_SEL == 3 && f_pkt_host_v && !f_pkt_gh) assert (nh < 7'd`P40_LH - 7'd1);
         if (`P40_SEL == 4) assert (!f_tb_lost || !(({1'b0, t_now} >= {st_spec_locs, 5'd0})));
-        if (`P40_SEL == 5 && f_tb_load) assert (f_tb_ok || nl);
+        if (`P40_SEL == 5 && (f_tb_load || f_cmp_tbl)) assert (f_tb_ok || nl);
     end
     // the waits themselves (rule 25), and with P41_KIND lemmas for the k-induction as in P40: a request that waits is younger than the last
     // operation, all limits at once, the lanes' own limits (P34i, P34j)
@@ -1332,7 +1378,8 @@ module spex_props (
             if (f_tb_wv) assert (after_st);
             if (f_tb_rv) assert ({1'b0, gap} + nr >= 7'd`P40_D - 7'd1);
             if (f_tb_ok || f_tb_infl) assert (!f_tb_rv);
-            if (!nl && !idle && !f_tb_ok && !f_tb_infl) assert (f_tb_rv);
+            if (cm) assert (!f_tb_ok && !f_tb_infl && !f_tb_rv);  // F2.9: an operation has moved the pointer and the byte is not asked for yet
+            if (!nl && !idle && !cm && !f_tb_ok && !f_tb_infl) assert (f_tb_rv);
         end
     end
     for (w = 0; w < 2; w = w + 1) begin : wl
@@ -1342,6 +1389,100 @@ module spex_props (
         always @* if (!init && `P41_K && wv) assert (wt[w].en && wt[w].dir);
         always @* if (!init && `P41_K && up && !(wt[w].txr && !wt[w].txw)) assert ({2'd0, wt[w].c} + {1'b0, n} >= 7'd`P41_C);
         always @* if (!init && `P41_K && up && !wt[w].gnt) assert (n < (w ? 6'd`P40_L1 : 6'd`P40_L0) - 6'd1);
+    end
+`endif
+    // P54 (version 4; F2.3): a compute record takes n + 3 turns, whatever its bits are and whichever way it branches: the two reads, the entry action, one
+    // operation a turn, and then the first read of the location that F2.1's branch names, for the flags after the last operation. n is found here from the
+    // record's bits. So it always ends, after 10 turns at most. Only a start or a stop breaks it off. Either number of contexts, each context by itself.
+`ifdef P54
+    wire first54 = f_in_fetch && f_beat == 3'd0, brk54 = f_start_ok || f_stop_me;
+    genvar g5;
+    for (g5 = 0; g5 < 2; g5 = g5 + 1) begin : c54
+        wire me = f_slot == g5;
+        reg [4:0] t = 5'd31; reg op = 1'b0, en = 1'b0; reg [2:0] n; reg [5:0] to;  // turns since the first read; the last turn was an operation, the entry of a compute record
+        wire [4:0] now = first54 ? 5'd0 : t == 5'd31 ? 5'd31 : t + 5'd1;
+        wire [5:0] loc = f_slot ? st_cur_loc_b : st_cur_loc;
+        always @(posedge clock)
+            if (init) begin t <= 5'd31; op <= 1'b0; en <= 1'b0; end
+            else if (me) begin
+                t <= now; n <= g_nops; to <= g_goto;
+                op <= !brk54 && f_in_compute; en <= !brk54 && f_in_fetch && f_beat == 3'd2 && g_is_c;
+            end
+        always @* if (!init && me) begin
+            if (f_in_compute) assert (g_is_c && f_beat < g_nops && now == 5'd3 + f_beat && (op || en));
+            if (f_in_fetch) assert (now == {2'd0, f_beat});
+            if (en) assert (f_in_compute && f_beat == 3'd0);
+            if (op) begin
+                if (t == 5'd2 + n) assert (first54 && loc == to);  // turn n + 3 is the next location's first read
+                else assert (f_in_compute && t < 5'd2 + n && n == g_nops);
+            end
+        end
+    end
+`endif
+    // P55 (F2): one context's operation never changes the other's state. PAIRS55 (prove.sh, from the core's own names x_v and x_o) is every register that
+    // exists once per context: in a turn of a compute record the other context's value, x_o, is what that context finds in its next turn, and nothing that
+    // the two share is touched: no action (pins, FIFOs, lanes, CRC), and the table only by its owner
+`ifdef P55
+    `PAIRS55
+    reg o55 = 1'b0; reg [`N55-1:0] x55; reg [36:0] t55; reg [7:0] a55, b55;
+    wire [36:0] tnow55 = {f_tb_ptr, f_tb_w, f_tb_wa, f_tb_moved, st_tbl_drops, st_tbl_late};
+    always @(posedge clock) begin
+        o55 <= !init && host_dual && f_in_compute; x55 <= x_o; t55 <= tnow55; a55 <= f_pout; b55 <= f_poe;
+    end
+    reg own55, slot55, ok55, st55; always @(posedge clock) begin own55 <= host_owners[4]; slot55 <= f_slot; ok55 <= f_start_ok; st55 <= f_stop_me; end
+    reg [7:0] pown55; always @(posedge clock) pown55 <= host_own;
+    always @* if (!init) assume (host_owners[4] == own55 && host_own == pown55);  // the port changes them while Idle only (S7)
+    always @* if (!init && o55) begin
+        assert (x_v == x55);
+        if (own55 != slot55) assert (tnow55 == t55);
+    end
+    always @* if (!init && f_in_compute) begin
+        assert (!f_act_en && !f_tb_home && !f_tb_addr && !f_tb_load && !f_tb_store && !f_viol_now && f_lane_cmd == 3'd0);
+        if (f_slot != host_owners[4] && host_dual) assert (!f_cmp_ptr && !f_cmp_ask && !f_cmp_tbl);
+    end
+    // and nothing comes later: what a turn leaves in r0 to r3, the flags and tx_sr is what this context finds in its next turn (the next clock, or the
+    // second one with two contexts), and only its own start, operation or action changes it (2026-12-27: without this a write that is repeated in the
+    // other context's turn was not seen)
+    wire w55 = f_cmp_run && f_cmp_op[2:0] != 3'd2;
+    wire [34:0] have55 = {f_cmp_r3, f_cmp_r2, f_cmp_r1, f_cmp_r0, f_cmp_z, f_cmp_c, f_cmp_n};
+    wire [34:0] want55 = f_start_ok ? 35'd0
+        : {w55 && f_cmp_op[6:4] == 3'd3 ? f_cmp_res : f_cmp_r3, w55 && f_cmp_op[6:4] == 3'd2 ? f_cmp_res : f_cmp_r2, w55 && f_cmp_op[6:4] == 3'd1 ? f_cmp_res : f_cmp_r1,
+           w55 && f_cmp_op[6:4] == 3'd0 ? f_cmp_res : f_cmp_r0, f_cmp_run ? {f_cmp_z1, f_cmp_c1, f_cmp_n1} : {f_cmp_z, f_cmp_c, f_cmp_n}};
+    wire [7:0] tx55 = w55 && f_cmp_op[6:4] == 3'd4 ? f_cmp_res : f_tx_sr;
+    reg [34:0] h1, h2; reg [7:0] y1, y2; reg [1:0] n55 = 2'd0; reg d55, k1, k2;
+    always @(posedge clock) begin h1 <= want55; h2 <= h1; y1 <= tx55; y2 <= y1; k1 <= !f_act_en; k2 <= k1; d55 <= host_dual; n55 <= init || (n55 != 2'd0 && d55 != host_dual) ? 2'd0 : n55 == 2'd2 ? 2'd2 : n55 + 2'd1; end
+    always @* if (!init && d55 == host_dual) begin
+        if (n55 != 2'd0 && !host_dual) begin assert (have55 == h1); if (k1) assert (f_tx_sr == y1); end
+        if (n55 == 2'd2 && host_dual) begin assert (have55 == h2); if (k2) assert (f_tx_sr == y2); end
+    end
+    reg e55 = 1'b0; always @(posedge clock) e55 <= !init && f_in_compute;
+    always @* if (!init && e55) begin
+        assert (!f_eng_push);
+        if (!st55 && !ok55) assert (f_pout == a55 && f_poe == b55);
+    end
+`endif
+    // P56 (F2.6, F2.7): no pin change is lost between the last turn in which a location judges and the next one, whatever lies between, compute records
+    // or not. The pin, any one, and the context are arbitrary; g56 is written here from the pin alone: the change is latched, its age is the turns since it
+    // was seen (up to 15), and a second change makes it a double change. With P3 and P50: what is latched is judged.
+`ifdef P56
+    reg [2:0] p56; reg w56; reg seen56 = 1'b0, two56 = 1'b0; reg [5:0] g56;
+    wire me56 = f_slot == w56;
+    wire [31:0] ages56 = {f_age7, f_age6, f_age5, f_age4, f_age3, f_age2, f_age1, f_age0};
+    always @(posedge clock) if (init) begin p56 <= p24_free[2:0]; w56 <= p24_free[3] && host_dual; end
+    always @(posedge clock) if (init) begin seen56 <= 1'b0; two56 <= 1'b0; g56 <= 6'd0; end
+        else if (me56) begin
+            if (f_start_ok || f_stop_me || !g_waiting || f_late_leaves) begin seen56 <= 1'b0; two56 <= 1'b0; g56 <= 6'd0; end
+            else begin
+                seen56 <= seen56 || f_chg_now[p56];
+                two56 <= two56 || (seen56 && f_chg_now[p56]);
+                if (seen56 || f_chg_now[p56]) g56 <= g56 == 6'd63 ? 6'd63 : g56 + 6'd1;
+            end
+        end
+    always @* if (!init && me56 && (f_in_fetch || f_in_compute || f_in_eval)) begin
+        assert (f_changed[p56] == seen56);
+        if (seen56) assert (ages56[4 * p56 +: 4] == (g56 > 6'd15 ? 4'd15 : g56[3:0]));
+        assert (f_changed_all[p56] == (seen56 || f_chg_now[p56] || (f_in_eval && f_kept[p56])));  // kept: P23
+        assert (f_multi_eff[p56] == (two56 || (seen56 && f_chg_now[p56])));
     end
 `endif
 endmodule
