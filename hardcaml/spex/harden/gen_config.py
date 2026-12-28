@@ -80,7 +80,12 @@ def main():
     d["PDN_MACRO_CONNECTIONS"] = [f"{i} VPWR VGND {pw} VSS!" for i, *_ in TILES for pw in ("VDD!", "VDDARRAY!")]
     # 8x4 track A run 1 (2026-11-10): denser placement keeps the logic near the SRAM pins
     # (at the recipe's 40 % the 8x4 run spread it out: 49.1 MHz slow, slew / cap at u_rec0)
-    d["PL_TARGET_DENSITY_PCT"] = 55
+    # version 4 (2026-12-28), layout F: with layout E's settings global routing ended 17 wires over capacity: too many wires cross x = 547 and x = 727. Chosen
+    # from 25 placement-only and 14 placement-to-routing studies (docs/area-timing.md): density 60 (the tool ignores less than about 58), a slower and finer
+    # placement schedule, and below GRT_ADJUSTMENT 0.05
+    d["PL_TARGET_DENSITY_PCT"] = 60
+    d["PL_MAX_PHI_COEFFICIENT"] = 1.02
+    d["PL_WIRE_LENGTH_COEF"] = 0.4
     # run 3c (2026-11-11): run 3b (fence at x 1271.16) failed CTS legalisation (DPL-0036): 27 clock buffers sat at the
     # core top inside the corridor above u_rec1 and no free row was within 500 um across / 100 um down. Allow 200 um
     # down, enough to reach the rows below u_rec1 (163 um)
@@ -93,11 +98,12 @@ def main():
     # run 5 (2026-11-12): run 4's post-GRT repair_timing reported "No setup violations found" because the flow's clock
     # target is met with +1.49 ns slow, so it never worked the lane path. Ask both setup repairs (post-CTS, post-GRT) for
     # 3 ns of slack beyond the target (defaults 0.05 / 0.025): 55 MHz needs +2.61 ns on the current constraints
-    d["PL_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
-    d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
+    # version 4, layout F: 1 ns. Sign-off is at 25 ns; the hold repair makes no change that costs this reserve, so with 3 ns it stopped short of its margin
+    d["PL_RESIZER_SETUP_SLACK_MARGIN"] = 1.0
+    d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 1.0
     # WO-3.1 harden 4 (2026-12-02): harden 3's fresh global route at ResizerTimingPostGRT overflowed by 9 on Metal3
     # (40.36 % total); GRT-0704 suggests a 25 % layer adjustment instead of the flow's 30 %. Placement density unchanged.
-    d["GRT_ADJUSTMENT"] = 0.10  # version 3, layout E (2026-12-26). Before: RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
+    d["GRT_ADJUSTMENT"] = 0.05  # version 4, layout F (2026-12-28): 0.10 left clock nets detours of 2 mm. Version 3, layout E: 0.10. Before: RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
     # WO-3.1 harden 5 (2026-12-02): harden 4 ended with 18 slow-corner slew violations (two nor4_1 drivers, 6-13 % over
     # the limit after final routing). Post-GRT repair_design works with a 30 % slew margin instead of the default 10 %
     # harden 6 (2026-12-03): harden 5 still ended with 17 slow-corner slew + 1 cap violations that only appear with
