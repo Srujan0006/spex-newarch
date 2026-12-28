@@ -97,6 +97,52 @@ let late () =
   want "one violation" (List.length log = 1);
   printf "I2C controller + checker, late ACK: coverage A %d, B %d, 1 violation; " a b
 
+(* version 4, all at once: A is the UART frame with its length first (compute records, the table) that receives on ui[3] ([alt]) and answers on uo[7], B watches
+   an I2C bus on uio[2..3] and sets a wire with a compute record. Coverage with [cov_wait]. The answers are decoded here from uo[7] *)
+let frame () =
+  let module C = Compute_specs in
+  let n = 48 in
+  let a = Pair.side ~host:(C.host ()) ~alt:1 ~outputs:[ 7, 1 ] (C.uart_frame ~rx:0 ~tx:1 ~n ~idle_end:(6 * n) ()) in
+  let b = Pair.side ~address:0x50 (C.i2c_address_watch ~scl:2 ~sda:3 ~wire:0 ()) in
+  let p = Two_env.join a b in
+  let t = S.create () in
+  let tr = S.frame t in
+  ok "load" (Pair.load tr p);
+  want "two contexts and cov_wait are on" (csr t 0x50 land 0xE0 = 0xA0);
+  want "the pins' settings" (csr t 0x43 = 1 && csr t 0x44 = 0);
+  wr t 5 [ 0x50 ];
+  ok "table" (Loader.load_table tr ~records:(csr t 0x1E) ~base:0xC00 ~size:256 (List.init 256 ~f:(fun _ -> 0xEE)));
+  S.ticks t 20;
+  ok "start" (Loader.start_checked ~warn:ignore ~cover:true ~packet_lanes:0 tr (Pair.image p));
+  let module I = Test_table_devices.I2c in
+  let q = 40 in
+  let to_ addr = I.start q @ I.send q ~ack:(fun _ -> ()) (addr * 2) @ I.stop q in
+  let bus = Test_more_pins_demos.i2c_play (List.concat_map [ 0x50; 0x51; 0x50 ] ~f:to_) in
+  t.device <- (fun ~out:_ ~oe:_ -> (bus ~out:0 ~oe:0 land 3) lsl 2);
+  let byte v = List.concat_map ((0 :: List.init 8 ~f:(fun k -> (v lsr k) land 1)) @ [ 1; 1 ]) ~f:(fun l -> List.init (2 * n) ~f:(fun _ -> l)) in
+  let quiet k = List.init (k * 2 * n) ~f:(fun _ -> 1) in
+  (* a right frame of three bytes, and one with a wrong sum *)
+  let line = Array.of_list (quiet 4 @ List.concat_map [ 3; 0x12; 0xA5; 0xFF; 0x47 ] ~f:byte @ quiet 40 @ List.concat_map [ 1; 0x33; 0 ] ~f:byte @ quiet 16) in
+  let k = ref 0 in
+  t.ui <- (fun ~uo:_ -> if !k < Array.length line then line.(!k) else 1);
+  let levels = ref [] in
+  while !k < Array.length line do
+    S.tick t;
+    Int.incr k;
+    levels := ((S.get t.o.dbg lsr 3) land 1) :: !levels
+  done;
+  t.ui <- (fun ~uo:_ -> 1);
+  let bytes, _ = Test_uart.decode_uart (List.rev !levels) ~n:(2 * n) in
+  let sent = List.map bytes ~f:fst in
+  if not (List.equal Int.equal sent [ 0x06; 3; 0xF7; 0x15 ]) then failwith ("vectors_pair: the answers on uo[7]: " ^ String.concat ~sep:" " (List.map sent ~f:(Printf.sprintf "%02x")));
+  want "both run, nothing late" (S.status t land 0x80 <> 0 && csr t 0x55 land 0x80 <> 0 && csr t 0x57 = 0 && csr t 0x4A = 0);
+  S.stop t;
+  S.ticks t 20;
+  want "coverage updates lost" (csr t 0x24 = 0);
+  want "the bytes in the table" (List.equal Int.equal (List.drop (S.read t ~space:S.Space.pkt ~addr:0xC00 6) 1) [ 0x33; 0xA5; 0xFF; 0xEE; 0xEE ]);
+  want "no violation" (List.for_all (S.read t ~space:S.Space.vlog ~addr:0 6) ~f:(( = ) 0));
+  printf "UART frame + I2C address watcher (compute records, table, alt, uo, wire): "
+
 let () =
   let dir = (Sys.get_argv ()).(1) in
   let buf = Buffer.create (1 lsl 22) and n = ref 0 and fresh = ref false in
@@ -105,7 +151,7 @@ let () =
     Int.incr n;
     Buffer.add_string buf (S.replay_line t ~fresh:!fresh);
     fresh := false);
-  List.iter [ eeprom; spi; late ] ~f:(fun f ->
+  List.iter [ eeprom; spi; late; frame ] ~f:(fun f ->
     let before = !n in
     f ();
     printf "%d cycles\n" (!n - before));

@@ -1,11 +1,17 @@
 """Find each protocol pin's synchroniser and change-detector cells in a placed design.
 
     python3 harden/pin_cells.py <run>/29-openroad-globalplacement/<top>.def
+    python3 harden/pin_cells.py --check config.json <run>/29-openroad-globalplacement/<top>.def
 
 Prints, per pin, the second synchroniser flop, the previous-value flop and the change xor with their places, then the
 PIN_CELLS table for harden/gen_config.py. The cells are found by their connections (uio_in[i] through flops to a flop
 whose output feeds both another flop and an xor of the two), so this works after the RTL, and so the names, change.
+Version 4 (2026-12-28): also the second synchroniser flops of ui[3..7] (ENGINE.md, More pins). They have no xor of their own: the logical pins'
+multiplexer comes first. There the cell is the only flop behind the port's only flop, and it feeds a third one, the last turn's sample.
+--check: every cell that MANUAL_GLOBAL_PLACEMENTS names must be in the design, and the 13 synchroniser flops must be the ones found here. A name
+that exists but belongs to another flop moves the wrong cell without an error in the flow (run 51261995960), so existence alone is not enough.
 """
+import json
 import re
 import sys
 
@@ -48,8 +54,21 @@ def detector(net, pos, nets, pins):
     return None
 
 
+def flops_after(net, pos, nets, pins):
+    return [i for i, pin in sinks(net, pos, nets, pins) if pin == "D"]
+
+
+def ui_flop(net, pos, nets, pins):
+    """(second synchroniser flop, last sample's flop) of a ui input."""
+    first = flops_after(net, pos, nets, pins)
+    second = [f for a in first for f in flops_after(pins[a]["Q"], pos, nets, pins)]
+    third = [f for a in second for f in flops_after(pins[a]["Q"], pos, nets, pins)]
+    return (second[0], third[0]) if (len(first), len(second), len(third)) == (1, 1, 1) else None
+
+
 def main():
-    pos, nets, pins = load(sys.argv[1])
+    check = sys.argv[1] == "--check"
+    pos, nets, pins = load(sys.argv[-1])
     port = {pin: net for net, loads in nets.items() for inst, pin in loads if inst == "PIN"}
     rows = []
     for i in range(8):
@@ -69,6 +88,27 @@ def main():
         rows.append(hit)
         print(f"pin {i}: " + "  ".join(f"{n} {c} ({pos[c][1]:.0f}, {pos[c][2]:.0f})" for n, c in zip(("sync", "prev", "xor"), hit)))
     print("PIN_CELLS =", rows)
+    sync = [r[0] for r in rows]
+    for i in range(3, 8):
+        net = port.get(f"ui_in[{i}]") or port[f"ui_in\\[{i}\\]"]
+        hit = ui_flop(net, pos, nets, pins)
+        if not hit:
+            raise SystemExit(f"ui {i}: not one chain of three flops")
+        sync.append(hit[0])
+        print(f"ui {i}: " + "  ".join(f"{n} {c} ({pos[c][1]:.0f}, {pos[c][2]:.0f})" for n, c in zip(("sync", "prev"), hit)))
+    if len(set(sync)) != 13:
+        raise SystemExit("the 13 synchroniser flops are not 13 different cells")
+    print("PIN_SYNC =", sync)
+    if check:
+        want = json.load(open(sys.argv[2]))["MANUAL_GLOBAL_PLACEMENTS"]
+        missing = sorted(c for c in want if c not in pos)
+        if missing:
+            raise SystemExit(f"FAIL: {len(missing)} of {len(want)} placed cells are not in the design: {missing[:10]}")
+        # yosys names (_123_) in the list are the synchroniser flops; the memory buffers have names of their own
+        named = {c for c in want if re.fullmatch(r"_\d+_", c)}
+        if named != set(sync):
+            raise SystemExit(f"FAIL: the list has {sorted(named - set(sync))}, which are other cells; not in the list: {sorted(set(sync) - named)}")
+        print(f"PASS: all {len(want)} placed cells exist, 13 of them the synchroniser flops")
 
 
 if __name__ == "__main__":
