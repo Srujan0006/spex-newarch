@@ -315,6 +315,25 @@ The studies from n6 to s7 left the synchroniser flops where the placer put them.
 
 Extra space only around cells with many pins is not possible in this flow: the global placer takes one value for all cells. So e3, o6 and q7 widen every cell. Synthesis: `AREA 1` 1.1 %, `AREA 2` 1.3 % fewer pins; `AREA 3` 27 % more.
 
+**Layout G (2026-12-29, attempt 2 of 3, local, not a submission): PASSES.** Layout input 387bcb3 on `v4-build`, RTL `v4-rtl-freeze`, no timing exception. No third attempt is needed. [Measured on the finished wires]
+
+| | Layout E (version 3) | Layout F (version 4) | Layout G (version 4) | Pass rule |
+|---|---|---|---|---|
+| Routing errors | 0 | 199 | **0** | 0: passes |
+| LVS errors; antenna violations | 0; 0 | do not match; 0 | **0; 0** | 0: passes |
+| Foundry deck (KLayout) | 0 | not run | **0** | 0: passes |
+| Setup at 25 ns, slow / typical / fast corner (ns) | +3.656 / +7.701 / +7.574 | +0.165 / +7.494 / +7.455 | **+3.483 / +7.426 / +7.401** | at least 0: passes |
+| Hold, slow / typical / fast corner (ns), 0.25 ns target included | +0.543 / +0.231 / +0.060 | +0.506 / +0.179 / +0.005 | **+0.584 / +0.264 / +0.051** | at least 0: passes |
+| Slew / capacitance violations | 0 / 0 | 0 / 0 | **0 / 0** | 0: passes |
+| Utilisation; standard cells (um2) | 65.3 %; 553,093 | 66.0 %; 561,998 | 65.9 %; 560,900 | |
+| Wire length (um); detailed routing | 1,626,144; 81 minutes | 1,674,585; 197 minutes | 1,658,096; 82 minutes | |
+| Clock gates; hold buffers; antenna diodes | 200; 43; 9 | 174; -; - | 174; 20; 6 | |
+| Worst IR drop (mV) | 0.23 | - | 0.25 | |
+
+The estimates before routing against the result, setup in the slow corner: G +3.03, measured +3.48; fast hold +0.096, measured +0.051. The slow corner's limit is 46.5 MHz [estimated, 25 - 3.483 ns] against E's 46.8.
+The finished power grid is connected. The flow also counts 829,840 power-grid violations, before the stripes are extended over the memories, and 242 illegal overlaps in Magic; layout E has 792,828 and 228. Neither is in the pass rule; LVS and the foundry deck are clean.
+Weak points: the hold margin in the fast corner is 0.051 ns over the target, 0.009 less than E's; one extraction corner (nom); not built by the official workflow, no Tiny Tapeout precheck.
+
 **Stage 2 design (no F3), same settings as c2, on paper only:** 526 pins in the worst window, +3.36 ns, 0 over with 14 rounds, as easy to route as E. By the pin measure alone it is not clearly easier (c2: 530). [Estimated]
 
 ### Building version 3 in the official workflow (prepared 2026-12-26; nothing pushed, no run started)

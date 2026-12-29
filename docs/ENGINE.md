@@ -2786,7 +2786,7 @@ cell `sg13cmos5l_lgcp_1` (a latch and an AND). The generated Verilog with clock 
 - `final.sh GATED SYNTH FINAL` proves the netlist of a **finished layout** equal to the gated chip, so with `check.sh` equal to the RTL. Both sides are cut at every
   register bit, clock gate and memory; ABC compares next value, clock, reset and reset value of each, every memory input and every pin, with the cell functions of the
   library's liberty file. The clock and reset trees and all hold cells are therefore part of the proof. What synthesis changed in the registers (duplicates merged, one bit
-  that is always 0 dropped, two state machines stored one-hot, values that reset to 1 stored inverted) is stated as a claim and proved with the rest.
+  that is always 0 dropped, in version 4 also 112 bits that nothing reads, two state machines stored one-hot, values that reset to 1 stored inverted) is stated as a claim and proved with the rest.
   It does not look at time: setup, hold and the glitch-free gate are the sign-off's.
   [Measured 2026-12-26, on layout C, the prototype] equal: 19,914 signals, 4,639 flip-flops. `BUGS=1` plants six bugs in the netlist (another cell, two next values, two clocks, two
   gate enables exchanged, a register without reset, two memory inputs exchanged): the comparison finds all six.

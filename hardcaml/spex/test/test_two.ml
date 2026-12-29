@@ -90,7 +90,7 @@ let i2c_bytes = [ 0xA0; 0x00; 0x12; 0xFF; 0x55 ]
 
 (* a quarter of an SCL period in turns: 25 is 200 kHz, 13 is 385 kHz *)
 let i2c_ctrl q = Pair.side (Protocols.i2c_controller_write ~scl:0 ~sda:1 ~q)
-(* the Fast-mode limits of UM10204 table 10 in turns of 50 ns: tLOW 1.3 us; tHIGH, tHD;STA, tSU;STA, tSU;STO 0.6 us; [valid]: tVD;DAT, tVD;ACK 0.9 us *)
+(* the Fast-mode limits of UM10204 Rev. 7.0 table 11 in turns of 50 ns: tLOW 1.3 us; tHIGH, tHD;STA, tSU;STA, tSU;STO 0.6 us; [valid]: tVD;DAT, tVD;ACK 0.9 us *)
 let i2c_check ?valid () = Pair.side ~role:L.Role.check (Checkers.i2c ?valid ~scl:0 ~sda:1 ~tlow:26 ~thigh:12 ~tmax:400 ())
 
 let%expect_test "demo pair 1: I2C controller and I2C checker, 385 kHz" =
@@ -242,7 +242,7 @@ let%expect_test "the warning for a spec that does not read back the pins it chan
 (* ---- a device that breaks one timing rule ---- *)
 
 let%expect_test "an I2C target whose ACK comes too late: B logs it, A finishes" =
-  (* UM10204 table 10: tVD;ACK at most 0.9 us in Fast-mode, from SCL falling to SDA valid: 36 clocks, 18 turns. SCL is low for 26 turns, 1.3 us.
+  (* UM10204 Rev. 7.0 table 11: tVD;ACK at most 0.9 us in Fast-mode, from SCL falling to SDA valid: 36 clocks, 18 turns. SCL is low for 26 turns, 1.3 us.
      The target answers its address and the first two bytes in time and the third byte's ACK 1.1 us after SCL falls, still before SCL rises *)
   List.iter [ 0, 44; 1, 44; 0, 45; 0, 47 ] ~f:(fun (lead, delay) ->
     let q = 13 in

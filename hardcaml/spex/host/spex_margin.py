@@ -263,7 +263,7 @@ PROBES = {
     "uart": Probe("margin_uart", edges=[(1, 0), (2, 0), (2, 1), (3, 0)], passed=5, failed=6, offset=1, first=345, last=312, step=1),
     # SCL's low time: 20 cycles to SDA's change and then the swept part
     "i2c": Probe("margin_i2c", edges=[(3, 0), (6, 0)], passed=14, failed=15, offset=21, first=37, last=7, step=1, data=b"\xA0", open_drain=0b11,
-                 protocol_limit_ns=1300, source="UM10204 table 10, tLOW, Fast-mode"),
+                 protocol_limit_ns=1300, source="UM10204 Rev. 7.0 table 11, tLOW, Fast-mode"),
     # the reset pulse's low time
     "onewire": Probe("margin_onewire", edges=[(1, 0)], passed=5, failed=6, offset=1, first=19199 - 400, last=19199 - 8000, step=400, data=b"\x00", open_drain=1,
                      protocol_limit_ns=480000, source="DS18B20 data sheet, tRSTL"),

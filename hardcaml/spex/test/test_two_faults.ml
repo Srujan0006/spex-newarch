@@ -15,7 +15,7 @@ type seen = { at : int; where : string; kind : string }
 
 (* ---- the monitors: called with the pads once a clock, they return what they object to ---- *)
 
-(* limits in clocks of 25 ns: tLOW 1.3 us, tHIGH, tHD;STA, tSU;STA and tSU;STO 0.6 us, tVD;DAT and tVD;ACK 0.9 us (UM10204 table 10, Fast-mode);
+(* limits in clocks of 25 ns: tLOW 1.3 us, tHIGH, tHD;STA, tSU;STA and tSU;STO 0.6 us, tVD;DAT and tVD;ACK 0.9 us (UM10204 Rev. 7.0 table 11, Fast-mode);
    [tmax]: the run's own limit for a clock line that stands still. The first violation of a transfer only, then nothing until the next START *)
 let i2c_monitor ~tmax () =
   let now = ref 0 and scl = ref 1 and sda = ref 1 and last = ref 0 and state = ref `Off and got = ref [] and lows = ref [] in
