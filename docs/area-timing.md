@@ -306,7 +306,12 @@ Estimated over extracted, sum over all nets: default 0.49 (E) and 0.47 (F); fitt
 | n6 | m5 + synthesis `AREA 2` | 547 | +2.82 | 2 | pins and routing |
 | **q7** | n6 + extra space | **508** | **+3.11** | **0** (13 rounds) | meets all |
 | r7 | n6, strips moved 10 um | 522 | +2.91 | 0 (22 rounds) | meets the limits, more rounds than E |
-| s7 | n6, margins 20 %, schedule 1.025 | 517 | +3.05 | 0 (14 rounds) | meets all |
+| s7 | n6, repair margins 20 %, schedule 1.025 | 517 | +3.05 | 0 (14 rounds) | meets all |
+| G, first form | q7 with repair margins 20 % and the 13 synchroniser flops at x 850 to 900 | 543 | +3.16 | 0 (43 rounds) | meets the limits, but far more rounds than E: not used |
+| G, second form | s7 with the flops at x 850 to 900 | 523 | +3.03 | 0 (49 rounds) | the same |
+| **G, as run** | s7 with the flops at x 260 to 308, beside their loads | **519** | **+3.03** | **0** (17 rounds; with the 10 % that G uses: 5, E 6) | meets all |
+
+The studies from n6 to s7 left the synchroniser flops where the placer put them. Pinning them at x 850, as for the version 2 chip whose loads were at x 1130 to 1220, cost most of the routing headroom: in version 4 their loads are at x 231 to 359.
 
 Extra space only around cells with many pins is not possible in this flow: the global placer takes one value for all cells. So e3, o6 and q7 widen every cell. Synthesis: `AREA 1` 1.1 %, `AREA 2` 1.3 % fewer pins; `AREA 3` 27 % more.
 
