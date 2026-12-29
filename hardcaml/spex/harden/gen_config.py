@@ -52,10 +52,10 @@ def macro(name):
 # second synchroniser flop of each protocol input (Yosys names in this netlist; harden/pin_cells.py finds them)
 # V4 on branch v2 (2026-12-23): found in gds run 51261995960. The old names still exist there, on other flops, so that run
 # moved the wrong cells without an error: after every RTL change, run pin_cells.py on a new global placement
-# version 4 (2026-12-28): uio_in[0..7], then ui_in[3..7], read by pin_cells.py from version 4's own first global placement; lay.sh and the build run
+# version 4 (2026-12-29): uio_in[0..7], then ui_in[3..7], read by pin_cells.py from a global placement of version 4 with synthesis AREA 2 (layout G); lay.sh and the build run
 # pin_cells.py --check against the placement
-PIN_SYNC = ["_34524_", "_34525_", "_34526_", "_34527_", "_34528_", "_34529_", "_34530_", "_34531_",
-            "_35511_", "_35512_", "_35513_", "_35514_", "_35515_"]
+PIN_SYNC = ["_33894_", "_33895_", "_33896_", "_33897_", "_33898_", "_33899_", "_33900_", "_33901_",
+            "_34881_", "_34882_", "_34883_", "_34884_", "_34885_"]
 
 # buffered pin, buf_4 position (free space with 0.48 um clear each side in this layout). Empty on branch v2 (2026-12-23): the
 # frozen chip's list (6bd1895) names cells and gaps of its own layout, and run 51261995960 stopped at the first missing
@@ -80,12 +80,21 @@ def main():
     d["PDN_MACRO_CONNECTIONS"] = [f"{i} VPWR VGND {pw} VSS!" for i, *_ in TILES for pw in ("VDD!", "VDDARRAY!")]
     # 8x4 track A run 1 (2026-11-10): denser placement keeps the logic near the SRAM pins
     # (at the recipe's 40 % the 8x4 run spread it out: 49.1 MHz slow, slew / cap at u_rec0)
-    # version 4 (2026-12-28), layout F: with layout E's settings global routing ended 17 wires over capacity: too many wires cross x = 547 and x = 727. Chosen
-    # from 25 placement-only and 14 placement-to-routing studies (docs/area-timing.md): density 60 (the tool ignores less than about 58), a slower and finer
-    # placement schedule, and below GRT_ADJUSTMENT 0.05
-    d["PL_TARGET_DENSITY_PCT"] = 60
-    d["PL_MAX_PHI_COEFFICIENT"] = 1.02
+    d["PL_TARGET_DENSITY_PCT"] = 55
+    # version 4, layout G (2026-12-29). Layout F (density 60, routing reserve 5 %, setup reserve 1 ns) failed: 199 routing errors in one patch, +0.165 ns. G starts
+    # from layout E's settings; every change below has its study in docs/area-timing.md.
+    # A slower, finer placement: 3 to 4 % less wire than E's default schedule on this netlist, whose wires no longer routed
+    d["PL_MAX_PHI_COEFFICIENT"] = 1.025
     d["PL_WIRE_LENGTH_COEF"] = 0.4
+    # 1.3 % fewer cell pins, 3 % less wire. It renames cells: PIN_SYNC above belongs to it
+    d["SYNTH_STRATEGY"] = "AREA 2"
+    # The PDK has no wire values for the steps before extraction, and the default is 47 to 49 % of the extracted capacitance (BUGS 93). pF and kOhm per um, fitted
+    # on layout E's extracted nets; on layout F's they give 97 %
+    d["LAYERS_RC"] = {"*": {"Metal1": {"res": 0.00084375, "cap": 0.00012}, "Metal2": {"res": 0.000515, "cap": 0.00017145},
+                            "Metal3": {"res": 0.000515, "cap": 0.00020811}, "Metal4": {"res": 0.000515, "cap": 0.0001495}}}
+    # the timing repairs look at all three corners (default: the typical one), at the clock of the sign-off
+    d["RSZ_CORNERS"] = ["nom_slow_1p08V_125C", "nom_typ_1p20V_25C", "nom_fast_1p32V_m40C"]
+    d["CLOCK_PERIOD"] = 25
     # run 3c (2026-11-11): run 3b (fence at x 1271.16) failed CTS legalisation (DPL-0036): 27 clock buffers sat at the
     # core top inside the corridor above u_rec1 and no free row was within 500 um across / 100 um down. Allow 200 um
     # down, enough to reach the rows below u_rec1 (163 um)
@@ -98,20 +107,23 @@ def main():
     # run 5 (2026-11-12): run 4's post-GRT repair_timing reported "No setup violations found" because the flow's clock
     # target is met with +1.49 ns slow, so it never worked the lane path. Ask both setup repairs (post-CTS, post-GRT) for
     # 3 ns of slack beyond the target (defaults 0.05 / 0.025): 55 MHz needs +2.61 ns on the current constraints
-    # version 4, layout F: 1 ns. Sign-off is at 25 ns; the hold repair makes no change that costs this reserve, so with 3 ns it stopped short of its margin
-    d["PL_RESIZER_SETUP_SLACK_MARGIN"] = 1.0
-    d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 1.0
+    d["PL_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
+    d["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 3.0
     # WO-3.1 harden 4 (2026-12-02): harden 3's fresh global route at ResizerTimingPostGRT overflowed by 9 on Metal3
     # (40.36 % total); GRT-0704 suggests a 25 % layer adjustment instead of the flow's 30 %. Placement density unchanged.
-    d["GRT_ADJUSTMENT"] = 0.05  # version 4, layout F (2026-12-28): 0.10 left clock nets detours of 2 mm. Version 3, layout E: 0.10. Before: RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
+    d["GRT_ADJUSTMENT"] = 0.10  # version 3, layout E (2026-12-26). Before: RTL batch 2 harden 18 (2026-12-09): h16/h17 stalled at 12 overflows; GRT-0704 suggests 18 %
     # WO-3.1 harden 5 (2026-12-02): harden 4 ended with 18 slow-corner slew violations (two nor4_1 drivers, 6-13 % over
     # the limit after final routing). Post-GRT repair_design works with a 30 % slew margin instead of the default 10 %
     # harden 6 (2026-12-03): harden 5 still ended with 17 slow-corner slew + 1 cap violations that only appear with
     # detailed-route parasitics (50-60 % above the post-GRT estimate on those nets): margins 60 % slew, 30 % cap
-    d["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] = 60
     # RTL batch 2 (2026-12-08): harden 14 ended with 3 max-cap violations at every corner, all SRAM outputs
     # (u_rec1/A_DOUT[4] +8.3 %, u_cov/A_DOUT[24] +6.1 %, u_rec1/A_DOUT[30] +3.0 % over 0.064 pF): cap margin 30 -> 50 %
-    d["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] = 50
+    # version 4, layout G: 20 % each, and 10 % before routing. The 50 to 60 % made up for the missing half of the capacitance; with LAYERS_RC what is left is the
+    # scatter of the fit, about 20 % per net
+    d["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] = 20
+    d["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] = 20
+    d["DESIGN_REPAIR_MAX_SLEW_PCT"] = 10
+    d["DESIGN_REPAIR_MAX_CAP_PCT"] = 10
     # harden 7 (2026-12-03): place-and-route SDC = default SDC + a 0.010 pF limit on u_rec1/A_DOUT[6] only (harden 6:
     # 30.6 % over after a ~350 um detour to its one buffer); sign-off STA keeps the default SDC
     d["PNR_SDC_FILE"] = "dir::pnr.sdc"
@@ -162,7 +174,9 @@ def main():
     # Rehearsed locally on run 50277567098's saved state, steps 29 to 59 with detailed routing: slow setup +1.373 ns (51.5 MHz),
     # fast hold +0.104 ns, no DRC, antenna, slew or capacitance violations
     d["meta"]["substituting_steps"]["+OpenROAD.GlobalPlacement"] = "Odb.ManualGlobalPlacement"
-    d["MANUAL_GLOBAL_PLACEMENTS"] = {c: {"location": [850.0 + 16 * (i % 4), 190.0 + 8 * (i // 4)], "orientation": "N"}
+    # version 4, layout G (2026-12-29): in version 4 the loads of these 13 flops are at x 231 to 359, so at x 850 their wires cross the crowded middle twice (rough routing
+    # with 18 % held back: 49 rounds instead of 14, same settings otherwise). They go beside their loads; the names and pin_cells.py --check stay
+    d["MANUAL_GLOBAL_PLACEMENTS"] = {c: {"location": [260.0 + 16 * (i % 4), 296.0 + 8 * (i // 4)], "orientation": "N"}
                                      for i, c in enumerate(PIN_SYNC)}
     # version 3 (2026-12-27): the memory output buffers beside their pins (sram_buf.py > sram_buf.json; CI has no PDK to read the pins from)
     d["MANUAL_GLOBAL_PLACEMENTS"].update(json.load(open(os.path.join(HERE, "sram_buf.json"))))
@@ -174,6 +188,8 @@ def main():
                             # harden 5: harden 4's 4 Metal2 spacing DRCs (all against clknet_0_clk) sat at
                             # (488.5-490.0, 473.7-474.3); keep cells out of a 6 x 8 um box around that spot
                             [486.0, 470.0, 492.0, 478.0]]
+    # version 4, layout G: six strips of 5.76 um without cells through the patch where layout F failed; its cell pins go from 5,042 to about 4,100 (E: 4,025)
+    d["FP_OBSTRUCTIONS"] += [[round(499.2 + 28.8 * i, 2), 226.8, round(504.96 + 28.8 * i, 2), 453.6] for i in range(6)]
     text = json.dumps(d, indent=2) + "\n"
     path = os.path.join(HERE, "src", "config.json")
     # --check (CI, 2026-12-09): write nothing; exit 1 if config.json is not what this script
