@@ -1,6 +1,6 @@
 #!/bin/bash
-# Version 3 is signed off at 25 ns (40 MHz), while the layout is routed for 20.8 ns: the flow's own timing step again on the finished wires, with a clock
-# period of 25 ns. Fails on any setup, hold, slew or capacitance violation in any corner. Run at the root of the Tiny Tapeout project after the build.
+# The chip is signed off at 25 ns (40 MHz); the flow itself only warns about setup in the slow corner. This is the flow's own timing step again on the
+# finished wires, with a clock period of 25 ns (which version 4 is also routed for). Fails on any setup, hold, slew or capacitance violation in any corner. Run at the root of the Tiny Tapeout project after the build.
 # usage: sta25.sh [RUN]      RUN: the LibreLane run, default runs/wokwi. PDK_ROOT: the PDK. MOUNT: where that run saw this folder, default its own path
 set -euo pipefail
 R=${1:-runs/wokwi}; M=${MOUNT:-$PWD}; O=runs/p25; PDK_ROOT=${PDK_ROOT:-$HOME/pdk}

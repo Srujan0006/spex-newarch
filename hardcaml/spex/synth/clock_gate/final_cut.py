@@ -6,6 +6,8 @@ How a flip-flop is paired (its instance name is the same after synthesis and aft
   by name          the output has one of the register's names
   reset to 1       stored inverted, often without a name: paired by its neighbours in the logic
   merged           synthesis kept one of several registers that always hold the same value (or dropped one that is always 0)
+  unread           synthesis dropped a register that nothing reads but registers which are dropped too. The netlist has no such flip-flop, so its next value
+                   is not compared; its output stays a free input, so every other signal must be equal whatever it holds
   state machine    synthesis stores "g == k" for k > 0 instead of the 2 bits of g
 None of this is trusted. The comparison proves by induction that each claim holds at reset and is kept by every clock edge; a wrong claim makes it fail."""
 import json, re, sys
@@ -58,7 +60,10 @@ def gate(synth, final, w):
             if b == "0": zero.append(r)
             elif g & held: same[r] = min(g & held)
     rest = sorted((i for i in q if i not in pair and all(i not in f.values() for f in fsm.values())), key=key)
+    has = {b for c in hint["cells"].values() if "DFF" in c["type"] for b in c["connections"]["Q"]}      # registers that the second synthesis kept
+    kept = {r for n, r in alias.items() if hb.get(n) in has}
     free = [r for r in regs if r not in held and r not in same and r not in zero]
+    unread = sorted((r for r in free if r not in kept and r not in one), key=key); free = [r for r in free if r not in unread]
     if len(rest) != len(free) or not set(free) <= one: sys.exit(f"FAIL: unpaired: flip-flops {[q[i] for i in rest if q[i][0] != chr(95)][:20]} ({len(rest)}), registers {[r for r in free if r not in one][:5]} ({len(free)})")
     # the name may survive on the inverter behind the flip-flop; the others: the register with the most similar neighbours
     # (registers in the logic in front of it, registers it reaches), in the second synthesis and in the layout's
@@ -122,9 +127,9 @@ def gate(synth, final, w):
         same_ck = " | ".join(f"({x[1][s]} ^ {x[a][s]})" for a in (2, 3) for s in ("CLK", "RESET_B"))
         add.append(f"CUTREG check__{j} (.C(1'b0), .R(1'b0), .V(1'b0), .D(({D[1]} & {D[2]}) | ({D[1]} & {D[3]}) | ({D[2]} & {D[3]}) | {same_ck}), .Q());"); checks.append(f"check__{j}")
     e = out.rindex("endmodule"); open(f"{w}/gate.v", "w").write(out[:e] + "\n".join(add) + "\n" + out[e:])
-    json.dump({"same": same, "zero": zero, "checks": checks}, open(f"{w}/fix.json", "w"))
+    json.dump({"same": same, "zero": zero, "unread": unread, "checks": checks}, open(f"{w}/fix.json", "w"))
     print(f"{len(q)} flip-flops: {len(pair)} paired by name, {len(inv)} that reset to 1 by their neighbours, {3 * len(fsm)} hold {len(fsm)} state machines; "
-          f"{len(regs)} registers: {len(same)} merged into others, {len(zero)} always 0")
+          f"{len(regs)} registers: {len(same)} merged into others, {len(zero)} always 0, {len(unread)} that nothing reads")
 def blif(w):
     fix = json.load(open(f"{w}/fix.json")); t = {}; io = {}
     for s in ("gold", "gate"):
@@ -136,6 +141,7 @@ def blif(w):
     for r in fix["zero"]:
         o["inputs"].remove(f"{r}.Q"); add += f".names {r}.Q\n"
         for s in (o, g): s["outputs"] = [x for x in s["outputs"] if x not in (f"{r}.C", f"{r}.R")]   # the clock of a constant does not matter
+    for r in fix["unread"]: o["outputs"] = [x for x in o["outputs"] if x not in {f"{r}.{p}" for p in "CRVD"}]     # still in the layout: the lists differ, FAIL
     for c in fix["checks"]:
         for p in "CRVD": o["outputs"].append(f"{c}.{p}"); add += f".names {c}.{p}\n"                    # must be 0
     g["inputs"] = [x for x in g["inputs"] if x[:-2] not in fix["same"] and x[:-2] not in fix["zero"]]   # the layout has no such flip-flop

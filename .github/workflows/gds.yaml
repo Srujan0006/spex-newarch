@@ -39,7 +39,11 @@ jobs:
           done
           mkdir -p runs/sta_paths && mv sta_paths_*.rpt runs/sta_paths/ || true
 
-      # version 3 is signed off at 25 ns; the build above only warns about setup at its own 20.8 ns
+      # the names in the placement list come from a local run; on another netlist they would silently move other cells
+      - name: The placed synchroniser flops are the right cells
+        run: python3 hardcaml/spex/harden/pin_cells.py --check src/config_merged.json runs/wokwi/*-openroad-globalplacement/*.def
+
+      # the build above only warns about setup in the slow corner; this fails on any violation in any corner
       - name: Timing at 25 ns
         run: PDK_ROOT=/home/runner/pdk bash hardcaml/spex/harden/sta25.sh
 

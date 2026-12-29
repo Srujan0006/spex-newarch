@@ -8,7 +8,7 @@
     }
   },
   "PL_TARGET_DENSITY_PCT": 55,
-  "CLOCK_PERIOD": 20.8,
+  "CLOCK_PERIOD": 25,
   "OPENROAD_THREADS": 4,
   "DRT_OPT_ITERS": 30,
   "DRT_ANTENNA_REPAIR_ITERS": 6,
@@ -167,6 +167,42 @@
       470.0,
       492.0,
       478.0
+    ],
+    [
+      499.2,
+      226.8,
+      504.96,
+      453.6
+    ],
+    [
+      528.0,
+      226.8,
+      533.76,
+      453.6
+    ],
+    [
+      556.8,
+      226.8,
+      562.56,
+      453.6
+    ],
+    [
+      585.6,
+      226.8,
+      591.36,
+      453.6
+    ],
+    [
+      614.4,
+      226.8,
+      620.16,
+      453.6
+    ],
+    [
+      643.2,
+      226.8,
+      648.96,
+      453.6
     ]
   ],
   "CTS_OBSTRUCTION_AWARE": true,
@@ -176,18 +212,139 @@
   "RUN_MAGIC_STREAMOUT": true,
   "RUN_MAGIC_WRITE_LEF": true,
   "RUN_IRDROP_REPORT": true,
+  "PL_MAX_PHI_COEFFICIENT": 1.025,
+  "PL_WIRE_LENGTH_COEF": 0.4,
+  "SYNTH_STRATEGY": "AREA 2",
+  "LAYERS_RC": {
+    "*": {
+      "Metal1": {
+        "res": 0.00084375,
+        "cap": 0.00012
+      },
+      "Metal2": {
+        "res": 0.000515,
+        "cap": 0.00017145
+      },
+      "Metal3": {
+        "res": 0.000515,
+        "cap": 0.00020811
+      },
+      "Metal4": {
+        "res": 0.000515,
+        "cap": 0.0001495
+      }
+    }
+  },
+  "RSZ_CORNERS": [
+    "nom_slow_1p08V_125C",
+    "nom_typ_1p20V_25C",
+    "nom_fast_1p32V_m40C"
+  ],
   "PL_MAX_DISPLACEMENT_Y": 200,
   "MAX_FANOUT_CONSTRAINT": 16,
   "PL_RESIZER_SETUP_SLACK_MARGIN": 3.0,
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 3.0,
   "GRT_ADJUSTMENT": 0.1,
-  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 60,
-  "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 50,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 20,
+  "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 20,
+  "DESIGN_REPAIR_MAX_SLEW_PCT": 10,
+  "DESIGN_REPAIR_MAX_CAP_PCT": 10,
   "PNR_SDC_FILE": "dir::pnr.sdc",
   "SIGNOFF_SDC_FILE": "dir::signoff.sdc",
   "RT_CLOCK_MIN_LAYER": "Metal3",
   "GRT_OVERFLOW_ITERS": 150,
   "MANUAL_GLOBAL_PLACEMENTS": {
+    "_33894_": {
+      "location": [
+        260.0,
+        296.0
+      ],
+      "orientation": "N"
+    },
+    "_33895_": {
+      "location": [
+        276.0,
+        296.0
+      ],
+      "orientation": "N"
+    },
+    "_33896_": {
+      "location": [
+        292.0,
+        296.0
+      ],
+      "orientation": "N"
+    },
+    "_33897_": {
+      "location": [
+        308.0,
+        296.0
+      ],
+      "orientation": "N"
+    },
+    "_33898_": {
+      "location": [
+        260.0,
+        304.0
+      ],
+      "orientation": "N"
+    },
+    "_33899_": {
+      "location": [
+        276.0,
+        304.0
+      ],
+      "orientation": "N"
+    },
+    "_33900_": {
+      "location": [
+        292.0,
+        304.0
+      ],
+      "orientation": "N"
+    },
+    "_33901_": {
+      "location": [
+        308.0,
+        304.0
+      ],
+      "orientation": "N"
+    },
+    "_34881_": {
+      "location": [
+        260.0,
+        312.0
+      ],
+      "orientation": "N"
+    },
+    "_34882_": {
+      "location": [
+        276.0,
+        312.0
+      ],
+      "orientation": "N"
+    },
+    "_34883_": {
+      "location": [
+        292.0,
+        312.0
+      ],
+      "orientation": "N"
+    },
+    "_34884_": {
+      "location": [
+        308.0,
+        312.0
+      ],
+      "orientation": "N"
+    },
+    "_34885_": {
+      "location": [
+        260.0,
+        320.0
+      ],
+      "orientation": "N"
+    },
     "u_chip.rec_rdata_buf_0": {
       "location": [
         495.51,
