@@ -10,7 +10,7 @@
 
 One line of JSON per result goes to results/raw/<kind>.jsonl (flushed at once: a restart loses only the jobs in progress). A line carries
 [tree], a hash of everything the result depends on; a job whose result is already there for the present tree is not run again
-(--again runs it). scripts/totals.py makes the totals, and only from lines of the present tree.
+(--again runs it). --shard i/n takes every n-th one, --strict ends with 1 if one is not caught: both for the GitHub workflow. scripts/totals.py makes the totals, and only from lines of the present tree.
 
 A planted bug is CAUGHT only if the expected test, or property, is seen to fail, by name:
   - the bug compiles, and the same test passes on the correct design (run first, in the same way);
@@ -110,6 +110,8 @@ def read(kind):
 
 
 class Log:
+    bad = 0  # results of this run that are not good ones; for --strict
+
     def __init__(self, kind):
         RAW.mkdir(parents=True, exist_ok=True)
         self.kind, self.tree, self.lock = kind, tree(kind), threading.Lock()
@@ -119,6 +121,7 @@ class Log:
         if tree(self.kind) != self.tree:  # e.g. a test file edited meanwhile: its tests have other line numbers
             print("STOPPED: the sources changed during the run; %s is not written down" % name, flush=True)
             os._exit(3)
+        self.bad += status not in ("PASSES", "CAUGHT", "PROVED")
         row = dict(name=name, status=status, **more, tree=key(self.kind, name), at=time.strftime("%Y-%m-%d %H:%M"))
         with self.lock:
             with open(RAW / (self.kind + ".jsonl"), "a") as f:
@@ -155,6 +158,13 @@ def pool(jobs, n, work):
     ts = [threading.Thread(target=loop, args=(k,)) for k in range(n)]
     [t.start() for t in ts]
     [t.join() for t in ts]
+
+
+def part(todo, args):
+    """--shard i/n: every n-th job from i, for the jobs of the GitHub workflow"""
+    i, n = map(int, (getattr(args, "shard", None) or "0/1").split("/"))
+    assert 0 <= i < n
+    return todo[i::n]
 
 
 # ---- planted bugs against tests ----
@@ -269,6 +279,7 @@ def bugs(args):
         if expected.get(name, "").startswith("property "):
             continue
         todo.append((src, name, old, new))
+    todo = part(todo, args)
     print("%d planted bugs to run, tree %s" % (len(todo), log.tree), flush=True)
     if args.list:
         return [print("  %s <- %s" % (n, expected.get(n, "NO EXPECTED TEST"))) for _, n, _, _ in todo]
@@ -352,6 +363,7 @@ def bugs(args):
         log.add(name, "SURVIVED" if status == "PASSES" else status, expected=want, seen=seen, secs=round(time.time() - t0))
 
     pool(todo, args.j or 3, one)
+    return getattr(log, "bad", 0)
 
 
 SELF = [
@@ -402,6 +414,7 @@ def host(args):
     log = Log("host")
     expected = json.loads(EXPECTED.read_text())
     todo = [m for m in h.MUTANTS if not (args.only and not re.search(args.only, m[0])) and (args.again or log.have.get("host: " + m[0], {}).get("status") != "CAUGHT")]
+    todo = part(todo, args)
     print("%d planted bugs of the host library to run, tree %s" % (len(todo), log.tree), flush=True)
     WORK.mkdir(parents=True, exist_ok=True)
     good, clock = {}, threading.Lock()
@@ -458,6 +471,7 @@ def host(args):
         log.add(name, "SURVIVED" if status == "PASSES" else status, expected=test, seen=seen, secs=round(time.time() - t0))
 
     pool(todo, args.j or 4, one)
+    return getattr(log, "bad", 0)
 
 
 # ---- proofs ----
@@ -547,6 +561,7 @@ def proofs(args):
         log.add(g, verdict(r), seen=r[:400], secs=round(time.time() - t0))
 
     pool(todo, args.j or 3, one)
+    return getattr(log, "bad", 0)
     shutil.rmtree(snap)
 
 
@@ -561,6 +576,7 @@ def vacuity(args):
         for targets, script, f, srcs in ((v.TARGETS, "prove.sh", "spex_core.v", (m.SRC, m.LAYOUT, m.ALU)), (v.LANE_TARGETS, "prove_lanes.sh", "spex_lane.v", (m.LANE,)), (v.SPI_TARGETS, "prove_spi.sh", "spex_host_spi.v", (m.SPI,))):
             if src in srcs and name in targets and not (args.only and not re.search(args.only, name)) and (args.again or log.have.get(name, {}).get("status") != "CAUGHT"):
                 todo.append((src, name, old, new, targets[name], script, f))
+    todo = part(todo, args)
     print("%d planted bugs to run against their property, tree %s" % (len(todo), log.tree), flush=True)
     if args.list:
         return [print("  %s -> %s" % (t[1], t[4])) for t in todo]
@@ -611,6 +627,7 @@ def vacuity(args):
             shutil.rmtree(d, ignore_errors=True)
 
     pool(todo, args.j or 3, one)
+    return getattr(log, "bad", 0)
 
 
 if __name__ == "__main__":
@@ -621,9 +638,14 @@ if __name__ == "__main__":
     a.add_argument("--only")
     a.add_argument("--again", action="store_true")
     a.add_argument("--list", action="store_true")
+    a.add_argument("--shard", help="i/n; bugs, host and vacuity")
+    a.add_argument("--strict", action="store_true", help="bugs, host and vacuity: exit 1 if a result of this run is not CAUGHT")
     args = a.parse_args()
     os.chdir(HERE)
     if not shutil.which("dune"):  # a shell without the opam environment
         for k, v in re.findall(r"^(\w+)='(.*?)'; export", subprocess.run(["opam", "env", "--switch=spex", "--set-switch"], capture_output=True, text=True).stdout, re.M):
             os.environ[k] = v
-    globals()[args.kind](args)
+    if (args.shard or args.strict) and args.kind not in ("bugs", "host", "vacuity"):
+        a.error("--shard and --strict are for planted bugs")
+    bad = globals()[args.kind](args)
+    sys.exit(1 if args.strict and bad else 0)

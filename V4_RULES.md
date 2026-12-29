@@ -1,6 +1,6 @@
 # SPEX version 4: rules for F1, F2 and F3
 
-**Status: approved by the owner 2026-12-27 with ten changes, which are in this text. Nothing built on branch `v4` yet.** Area, speed and lockstep numbers come from the throwaway branch `v4-probe`.
+**Status: approved by the owner 2026-12-27 with ten changes, which are in this text. All three parts are built since (2026-12-28); `docs/ENGINE.md` holds the rules as built, this file the decisions before the build.** Area, speed and lockstep numbers come from the throwaway branch `v4-probe`.
 F1 was run there: RTL and model in lockstep, and each context against itself alone. **F2 and F3 were built there for area and timing only and never simulated**, so their cycle examples are the design, not a measurement.
 Each part moves into `docs/ENGINE.md` before its model is written.
 

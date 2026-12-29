@@ -67,7 +67,7 @@ let main_protocols () =
     ]
 ;;
 
-(* Two contexts, 20 MHz each (ENGINE.md, Two contexts). The I2C checker takes the Fast-mode limits of UM10204 Rev. 7.0 table 11 in turns of 50 ns: tLOW 1.3 us,
+(* Two contexts, 20 MHz each (ENGINE.md, Two contexts). The I2C checker takes the Fast-mode limits of UM10204 table 10 in turns of 50 ns: tLOW 1.3 us,
    tHIGH, tHD;STA, tSU;STA and tSU;STO 0.6 us; tVD;DAT and tVD;ACK 0.9 us beside our own controller. *)
 let pairs () =
   let check ?valid () = Pair.side ~role:Layout.Role.check ~gap:2 (Checkers.i2c ?valid ~scl:0 ~sda:1 ~tlow:26 ~thigh:12 ~tmax:2000 ()) in
