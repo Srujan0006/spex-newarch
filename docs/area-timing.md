@@ -332,6 +332,8 @@ Extra space only around cells with many pins is not possible in this flow: the g
 
 The estimates before routing against the result, setup in the slow corner: G +3.03, measured +3.48; fast hold +0.096, measured +0.051. The slow corner's limit is 46.5 MHz [estimated, 25 - 3.483 ns] against E's 46.8.
 The finished power grid is connected. The flow also counts 829,840 power-grid violations, before the stripes are extended over the memories, and 242 illegal overlaps in Magic; layout E has 792,828 and 228. Neither is in the pass rule; LVS and the foundry deck are clean.
+[Proved] `check.sh` and `final.sh`: the finished netlist equals the frozen RTL, 19,734 signals, 6 of 6 planted bugs caught (BUGS 94).
+[Simulated] The netlist with its own delays at 25 ns, slow, typical and fast corner, and once without delays: 0 differences in 194,231 chip cycles, 136,589 group 1 cycles and 313,459 cycles of two contexts (table, `cov_wait`, two specs at a time, compute records, `alt` pins, `uo` outputs, a wire). The control at 100 MHz fails, 60,104 cycles differ. No setup or hold check in the replay; that is the sign-off's.
 Weak points: the hold margin in the fast corner is 0.051 ns over the target, 0.009 less than E's; one extraction corner (nom); not built by the official workflow, no Tiny Tapeout precheck.
 
 **Stage 2 design (no F3), same settings as c2, on paper only:** 526 pins in the worst window, +3.36 ns, 0 over with 14 rounds, as easy to route as E. By the pin measure alone it is not clearly easier (c2: 530). [Estimated]
