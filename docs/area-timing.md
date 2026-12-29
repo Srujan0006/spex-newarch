@@ -252,6 +252,27 @@ frozen chip (N28). Weak points: the hold margin in the fast corner is 0.060 ns o
 | Study b5 | b2 with fence 1584.88 | failed: global routing left congestion |
 | E | study b4, full run | **passed**; no further attempt made |
 
+### Version 4: layouts (2026-12-28 on, local, not for submission)
+
+RTL `v4-rtl-freeze` (e5c5d70). Pass rule as for version 3. At most three full layouts (owner, 2026-12-28).
+
+**Layout F (2026-12-28/29): FAILED.** Layout input 8dfa840 on `v4-build`. With layout E's settings global routing ended 17 wires over capacity, so F differed from E in: `PL_TARGET_DENSITY_PCT` 55 -> 60, `PL_MAX_PHI_COEFFICIENT`
+default -> 1.02, `PL_WIRE_LENGTH_COEF` default (0.25) -> 0.4, `GRT_ADJUSTMENT` 0.10 -> 0.05, `PL_`/`GRT_RESIZER_SETUP_SLACK_MARGIN` 3.0 -> 1.0. They were chosen from 25 placement studies and 14 studies up to global routing. [Measured on the finished wires]
+
+| | Layout E (version 3) | Layout F (version 4) | Pass rule |
+|---|---|---|---|
+| Routing errors | 0 | **199** (166 on Metal2, 30 on Metal3, 3 on Metal4) | 0: **fails** |
+| LVS | clean | **netlists do not match** | clean: **fails** |
+| Setup at 25 ns, slow / typical / fast corner (ns) | +3.656 / +7.701 / +7.574 | +0.165 / +7.494 / +7.455 | at least 0: passes |
+| Hold, slow / typical / fast corner (ns), 0.25 ns target included | +0.543 / +0.231 / +0.060 | +0.506 / +0.179 / +0.005 | at least 0: passes |
+| Slew / capacitance violations; antenna violations | 0 / 0; 0 | 0 / 0; 0 | 0: passes |
+| Foundry deck (KLayout) | 0 | not run | 0 |
+| Utilisation; standard cells (um2) | 65.3 %; 553,093 | 66.0 %; 561,998 | |
+| Wire length (um); detailed routing | 1,626,144; 81 minutes | 1,674,585; 197 minutes | |
+
+Cause of the routing errors: all 199 lie in one patch, x 500 to 650, y 250 to 450 um. It holds 5,042 cell pins, 25 % more than in layout E (4,025), and has the chip's highest Metal3 load. Global routing reported no overflow, so the studies did not show it.
+Cause of the small slack: the flow's estimate of wire capacitance, which every repair step uses, is 47 % (F) and 49 % (E) of what is extracted from the finished wires. The repairs also look at the typical corner only. (BUGS 92, 93.)
+
 ### Building version 3 in the official workflow (prepared 2026-12-26; nothing pushed, no run started)
 
 **Can `gds.yaml` build it from the repository's files alone? Yes, once the gated netlist and the settings below are committed.** Checked on this computer with the official tool (Tiny Tapeout's support tools, the pinned
