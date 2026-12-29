@@ -273,6 +273,45 @@ default -> 1.02, `PL_WIRE_LENGTH_COEF` default (0.25) -> 0.4, `GRT_ADJUSTMENT` 0
 Cause of the routing errors: all 199 lie in one patch, x 500 to 650, y 250 to 450 um. It holds 5,042 cell pins, 25 % more than in layout E (4,025), and has the chip's highest Metal3 load. Global routing reported no overflow, so the studies did not show it.
 Cause of the small slack: the flow's estimate of wire capacitance, which every repair step uses, is 47 % (F) and 49 % (E) of what is extracted from the finished wires. The repairs also look at the typical corner only. (BUGS 92, 93.)
 
+**Measures before a layout (2026-12-29).** They must reject F and accept E; they do. All are taken from the placement after the last repair, before detailed routing.
+
+| Measure | Limit | E | F |
+|---|---|---|---|
+| Most signal pins of cells in any 50 x 50 um window (steps of 5 um) | 545, 5 % above E | 519 | 550 |
+| Setup at 25 ns, slow corner, on global-routing wires with the fitted capacitance (ns) [estimated] | at least 2 | +2.27 (routed: +3.66) | +0.14 (routed: +0.17) |
+| Wires over capacity after rough routing with 18 % of the tracks held back; rounds | 0, as E | 0; 14 | 123; 90 |
+
+The pin measure alone is weak: it rejects F by 5 pins, and F's worst window is not where F failed. The other two reject it clearly.
+
+The fitted wire capacitance: least squares of layout E's extracted nets (22,405) on their global-routing lengths per layer. Metal2 0.171, Metal3 0.208, Metal4 0.150 fF/um; the flow's defaults are 0.093, 0.092, 0.092.
+Estimated over extracted, sum over all nets: default 0.49 (E) and 0.47 (F); fitted 1.00 (E) and 0.97 (F, not used in the fit). Single nets above 200 um scatter from 0.82 to 1.20 (10 to 90 %).
+
+**Studies for layout G**, from layout E's exact settings. "Strips": six cell-free strips of 5.76 um through F's failed patch. "Finer": `PL_MAX_PHI_COEFFICIENT` 1.02, `PL_WIRE_LENGTH_COEF` 0.4. "C": the fitted capacitance.
+"3 corners": repairs at three corners and 25 ns. "Over": wires over capacity with 18 % held back. [Estimated]
+
+| Study | Change against E | Pins | Slow setup (ns) | Over | Result |
+|---|---|---|---|---|---|
+| a1 | strips | - | - | - | global routing fails after the repairs |
+| b1 | C | - | - | - | global routing fails |
+| c1 | C, strips | - | - | - | global routing fails after the repairs |
+| r60, s60, q55 (F's settings, with and without strips) | | 533, 554, 527 | -0.36, -1.38, -0.95 | - | too slow |
+| a2 | strips, finer | 528 | +1.74 | - | too slow |
+| b2 | a2 + C, repair margins 20 % | 535 | +6.90 | 19 | routing |
+| c2 | b2 + 3 corners | 530 | +2.51 | 13 | routing |
+| d3 | b2, partial blockage of 80 % density over the patch instead of strips | 784 | - | thousands | the detailed placer empties the patch and crowds its edge |
+| e3 | b2, two sites of extra space per cell instead of strips | 502 | +6.97 | 12 | routing; fast hold -0.03 |
+| f4, g4, h4, i4, k5 | b2 or c2 with density 63; fence 1494.96; finer still (1.01); one strip less; nine strips | k5: 543 | - | - | all route worse than c2 |
+| m5 | c2, repair margins 5 % | 537 | +2.82 | 16 (one crossing) | routing |
+| o6, p6 | m5 with extra space for strips; `PL_WIRE_LENGTH_COEF` 0.5 | 501, 538 | - | 8, 101 | routing |
+| n6 | m5 + synthesis `AREA 2` | 547 | +2.82 | 2 | pins and routing |
+| **q7** | n6 + extra space | **508** | **+3.11** | **0** (13 rounds) | meets all |
+| r7 | n6, strips moved 10 um | 522 | +2.91 | 0 (22 rounds) | meets the limits, more rounds than E |
+| s7 | n6, margins 20 %, schedule 1.025 | 517 | +3.05 | 0 (14 rounds) | meets all |
+
+Extra space only around cells with many pins is not possible in this flow: the global placer takes one value for all cells. So e3, o6 and q7 widen every cell. Synthesis: `AREA 1` 1.1 %, `AREA 2` 1.3 % fewer pins; `AREA 3` 27 % more.
+
+**Stage 2 design (no F3), same settings as c2, on paper only:** 526 pins in the worst window, +3.36 ns, 0 over with 14 rounds, as easy to route as E. By the pin measure alone it is not clearly easier (c2: 530). [Estimated]
+
 ### Building version 3 in the official workflow (prepared 2026-12-26; nothing pushed, no run started)
 
 **Can `gds.yaml` build it from the repository's files alone? Yes, once the gated netlist and the settings below are committed.** Checked on this computer with the official tool (Tiny Tapeout's support tools, the pinned
