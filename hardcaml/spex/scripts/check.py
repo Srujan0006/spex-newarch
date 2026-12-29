@@ -548,6 +548,7 @@ def proofs(args):
     fresh()
     log = Log("proofs")
     todo = [g for g in groups() if not (args.only and not re.fullmatch(args.only, g[0])) and (args.again or log.have.get(g[0], {}).get("status") != "PROVED")]
+    todo = part(todo, args)
     print("%d property groups to run, tree %s" % (len(todo), log.tree), flush=True)
     # the verilog as it was at the start: a build during the run must not change it
     snap = pathlib.Path(tempfile.mkdtemp(prefix="v.", dir=(WORK.mkdir(parents=True, exist_ok=True), WORK)[1]))
@@ -561,8 +562,8 @@ def proofs(args):
         log.add(g, verdict(r), seen=r[:400], secs=round(time.time() - t0))
 
     pool(todo, args.j or 3, one)
-    return getattr(log, "bad", 0)
     shutil.rmtree(snap)
+    return log.bad
 
 
 def vacuity(args):
@@ -638,14 +639,14 @@ if __name__ == "__main__":
     a.add_argument("--only")
     a.add_argument("--again", action="store_true")
     a.add_argument("--list", action="store_true")
-    a.add_argument("--shard", help="i/n; bugs, host and vacuity")
-    a.add_argument("--strict", action="store_true", help="bugs, host and vacuity: exit 1 if a result of this run is not CAUGHT")
+    a.add_argument("--shard", help="i/n; bugs, host, proofs and vacuity")
+    a.add_argument("--strict", action="store_true", help="exit 1 if a result of this run is not CAUGHT, or PROVED")
     args = a.parse_args()
     os.chdir(HERE)
     if not shutil.which("dune"):  # a shell without the opam environment
         for k, v in re.findall(r"^(\w+)='(.*?)'; export", subprocess.run(["opam", "env", "--switch=spex", "--set-switch"], capture_output=True, text=True).stdout, re.M):
             os.environ[k] = v
-    if (args.shard or args.strict) and args.kind not in ("bugs", "host", "vacuity"):
-        a.error("--shard and --strict are for planted bugs")
+    if args.shard and args.kind in ("selftest", "suite"):
+        a.error("--shard is for planted bugs and proofs")
     bad = globals()[args.kind](args)
     sys.exit(1 if args.strict and bad else 0)
