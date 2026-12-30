@@ -1,15 +1,15 @@
 {
  "suite": {
-  "tree": "5f418edf306ccf80",
-  "with a result": 582,
+  "tree": "18c752f62f5b11f5",
+  "with a result": 583,
   "stale": 0,
-  "passes": 582,
+  "passes": 583,
   "not passes": [],
-  "all": 582,
+  "all": 583,
   "not_run": 0
  },
  "bugs": {
-  "tree": "5f418edf306ccf80",
+  "tree": "18c752f62f5b11f5",
   "with a result": 780,
   "stale": 0,
   "caught": 780,
@@ -20,7 +20,7 @@
   "not caught by their property yet": []
  },
  "host": {
-  "tree": "b6da89b45dc28f52",
+  "tree": "60723f12add0310c",
   "with a result": 119,
   "stale": 0,
   "caught": 119,

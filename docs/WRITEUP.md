@@ -143,7 +143,7 @@ A chip that accuses others of breaking the rules has to be right itself.
 **Two engines, compared every cycle.** The engine's rules are written in [ENGINE.md](ENGINE.md). The hardware and a reference model
 were each written from that document, and the model never calls the hardware. Every test runs both and compares every
 output on every cycle. That covers the protocol tests, 300 random specs of 3,000 cycles each with random pins and host traffic, and 600 random
-pairs of specs on two contexts. In the last full run all 582 tests of the suite passed.
+pairs of specs on two contexts. In the last full run all 583 tests of the suite passed.
 
 **Proofs that do not depend on the spec.** Simulation only covers the specs you try. In the formal proofs the SRAM contents are left
 free, so a proof holds for *every* spec that could be loaded, with any activity on the pins. 160 groups of properties are proved. Three examples: in the Check role the chip never drives a pin, an unclear input never

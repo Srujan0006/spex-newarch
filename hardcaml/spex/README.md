@@ -32,8 +32,7 @@ dune exec bin/gen.exe -- out                 # generated Verilog
 ./_build/default/test/vectors/vectors.exe $PWD/out && (cd out && iverilog -g2012 -o simv tb.v spex_sim_top.v && vvp -n simv)
 formal/prove.sh && formal/prove_lanes.sh && formal/prove_spi.sh   # formal proofs
 python3 scripts/check.py suite               # every test, proof and planted bug, one by one: suite, proofs, vacuity, bugs, host
-python3 scripts/totals.py --check            # results/totals.json against the stored results; these are of commit 7664cc2, so run it there
-                                             # (later commits changed one test and one comment; spex_verify runs everything again)
+python3 scripts/totals.py --check            # the totals in results/totals.json, against the stored results of the present sources
 ```
 
 The root is a standard Tiny Tapeout project: `cd test && make` replays 194,231 cycles recorded from the Hardcaml
