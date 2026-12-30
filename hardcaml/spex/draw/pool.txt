@@ -1,0 +1,112 @@
+# decoder id, group, remark. own: it reads wires itself; layer: it reads another decoder's output (its field "inputs" says so); out: not in the pool, with the reason. Rules: draw.py
+ac97               own    Audio Codec '97
+ade77xx            layer  Analog Devices ADE77xx
+adf435x            layer  Analog Devices ADF4350/1
+adns5020           layer  Avago ADNS-5020
+am230x             out    SPEX has a spec of it (DHT22)
+amulet_ascii       layer  Amulet LCD ASCII
+arm_etmv3          layer  ARM Embedded Trace Macroblock v3
+arm_itm            layer  ARM Instrumentation Trace Macroblock
+arm_tpiu           layer  ARM Trace Port Interface Unit
+atsha204a          layer  Microchip ATSHA204A
+aud                own    Advanced User Debugger
+avr_isp            layer  AVR In-System Programming
+avr_pdi            own    Atmel Program and Debug Interface
+can                out    SPEX has a spec of it
+cc1101             layer  Texas Instruments CC1101
+cec                out    SPEX has a spec of it
+cfp                layer  100 Gigabit C form-factor pluggable
+counter            out    a tool, no protocol
+dali               out    SPEX has a spec of it
+dcf77              own    DCF77 time protocol
+dmx512             out    SPEX has a spec of it
+ds1307             layer  Dallas DS1307
+ds2408             layer  Maxim DS2408
+ds243x             layer  Maxim DS2432/3
+ds28ea00           out    SPEX has this device already (DS18B20 family)
+dsi                own    Digital Serial Interface
+edid               layer  Extended Display Identification Data
+eeprom24xx         out    SPEX has this device already
+eeprom93xx         out    SPEX has this device already
+em4100             out    SPEX has a spec of it
+em4305             own    RFID EM4205/EM4305
+enc28j60           layer  Microchip ENC28J60
+flexray            own    FlexRay
+gpib               out    SPEX has a spec of it (GPIB handshake)
+graycode           out    SPEX has a spec of it (quadrature)
+guess_bitrate      out    a tool, no protocol
+hdcp               layer  HDCP over HDMI
+i2c                out    SPEX has a spec of it
+i2cdemux           out    a tool, no protocol
+i2cfilter          out    a tool, no protocol
+i2s                out    SPEX has a spec of it
+iec                own    Commodore bus
+ieee488            out    SPEX has a spec of it (GPIB handshake)
+ir_nec             out    SPEX has a spec of it
+ir_rc5             out    SPEX has a spec of it
+ir_rc6             own    IR RC-6
+jitter             out    a tool, no protocol
+jtag               out    SPEX has a spec of it
+jtag_ejtag         layer  Joint Test Action Group / EJTAG (MIPS)
+jtag_stm32         layer  Joint Test Action Group / ST STM32
+lin                out    SPEX has a spec of it
+lm75               out    SPEX has this device already
+lpc                out    SPEX has a spec of it
+maple_bus          own    SEGA Maple bus
+max7219            layer  Maxim MAX7219/MAX7221
+mcs48              own    Intel MCS-48
+mdio               out    SPEX has a spec of it
+microwire          out    SPEX has a spec of it
+midi               out    SPEX has a spec of it
+miller             own    Miller encoding
+mlx90614           layer  Melexis MLX90614
+modbus             out    SPEX has a spec of it
+morse              own    Morse code
+mrf24j40           layer  Microchip MRF24J40
+mxc6225xu          layer  MEMSIC MXC6225XU
+nes_gamepad        layer  Nintendo Entertainment System gamepad
+nrf24l01           layer  Nordic Semiconductor nRF24L01(+)
+nunchuk            layer  Nintendo Wii Nunchuk
+onewire_link       out    SPEX has a spec of it
+onewire_network    out    SPEX has a spec of it
+ook                out    a tool, no protocol
+ook_oregon         layer  Oregon Scientific
+ook_vis            out    a tool, no protocol
+pan1321            layer  Panasonic PAN1321
+parallel           own    Parallel sync bus
+pca9571            layer  NXP PCA9571
+ps2                out    SPEX has a spec of it
+pwm                out    no protocol: one pulse width
+qi                 own    Qi charger protocol
+rc_encode          own    Remote control encoder
+rfm12              layer  HopeRF RFM12
+rgb_led_spi        layer  RGB LED string decoder (SPI)
+rgb_led_ws281x     out    SPEX has a spec of it
+rtc8564            layer  Epson RTC-8564 JE/NB
+sda2506            own    Siemens SDA 2506-5
+sdcard_sd          out    SPEX has a spec of it
+sdcard_spi         layer  Secure Digital card (SPI mode)
+seven_segment      out    no protocol: the state of pins
+signature          out    a tool, no protocol
+spdif              own    Sony/Philips Digital Interface Format
+spi                out    SPEX has a spec of it
+spiflash           out    SPEX has this device already
+ssi32              out    SPEX has a spec of it (SSI encoder)
+st7735             own    Sitronix ST7735
+stepper_motor      out    SPEX has a spec of it (step and direction)
+swd                out    SPEX has a spec of it
+swim               own    STM8 SWIM bus
+t55xx              own    RFID T55xx
+tca6408a           layer  Texas Instruments TCA6408A
+tdm_audio          own    Time division multiplex audio
+timing             out    a tool, no protocol
+tlc5620            own    Texas Instruments TLC5620
+uart               out    SPEX has a spec of it
+usb_packet         out    SPEX has a spec of it (low-speed USB)
+usb_power_delivery out    SPEX has a spec of it
+usb_request        out    SPEX has a spec of it (low-speed USB)
+usb_signalling     out    SPEX has a spec of it (low-speed USB)
+wiegand            out    SPEX has a spec of it
+x2444m             layer  Xicor X2444M/P
+xfp                layer  10 Gigabit Small Form Factor Pluggable Module (XFP)
+z80                own    Zilog Z80 CPU

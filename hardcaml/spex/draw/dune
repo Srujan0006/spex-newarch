@@ -1,0 +1,14 @@
+(library
+ (name spex_draw)
+ (modules :standard \ try_tools)
+ (libraries base stdio hardcaml spex spex_test)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane ppx_expect)))
+
+(executable
+ (name try_tools)
+ (modules try_tools)
+ (libraries base stdio spex_draw)
+ (preprocess
+  (pps ppx_jane)))
