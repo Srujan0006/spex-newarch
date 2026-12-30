@@ -4,8 +4,8 @@
 usage: gate.py [--final] | --selftest       (anywhere in the repository; exit 1 if a rule is broken)
 
 Frozen   nothing differs from draw.py's FROZEN commit in the chip, the compiler or the host library; src/spex_chip.v has CHIP_SHA256
-Plan     plan/<pick>.txt has the parts COVERED, LIMITS (each line with "source:") and FAULTS (exactly 1. 2. 3.)
-Order    the plan was committed before the commit that first has the pick's spec, d_<pick>.ml, and never changed after it was first committed
+Plans    plans.txt has one part for each pick of picks.txt: "== <pick> | order <1..12> | at most <hours> h", then COVERED, LIMITS (each line with "source:") and FAULTS (exactly 1. 2. 3.)
+Order    plans.txt was committed before the commit that first has a spec, d_<pick>.ml, never changed after its first commit, and is public (on the remote branch drawn) before a spec exists
 --final  every pick of picks.txt also has a line "<pick> <PASS|PARTIAL|FAIL> <reason>" in results.txt
 """
 import hashlib, os, pathlib, re, subprocess, sys, tempfile
@@ -31,18 +31,33 @@ def plan_errors(name, text):
     return bad
 
 
-def order_errors(root, d, name):
-    """the plan is in an earlier commit than the spec, and still the text first committed"""
+def file_errors(text, picks):
+    """plans.txt as a whole: a part for each pick, each once, and an order without gaps"""
+    got = re.findall(r"^== (\S+) \| order (\d+) \| at most (\d+) h\n(.*?)(?=^== |\Z)", text, re.M | re.S)
+    bad = [] if len(got) == len(re.findall(r"^==", text, re.M)) else ["plans.txt: a heading is not '== <pick> | order N | at most H h'"]
+    if sorted(g[0] for g in got) != sorted(picks):
+        bad.append(f"plans.txt: its picks are not those of picks.txt: {sorted(set(picks) ^ {g[0] for g in got})}")
+    if sorted(int(g[1]) for g in got) != list(range(1, len(picks) + 1)):
+        bad.append("plans.txt: the order is not 1, 2, 3 ...")
+    return bad + [e for g in got for e in plan_errors(g[0], g[3])]
+
+
+def order_errors(root, d, public):
+    """the plans are in an earlier commit than any spec, still the text first committed, and in [public] before a spec exists"""
     first = lambda f: git(root, "log", "--reverse", "--format=%H", "--", f"{d}/{f}").split()[:1]
-    plan, spec = first(f"plan/{name}.txt"), first(f"d_{name}.ml")
-    here = (root / d / f"d_{name}.ml").exists()
+    inside = lambda a, b: subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b], capture_output=True).returncode == 0
+    plan, specs = first("plans.txt"), sorted(p.name for p in (root / d).glob("d_*.ml"))
     if not plan:
-        return [f"{name}: the plan is not committed"] if here or spec else []
+        return ["plans.txt is not committed"] if specs or (root / d / "plans.txt").exists() else []
     bad = []
-    if git(root, "show", f"{plan[0]}:{d}/plan/{name}.txt") != (root / d / "plan" / f"{name}.txt").read_text():
-        bad.append(f"{name}: the plan changed after its first commit {plan[0][:7]}")
-    if spec and (spec == plan or subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", plan[0], spec[0]]).returncode):
-        bad.append(f"{name}: the plan was not committed before the spec")
+    if not (root / d / "plans.txt").exists() or git(root, "show", f"{plan[0]}:{d}/plans.txt") != (root / d / "plans.txt").read_text():
+        bad.append(f"plans.txt changed after its first commit {plan[0][:7]}")
+    if specs and not inside(plan[0], public):
+        bad.append(f"a spec exists, but the plans are not public on {public}")
+    for f in specs:
+        c = first(f)
+        if c and (c == plan or not inside(plan[0], c[0])):
+            bad.append(f"{f}: the plans were not committed before it")
     return bad
 
 
@@ -53,18 +68,15 @@ def check(final):
     bad += [f"new since the frozen commit: {f}" for f in git(root, "ls-files", "--others", "--exclude-standard", "--", *(str(root / k) for k in KEPT)).splitlines()]
     if hashlib.sha256((root / "src/spex_chip.v").read_bytes()).hexdigest() != rule("CHIP_SHA256"):
         bad.append("src/spex_chip.v is not the frozen chip")
-    f = HERE / "picks.txt"
+    f, p = HERE / "picks.txt", HERE / "plans.txt"
     picks = [l.split()[1] for l in f.read_text().splitlines() if re.match(r" *\d+ ", l)] if f.exists() else []
-    names = sorted({p.stem for p in HERE.glob("plan/*.txt")} | {p.stem[2:] for p in HERE.glob("d_*.ml")})
-    bad += [f"{n}: not a pick" for n in names if n not in picks]
-    for n in names:
-        p = HERE / "plan" / f"{n}.txt"
-        bad += (plan_errors(n, p.read_text()) if p.exists() else [f"{n}: no plan"]) + (order_errors(root, d, n) if p.exists() else [])
+    bad += [f"{s.name}: not a pick" for s in HERE.glob("d_*.ml") if s.stem[2:] not in picks]
+    bad += (file_errors(p.read_text(), picks) if p.exists() else []) + order_errors(root, d, "newarch/drawn")
     if final:
         r = (HERE / "results.txt").read_text() if (HERE / "results.txt").exists() else ""
         bad += [f"{n}: no result" for n in picks if len(re.findall(rf"^{re.escape(n)} (?:PASS|PARTIAL|FAIL) \S", r, re.M)) != 1]
         bad += [] if len(picks) == 12 else [f"{len(picks)} picks, not 12"]
-    print("\n".join(bad) or f"ok: {len(picks)} picks, {len(names)} with a plan")
+    print("\n".join(bad) or f"ok: {len(picks)} picks, {'plans written' if p.exists() else 'no plans yet'}, {len(list(HERE.glob('d_*.ml')))} specs")
     return bool(bad)
 
 
@@ -74,17 +86,25 @@ def selftest():
              ("four faults", bool(plan_errors("x", good + "4. d\n"))), ("limit without source", bool(plan_errors("x", good.replace("; source: a standard", "")))),
              ("nothing covered", bool(plan_errors("x", good.replace("one frame\n", ""))))]
 
-    def repo(*steps):
+    whole = "== x | order 1 | at most 3 h\n" + good + "== y | order 2 | at most 4 h\n" + good
+    cases += [("whole file", not file_errors(whole, ["x", "y"])), ("a pick left out", bool(file_errors(whole, ["x", "y", "z"]))), ("a pick twice", bool(file_errors(whole + whole, ["x", "y"]))),
+              ("no time limit", bool(file_errors(whole.replace(" | at most 4 h", ""), ["x", "y"]))), ("same order twice", bool(file_errors(whole.replace("order 2", "order 1"), ["x", "y"])))]
+
+    def repo(*steps, public=1):
+        """commits [steps]; the branch "public" is at the commit number [public]"""
         with tempfile.TemporaryDirectory() as t:
-            t = pathlib.Path(t); git(t, "init", "-q"); (t / "plan").mkdir()
-            for files in steps:
+            t = pathlib.Path(t); git(t, "init", "-q")
+            for k, files in enumerate(steps, 1):
                 for f, s in files.items():
                     (t / f).write_text(s)
                 git(t, "add", "."); git(t, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
-            return order_errors(t, ".", "x")
-    p, s = "plan/x.txt", "d_x.ml"
-    cases += [("plan, then spec", not repo({p: good}, {s: "1"})), ("both in one commit", bool(repo({p: good, s: "1"}))), ("spec first", bool(repo({s: "1"}, {p: good}))),
-              ("plan changed later", bool(repo({p: good}, {s: "1"}, {p: good.replace("3. c", "3. easier")}))), ("spec without a plan", bool(repo({s: "1"})))]
+                if k == public:
+                    git(t, "branch", "public")
+            return order_errors(t, ".", "public")
+    p, s = "plans.txt", "d_x.ml"
+    cases += [("plans, then spec", not repo({p: good}, {s: "1"})), ("both in one commit", bool(repo({p: good, s: "1"}))), ("spec first", bool(repo({s: "1"}, {p: good}, public=2))),
+              ("plans changed later", bool(repo({p: good}, {s: "1"}, {p: good.replace("3. c", "3. easier")}))), ("spec without plans", bool(repo({s: "1"}))),
+              ("spec before the plans are public", bool(repo({"a": "1"}, {p: good}, {s: "1"}))), ("never published", bool(repo({p: good}, {s: "1"}, public=9)))]
     for n, ok in cases:
         print("ok  " if ok else "BAD ", n)
     return not all(ok for _, ok in cases)
