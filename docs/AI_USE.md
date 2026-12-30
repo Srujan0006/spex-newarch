@@ -1,6 +1,6 @@
 # AI use log
 
-The competition asks entrants to describe how AI tools were used. Keep this dated and honest.
+How AI tools were used, with dates: what each session did, what checked it and what it got wrong.
 
 | Date | Tool / model | What it did | What checked it | What it got wrong |
 |---|---|---|---|---|

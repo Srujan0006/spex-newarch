@@ -1,5 +1,3 @@
-<!-- Draft for the owner to edit. -->
-
 # SPEX: a chip that runs the specification
 
 Srujan Harish
@@ -192,22 +190,11 @@ The AI made mistakes in the design too, and the checks found them. The first thr
 
 ## 9. What the specs taught the chip
 
-The specs themselves said where the first version wasted effort. Each location had room for four edges, but across the test suite:
+The first version gave every location room for four edges. Across the 175 specs of the test suite the average is 1.71, and 84.6 % of the locations have one or
+two (`python3 scripts/count_specs.py`, from `hardcaml/spex`). So the record was cut in half, and a location with more edges takes a second one. Entering a
+location went from 5 cycles to 3, and the store has room for two specs or a table.
 
-| | All 175 specs in the coverage file | The 132 that are real protocol specs |
-|---|---|---|
-| Locations with an edge | 2,022 | 1,881 |
-| Edges per location, average | 1.71 | 1.73 |
-| Locations with one or two edges | 84.6 % | 84.2 % |
-| Specs using 32 locations or fewer | 169 | 126 |
-
-(`python3 scripts/count_specs.py`, from `hardcaml/spex`. The other 43 are small specs that only tests use. Versions of one protocol count separately, locations without
-edges are left out, and round 3 is not in the file.)
-
-So the record was cut in half, to two edges, and a location with more takes a second record. Entering a location went from 5 cycles to 3, and the
-store has room for two specs or a table.
-
-What is missing most now: a real chip or board to run on, and a longer trace memory for recording an unknown bus.
+What is missing most now is a real chip or board to run on.
 
 ---
 

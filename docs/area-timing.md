@@ -66,14 +66,14 @@ host's sampling edge has no margin in the worst phase (pre-submission audit, `ng
 
 ## Version 2, group 1 (branch `v2`, c0c8d5c, trace, lane clock, byte compares, Ethernet align)
 
-gds run 51269936045 (2026-12-23), against the frozen chip's 50404320855 recipe without its three buffers [Measured, CI]:
+gds run 51269936045 (2026-12-23), against the recipe of version 1's last chip (6bd1895, run 50404320855) without its three buffers [Measured, CI]:
 
 | | Version 2, group 1 |
 |---|---|
 | Setup slack slow / typical / fast | 1.367 / 6.428 / 6.301 ns: 51.5 MHz at the slow corner |
 | Hold slack slow / typical / fast | 0.607 / 0.287 / 0.108 ns, after 0.25 ns of uncertainty |
 | Slew, capacitance, route DRC, antenna | 0, 0, 0, 0; LVS clean |
-| Standard cells | 572,316 um2 (frozen chip 551,924); utilisation 0.669 (0.652; 0.665 had been projected) |
+| Standard cells | 572,316 um2 (6bd1895: 551,924); utilisation 0.669 (0.652; 0.665 had been projected) |
 
 The worst slow path starts at a protocol pin's second synchroniser flop. The run's gate-level test and Tiny Tapeout precheck (with the foundry's design rules) passed;
 its viewer job failed, because it found no page to show, which says nothing about the chip.
@@ -87,7 +87,7 @@ Whole chip, cells only, typical library, one plain Yosys recipe (`synth -flatten
 
 | Version | Area um2 | Change | Flops |
 |---|---|---|---|
-| Frozen chip | 424,331 | | 4,293 |
+| Version 1's last chip, 6bd1895 | 424,331 | | 4,293 |
 | Version 2, group 1 (laid out, so this is the budget) | 439,981 | | 4,437 |
 | **v3 base: fetch-ahead removed (T0.1)** | **392,443** | -47,538 | 3,909 |
 
@@ -254,7 +254,7 @@ in them points to a fault in the logic. Not repaired by hand; layout E replaces 
 | Wire length (um); detailed routing | 1,653,848; 155 minutes | 1,626,144; 81 minutes | |
 
 The finished power grid is connected ("All shapes on net VPWR / VGND are connected"), worst IR drop 0.23 mV; the flow's 792,828 power-grid violations are counted before the stripes are extended over the memories, as on the
-frozen chip (N28). Weak points: the hold margin in the fast corner is 0.060 ns over the target, less than layout C's 0.085, and none of this has run through the official workflow or Tiny Tapeout's precheck.
+version 1's last chip (N28). Weak points: the hold margin in the fast corner is 0.060 ns over the target, less than layout C's 0.085, and none of this has run through the official workflow or Tiny Tapeout's precheck.
 
 **Every attempt for this RTL.** "Study" is placement, clock tree and global routing only (about 13 minutes): estimates, no pass or fail by the rule. [Measured for D and E, estimated for the studies]
 

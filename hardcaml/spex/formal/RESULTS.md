@@ -126,7 +126,7 @@ The host's limits (11, 21, 35 clocks) fail one clock tighter without lanes, with
 **After the owner's review** (2026-12-26, the TX FIFO follower taken out of the core): all 103 core groups proved again, `off_equiv.sh` with `TWO=1` too, and the 14 planted bugs in the core and the lane fail again. P40_21_3 by k-induction, K = 70, base and step, 34 min.
 **P41_21_3**, the host's limit of 35 clocks with two lanes that may ask twice, is now proved: k-induction, K = 64, base by bmc3 to 66 clocks, 56 min. At 34 clocks there is a counterexample; the step fails at K = 48 and 56. A host read is too late only after 53.
 
-**Version 2, branch `v2` (not the frozen chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
+**Version 2 (an earlier chip).** [Measured] 2026-12-22: all 32 core groups and the 5 host SPI groups are proved on
 the version with trace mode; the lane RTL is unchanged. New: P30 (each trace entry, its address, the count and the elapsed time;
 k-induction, k = 4) and P31 (`trace_cone.sh`: with coverage off, no output but the trace's own is reached by the trace settings in the netlist).
 P25 also covers changes lost to a full trace. Some P30 planted bugs fail only the induction step, because the state they need
@@ -192,7 +192,7 @@ come from a narrow configuration (`NARROW=2`), where the unmutated lane has none
 
 # Formal results of earlier chips (5590cc4)
 
-Published 2026-12-22. These runs cover the submitted RTL `5590cc4`, not the frozen chip `6bd1895`. [Measured] 2026-12-14 on branch `new-arch` 71f839d+ (RTL = 5590cc4 = e313e65): `formal/prove.sh`
+Published 2026-12-22. These runs cover version 1's chip `5590cc4`, not its last one, `6bd1895`. [Measured] 2026-12-14 on branch `new-arch` 71f839d+ (RTL = 5590cc4 = e313e65): `formal/prove.sh`
 (9 min 48 s) and `formal/prove_lanes.sh` (40 s), Yosys 0.33, yosys-abc, yosys-smtbmc with yices. Logs in the
 session scratchpad; rerun with the two commands. Both scripts exit 1 unless every group ends in a proof
 (k-induction needs `Status: PASSED` in both base and step since d855373).

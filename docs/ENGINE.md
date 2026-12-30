@@ -295,7 +295,7 @@ every cycle; with ÷N the clocks count only in cycles where the low log2(N) bits
 is still the old record's in beats 0 and 1 and the new record's from beat 2 on (it
 arrives in beat 1 and is registered at its end), like every other header field.
 
-**Entry at the new rate (batch 4, 2026-12-18; CONFIG2 bit 4 `pre_entry`, default 0; in the frozen chip, 6bd1895).**
+**Entry at the new rate (batch 4, 2026-12-18; CONFIG2 bit 4 `pre_entry`, default 0; in the chip being submitted).**
 With the bit set, in the first cycle the new record's prescaler applies (FETCH beat 2) and only if that prescaler is not ÷1: every clock that the entering edge (or `start`) reset restarts at 0,
 or 1 if that cycle ticks, and so does the tick age of every change latched by then. Clocks the edge did not reset keep
 counting. A window after a ÷1 into ÷N entry is then right to within one tick and the third consequence below
@@ -413,7 +413,7 @@ while S1 is busy: the same address is merged, a different address is dropped and
 Coverage collected while `cov_overrun` is set (or the coverage drop count is non-zero)
 is incomplete: counts and min/max are lower bounds.
 
-## Trace (version 2, V1; approved by the owner 2026-12-22)
+## Trace (version 2, V1)
 
 The violation log holds 4 entries, so recording an unknown bus depends on how fast the host reads. Trace mode writes
 pin changes into the coverage SRAM instead: 256 entries with exact times, and no host traffic while it runs. It works
@@ -614,11 +614,11 @@ limit only when three or more protocols hit the same one; the count is in the la
 | No adder (checksums) | LIN (checksum: inverted sum with end-around carry) | the host computes and checks it | 1 |
 | One data flag per guard | JTAG host (last bit of the last byte: `cnt == 0` and TX empty); SWD host (header bit and TX empty; `cnt == 0` and TX empty at a byte load) | branch into separate locations first (JTAG: on TX empty at the byte load; SWD: header decoded before the wait for the request byte), or rely on edge order (SWD: a rise on `cnt != 0` first, then a rise that waits for TX not empty) | 2 |
 | RX pushes whole bytes only | JTAG monitor (a scan not a multiple of 8 bits leaves its last bits in `rx_sr`); SWD (the 3-bit ACK and the parity bit each take a byte); Wiegand receiver (26-bit frames) | **lifted by the partial push (R2, 2026-12-06)**: the JTAG monitor pushes a scan's last bits when it ends (not at a pause), SWD's ACK and parity bits arrive right-aligned, Wiegand ends a frame with its last bits left-aligned and no repeated byte [Measured: test_jtag.ml, test_swd.ml, test_wiegand.ml] | 3: done (R2) |
-| An engine-made clock edge after a location change needs 6 cycles | JTAG host, SWD host (half period >= 6: 3.3 MHz at 40 MHz; 5 fails) | one location per clock period, the other edge a self-loop. Fetch-ahead (versions 1 and 2) brought it to 3; removed in version 3 (Entry time) | 2 |
+| An engine-made clock edge after a location change needs 4 cycles (6 before version 4) | JTAG host, SWD host (half period >= 4: 5 MHz at 40 MHz; 3 fails) [Measured: test_speed_table.ml] | one location per clock period, the other edge a self-loop | 2 |
 | No TX FIFO level flag or end marker (a frame's end is known only from TX empty); **lifted by the frame-end mark (R3, 2026-12-06)**: JTAG, DMX512, SENT and I2S end a frame on a marked byte, so frames can be pushed back to back [Measured: test_tx_mark.ml, test_jtag.ml, test_dmx.ml, test_sent.ml, test_i2s.ml]; the old workarounds remain for unmarked hosts | JTAG host (the last-byte decision reads TX empty, so a host that falls behind ends the scan early); SWD host; DMX512 transmitter (a packet ends when the TX FIFO stays empty); SENT transmitter (two frames pushed together run as one, no sync between); I2S transmitter (SCK stops when the FIFO is empty at a frame end) | SWD: a rise that needs a byte waits for it (SWCLK stretches) [Measured: test_swd.ml]; JTAG: the host must push the whole scan before the engine reaches its last byte; DMX: marks between slots are legal, so the spec waits up to `mtbs` for the next byte and the host ends a packet by pausing longer [Measured: test_dmx.ml]; SENT: the host pushes the next frame after the previous one has started its pause [Measured: test_sent.ml]; I2S: the host keeps the FIFO fed | **5: above the plan's threshold (owner decision; R3)** |
 | 64 locations | SWD host (51), SWD monitor (42) | none needed yet. **Built on branch `limits` (X1, 2026-12-12, not hardened):** 127 locations (7-bit targets, 127 = no edge), two 1P_512x64 + one 1P_512x32 in a new floorplan (gen_config.py); directed tests, 10 mutants, all proofs [Measured]. Harden 20 keeps 64 | 1 |
-| One automaton and two lanes | protocols needing two independent state machines at once (full-duplex with unrelated timing) | the lanes cover the receive side (`with_uart_rx`, `test_lane_plus_engine.ml`); a second engine needs new semantics, model and proofs. **Dropped (owner, 2026-12-12)** | 0 |
-| One RX pin group per chip (R8) | a spec that must receive on two different pin groups in one frame | one group per loaded spec (the host sets it). **Built on branch `limits` (G2, 2026-12-11, not hardened; in batch 4 and the frozen chip, 6bd1895, 2026-12-19):** a group per edge through the RX map (CSRs 0x30-0x37, indexed by the edge's rx_pin; no edge-word bits); test_rx_map.ml, 6 mutants, P26 [Measured] | 0 |
+| One automaton and two lanes | protocols needing two independent state machines at once (full-duplex with unrelated timing) | the lanes cover the receive side (`with_uart_rx`, `test_lane_plus_engine.ml`); for two specs at once: two contexts, each at half the clock (built in version 3; Two contexts) | 0 |
+| One RX pin group per chip (R8) | a spec that must receive on two different pin groups in one frame | one group per loaded spec (the host sets it). **Built on branch `limits` (G2, 2026-12-11), then in batch 4 and in the chip being submitted:** a group per edge through the RX map (CSRs 0x30-0x37, indexed by the edge's rx_pin; no edge-word bits); test_rx_map.ml, 6 mutants, P26 [Measured] | 0 |
 | No byte comparison | NEC IR receiver (inverted address and command bytes) | the host compares them; version 2: `nec_rx_v2` (V3) | 1 |
 | No period-to-value conversion (a pulse's length coding one of many values) | SENT receiver (16 values per nibble) | the monitor checks the timing only; the transmitter picks the period through a 15-location tree on the nibble's bits, one of 16 leaves timing it [Measured: test_sent.ml]; decoding is left to another receiver or the host | 1 |
 | 16-bit clocks (1.6 ms at ÷1 and 40 MHz) | NEC IR (a 9 ms leader, 40 ms between frames), Wiegand (pulse interval up to 20 ms, frame end after it) | the prescaler: ÷64 (1.6 us ticks) at 40 MHz; see the three consequences under Prescaler | 2 |
@@ -1065,7 +1065,7 @@ active (from a GO or CRC command to an END, the reset command, or an edge guarde
 lane's done flag), searching the location graph with every location a possible start
 and a recover-policy location able to jump to any location.
 
-## Lane clock output (version 2, V2; approved by the owner 2026-12-22)
+## Lane clock output (version 2, V2)
 
 A TX lane makes the clock of a synchronous bus (SPI controller) next to its data, and gives the other lane its sample
 points. The engine then only drives chip select and starts the lanes, so its entry time no longer limits the clock.
@@ -1171,7 +1171,7 @@ bus, so a transfer longer than the 16-byte FIFO needs packet mode at that speed.
 is why a middle D is the right choice. About 34 flops [Estimate]: 14 for the settings, 8 for `pin_src_hi`, 8 for the strobes on their way, 4 for `act` and `slot`.
 10 MHz at 40 MHz works in simulation of the RTL and the model (`test/test_clock.ml`: 300 bytes each way without a gap); not laid out.
 
-## Byte compares (version 2, V3; approved by the owner 2026-12-22)
+## Byte compares (version 2, V3)
 
 Flag 7 compares seven bits of the receive register with one value. With the option `match8`, three flags compare all eight bits: with
 a value A, with a value B, and with the inverse of the byte received before. A spec can then act on two different characters.
@@ -1271,7 +1271,7 @@ has 11.36 ns, so C does not set the clock.
 **Limits.** Three compares, not a table: a table needs bits in each edge to pick a value, and an edge that shifts has none free. Only received bytes are compared,
 not sent ones (CEC's broadcast bit stays a limit).
 
-## Ethernet align mode (version 2, V4; approved by the owner 2026-12-22)
+## Ethernet align mode (version 2, V4)
 
 Today the lane stores a raw 10BASE-T frame from its first edge, and the host finds the start delimiter (SFD), aligns the bytes and checks the FCS. With this mode the lane does all three:
 the packet region holds the frame from destination to FCS, `pkt_cnt` is its length and the lane's `crc_ok` says whether the FCS was good.
@@ -1357,7 +1357,7 @@ to be a good frame would be reported as a good 64-byte frame. With the rule abov
 
 With an 8-bit pattern (`sync_mask` 0x00FF) the noise test had 130 to 140 false starts in 500, and lost 30 or 31 frames when the noise ended less than 2 bits before the preamble. So the
 rule is 16 bits. Noise can still contain the 16-bit pattern by chance: a longer run found that in 0.2 to 0.6 % of bursts of 21 to 220 random half bits. The spec then arms the lane again at the
-next quiet time, so only a frame that follows with no quiet time is lost: 2 or 3 of 3,000 [Measured: lane RTL and model]. The receiver on the frozen chip has the limit in the "Today" column: it needs the preamble from its first edge, or 2 whole bits later.
+next quiet time, so only a frame that follows with no quiet time is lost: 2 or 3 of 3,000 [Measured: lane RTL and model]. A receiver without align mode has the limit in the "Today" column: it needs the preamble from its first edge, or 2 whole bits later.
 
 **Idle bits after the frame, exactly.** The lane has no Manchester error check: it does not reject idle bits and does not stop by itself.
 - The 1 or 2 idle bits do go into `sr`, `byte`, `cnt` and the CRC register. They cannot change `crc_ok`, because `crc_ok` is written only in the cycle after a **whole byte** completes
@@ -1425,7 +1425,7 @@ flops, not into the same cycle's counters.
 **Limits.** Receive only, 10 Mbit/s, one direction at a time. No collision detection. The bad-frame count wraps at 256. Noise that runs into a frame with no quiet
 time and happens to contain the 16-bit pattern loses that frame. Simulation only.
 
-## 256-bit records with late overflow (version 2, V6; rules approved by the owner 2026-12-23, not built)
+## 256-bit records with late overflow (version 2, V6; never built on its own, version 4's records use these rules)
 
 Replaces the 512-bit record and fetch-ahead. Measured on a prototype (local branch `v2-g2-probe`, `docs/notes/GROUP2_PROBES.md` there): core cells -12.7 %
 against V4 with everything below, no timing gain; the spec store shrinks by 43 % over 232 specs [calculated from the compiled specs, not built].
@@ -1508,7 +1508,7 @@ rule above; then the group's layout.
 4. Stress mode per run instead of per edge.
 5. JTAG and SWD at half period 4 instead of 3 with fetch-ahead: 5 MHz instead of 6.7 MHz at a 40 MHz clock, with no prediction and no approval list.
 
-## 256-bit records with two contexts (version 4, F1; rules approved by the owner 2026-12-27, built on branch v4)
+## 256-bit records with two contexts (version 4, F1)
 
 A **context** is one running spec, A or B; **cycle** means the spec's own slot, which is 2 clocks with `dual` = 1. The V6 rules above hold (record fields, late cycles, held edges, edge order, stress per run). The rules below replace or add to them for two contexts.
 
@@ -1632,7 +1632,7 @@ per bit with one context, on lane 0 up to 8 and on lane 1 up to 9 with two; `rx_
 **F1.11 Image.** Format 5. Header changes: `spec_locs` counts records; `main_a`, `base_b`, `main_b`, stress of A and B are carried. A format 5 loader refuses format 4 and older; v3's loader refuses 5 (it compares
 for equality). The chip's read-only CSR `format_version` becomes 5 and the loader compares it with the image before it writes. The chip itself cannot tell a v3 record from a v4 one, so **this check is the only guard**.
 
-## Compute records (version 4, F2; rules approved by the owner 2026-12-27 with ten changes, all in the text below)
+## Compute records (version 4, F2)
 
 A location with **policy 3** is a compute record. It has no edges. It runs 1 to 7 operations, one per cycle, and then goes to one of two locations.
 To everything else on the chip it is a **longer load of the next location**.
@@ -1906,7 +1906,7 @@ head register at the end of that cycle. An Armed packet TX lane goes to Run in t
 cycle in which its head is full or no read can be made; with the divider that cycle is
 its first bit start (as an RX lane's first edge), with `clk_pin_en` the first clock edge
 from then on is. **A one-byte region sends 0xFF**: after its only read no other can be
-made, so the lane starts a cycle before the byte arrives (BUGS N39; in the frozen chip too).
+made, so the lane starts a cycle before the byte arrives (BUGS N39).
 Give a sending lane a region of at least 2 bytes. So a frame starts at least 3 cycles after GO (7 when the GO edge's
 location change makes the engine FETCH first [Measured: test_packet.ml]). The lane's
 FIFO load (step 2 of TX) takes the head instead of the TX FIFO's head: a byte if the head
@@ -2100,7 +2100,7 @@ starts.
 - The host writes the next frame while the engine is in idle. A doorbell during a frame
   waits in the TX FIFO.
 
-## One-cycle byte writes (version 3, T0.3; rules approved by the owner 2026-12-25 with corrections, built on branch v3)
+## One-cycle byte writes (version 3, T0.3)
 
 **Why.** A byte write takes two back-to-back port cycles today (Packet mode: read the word, write it back). With two contexts (F2) taking turns,
 each context's FETCH reads for 4 of its own cycles and then leaves at least 2. At 2 of the 6 possible offsets between two such
@@ -2173,13 +2173,13 @@ of a command of its own: 32 rising SCK edges after the last byte that asked for 
 **Risk:** layout only. Byte masks failed global routing in WO-3.1, and `pd/f1-bytemask` ended with hold -0.034 ns, 101 slew and 1 capacitance violation.
 **Fallback, if the layout does not close (a rule for the owner):** a byte write that has waited a fixed time goes before FETCH. Entry time then varies.
 
-## Violation log of 4 entries (version 3; approved by the owner 2026-12-25)
+## Violation log of 4 entries (version 3)
 
 1. The log holds 4 entries instead of 8. Entry format, pop, timestamps, overflow flag and the drop counter do not change.
 2. Example: 5 violations in cycles 10 to 14 of one visit, no pop: the first 4 are logged, the 5th sets `vlog_overflow` in FLAGS and adds 1 to the
    drop counter. With 8 entries all 5 were logged.
 
-## Data table (version 3, F1; rules approved by the owner 2026-12-25 with corrections, phase 1 built on branch v3)
+## Data table (version 3, F1)
 
 A spec that plays a device (an EEPROM, a sensor) needs bytes to send back. Today the host must push each one in time. The table is a block of bytes in the
 location store that the spec itself reads and writes. Marks: [checked] = checked in the code or by a search, [design] = a choice that can still change.
@@ -2398,7 +2398,7 @@ Without any host traffic a trial would be at most 2.3 times faster on UART (369 
 pause between runs, 6.7 MHz SCK without gaps between frames; the bound is time / (time - frames), so a real on-chip finder would gain less]. The rest is the transfer itself and the pause the device needs. A real host leaves gaps between its frames, so there the
 gain would be larger; that is not measured (no board). Trials with no host at all are therefore not offered. No chip area is reserved for it.
 
-## Two contexts (version 3, phase 2; rules approved by the owner 2026-12-26 with corrections, built on branch v3)
+## Two contexts (version 3, phase 2)
 
 Two specs at the same time on one chip. Covers T2.2 to T2.4 of the version 3 plan. Labels: *searched* = exhaustive search over all states of a model of the store port; *simulated* and *proved, prototype* =
 on a throwaway prototype's RTL, which is not the chip; *measured* = synthesis or timing analysis; *estimated* = arithmetic.
