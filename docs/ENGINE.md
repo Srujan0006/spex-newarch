@@ -4,7 +4,7 @@ This is the behaviour both the RTL (`src/engine.ml`) and the reference model
 (`src/model.ml`) implement. If the two disagree on any output on any cycle, the
 test harness stops with the cycle number and both output sets.
 
-**This first part is the engine as it began; the sections after it change it.** On branch `v4`: a record has 256 bits, and one with edges 2 or 3 takes a second one (F1); there is a fourth phase, COMPUTE, with the registers r0 to r3 and the flags Z, C and N
+**This first part is the engine as it began; the sections after it change it.** In version 4, the chip being submitted: a record has 256 bits, and one with edges 2 or 3 takes a second one (F1); there is a fourth phase, COMPUTE, with the registers r0 to r3 and the flags Z, C and N
 (F2); the ages have 4 bits and stop at 15 (F2.7); the FIFOs hold 16 bytes.
 
 ## State
@@ -543,7 +543,7 @@ before the frame starts.
 The host validates format and compatibility; the chip permits execution only of bytes
 whose read-back CRC matches the approved digest.
 
-- Read-only CSRs: `format_version` (2 since 2026-12-02 and on the frozen chip; 3 on branch `v2` since V4; 4 on branch `v3` since the data table) and `caps` (lanes, edges per location, record
+- Read-only CSRs: `format_version` (5 in version 4; 2, 3 and 4 in the versions before it) and `caps` (lanes, edges per location, record
   bits / 16, locations). The host loader checks the image header (magic, format version,
   location count, caps required, CRC-32) against them and the CRC over the file **before
   writing anything**, and writes unused locations as zero records, so the image always

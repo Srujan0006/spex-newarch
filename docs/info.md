@@ -25,9 +25,9 @@ the location, so an edge can wait on a change and a flag that turns true later (
 
 Blocks:
 
-- A location store (64 x 512 bits in two IHP 256x64 SRAM macros). Entering a location takes 5 cycles (FETCH; see
-  Speed below),
-  then all 4 guards are checked in parallel every cycle and the lowest true edge fires. An edge back to the same
+- A location store (128 records of 32 bytes in two IHP 256x64 SRAM macros; a location with more than two edges takes two records). Entering a
+  location takes 3 cycles, 5 for its third and fourth edge (see Speed below),
+  then all guards are checked in parallel every cycle and the lowest true edge fires. An edge back to the same
   location costs no cycles.
 - Two bit lanes for serial framing: fractional divider or clock pin, NRZ / NRZI / Manchester, CAN or USB bit
   stuffing, CRC up to 32 bits, a sync matcher, header skip and length field, TX readback (bit error, lost
@@ -57,14 +57,14 @@ protocol is a new spec loaded over SPI.
 
 ### Lane plus engine: two unrelated signals at once
 
-SPEX has one automaton and two bit lanes. It does not run two independent specs. A lane can receive a serial
-line on its own while the engine sends something else, if the spec has one spare edge in every location to arm
+Two independent specs need two contexts (below), and each then runs at half the clock. A spec that must keep the full clock can use a bit lane
+instead: the lane receives a serial line on its own while the engine sends something else, if the spec has one spare edge in every location to arm
 the lane for the next byte. `with_uart_rx` in `src/protocols.ml` adds that edge to a spec.
 
 Tested in simulation: the engine sends hobby-servo PPM on one pin while a lane receives UART on another. The
 PPM line is the same in every cycle with and without UART traffic, and no byte is lost at 115,200 baud with the
-bytes back to back (40 MHz). With this spec 307,692 baud still worked and 363,636 baud lost bytes: the lane must
-be armed again within half a stop bit, and the engine is sometimes busy for longer. A low stop bit is not
+bytes back to back (40 MHz). With this spec 363,636 baud still worked in all 29 phases tried, the fastest rate tested: the lane must
+be armed again within half a stop bit. A low stop bit is not
 reported.
 
 ### 10BASE-T Ethernet
@@ -88,19 +88,17 @@ The pins are logic level: a line driver and a transformer are needed for a cable
 
 ### Speed
 
-Entering a location always takes 5 cycles, so a spec that needs a new location per clock edge is limited by it. The fastest setting at
+An interval that ends in another location takes 4 cycles or more, so a spec that needs a new location per clock edge is limited by it. The fastest setting at
 which each spec works against its protocol's device, at 40 MHz, from RTL simulation (`test/test_speed_table.ml`):
 
 | Protocol | Fastest setting | Rate |
 |---|---|---|
-| UART TX | 6 cycles per bit | 6.67 Mbit/s |
-| UART RX | 12 cycles per bit | 3.33 Mbit/s |
-| I2C controller | quarter bit of 6 cycles | 1.67 MHz |
-| SPI controller | half period of 6 cycles | 3.33 MHz |
-| JTAG host | half period of 6 cycles | 3.33 MHz |
-| SWD host | half period of 6 cycles | 3.33 MHz |
-
-Until version 3 a fetch-ahead option made JTAG and SWD twice as fast, UART RX 1.5 times and I2C 1.2 times.
+| UART TX | 4 cycles per bit | 10.00 Mbit/s |
+| UART RX | 8 cycles per bit | 5.00 Mbit/s |
+| I2C controller | quarter bit of 4 cycles | 2.50 MHz |
+| SPI controller (`spi_controller`) | half period of 4 cycles | 5.00 MHz |
+| JTAG host | half period of 4 cycles | 5.00 MHz |
+| SWD host | half period of 4 cycles | 5.00 MHz |
 
 **A receiver on a fast external clock (packet mode).** If the spec ends a frame early (the END command), the last, partial byte can be lost
 in one case: lane 1, clocked by a pin at 2 chip cycles per bit (20 MHz at a 40 MHz chip clock). The chip then sets `rx_overflow` and counts one in the
@@ -169,7 +167,7 @@ Up to 2,048 bytes of the store, above the spec, can hold a table that the spec r
   one**. A spec that must not do this needs its own protection, for example two copies and an index byte.
 - Since version 3 the CSR space checks all 16 address bits: an address from 0x40 up without a register reads 0 and ignores writes. Before, only the low six
   bits counted.
-- Image files have format version 4. Older chips and loaders refuse them. The host library refuses a start with more packet lanes than the spec's
+- Image files have format version 5. Older loaders refuse them. The host library refuses a start with more packet lanes than the spec's
   table reads allow.
 
 Speeds in simulation at 40 MHz: SPI flash read 2.00 MHz, fast read 4.00 MHz, I2C 400 kHz.
@@ -240,7 +238,7 @@ moves CS, so SCK can be a quarter of the chip's clock: 10 MHz at 40 MHz, both di
 - The host's own SPI port is slower than a 10 MHz bus, so a transfer over 16 bytes at that speed uses packet mode. The image `spi_lane` and
   `host/spex_spi.py` do that, up to 1,887 bytes with CS low.
 - The spec must drive SCK before CS falls, and wait for the receiving lane's `done` before CS rises.
-- RTL simulation only, with a software target that answers on whole cycles. Not laid out, not tried on hardware.
+- RTL simulation only, with a software target that answers on whole cycles. Not tried on hardware.
 
 ### Byte compares (version 2)
 
@@ -259,7 +257,7 @@ With `match8` (CSR 0x2D bit 7) an edge can wait for a whole received byte. Set t
 
 Three specs use it. The SDI-12 monitor needs 9 locations instead of 14 and ends at LF; a response without LF, such as a binary packet, is a
 TIMEOUT there. The SDI-12 recorder ends a response at LF, not 1.66 ms later. The NEC receiver refuses a frame whose inverse bytes are wrong,
-for two more locations. RTL simulation only, not laid out, not tried on hardware.
+for two more locations. RTL simulation only, not tried on hardware.
 
 ### Ethernet receive on the chip (version 2)
 
@@ -273,7 +271,7 @@ from destination to FCS, and `pkt_cnt` is its length. `AlignReceiver` in `host/s
 - Up to 45 bits of the preamble may be missing. `eth10_rx` can lose a frame if even half a bit is.
 
 The setting is `align`, bit 7 of lane configuration byte 28. The lane then waits until the last 16 bits match `sync` under `sync_mask`; the next
-bit is the first data bit. With `crc_resid` as well, `crc_ok` checks a CRC-32. RTL simulation only, not laid out, not tried on hardware.
+bit is the first data bit. With `crc_resid` as well, `crc_ok` checks a CRC-32. RTL simulation only, not tried on hardware.
 
 ### What some protocol specs leave out
 
@@ -287,8 +285,8 @@ Three specs written in the second held-out round check less than their whole sta
 
 ### Clock per protocol
 
-The default clock is 40 MHz (`info.yaml`). The chip is signed off at 48 MHz (below), which leaves margin at 40 MHz.
-Cycle counts in a spec or a lane divider are tied to the clock: a UART timed for 40 MHz runs 20 % fast at 48 MHz.
+The default clock is 40 MHz (`info.yaml`), and the chip is signed off for it (below). Do not run it faster.
+Cycle counts in a spec or a lane divider are tied to the clock: at another clock they must be computed again.
 Rates from RTL simulation or from the divider arithmetic; none measured on a chip.
 
 | Protocol | Clock | Cycles per bit | Rate error |
@@ -299,7 +297,6 @@ Rates from RTL simulation or from the divider arithmetic; none measured on a chi
 | I2C, 400 kHz (nominal; SCL period not measured) | 40 MHz | 100 (4 quarters of 25) | not measured |
 | CAN, 2 Mbit/s | 40 MHz | 20 | 0 % |
 | USB low speed, 1.5 Mbit/s | 40 MHz | 26.67 on average (lane divider 26 + 171/256, EOP `bit` 27); cells are 26 or 27 | -0.005 % |
-| USB low speed, 1.5 Mbit/s | 48 MHz | 32 | 0 % |
 | JTAG host, 3.33 MHz | 40 MHz | 12 (6 per half period) | 0 % |
 | 10BASE-T, 10 Mbit/s | 40 MHz | 4 | 0 % |
 
@@ -319,7 +316,7 @@ target that changes MISO on whole cycles; pad and board delays come out of the s
 | 12 | 1.67 MHz | 9 cycles, 225 ns |
 | 20 | 1.00 MHz | 17 cycles, 425 ns |
 
-Between bytes SCK pauses: 32 cycles from the last edge of a byte to the first of the next at `hp` 20, and 20 cycles at
+Between bytes SCK pauses: 28 cycles from the last edge of a byte to the first of the next at `hp` 20, and 16 cycles at
 `hp` 8, with the next byte already in the TX FIFO. A stuck SCK is not detected. The older `spi_controller` (mode 0 only) uses
 one location per SCK edge.
 
@@ -336,19 +333,22 @@ each with its wiring and limits.
 
 ### Timing
 
-Timing closes at the 20.8 ns flow clock with worst setup slack 1.37 ns (slow), 6.38 ns (typical) and 6.27 ns (fast).
-At the slow corner the worst path is register to register, so the chip runs at up to 51.5 MHz there. At the other two
-corners the worst path reported is a protocol pin into its falling-edge register, a half-cycle path, so
-1/(20.8 ns - slack) is only a lower bound: at least 69.3 MHz (typical) and 68.8 MHz (fast). The specs assume a 40 MHz
-clock. Worst hold slack is 0.104 ns at the fast corner. Setup and hold are both signed off with the flow's default 0.25 ns of
-clock uncertainty and a 5 % derate. Wire delays use the PDK's single extraction rule deck; it has no separate minimum
-and maximum decks.
+The chip is signed off at 25 ns (40 MHz), the clock that the specs assume. Results of the official build at that clock, gds run 52492290573:
+
+| Corner | Worst setup slack | Worst hold slack |
+|---|---|---|
+| slow (1.08 V, 125 C) | 3.483 ns | 0.584 ns |
+| typical (1.20 V, 25 C) | 7.426 ns | 0.264 ns |
+| fast (1.32 V, -40 C) | 7.401 ns | 0.051 ns |
+
+Worst hold slack is 0.051 ns, at the fast corner. Setup and hold include 0.25 ns of clock uncertainty and a 5 % derate. Wire delays use the PDK's
+single extraction rule deck; it has no separate minimum and maximum decks.
 
 The host SPI port samples SCK through a two-flop synchroniser and changes MISO a few clocks after the falling edge, so
 SCK must stay at or below clk / 8 (5 MHz at 40 MHz): at clk / 6 a mode-0 host's sampling edge leaves no margin for the
 output path in the worst phase.
 
-The sign-off has no setup, hold, slew or capacitance violations at any corner, and needs no design-rule waivers.
+The sign-off has no setup, hold, slew or capacitance violations at any corner, and needs no timing exception and no design-rule waiver.
 
 ## How to test
 
@@ -383,14 +383,14 @@ competition page, read 2026-12-22; resistor values are the usual ones for each b
 | RP2040 or RP2350 (Pico), with SPEX on an FPGA | `host/examples/board.py` | SCK GP2, MOSI GP3, MISO GP4, CS GP5 |
 
 **Clock.** Run the RP2350 at 80 MHz and divide by 2 for 40 MHz with a 50 % duty cycle; the board's firmware picks this by itself for
-40 MHz. Do not use 120 MHz / 3: its high phase is 8.3 ns, and the chip, which uses both clock edges, is signed off with 10.4 ns.
-Do not use the 60 MHz that the board can also make: the slow corner stops at 51.5 MHz. The one board Tiny Tapeout measured was 92 ppm
+40 MHz. Do not use 120 MHz / 3: its high phase is 8.3 ns, and the chip, which uses both clock edges, is signed off with 12.5 ns.
+Do not use the 60 MHz that the board can also make: the chip is signed off for 40 MHz. The one board Tiny Tapeout measured was 92 ppm
 fast, and others will differ.
 
 **Power.** A deselected design is powered down and loses its state. After every selection: reset, load the image again and let the
 host library verify it.
 
-**Protocol pins.** Eight, uio[0..7], 3.3 V logic on the demo board, push-pull or open-drain by a host setting. Tiny Tapeout estimates 10 ns
+**Protocol pins.** Eight, uio[0..7], and by setting five more inputs (`ui[3..7]`) and four more outputs (`uo[4..7]`), 3.3 V logic on the demo board, push-pull or open-drain by a host setting. Tiny Tapeout estimates 10 ns
 for a round trip through the pads and the project mux; take it out of the SPI table's MISO delay.
 The board's firmware can leave pull-downs on in the RP2350, which work against a bus pull-up; `board_tt.py` turns them off.
 

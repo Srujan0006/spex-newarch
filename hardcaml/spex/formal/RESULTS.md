@@ -1,4 +1,4 @@
-# Formal results (version 4, stage 3: other inputs, outputs and wires; branch `v4`, not a finished chip)
+# Formal results (version 4, the chip being submitted; what stage 3 added: other inputs, outputs and wires)
 
 Totals on the frozen RTL (commit 406053f), from `results/totals.json`; `scripts/totals.py --check` compares each marked number:
 
@@ -20,7 +20,7 @@ New in this stage, each with planted bugs that break it (`vacuity.py`):
 
 In every other group the new settings and `ui` are free inputs, so the old properties hold for any use of them; P30 (trace) now reads `uio`, not the logical pins.
 
-# Formal results (version 4, stage 2: compute records and FIFOs of 16 bytes; branch `v4`, not a finished chip)
+# Formal results (version 4, stage 2: compute records and FIFOs of 16 bytes)
 
 [Measured] 2026-12-27, on `out/spex_core.v` of the stage 2 sources. The lane and the host port are stage 1's.
 
@@ -40,7 +40,7 @@ In every other group the new settings and `ui` are free inputs, so the old prope
 **Planted bugs.** [Measured] 2026-12-28: all 204 core bugs of `vacuity.py` break their property on this design, each with every net the property reads still there (BUGS 72, 74 and 75 say which had to be corrected). The 46 lane and 37 host port bugs were not run again:
 that Verilog is stage 1's, byte for byte.
 
-# Formal results (version 4, stage 1: the 256-bit record; branch `v4`, not a finished chip)
+# Formal results (version 4, stage 1: the 256-bit record)
 
 [Measured] 2026-12-27, on `out/spex_core.v`, `out/spex_lane.v` and `out/spex_host_spi.v` of the stage 1 sources. The lane RTL is byte for byte version 3's.
 
@@ -69,7 +69,7 @@ that Verilog is stage 1's, byte for byte.
 **Planted bugs.** 186 core, 46 lane and 37 host port bugs of `vacuity.py`, and the new ones for P13, P52 and P53, each break their property, except "V6 rule 1: a change in a late cycle does not age", which was aimed at the wrong one (BUGS 72; it breaks P18). "AMBIGUOUS: suppression dropped" did not either, since P7 left out half of its rule (BUGS 74; it breaks P7 as completed in stage 2). Two did not at first: the lane 1 byte bug removed a net that P14 cuts (BUGS 63), and P36 trusted the RTL's wire
 (BUGS 64). `len_max ignored` ran out of time here (900 s, step 19 of 40, busy machine); its lane RTL and properties are unchanged, and GitHub's run on version 3 broke it on 2026-12-27.
 
-# Formal results (frozen chip 6bd1895)
+# Formal results of earlier chips (6bd1895)
 
 [Measured] 2026-12-22, all 41 groups proved, unbounded: `formal/prove.sh` (30), `formal/prove_lanes.sh` (6) and
 `formal/prove_spi.sh` (5), Yosys and ABC as below, on Verilog generated from the current sources. They differ from 6bd1895 only
@@ -190,7 +190,7 @@ come from a narrow configuration (`NARROW=2`), where the unmutated lane has none
 | S4 | PDR, 0.02 s |
 | S5 | PDR, 40.46 s |
 
-# Formal results (submitted chip 5590cc4)
+# Formal results of earlier chips (5590cc4)
 
 Published 2026-12-22. These runs cover the submitted RTL `5590cc4`, not the frozen chip `6bd1895`. [Measured] 2026-12-14 on branch `new-arch` 71f839d+ (RTL = 5590cc4 = e313e65): `formal/prove.sh`
 (9 min 48 s) and `formal/prove_lanes.sh` (40 s), Yosys 0.33, yosys-abc, yosys-smtbmc with yices. Logs in the

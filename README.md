@@ -4,8 +4,8 @@ SPEX does not run a program. It runs a **timed-automaton specification** of a pr
 events. It can play one side of a protocol, watch a bus and log every timing or sequence violation, stress a device at the edges of
 its legal timing, and measure how close a device comes to the limits.
 
-It has **51 protocol families** (123 named specs), among them UART, SPI, I2C, CAN, low-speed USB, JTAG, SWD and 10BASE-T Ethernet. A new protocol is a
-new spec loaded over SPI.
+It has **51 protocol families** (124 named specs), among them UART, SPI, I2C, CAN, low-speed USB, JTAG, SWD and 10BASE-T Ethernet. A new protocol is a
+new spec loaded over SPI. One chip can run two specs at once, for example a controller and a checker for its bus.
 
 **Read the [write-up](docs/WRITEUP.md) first.** It explains the idea, the results and what does not work.
 
@@ -14,9 +14,8 @@ new spec loaded over SPI.
 ## Status
 
 An entry for the [Jane Street protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/): Tiny Tapeout, 8x4 tiles, IHP
-SG13CMOS5L, written in Hardcaml. The chip is frozen at commit 6bd1895. The layout is clean (LVS, routing DRC, Tiny Tapeout precheck; no setup, hold, slew
-or capacitance violations) and runs at up to 51.5 MHz at the slow corner; the specs assume 40 MHz. **Simulation only: nothing has
-run on hardware yet.**
+SG13CMOS5L, written in Hardcaml. The RTL is frozen. The official build is clean at 40 MHz, the clock the specs assume: LVS, routing DRC, antenna and the
+Tiny Tapeout precheck pass, with no setup, hold, slew or capacitance violation in any corner. **Simulation only: nothing has run on hardware yet.**
 
 ## Try it
 

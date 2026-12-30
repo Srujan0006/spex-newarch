@@ -18,8 +18,8 @@ hardcaml/spex/harden/    the harden configuration; sync_root.py writes the Tiny 
 src/ test/ info.yaml     the Tiny Tapeout project (generated from hardcaml/spex/harden/)
 docs/info.md             the datasheet page (generated, same script)
 .github/                 CI: Tiny Tapeout gds (+ precheck, gl_test, viewer), test, docs, config_check;
-                         spex_verify (the test suite with and without planted bugs, vacuity, host library,
-                         FPGA build, sigrok; the proofs run locally)
+                         spex_verify (the test suite, planted bugs, proofs, vacuity, host library,
+                         FPGA build, sigrok)
 ```
 
 ## Build and check
@@ -31,11 +31,12 @@ dune build && dune test                      # expect tests, all in lockstep wit
 dune exec bin/gen.exe -- out                 # generated Verilog
 ./_build/default/test/vectors/vectors.exe $PWD/out && (cd out && iverilog -g2012 -o simv tb.v spex_sim_top.v && vvp -n simv)
 formal/prove.sh && formal/prove_lanes.sh && formal/prove_spi.sh   # formal proofs
-python3 formal/vacuity.py                    # each property must fail on a planted mutant
-python3 mutation/mutate.py                   # mutation run
+python3 scripts/check.py suite               # every test, proof and planted bug, one by one: suite, proofs, vacuity, bugs, host
+python3 scripts/totals.py --check            # results/totals.json against the stored results; these are of commit 7664cc2, so run it there
+                                             # (later commits changed one test and one comment; spex_verify runs everything again)
 ```
 
-The root is a standard Tiny Tapeout project: `cd test && make` replays 244,978 cycles recorded from the Hardcaml
+The root is a standard Tiny Tapeout project: `cd test && make` replays 194,231 cycles recorded from the Hardcaml
 simulation through the chip's pins (cocotb, Icarus; `GATES=yes` for the gate-level netlist), and the `gds` workflow
 hardens it. After an RTL change, copy `out/spex_chip.v` to `hardcaml/spex/harden/src/`, regenerate the vectors and
 run `python3 hardcaml/spex/harden/sync_root.py` (`--check` reports a stale root).

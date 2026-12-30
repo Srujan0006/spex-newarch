@@ -45,12 +45,12 @@ def block():
     fig, ax = canvas(11, 5.6)
     box(ax, 0.2, 2.0, 1.5, 1.6, "Host", "any SPI mode 0\ncontroller", SOFT)
     box(ax, 2.4, 0.3, 1.5, 5.0, "SPI port", "registers\n\nspec image,\nchecked by\nCRC-32", SOFT)
-    box(ax, 4.5, 3.9, 3.6, 1.4, "Spec store (SRAM)", "64 locations of 512 bits,\neach with up to 4 edges", GOLD)
-    box(ax, 4.5, 2.0, 3.6, 1.4, "Engine", "one location at a time: tests its 4 edges\nevery cycle, takes the first true one", BLUE)
-    box(ax, 4.5, 0.3, 1.7, 1.2, "FIFOs", "32 bytes in,\n32 bytes out", GREEN)
+    box(ax, 4.5, 3.9, 3.6, 1.4, "Spec store (SRAM)", "128 records of 32 bytes: locations with\nup to 4 edges, and a data table", GOLD)
+    box(ax, 4.5, 2.0, 3.6, 1.4, "Engine", "one spec, or two that take turns: tests a\nlocation's edges, takes the first true one", BLUE)
+    box(ax, 4.5, 0.3, 1.7, 1.2, "FIFOs", "16 bytes in,\n16 bytes out", GREEN)
     box(ax, 6.4, 0.3, 1.7, 1.2, "Log, coverage", "violations,\nmin and max", GREEN)
     box(ax, 8.6, 3.0, 1.0, 2.3, "Two\nbit lanes", "CRC,\nbit stuffing,\nNRZI,\nManchester", BLUE, 11)
-    box(ax, 9.95, 0.3, 0.85, 5.0, "8 pins", "drive,\nrelease,\nwatch", SOFT)
+    box(ax, 9.95, 0.3, 0.85, 5.0, "Pins", "8 that\ndrive,\nrelease,\nwatch;\n5 more in,\n4 more\nout", SOFT)
     arrow(ax, (1.7, 2.8), (2.4, 2.8), True)
     arrow(ax, (3.9, 4.6), (4.5, 4.6))
     arrow(ax, (3.9, 0.9), (4.5, 0.9), True)
@@ -92,11 +92,11 @@ def automaton():
 
 def layers():
     rows = [("Specs", "Each protocol runs against a device or decoder written from its standard,\nand each check must catch planted faults", GREEN),
-            ("Engine in simulation", "Compared with an independent reference model, every output, every cycle:\nall protocol tests, and 300 random specs of 3,000 cycles", BLUE),
-            ("Engine by proof", "41 groups of properties, for every spec that can be loaded and any pin activity", BLUE),
-            ("Generated Verilog", "Replays 244,978 cycles recorded at the chip's pins", GOLD),
+            ("Engine in simulation", "Compared with an independent reference model, every output, every cycle:\nall protocol tests, 300 random specs and 600 random pairs of specs", BLUE),
+            ("Engine by proof", "160 groups of properties, for every spec that can be loaded and any pin activity", BLUE),
+            ("Generated Verilog", "Replays 194,231 cycles recorded at the chip's pins", GOLD),
             ("Routed gates", "The same replay, first without delays, then with extracted delays\nat the slow, typical and fast corners", GOLD),
-            ("The tests themselves", "290 planted bugs for the test suite and 116 for the proofs: every one must be caught", RED)]
+            ("The tests themselves", "780 planted bugs for the test suite, 302 for the proofs and 119 for the host library:\nevery one must be caught", RED)]
     fig, ax = canvas(11, 5.8)
     h = 0.84
     for k, (name, text, colour) in enumerate(rows):

@@ -4,7 +4,7 @@ One row per experiment branch, so the history stays readable after the branches 
 are kept in a private archive. MHz is the slow corner (1.08 V, 125 C), `1 / (20.8 ns - worst setup slack)`; all runs use a 20.8 ns clock.
 [Measured] from each `gds` run's own reports. Hold is signed off at 0.25 ns clock uncertainty unless the row says otherwise.
 
-The frozen chip is `pd/rtl-batch4-pins`.
+These are experiments on version 1. Its last chip is `pd/rtl-batch4-pins`; the chip being submitted is version 4 (`area-timing.md`).
 
 | Branch | Commit | What it changed | Result | Slow MHz | gds run |
 |---|---|---|---|---|---|

@@ -1,10 +1,27 @@
-# Area and timing (submitted chip 5590cc4)
+# Area and timing
 
-Published 2026-12-22. These are the numbers of `5590cc4`, not of the frozen chip `6bd1895`. Every number is [Measured] from gds run 49158307680 (5590cc4) on Srujan0006/spex-newarch,
+The chip being submitted (version 4), from the official build, gds run 52492290573 on e5d1f75 [Measured]:
+
+| | |
+|---|---|
+| Clock | 25 ns (40 MHz), no timing exception |
+| Worst setup slack, slow / typical / fast corner | 3.483 / 7.426 / 7.401 ns |
+| Worst hold slack, 0.25 ns of uncertainty included | 0.584 / 0.264 / 0.051 ns |
+| Slew, capacitance, antenna, LVS and routing errors | 0 |
+| Standard cells | 34,343, 560,900 um2 |
+| SRAM macros | 3, 235,850 um2 |
+| Utilisation | 65.9 % (57.7 % for the standard cells alone) |
+| Routed wire; worst IR drop | 1.658 m; 0.25 mV |
+
+How this layout was found is under "Version 4: layouts". **Everything else in this file is history: earlier chips, studies and failed layouts, as written at the time.**
+
+## Version 1 (chip 5590cc4)
+
+Published 2026-12-22. These are the numbers of `5590cc4`, not of the later chip `6bd1895`. Every number is [Measured] from gds run 49158307680 (5590cc4) on Srujan0006/spex-newarch,
 whose metrics are identical to e313e65's run 49122583688 (the archived metrics
 files are not published), unless labelled otherwise.
 
-## Area
+### Area
 
 Tiny Tapeout IHP SG13CMOS5L, 8x4 tiles: die 1,225,260 µm², core 1,208,170 µm².
 
@@ -22,7 +39,7 @@ Tiny Tapeout IHP SG13CMOS5L, 8x4 tiles: die 1,225,260 µm², core 1,208,170 µm�
 Utilisation 0.617 (0.524 for the standard cells alone). The location store is 64 locations × 512 bits in
 the two 256×64 macros (4 beats of 128 bits each); coverage is the 256×32 macro.
 
-## Timing
+### Timing
 
 Flow clock 20.8 ns (48 MHz); the specs assume 40 MHz (25 ns).
 
@@ -252,7 +269,7 @@ frozen chip (N28). Weak points: the hold margin in the fast corner is 0.060 ns o
 | Study b5 | b2 with fence 1584.88 | failed: global routing left congestion |
 | E | study b4, full run | **passed**; no further attempt made |
 
-### Version 4: layouts (2026-12-28 on, local, not for submission)
+### Version 4: layouts (2026-12-28 on; the official build of layout G passed on 2026-12-29, run 52492290573, with the same metrics)
 
 RTL `v4-rtl-freeze` (e5c5d70). Pass rule as for version 3. At most three full layouts (owner, 2026-12-28).
 

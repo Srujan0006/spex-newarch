@@ -1,6 +1,8 @@
-<!-- Draft for the owner to edit. Before submission: add the name and team line here, as the owner gives them. -->
+<!-- Draft for the owner to edit. -->
 
 # SPEX: a chip that runs the specification
+
+Srujan Harish
 
 ## 1. The problem and the idea
 
@@ -16,13 +18,13 @@ SPEX executes the timed automaton directly. You write down the states, what may 
 side of the protocol, or watches a bus and reports whatever breaks the rules. Both come from the same kind of description, because
 the timing windows are in it and are not hidden in instruction counts.
 
-SPEX has **51 protocol families** (123 named specs) running in simulation, from UART, SPI and I2C to CAN, low-speed USB
-and 10BASE-T Ethernet. It is an entry for Tiny Tapeout, 8x4 tiles on IHP SG13CMOS5L, designed in Hardcaml. The layout is finished and
+SPEX has **51 protocol families** (124 named specs) running in simulation, from UART, SPI and I2C to CAN, low-speed USB
+and 10BASE-T Ethernet. One chip can run two specs at once, so it can check a bus while it takes part in it. It is an entry for Tiny Tapeout, 8x4 tiles on IHP SG13CMOS5L, designed in Hardcaml. The layout is finished and
 passes the Tiny Tapeout checks. **No chip exists yet, and nothing here has run on hardware.**
 
 ## 2. The chip
 
-![Block diagram: the host's SPI port loads a spec into SRAM; the engine runs it on eight pins, with two bit lanes, FIFOs, a violation log and coverage counters](img/block.svg)
+![Block diagram: the host's SPI port loads a spec into SRAM; the engine runs one spec or two on its pins, with two bit lanes, FIFOs, a violation log and coverage counters](img/block.svg)
 
 A spec is up to 64 **locations** (states). Each has up to four **edges**, and an edge has three parts:
 
@@ -30,16 +32,25 @@ A spec is up to 64 **locations** (states). Each has up to four **edges**, and an
 - an **action**: drive or release pins, shift bits, reset clocks;
 - a **target** location.
 
-The engine sits in one location. Every cycle it tests all four guards at once and takes the first true one. That is the whole
-instruction set. An edge back to the same location costs no extra time; moving to a new one takes 5 cycles, because its record has
-to be read from SRAM.
+The engine sits in one location. Every cycle it tests the guards at once and takes the first true one. An edge back to the same
+location costs no extra time; moving to a new one takes 3 cycles, because its record has to be read from SRAM, and 5 for a
+location's third and fourth edge.
+
+Four things were added after the first version of the chip:
+
+- **Two contexts.** Two specs, A and B, take turns clock by clock. Each has its own location, clocks and registers, and each pin and
+  part has one owner. With two contexts each spec runs at half the clock.
+- **A data table.** Up to 2 kB of the store that the spec reads and writes itself, so the chip can act as an I2C EEPROM or an SPI flash with no host.
+- **Compute records.** A location can do up to 7 operations on bytes (add, subtract, compare, and, xor, move, shift) and branch on the result:
+  a checksum, or a length that comes from the data.
+- **More pins and three wires.** A spec can use some of the chip's other inputs and outputs, and the two specs can signal each other in one clock.
 
 Fast serial protocols need more than one decision every few cycles, so two **bit lanes** beside the engine handle bit timing, CRC,
 bit stuffing and Manchester coding. The spec tells a lane when to start and reacts when it is done.
 
-![The routed die, rendered from the final layout: three SRAMs, the logic between them, and the empty strip right of the placement fence](img/layout.png)
+![The routed die, rendered from the final layout: three SRAMs, the logic between them, narrow strips kept free of cells, and the empty strip right of the placement fence](img/layout.png)
 
-At the slow corner the chip runs at up to 51.5 MHz. The specs assume a 40 MHz clock, so one cycle is 25 ns.
+The layout meets timing at 40 MHz in all three corners, with no exceptions. The specs assume that clock, so one cycle is 25 ns.
 
 ## 3. One spec, start to finish
 
@@ -63,7 +74,7 @@ Read it aloud: when a bit time has passed and no bits are left, raise the line f
 passed, send the next bit. The clock reads 0 in the first cycle after a reset, which is why the guard says `n - 1`. At 40 MHz and 115,200
 baud, `n` is 347.
 
-The compiler turns each location into one 512-bit record. The host sends the records over SPI, the chip checks their CRC-32 and
+The compiler turns each location into a record of 32 bytes, or two if it has more than two edges. The host sends the records over SPI, the chip checks their CRC-32 and
 refuses to start if it is wrong. To see it send `hello`, in simulation, from `hardcaml/spex`:
 
 ```bash
@@ -83,8 +94,9 @@ The engine runs a spec in one of four ways:
 | **Stress** | drives, but at the earliest, latest or a random legal moment, to find devices that only work at nominal timing |
 | **Cover** | with any role: counts each edge and records the shortest and longest time it took |
 
-Drive and Check normally use two specs, one that sends and one that listens, in the same language and on the same engine. Stress
-is a setting on an edge's time window, and Cover needs nothing extra.
+Drive and Check normally use two specs, one that sends and one that listens, in the same language. With two contexts both run on one
+chip at the same time: in simulation, a checker beside an I2C controller logs a late acknowledge, a clock pulse that is too short or data
+that changes at the wrong time, exactly as a separately written monitor of the pads does. Stress is a setting on an edge's time window, and Cover needs nothing extra.
 
 Here is one simulated run of the checker for WS2812 LED data, where a bit's value is the width of its pulse. The test bench sends 32 bits
 with varying but legal timing, except one: a 0 held high for 600 ns, when 550 is the most allowed.
@@ -108,9 +120,11 @@ were written afterwards. A limit found was written down, not fixed on the spot.
 "Sealed" means that the session picked its protocols and committed a hash of the list before it opened any engine document.
 Round 1 was easier, since its author knew the engine, and its limits led to changes in the chip. Rounds 2 and 3 are the fairer test.
 
+These results are for the chip of that time, which had one context and no compute records.
+
 **What did not fit:**
 
-- **GPIB** has 16 lines and SPEX has 8 pins. Only the handshake runs directly: the driver needs an external shift register, and the checker
+- **GPIB** has 16 lines and a spec has 8 pins. Only the handshake runs directly: the driver needs an external shift register, and the checker
   sees three of the eight data lines.
 - **SpaceWire** must start at 10 Mbit/s. The spec reaches 2.1 sending and 5.7 checking, so it cannot bring up a real link.
 - **Fast parallel buses** such as LPC run, but far below their real clock rate.
@@ -128,20 +142,22 @@ A chip that accuses others of breaking the rules has to be right itself.
 
 **Two engines, compared every cycle.** The engine's rules are written in [ENGINE.md](ENGINE.md). The hardware and a reference model
 were each written from that document, and the model never calls the hardware. Every test runs both and compares every
-output on every cycle. That covers the protocol tests and 300 random specs of 3,000 cycles each, with random pins and host traffic.
+output on every cycle. That covers the protocol tests, 300 random specs of 3,000 cycles each with random pins and host traffic, and 600 random
+pairs of specs on two contexts. In the last full run all 582 tests of the suite passed.
 
 **Proofs that do not depend on the spec.** Simulation only covers the specs you try. In the formal proofs the SRAM contents are left
-free, so a proof holds for *every* spec that could be loaded, with any activity on the pins. 41 groups of properties are proved for unlimited
-time. Two examples: in the Check role the chip never drives a pin, and an unclear input never silently picks an edge.
+free, so a proof holds for *every* spec that could be loaded, with any activity on the pins. 160 groups of properties are proved. Three examples: in the Check role the chip never drives a pin, an unclear input never
+silently picks an edge, and one context's operations never change the other's registers.
 
-**Bugs planted on purpose.** A test that cannot fail proves nothing. In the last full run, 290 hand-written bugs went into the design, the compiler and the specs, one at
-a time, and the test suite had to fail for each. The proofs got the same treatment with 116 of their own. All were caught, but not at the first try: in the run
-before, one bug survived, because a test checked an error flag and not what the chip actually did.
+**Bugs planted on purpose.** A test that cannot fail proves nothing. In the last full run, 780 hand-written bugs went into the design, the compiler and the specs, one at
+a time. Each names the test that must fail for it; a bug that does not build, times out or fails elsewhere does not count as caught. The proofs got
+the same treatment with 302 bugs, and the host library with 119. All were caught, but not at the first try: earlier runs had survivors, and each one led to a better test.
 
-**From simulation to gates.** 244,978 cycles recorded at the chip's pins are replayed on the generated Verilog, on the routed gates, and on the routed gates
-with delays from the layout, at 48 MHz at all three corners. As a control, the same replay at 100 MHz must fail, and does.
+**From simulation to gates.** 194,231 cycles recorded at the chip's pins are replayed on the generated Verilog and, in the official build, on the routed
+gates. With delays from the layout, 644,279 cycles pass at 40 MHz at each of the three corners. As a control, a replay at 100 MHz must fail, and does.
+A separate proof shows that the finished netlist is the same logic as the RTL.
 
-**Someone else's opinion.** The open-source decoders of sigrok read our waveforms for 13 protocol scenarios and agree on the bytes.
+**Someone else's opinion.** The open-source decoders of sigrok read our waveforms for 18 protocol scenarios and agree on the bytes.
 
 ## 7. How AI was used, and what it got wrong
 
@@ -165,16 +181,18 @@ The AI made mistakes in the design too, and the checks found them. The first thr
 ## 8. Limits
 
 - **Simulation only.** No silicon, no FPGA board, no real device on the pins.
-- **One automaton at a time.** The two bit lanes run beside it, but two unrelated protocols cannot each have their own spec.
-- **Eight pins.**
-- **Five cycles to enter a location.** A clock the engine makes itself therefore stops at 3.33 MHz for JTAG and SWD. A faster mode exists, for a list of tested specs only.
+- **Two specs share one engine.** With two contexts each runs at half the clock, and a pulse of 50 ns or less can be missed by one of them.
+- **Eight pins per spec.** The chip's other outputs can carry a spec's signals, but the chip cannot read them back.
+- **Three cycles to enter a location.** So an interval between two locations takes at least 4 cycles, and a clock the engine makes itself stops at 5 MHz for JTAG and SWD.
+- **16-byte FIFOs.** A longer message needs a host that refills them, the packet store or the data table.
+- **40 MHz, with a thin margin on hold.** The smallest hold slack is 0.051 ns, beyond the 0.25 ns that the rule already asks for.
 - **Model and hardware share a source.** Both were written by AI from the same document. A mistake in that document would be in both, and the comparison
   would not see it. The protocol devices written from the standards are the defence against that.
 - **The host still works.** Some checksums, and finding the start of an Ethernet frame, are left to software.
 
-## 9. What comes next
+## 9. What the specs taught the chip
 
-The specs themselves say where the chip wastes effort. Each location has room for four edges, but across the test suite:
+The specs themselves said where the first version wasted effort. Each location had room for four edges, but across the test suite:
 
 | | All 175 specs in the coverage file | The 132 that are real protocol specs |
 |---|---|---|
@@ -186,9 +204,10 @@ The specs themselves say where the chip wastes effort. Each location has room fo
 (`python3 scripts/count_specs.py`, from `hardcaml/spex`. The other 43 are small specs that only tests use. Versions of one protocol count separately, locations without
 edges are left out, and round 3 is not in the file.)
 
-So more than half of the edge space in the records is empty. If a record with two edges fits in half the space, entering a location could take fewer cycles, and
-the same SRAM could hold more. That is the first thing to study for a second version, together with two smaller additions the specs kept
-asking for: a clock output on the bit lanes, for faster SPI, and a long trace memory for recording an unknown bus.
+So the record was cut in half, to two edges, and a location with more takes a second record. Entering a location went from 5 cycles to 3, and the
+store has room for two specs or a table.
+
+What is missing most now: a real chip or board to run on, and a longer trace memory for recording an unknown bus.
 
 ---
 

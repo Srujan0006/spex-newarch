@@ -61,18 +61,23 @@ CURRENT = ("README.md", "hardcaml/spex/harden/info.md", "hardcaml/spex/harden/in
 # fact -> patterns whose group is the stated value
 PATTERNS = {
     "default_clock_mhz": [r"default clock is (\d+) MHz", r"specs assume(?: a)? (\d+) MHz"],
-    "slow_corner_mhz": [r"up to ([\d.]+) MHz (?:at the slow corner|there)"],
-    "worst_hold_slack_ns": [r"[Ww]orst hold slack(?: is)? ([\d.]+) ns"],
+    "signoff_ns": [r"signed off at ([\d.]+) ns"],
+    "worst_hold_slack_ns": [r"[Ww]orst hold slack is ([\d.]+) ns", r"smallest hold slack is ([\d.]+) ns"],
     "sck_divisor": [r"(?:SCK|SPI clock)[^.;|]{0,40}?(?:<=|\u2264|at most|up to|at or below) clk ?/ ?(\d+)"],
     "vector_cycles": [r"replays ([\d,]+) (?:recorded )?cycles"],
-    "mutants": [r"([\d,]+) hand-written [^|]{0,40}?mutants are killed"],
+    "mutants": [r"([\d,]+) hand-written [^|]{0,40}?mutants are killed", r"([\d,]+) hand-written bugs"],
+    "tests": [r"[Aa]ll ([\d,]+) tests of the suite"],
+    "proofs": [r"([\d,]+) groups of properties"],
     "protocol_families": [r"(\d+) protocol famil"],
     "named_specs": [r"(\d+) named specs"],
-    "gds_run": [r"same chip\) in gds run (\d{11})"],
+    "gds_run": [r"official build(?: at that clock,| in) gds run (\d{11})"],
 }
 # regex -> why it must not appear in a current document
 STALE = {
-    r"57\.[57] ?MHz": "slow-corner figure of an older chip",
+    r"5[17]\.[57] ?MHz": "slow-corner figure of an older chip",
+    r"6bd1895|5590cc4": "an older chip",
+    r"\b48 ?MHz": "no longer a clock this chip is signed off for",
+    r"244,978|191,517|\b290 (?:hand-written|planted)|\b41 (?:groups|property)": "count of an older chip",
     r"\b0\.10 ns": "hold uncertainty of an experiment",
     r"(?<![\d,^.])2(?:16|24|32) ?[-\u2212] ?1(?![\d,])": "lost superscript: write 2^n - 1",
 }
@@ -112,6 +117,8 @@ def selftest(root):
     docs, facts = load(root)
     planted = {
         "old MHz figure in the README": ("README.md", "Runs at up to 57.7 MHz at the slow corner."),
+        "version 1's MHz figure": ("README.md", "Runs at up to 51.5 MHz at the slow corner."),
+        "old count of planted bugs": ("docs/WRITEUP.md", "290 hand-written bugs went in."),
         "clock_hz 48000000": ("hardcaml/spex/harden/info.yaml", "  clock_hz:     48000000"),
         "SCK limit of clk / 6": ("README.md", "Host SCK at most clk / 6."),
         "lost superscript": ("README.md", "The window ends at 216 - 1."),

@@ -1,11 +1,13 @@
 {
   "default_clock_mhz": {"value": "40", "source": "hardcaml/spex/harden/info.yaml clock_hz"},
-  "slow_corner_mhz": {"value": "51.5", "source": "CLAIMS N28: gds run 50487250492, 1000 / (20.8 - 1.373) ns"},
-  "worst_hold_slack_ns": {"value": "0.104", "source": "CLAIMS N28: gds run 50487250492, fast corner"},
+  "signoff_ns": {"value": "25", "source": "CLAIMS N63: gds run 52492290573, src/config.json CLOCK_PERIOD"},
+  "worst_hold_slack_ns": {"value": "0.051", "source": "CLAIMS N63: gds run 52492290573, fast corner"},
   "sck_divisor": {"value": "8", "source": "CLAIMS and the audit of 2026-12-13 (hardcaml/spex/ng2/spex_audit_e313e65.md, finding 0)"},
-  "vector_cycles": {"value": "244,978", "source": "test/vectors_chip.txt, written by test/vectors/vectors.exe"},
-  "mutants": {"value": "290", "source": "CLAIMS N9: spex_verify run 50582234034 (before the USB 40 MHz mutant; update after the next run)"},
+  "vector_cycles": {"value": "194,231", "source": "test/vectors_chip.txt, written by test/vectors/vectors.exe"},
+  "mutants": {"value": "780", "source": "hardcaml/spex/results/totals.json, bugs.caught; spex_verify run 52534018938"},
+  "tests": {"value": "582", "source": "hardcaml/spex/results/totals.json, suite.passes"},
+  "proofs": {"value": "160", "source": "hardcaml/spex/results/totals.json, proofs.proved"},
   "protocol_families": {"value": "51", "source": "scripts/count_specs.py"},
-  "named_specs": {"value": "123", "source": "scripts/count_specs.py (spec names in src/protocols.ml, variants counted, _v2 reworks not)"},
-  "gds_run": {"value": "50487250492", "source": "GitHub Actions, commit 1c517d5 on main"}
+  "named_specs": {"value": "124", "source": "scripts/count_specs.py (spec names in src/protocols.ml, variants counted, _v2 reworks not)"},
+  "gds_run": {"value": "52492290573", "source": "GitHub Actions, commit e5d1f75 (branch v4-build), the same RTL and layout input as main"}
 }

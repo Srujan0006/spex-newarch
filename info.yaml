@@ -2,7 +2,7 @@
 # Tiny Tapeout project information
 project:
   title:        "SPEX: protocol spec engine"      # Project title
-  author:       "Srujan0006"      # Your name
+  author:       "Srujan Harish"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Runs timed-automaton protocol specs in Drive, Check, Stress and Cover roles"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
