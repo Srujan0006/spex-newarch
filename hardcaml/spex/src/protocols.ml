@@ -450,7 +450,8 @@ let spi_target_setup = 3
     boundary the spec passes through location [last], at most one location entry per SCK
     half period (before 2026-11-14 two entries fell into one half period). Top speed at
     40 MHz: 5.00 MHz CPHA 0, 4.00 MHz CPHA 1 (was 2.22 / 2.50) [Measured:
-    test_spi_target.ml]. Overspeed is a violation (UNEXPECTED or AMBIGUOUS), never silent
+    test_spi_target.ml] with SCK in step with the engine's clock; 4.00 MHz in every mode
+    with an unrelated clock [Measured: same file, 2026-12-24]. Overspeed is a violation (UNEXPECTED or AMBIGUOUS), never silent
     corruption: the test checks every faster half period down to 2 cycles.
     **Rule: the controller's sampling SCK edge (leading for CPHA 0, trailing for CPHA 1)
     must arrive at least [setup] = 3 engine cycles after MISO changes.** Each MISO change
