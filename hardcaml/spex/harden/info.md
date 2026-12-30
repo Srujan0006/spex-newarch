@@ -332,7 +332,7 @@ each with its wiring and limits.
 
 ### Timing
 
-The chip is signed off at 25 ns (40 MHz), the clock that the specs assume. Results of the official build at that clock, gds run 52492290573:
+The chip is signed off at 25 ns (40 MHz), the clock that the specs assume. Results of the official build at that clock, gds run 52670356499:
 
 | Corner | Worst setup slack | Worst hold slack |
 |---|---|---|

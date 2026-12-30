@@ -1,6 +1,6 @@
 # Area and timing
 
-The chip being submitted (version 4), from the official build, gds run 52492290573 on e5d1f75 [Measured]:
+The chip being submitted (version 4), from the official build, gds run 52670356499 on b405f4d [Measured]:
 
 | | |
 |---|---|
