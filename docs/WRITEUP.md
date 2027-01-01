@@ -106,7 +106,7 @@ the *good* bits came to the limits. A tester that only says pass or fail cannot 
 
 ## 5. Does it handle protocols it was not designed for?
 
-This was tested three times. Each time the engine was frozen first and the protocols
+This was tested four times. Each time the engine was frozen first and the protocols
 were written afterwards. A limit found was written down, not fixed on the spot.
 
 | Round | Who chose, who wrote | Protocols | Result |
@@ -114,23 +114,48 @@ were written afterwards. A limit found was written down, not fixed on the spot.
 | 1 | I chose; the AI session that had built the engine wrote them | 25, from DALI and SD cards to ARINC 429 and Modbus | all expressed as driver and checker, one 16 minutes over its 2-hour limit |
 | 2 | a fresh AI session, sealed | SSI, RC servo PPM, KNX, MIDI | all four; 17 of 18 bus faults caught |
 | 3 | a fresh AI session, sealed | SpaceWire, SAE J1850, USB Power Delivery, IEEE 488 (GPIB) | three at frame level, GPIB only in part; 33 of 40 bus faults caught |
+| 4 | a public random number; an AI session that knew the engine | 12 of sigrok's decoders, below | 11 passed, 1 in part; 35 of 36 bus faults caught |
 
 "Sealed" means that the session picked its protocols and committed a hash of the list before it opened any engine document.
 Round 1 was easier, since its author knew the engine, and its limits led to changes in the chip. Rounds 2 and 3 are the fairer test.
 
-These results are for the chip of that time, which had one context and no compute records.
+Rounds 1 to 3 are for the chip of their time, which had one context and no compute records.
 
-**What did not fit:**
+**What did not fit in rounds 1 to 3:**
 
 - **GPIB** has 16 lines and a spec has 8 pins. Only the handshake runs directly: the driver needs an external shift register, and the checker
   sees three of the eight data lines.
 - **SpaceWire** must start at 10 Mbit/s. The spec reaches 2.1 sending and 5.7 checking, so it cannot bring up a real link.
 - **Fast parallel buses** such as LPC run, but far below their real clock rate.
 
-**What the checkers missed.** In round 2, MIDI data after a system message that takes none. In round 3 the checkers missed seven faults.
+**What the checkers missed there.** In round 2, MIDI data after a system message that takes none. In round 3 the checkers missed seven faults.
 Software on the host catches three of them, for example a bad CRC. Four are caught by nothing: two flipped bits that cancel in SpaceWire's
 parity, a short USB PD preamble, a GPIB line that moves in the same cycle as another, and a GPIB data line that is not connected to the
-chip. All rounds are written up in full: [1](notes/HELDOUT.md), [2](notes/HELDOUT_ROUND2.md), [3](notes/HELDOUT_ROUND3.md).
+chip. These rounds are written up in full: [1](notes/HELDOUT.md), [2](notes/HELDOUT_ROUND2.md), [3](notes/HELDOUT_ROUND3.md).
+
+**Round 4, on the chip described here.** A public random number drew 12 of the 60 protocol decoders of sigrok that SPEX had no spec for.
+[The rules](../hardcaml/spex/draw/draw.py) were public before the number, and [the plans](../hardcaml/spex/draw/plans.txt) before the first spec: the part covered, each limit with its
+source, and three faults for each pick. Drive is judged by a model of the other side, and by sigrok where it can read the signal. Check must stay silent on correct
+traffic and log all three faults, in the right place and for the right reason.
+
+| Pick | Result | Faults caught | Not reached or not checked |
+|---|---|---|---|
+| nes_gamepad, game controller | pass | 3 of 3 | |
+| adns5020, mouse sensor | pass | 3 of 3 | set-up time of one bit, clock duty |
+| rc_encode, remote control | pass | 3 of 3, 2 weaker | |
+| t55xx, RFID tag commands | pass | 3 of 3 | sigrok cannot read its legal gaps |
+| mrf24j40, radio | pass | 3 of 3, 1 weaker | SPI above 3.33 MHz; the radio allows 10 |
+| nrf24l01, radio | pass | 3 of 3 | the same, and a pause inside a pulse |
+| mlx90614, thermometer | pass | 3 of 3 | the highest clock rate |
+| iec, Commodore serial bus | pass | 3 of 3 | one data hold time, the last pause |
+| xfp, optical module | pass | 3 of 3 | one 10 µs wait |
+| morse | pass | 3 of 3, 2 weaker | accents and signs |
+| aud, Renesas branch trace | **part** | **2 of 3** | above 10.5 MHz; the manual allows 20 |
+| flexray, static frame | pass | 3 of 3, 1 weaker | 5 and 10 Mbit/s, where 10 is usual |
+
+"Weaker" faults break a limit that we had to choose, or that the source only recommends. The fault missed in `aud` is data that changes 90 ns after the clock edge, when 40 is allowed. New data is
+allowed again at 100 ns, and the chip samples every 25 ns, so no spec can see it every time. The plan should have said so. A pass covers only the part in the plan: one FlexRay frame
+at the lowest bit rate is not FlexRay. The [full results](../hardcaml/spex/draw/results.txt) name everything that was left out.
 
 ## 6. How it was verified
 
@@ -194,7 +219,8 @@ The first version gave every location room for four edges. Across the 175 specs 
 two (`python3 scripts/count_specs.py`, from `hardcaml/spex`). So the record was cut in half, and a location with more edges takes a second one. Entering a
 location went from 5 cycles to 3, and the store has room for two specs or a table.
 
-What is missing most now is a real chip or board to run on.
+What is missing most now is a real chip or board to run on. In simulation, the last test is the fairest answer to the question in section 5: of 12 protocols drawn by a public random
+number, 11 passed and one worked in part, with 35 of 36 planted faults caught, on a chip that was frozen before the draw.
 
 ---
 
