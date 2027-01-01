@@ -1,0 +1,13 @@
+round 6776246, randomness a1b57296de6010a773f33a0115020493042c4ca3399316b4396d99011b44ae3e
+ 1 rc_encode        own
+ 2 t55xx            own
+ 3 aud              own
+ 4 morse            own
+ 5 iec              own
+ 6 flexray          own
+ 7 mrf24j40         layer
+ 8 nes_gamepad      layer
+ 9 nrf24l01         layer
+10 adns5020         layer
+11 mlx90614         layer
+12 xfp              layer
