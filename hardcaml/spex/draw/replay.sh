@@ -2,7 +2,7 @@
 # Runs the tests of the drawn protocols with every cycle replayed on the engine's RTL (fast.ml says how), each test in its own process.
 # usage: replay.sh [d_pick ...]     (without a name: all of them)
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.."; command -v dune > /dev/null || eval "$(opam env --switch=spex --set-switch)"
 B=${SPEX_REPLAY_DIR:-$PWD/_build/replay}; mkdir -p "$B"
 dune build ./draw/replay_gen.exe; ./_build/default/draw/replay_gen.exe "$B"
 if ! cat "$B/engine_top.v" "$B/ports.h" draw/replay.cpp | sha256sum | cmp -s - "$B/built"; then
