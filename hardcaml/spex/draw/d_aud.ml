@@ -264,6 +264,26 @@ let%expect_test "Check: a long AUDCK cycle and a late nibble at each place of th
     |}]
 ;;
 
+(* Could any spec see the fault 3? Data may change up to 40 ns after AUDCK rises, and AUDCK is high for at least that long, so late data is a change while AUDCK is
+   low. If our samples show the change together with the next rising AUDCK, they are also the samples of data that the manual allows. *)
+let%expect_test "Check: at how many moments the samples show a nibble that changes 90 ns after AUDCK" =
+  List.iter [ 50; 60; 70; 80; 90 ] ~f:(fun late ->
+    let seen =
+      List.count (List.init 25 ~f:Fn.id) ~f:(fun phase ->
+        (* cycle 9 of the trace: its data at [late], AUDCK falls at 50 and rises at 100; one sample every 25 ns *)
+        let samples = List.init 4 ~f:(fun k -> phase + (25 * k)) in
+        List.exists (List.zip_exn (List.drop_last_exn samples) (List.tl_exn samples)) ~f:(fun (a, b) -> a >= 50 && a < late && b >= late && b < 100))
+    in
+    printf "change after %d ns: seen while AUDCK is low at %d of 25\n" late seen);
+  [%expect {|
+    change after 50 ns: seen while AUDCK is low at 0 of 25
+    change after 60 ns: seen while AUDCK is low at 10 of 25
+    change after 70 ns: seen while AUDCK is low at 20 of 25
+    change after 80 ns: seen while AUDCK is low at 20 of 25
+    change after 90 ns: seen while AUDCK is low at 10 of 25
+    |}]
+;;
+
 let%expect_test "Check: the three faults of plans.txt" =
   let m = Fast.load ~host:monitor_host monitor in
   let base, starts = wave branches in
