@@ -73,8 +73,8 @@ type loaded =
   }
 
 (** Loads [spec] through the lockstep harness. [setup] sets more host ports. [table]: only the spec's own locations are protected, so that [setup] can fill a data
-    table; otherwise the chip refuses the host's writes to all of its memory. *)
-let load ?host ?(table = false) ?(setup = ignore) (spec : Spec.t) =
+    table; otherwise the chip refuses the host's writes to all of its memory. [rx_lanes]: the lanes that [setup] makes receivers, for the compiler's check. *)
+let load ?host ?rx_lanes ?(table = false) ?(setup = ignore) (spec : Spec.t) =
   let h = H.create () in
   let buf = Buffer.create 100_000 in
   let r = recorder (Buffer.add_string buf) in
@@ -82,8 +82,8 @@ let load ?host ?(table = false) ?(setup = ignore) (spec : Spec.t) =
   h.on_cycle <- Some (fun ~inputs:_ ~outputs:_ -> note r ins (Model.outputs h.model (H.model_inputs h)));
   (match host with
    | Some x when table -> Spex_test.Table_env.load h spec x
-   | Some x -> H.load_v2 h spec x
-   | None -> H.load h spec);
+   | Some x -> H.load_v2 ?rx_lanes h spec x
+   | None -> H.load ?rx_lanes h spec);
   setup h;
   H.cycles h 2;
   flush r;

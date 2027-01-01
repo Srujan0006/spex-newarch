@@ -141,7 +141,8 @@ Rounds 1 to 3 are for the chip of their time, which had one context and no compu
 
 - **GPIB** has 16 lines and a spec has 8 pins. Only the handshake runs directly: the driver needs an external shift register, and the checker
   sees three of the eight data lines.
-- **SpaceWire** must start at 10 Mbit/s. The spec reaches 2.1 sending and 5.7 checking, so it cannot bring up a real link.
+- **SpaceWire** must start at 10 Mbit/s. The specs reached 2.1 sending and 5.7 checking. Rewritten for today's chip they reach 5.0 and 10, the
+  10 with no margin at all, so they still cannot bring up a real link.
 - **Fast parallel buses** such as LPC run, but far below their real clock rate.
 
 **What the checkers missed there.** In round 2, MIDI data after a system message that takes none. In round 3 the checkers missed seven faults.
@@ -173,6 +174,7 @@ traffic and log all three faults, in the right place and for the right reason.
 column were tried in simulation, and the log stayed empty. The fault missed in `aud` is data that changes 90 ns after the clock edge, when 40 is allowed. New data is
 allowed again at 100 ns, and the chip samples every 25 ns, so no spec can see it every time. The plan should have said so. A pass covers only the part in the plan: one FlexRay frame
 at the lowest bit rate is not FlexRay. The [full results](../hardcaml/spex/draw/results.txt) name everything that was left out.
+The 11 passing Drive specs were also run in the Stress role, at the earliest, latest and random legal moments, and stayed right.
 
 ## 6. How it was verified
 

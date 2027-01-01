@@ -42,3 +42,25 @@ aud           * data and AUDSYNC 0 to 40 ns after AUDCK: the fault 3
               * the idle value 0011 (new: it was named only in the spec), and the commands 1000 and 1001, which are left alone
 flexray       * the length of the bits inside a byte (new as a limit): each bit is sampled once; edges are timed only at a byte start sequence, FSS, TSS and FES
               * the header CRC on its own: if only it is wrong the frame CRC shows it, but not if the sender made the frame CRC over the wrong header
+
+STRESS: the Drive specs at the edges of what is legal (2027-01-01, after the results; changes no PASS or PARTIAL)
+stress.ml widens the moments of each Drive spec to the legal windows of the plan and runs it in the chip's Stress role three times: every edge at its earliest moment, at
+its latest, and at random ones. The pick's own model and its own Check spec judge each run; the counts are the chip's coverage counters. All 11 specs were right in all
+3 runs. Two controls with a window wider than the plan allows (t55xx: a 1 of 66 TC; nes_gamepad: clock low for 100 ns) were called wrong by both judges.
+Simulated on the model, and each cycle replayed on the RTL: 12 tests, 70 runs, 90,547,176 cycles, no difference.
+               windows  at first moment  at last moment  several moments in the random run  edges used
+nes_gamepad        5          5                5                     5                         6 of 6
+adns5020          16         16               16                    16                        22 of 22
+rc_encode          7          7                7                     5                        12 of 12
+t55xx              7          7                7                     4                        11 of 11
+mrf24j40           9          9                9                     6                        15 of 15
+nrf24l01           8          8                8                     5                        15 of 15
+mlx90614          23         23               23                    22                        38 of 46
+iec                9          9                9                     5                        18 of 20
+xfp               27         27               27                    24                        59 of 67
+morse              5          5                5                     0                        40 of 45
+flexray            1          1                1                     1                        11 of 11
+Limits: the unused edges lead to error ends (a device that does not answer) or to cases that the traffic did not contain. In the random run an edge fires with 1 chance in 16 at
+each step of its clock, so long windows are mostly used near their start, and morse, whose clock is slow, practically always fires at once. flexray: its bits may differ by 0.15 %, less than one cycle, so only the idle
+time between frames is stressed. Two windows start later than the plan allows, because the spec gets there late: adns5020 after a read (8 cycles instead of 5), xfp after a START (36 instead of 12).
+aud is left out because it is PARTIAL.

@@ -25,7 +25,7 @@ From the root, with OCaml 5.2, Hardcaml v0.17, Python 3, Icarus Verilog 12 and c
 
 | Command | What it shows |
 |---|---|
-| `hardcaml/spex/scripts/judge.sh` | builds the RTL from source, checks that it is the RTL of the layout, and replays 194,231 cycles at the chip's pins |
+| `hardcaml/spex/scripts/judge.sh` | builds the RTL from source, checks that it is the RTL of the layout, and replays 194,231 cycles at the chip's pins (about 6 minutes) |
 | `cd hardcaml/spex; dune build host/bridge/bridge.exe; python3 host/spex_run.py run uart --sim` | loads a spec into the simulated chip and sends `hello` |
 | `hardcaml/spex/draw/replay.sh` | runs all 12 drawn protocols, each cycle repeated on the RTL (needs Verilator) |
 
