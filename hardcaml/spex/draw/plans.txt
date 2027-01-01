@@ -1,0 +1,289 @@
+The 12 picks of the draw (picks.txt), planned before any spec of them exists. The rules are in draw.py; gate.py checks this file. It is not changed after its first commit.
+
+Order    The picks most likely to work come first. "At most" is working time: when it is used up, the pick gets the result it has then, and the next one starts.
+Limits   A value from a document names it. "source: none, our choice" marks a value that no document gives, or that we could not read in one. "Slow end" and "fast end" are the settings at which
+         the Check spec must log nothing.
+Speed    The chip runs at 40 MHz (25 ns) and its fastest SPI setting is 3.33 MHz (docs/ENGINE.md, "Speed"). Where a device allows a faster clock, the covered part says how fast we go.
+Oracle   For each pick a decoder and a device model, written from the documents below and not from the spec, judge the Drive spec. sigrok's own decoder judges it too where it can read it.
+Faults   Each fault gives its exact value, the limit it breaks with the source, and how far beyond the limit it is. Check measures with an error of 25 ns inside one context, and of 50 ns between two.
+         Each fault changes one thing only: every other time, bit and answer stays as in the traffic named "Base". The base traffic runs first without the fault, and Check must log nothing there; else
+         the fault does not count as caught. A fault counts as caught only if the log entry matches the planted fault in place and kind: it names the limit or the element that the fault breaks, at the
+         moment of the fault. An entry for something unrelated does not count. WEAKER marks a fault whose limit, or its tolerance, is our own choice or only a recommendation; the results repeat the mark.
+Honesty  The same AI writes specs, models and tests, and all of it is simulation. A fault that is not logged, and a decoder that cannot read a waveform, are reported.
+
+Documents
+[4021]   Texas Instruments CD4014B-Q1/CD4021B-Q1, SCHS378, March 2010, page 4, recommended operating conditions, 5 V
+[NESDEV] nesdev.org wiki, "Standard controller"
+[ADNS]   Avago ADNS-5020-EN data sheet, pages 8, 9, 11 to 13
+[PT]     Princeton PT2262 data sheet V3.8, September 2008, pages 4 to 6
+[T5577]  Microchip ATA5577C data sheet DS70005357B, pages 21 to 24, table 4-5, and table 5-1
+[MRF]    Microchip MRF24J40 data sheet DS30009776E, sections 2.14, 3.1 and 3.2, table 5-5
+[NRF]    Nordic nRF24L01+ product specification 1.0, tables 16, 20 and 22, section 8.3
+[MLX]    Melexis MLX90614 data sheet, document 3901090614, revision 21, table 5, sections 4.1.4.3.7 and 4.1.4.3.12
+[IEC]    J. Derogee, "IEC-bus documentation as used for the 1541-III", 2008-02-24, with J. Butterfield's article and the Commodore timing table, pages 5, 6 and 11
+[XFP]    INF-8077i (XFP MSA) revision 4.5, table 26, sections 4.5.6 and 5.4
+[ITU]    Recommendation ITU-R M.1677-1, International Morse code, sections 1.1 and 2
+[SH]     Renesas SH7058 hardware manual, REJ09B0046, revision 3.0, sections 20.2 and 20.3, tables 27.7 and 27.17, figure 27.26
+[FRT]    M. Arndt, "Implementation of a FlexRay Communication Interface for Linux", University of Kaiserslautern, 2009, sections 2.4.1 to 2.4.3
+[FRR]    Renesas application note R01AN7076EJ0100, table 1-3
+[FRS]    the constants of the FlexRay specification 3.0.1, chapter A.1, as sigrok's flexray decoder quotes them. We could not get a readable copy of the specification itself
+
+== nes_gamepad | order 1 | at most 4 h
+COVERED
+The console reads one standard pad: a latch pulse, then 8 clock pulses, and the 8 buttons in the order A, B, Select, Start, Up, Down, Left, Right (0 = pressed on the wire).
+Drive plays the console (latch and clock out, data in, the byte to the host). A model of the pad's 4021 answers. Check listens to latch, clock and data, and gives the byte to the host.
+Not covered: other pads, the second data lines.
+LIMITS
+latch pulse at least 160 ns; source: [4021] parallel/serial pulse width
+latch end to the first clock at least 280 ns; source: [4021] parallel/serial removal time
+clock high and clock low at least 180 ns each; source: [4021] clock pulse width
+clock at most 3 MHz; source: [4021] clock frequency
+order of the 8 buttons; source: [NESDEV] report
+fast end: latch 200 ns, 300 ns to the first clock, clock high and low 200 ns; source: the limits above and one chip clock of margin
+slow end: latch 12 us, 6 us to the first clock, clock high and low 6 us; source: none, our choice (the parts give no upper limit)
+speeds not covered: clocks above 2.5 MHz (the part allows 3 MHz) and below 83 kHz; source: [4021] for the 3 MHz
+FAULTS
+Base: latch 1 us, 1 us to the first clock, clock high and low 500 ns each.
+1. One clock low pulse of 100 ns; the high time after it stays 500 ns. Limit at least 180 ns, [4021] clock pulse width; 80 ns beyond, both edges measured by one context.
+2. Only 7 clock pulses before the next latch pulse; the eighth is left out. Limit 8 buttons in a report, [NESDEV].
+3. A latch pulse of 75 ns (second wrong time: the protocol has no check value). Limit at least 160 ns, [4021] parallel/serial pulse width; 85 ns beyond, both edges measured by one context.
+
+== adns5020 | order 2 | at most 5 h
+COVERED
+The host reads the register Product_ID (0x00, answer 0x12), writes Mouse_Control (0x0D) and reads it back, over NCS, SCLK and the shared SDIO line.
+Drive plays the host and turns SDIO round for the answer. A model of the sensor answers. Check listens to the three wires and gives address and data to the host.
+Not covered: the motion burst, power down, reset.
+LIMITS
+SCLK at most 1 MHz, 50 % duty; source: [ADNS] page 8, fSCLK
+SDIO valid 120 ns before the rising SCLK; source: [ADNS] page 9, tsetup
+read, rising SCLK of the last address bit to the falling SCLK of the first data bit: at least 4 us; source: [ADNS] page 9, tSRAD
+a read is 8 address bits and 8 data bits, a write the same; source: [ADNS] pages 11 and 12
+write to write at least 30 us, rising SCLK of the last bit to that of the last bit; write to read at least 20 us, to the last address bit; source: [ADNS] page 9, tSWW and tSWR
+read to the next command at least 500 ns; source: [ADNS] page 9, tSRW and tSRR
+NCS low to the first rising SCLK at least 120 ns; last rising SCLK to NCS high at least 120 ns (read), 20 us (write); source: [ADNS] page 9, tNCS-SCLK and tSCLK-NCS
+fast end: 1 MHz and the smallest times above; source: [ADNS] as above
+slow end: 100 kHz, waits ten times as long; source: none, our choice
+speeds not covered: below 100 kHz; source: [ADNS] page 8 gives no lowest clock
+FAULTS
+Base: SCLK 500 kHz, tSRAD 5 us, the other waits 1.5 times their smallest value. For fault 3: two writes of Mouse_Control in one NCS frame, as the data sheet's figure of the write operation shows
+them, at 1 MHz, with 35 us from last bit to last bit.
+1. A read whose first data clock falls 2 us after the last address bit. Limit at least 4 us, [ADNS] tSRAD; 2 us beyond.
+2. A read that ends (NCS high) after 7 of the 8 data clocks; NCS still rises after the same wait. Limit 8 data bits, [ADNS] page 12.
+3. The last bit of the second write comes 20 us after the last bit of the first (second wrong time: the protocol has no check value). Limit at least 30 us, [ADNS] tSWW; 10 us beyond.
+
+== rc_encode | order 3 | at most 5 h
+COVERED
+One complete RF code frame of the PT2262: 4 equal code words, each 12 bits of the three kinds 0, 1 and f, then the sync bit. With a = one oscillator period, bit 0 is high 4a, low 12a, twice;
+bit 1 is high 12a, low 4a, twice; bit f is high 4a, low 12a, high 12a, low 4a; sync is high 4a, low 124a.
+Drive plays the encoder; the bits come from the host. Check listens to the one wire and gives the bits to the host. sigrok's decoder does not read the sync bit's length.
+Not covered: the infrared form with its 38 kHz carrier.
+LIMITS
+lengths 4a, 12a and 32a for a bit; source: [PT] page 4, address/data bit waveform (we read its text; the shapes of 0, 1 and f are as sigrok's decoder states them)
+sync bit 4a high, 128a in all; source: [PT] page 5, sync bit waveform
+a frame is 4 code words; source: [PT] page 6, code frame
+a = 25 us; source: none, our choice (a resistor sets it)
+tolerance of each length 20 %; source: none, our choice (the data sheet gives none for the wire)
+fast end: every length 20 % short; slow end: every length 20 % long; source: the tolerance above
+speeds not covered: every other oscillator setting, so a below 20 us and above 30 us; source: [PT], a resistor sets a
+FAULTS
+Base: a = 25 us, every length exact.
+1. One bit 0 whose first high pulse is 8a = 200 us; its low times stay 12a. Limit 4a or 12a, [PT] page 4, with our 20 %: up to 120 us, or from 240 us; 40 us beyond the nearer one.
+   WEAKER: the tolerance is our choice.
+2. A code word with 11 bits before its sync bit; the twelfth is left out. Limit 12 bits, [PT] pages 4 and 5.
+3. A sync bit with only 60a = 1500 us low (second wrong time: the protocol has no check value). Limit 124a, [PT] page 5, with our 20 %: from 2480 us; 980 us beyond. WEAKER: the tolerance is our choice.
+
+== t55xx | order 4 | at most 5 h
+COVERED
+The reader sends one complete standard write to the tag in the fixed bit length protocol: start gap, then 38 bits (opcode 10, lock bit, 32 data bits, 3 address bits), each bit the time between
+two gaps, a gap after the last bit, then the field stays on. Field on is high, a gap is low. TC = 8 us (125 kHz).
+Drive plays the reader; the bits come from the host. Check listens to the one wire and gives the bits to the host. sigrok's decoder gets the limits below as its options; its default for the
+smallest write gap is the data sheet's largest, so it may not separate gaps from bits.
+Not covered: the tag's answer (load modulation), the other three downlink protocols, the password commands.
+LIMITS
+start gap 8 to 50 TC; source: [T5577] table 4-5, Sgap
+write gap 8 to 20 TC; source: [T5577] table 4-5, Wgap
+bit 0: 16 to 32 TC between gaps, bit 1: 48 to 64 TC; source: [T5577] table 4-5, d0 and d1
+no gap for more than 64 TC ends the command; source: [T5577] page 23, section 4.12.3
+a standard write has 38 bits; source: [T5577] table 5-1
+fast end: start gap 9, write gap 9, bits 17 and 49 TC; slow end: 49, 19, 31 and 63 TC; source: the limits above with 1 TC of margin
+speeds not covered: other field frequencies than 125 kHz, and the fast downlink mode; source: [T5577] table 4-5
+FAULTS
+Base: the typical values of table 4-5: start gap 15 TC, write gap 10 TC, bits of 24 and 56 TC.
+1. One bit of 40 TC = 320 us, neither 0 nor 1. Limit at most 32 TC or at least 48 TC, [T5577] table 4-5, d0 and d1; 8 TC = 64 us beyond both.
+2. A command with 37 bits: the last address bit and its gap are left out. Limit 38 bits, [T5577] table 5-1.
+3. One write gap of 4 TC = 32 us (second wrong time: the protocol has no check value). Limit at least 8 TC, [T5577] table 4-5, Wgap; 4 TC = 32 us beyond.
+
+== mrf24j40 | order 5 | at most 6 h
+COVERED
+The host brings the radio chip out of reset and uses both kinds of register access: RESET high, a wait, short write PACON2 (0x18) = 0x98, short read of it, long write RFCON0 (0x200) = 0x03, long
+read of it, the reset of the RF state machine (RFCTL 0x36 = 0x04, then 0x00), a wait, and a short read. Five wires: RESET, CS, SCK, SDI, SDO.
+Drive plays the host at SCK up to 3.33 MHz (the device allows up to 10 MHz, which this chip does not reach). A model of the registers answers. Check listens to the five wires.
+Not covered: radio frames, interrupts, the rest of the initialisation.
+LIMITS
+CS low to SCK, SCK high, SCK low, last SCK to CS high: at least 50 ns each; source: [MRF] table 5-5, parameters 70, 71, 72 and 83
+RESET high to the first access: at least 2 ms (the data sheet recommends it); source: [MRF] section 3.1
+RFCTL = 0x00 to the next access at least 192 us; source: [MRF] section 3.1 and example 3-1, step 19
+address and data formats, 16 and 24 clocks; source: [MRF] sections 2.14.1 and 2.14.2
+fast end: SCK 2.5 MHz for Check and up to 3.33 MHz for Drive, waits 2 ms and 192 us; source: [MRF] for the waits; for SCK none, our choice from the chip's own speed
+slow end: SCK 100 kHz, waits twice as long; source: none, our choice
+speeds not covered: SCK above 2.5 MHz for Check and above 3.33 MHz for Drive, up to the device's 10 MHz, and below 100 kHz; source: [MRF] table 5-5 for the 10 MHz
+FAULTS
+Base: SCK 1 MHz, 2.2 ms after RESET, 210 us after RFCTL = 0x00.
+1. The next access (CS low) comes 100 us after the end (CS high) of RFCTL = 0x00. Limit at least 192 us, [MRF] section 3.1; 92 us beyond.
+2. The write RFCTL = 0x00 is left out: after RFCTL = 0x04 and the same wait, another register is accessed. Limit RFRST set, then cleared, [MRF] section 3.1, RF state machine reset.
+3. The first access comes 1 ms after RESET goes high (second wrong time: the protocol has no check value). Limit at least 2 ms, [MRF] section 3.1; 1 ms beyond.
+   WEAKER: the data sheet recommends the 2 ms and does not demand them.
+
+== nrf24l01 | order 6 | at most 6 h
+COVERED
+The host writes RF_CH (0x05) = 0x4C, reads it back, loads a payload of 4 bytes (W_TX_PAYLOAD), starts the transmission with a pulse on CE, and reads the status with NOP. The status byte comes
+back with each command. Five wires: CSN, SCK, MOSI, MISO, CE.
+Drive plays the host at SCK up to 3.33 MHz (the device allows up to 10 MHz, which this chip does not reach). A model of the registers answers. Check listens to the five wires.
+Not covered: the radio side, the other commands.
+LIMITS
+CE high for at least 10 us; source: [NRF] table 16, Thce
+CE rising to CSN low at least 4 us; source: [NRF] table 16, Tpece2csn
+CSN high for at least 50 ns between commands; source: [NRF] table 22, Tcwh
+SCK high and SCK low at least 40 ns each; source: [NRF] table 22, Tch and Tcl
+commands 000A AAAA (read), 001A AAAA (write), 1010 0000 (payload), 1111 1111 (NOP) and their lengths; source: [NRF] table 20
+fast end: SCK 2.5 MHz for Check and up to 3.33 MHz for Drive, CE high 10.5 us, CE to CSN 4.5 us; source: [NRF] for the CE times; for SCK none, our choice from the chip's own speed
+slow end: SCK 100 kHz, CE times ten times as long; source: none, our choice
+speeds not covered: SCK above 2.5 MHz for Check and above 3.33 MHz for Drive, up to the device's 10 MHz, and below 100 kHz; source: [NRF] table 22 for the 10 MHz
+FAULTS
+Base: SCK 2 MHz, CE high 15 us, CSN low (the NOP) 6 us after CE rises, so that the NOP lies inside the CE pulse.
+1. CSN falls 2 us after CE rises; CE stays high for 15 us. Limit at least 4 us, [NRF] table 16, Tpece2csn; 2 us beyond.
+2. A W_REGISTER that ends (CSN high) after its command byte; the data byte is left out. Limit 1 to 5 data bytes, [NRF] table 20.
+3. A CE pulse of 5 us; the NOP comes 6 us after CE rose, as before (second wrong time: the protocol has no check value). Limit at least 10 us, [NRF] table 16, Thce; 5 us beyond.
+
+== mlx90614 | order 7 | at most 6 h
+COVERED
+The host reads the object temperature (RAM 0x07) of the sensor at address 0x5A as an SMBus read word with its check byte (PEC). The data sheet's own example is one of the tests: data 0x3AD2,
+PEC 0x30. Two open-drain wires.
+Drive plays the host and checks the PEC. A model of the sensor answers. Check listens, calculates the PEC itself on the chip, and gives the word to the host. sigrok's decoder calls itself a
+"quick hack" and waits for a write address after the repeated START, so it may not read a normal transfer; its i2c decoder is then the only sigrok check.
+Not covered: EEPROM writes, sleep, the PWM output.
+LIMITS
+SCL 10 to 100 kHz; source: [MLX] table 5, FSMBus
+SCL low for not more than 27 ms; source: [MLX] section 4.1.4.3.12, Timeout L (table 5 has 27 to 33 ms for the moment at which the sensor gives up)
+SCL high for not more than 45 us; source: [MLX] figure 11, Timeout_H
+read word: START, address and write, command, repeated START, address and read, two data bytes, PEC; source: [MLX] section 4.1.4.3.7 and its example
+PEC is a CRC-8 with x^8 + x^2 + x + 1 over every byte, addresses included; source: [MLX] page 18, and the example of section 4.1.4.3.7
+fast end: 100 kHz; slow end: 10 kHz with SCL high for 40 us, and one SCL low of 26 ms; source: [MLX] as above
+speeds not covered: none, 10 and 100 kHz are the sensor's own limits; source: [MLX] table 5
+FAULTS
+Base: SCL 50 kHz, the data sheet's example (0x3AD2, PEC 0x30).
+1. One SCL low time of 30 ms, between the command byte and the repeated START. Limit not more than 27 ms, [MLX] section 4.1.4.3.12; 3 ms beyond.
+2. The repeated START before the read address is left out; the address and all that follows stay. Limit the order of a read word, [MLX] section 4.1.4.3.7.
+3. The lowest bit of the PEC is wrong: 0x31 instead of 0x30. Limit the CRC-8 of the transfer, [MLX] page 18.
+
+== iec | order 8 | at most 8 h
+COVERED
+The Commodore controller tells device 8 to listen and sends it data: with ATN low the byte LISTEN 8 (0x28), then with ATN high two data bytes, the second one with the EOI handshake. Each byte has
+its whole handshake: ready to send, ready for data, 8 bits with the lowest first, frame acknowledge. Three open-drain wires: ATN, CLK, DATA.
+Drive plays the controller. A model of a listener answers. Check listens and gives the bytes, the ATN state and EOI to the host.
+Not covered: the turn-round to a talking device, the secondary address, SRQ.
+LIMITS
+a listener answers ATN within 1000 us; source: [IEC] page 11, TAT
+bit set-up at least 20 us, data valid at least 20 us; source: [IEC] page 11, TS and TV
+ready for data to the first clock less than 200 us, unless EOI is meant; source: [IEC] page 11, TNE
+frame acknowledge within 1000 us; source: [IEC] page 11, TF
+at least 100 us between bytes; source: [IEC] page 11, TBB
+EOI: the listener answers after at least 200 us and holds DATA low for at least 80 us; source: [IEC] page 11, TYE, and TEI with note 5 (an external listener)
+last acknowledge to the release of ATN at least 20 us; source: [IEC] page 11, TR
+fast end: the smallest times above with 2 us of margin; slow end: bit times 200 us, answers after 900 us; source: [IEC] for the limits; for the 200 us none, our choice
+speeds not covered: bits shorter than 22 us + 22 us and longer than 200 us + 200 us; the fast loaders of later drives; source: [IEC] page 11 gives no longest bit
+FAULTS
+Base: bit set-up 70 us, data valid 60 us, acknowledge after 20 us, 150 us between bytes.
+1. One bit whose data is valid for only 10 us; its set-up stays 70 us. Limit at least 20 us, [IEC] page 11, TV; 10 us beyond.
+2. The listener never acknowledges the first data byte: DATA stays high, and the controller sends the next byte 1500 us after the last bit. Limit an acknowledge within 1000 us, [IEC] page 11, TF;
+   500 us beyond.
+3. Only 50 us between the acknowledge of the first data byte and the controller's next ready-to-send (second wrong time: the protocol has no check value). Limit at least 100 us, [IEC] page 11, TBB;
+   50 us beyond.
+
+== xfp | order 9 | at most 8 h
+COVERED
+The host selects the module (Mod_DeSel low), writes byte 118 = 0x01 (packet error checking on), and reads 2 bytes from address 128 with the check byte: memory address, number of bytes, repeated
+START, the data, the CRC-8. Byte 128 is 0x06, the identifier of XFP. Then it deselects the module. Three wires: SCL, SDA, Mod_DeSel.
+Drive plays the host and checks the CRC-8. A model of the module answers. Check listens and calculates the CRC-8 itself on the chip. sigrok's decoder does not know the check byte, so it also gets
+a plain read without it, which runs before byte 118 is written.
+Not covered: the other tables, the password, the interrupt.
+LIMITS
+SCL at most 400 kHz, low at least 1.3 us, high at least 0.6 us; source: [XFP] table 26
+START hold, START set-up and STOP set-up at least 0.6 us; source: [XFP] table 26
+bus free between STOP and START at least 20 us; source: [XFP] table 26, tBUF
+Mod_DeSel low at least 2 ms before the first START, and until at least 10 us after the last STOP; source: [XFP] table 26, Host_select_setup and Host_select_hold
+after the write the host waits 40 ms before the next START; source: [XFP] table 27, tWR (the module does not answer before)
+the CRC-8 of SMBus 2.0 over memory address, number of bytes and data, without the device address; source: [XFP] sections 4.5.1 and 4.5.6
+fast end: 400 kHz and the smallest times above; source: [XFP] table 26
+slow end: 10 kHz; source: none, our choice (table 26 allows 0)
+speeds not covered: below 10 kHz; source: [XFP] table 26
+FAULTS
+Base: SCL 100 kHz, 50 us between STOP and START, packet error checking on, two reads with the check byte in a row.
+1. Only 10 us between the STOP of the first read and the START of the second. Limit at least 20 us, [XFP] table 26, tBUF; 10 us beyond.
+2. The number of bytes is left out: the repeated START follows the memory address, although packet error checking is on. The data and the CRC-8 stay. Limit the order of the read, [XFP] section 4.5.6.
+3. The lowest bit of the CRC-8 is wrong. Limit the CRC-8 of the transfer, [XFP] sections 4.5.1 and 4.5.6.
+
+== morse | order 10 | at most 8 h
+COVERED
+Text as on and off: dots, dashes, and the three kinds of space, for the letters and figures of the standard. The complete transfer is "ET A": both elements and all three spaces.
+Drive sends text that the host gives. Check listens to the one wire, gives the elements to the host, and must know on the chip which sequences are characters.
+Not covered: tones (sigrok's decoder also reads on and off), accents, and the signs of section 1.1.3.
+LIMITS
+a dash is 3 dots; source: [ITU] section 2.1
+the space within a letter is 1 dot, between letters 3 dots, between words 7 dots; source: [ITU] sections 2.2, 2.3 and 2.4
+the characters; source: [ITU] sections 1.1.1 and 1.1.2
+a dot is 20 ms (60 words a minute); source: none, our choice (the standard gives no speed; this one keeps the simulation short)
+tolerance of each length 20 %; source: none, our choice (the standard gives none)
+fast end: every length 20 % short (75 words a minute); slow end: every length 20 % long (50 words a minute); source: the tolerance above
+speeds not covered: all slower and faster sending, so nearly all sending by hand; source: none, the standard gives no speed
+FAULTS
+Base: a dot of 20 ms, every length exact; the text "ET A" for the faults 1 and 3, the text "2" for the fault 2.
+1. The dash of the T lasts 2 dots = 40 ms. Limit 3 dots, [ITU] section 2.1, with our 20 %: from 48 ms, and a dot only up to 24 ms; 8 ms beyond the nearer one. WEAKER: speed and tolerance are our choice.
+2. One element is left out: ..--- is sent as ..-- , which is no character of the standard. Limit the characters, [ITU] sections 1.1.1 and 1.1.2.
+3. The space between the words lasts 5 dots = 100 ms (second wrong time: the protocol has no check value). Limit 7 dots, or 3 dots between letters, [ITU] sections 2.3 and 2.4, with our 20 %: from 112 ms,
+   or up to 72 ms; 12 ms beyond the nearer one. WEAKER: speed and tolerance are our choice.
+
+== aud | order 11 | at most 8 h
+COVERED
+The branch trace of an SH7058: the idle value 0011, then one branch with a 32-bit address (1011 and 8 nibbles) and one with a 16-bit address (1010 and 4 nibbles). Six wires: AUDCK, AUDSYNC,
+AUDATA3 to AUDATA0.
+Drive plays the microcontroller. Check listens and gives the addresses to the host. Only at the slowest clock that the manual allows, 10 MHz: that is 4 of our clocks for each AUD clock, and at
+20 MHz it would be 2. We expect that this may not fit. If the slowest clock does not fit, the pick is a FAIL, and what works at a slower clock is told beside it.
+Not covered: the RAM monitor mode, a branch that interrupts another.
+LIMITS
+AUDCK is the peripheral clock, 10 to 20 MHz, cycle 50 to 100 ns; source: [SH] tables 27.7 and 27.17, tcyc and tBTCYC
+AUDCK duty 40 to 60 %; source: [SH] table 27.17, tBTCKW
+data and AUDSYNC change 0 to 40 ns after the rising AUDCK; source: [SH] table 27.17 and figure 27.26, tBTDD, tBTDH, tBTSD and tBTSH
+the commands and the order of the nibbles; source: [SH] section 20.2, pin functions in branch trace mode, and figure 20.2
+fast end and slow end: data 0 ns and 40 ns after the clock, both at 10 MHz; source: [SH] table 27.17
+speeds not covered: above 10 MHz, up to the 20 MHz that the manual allows; source: [SH] table 27.7
+FAULTS
+Base: AUDCK 10 MHz with 50 % duty, data and AUDSYNC 20 ns after the rising AUDCK, first a 32-bit and then a 16-bit address.
+1. One AUDCK cycle of 200 ns, 100 ns high and 100 ns low, so that the duty stays 50 %. Limit at most 100 ns, [SH] table 27.7, tcyc; 100 ns beyond.
+2. A 32-bit address with only 7 nibbles: the last is left out, and AUDSYNC goes high one clock earlier with it. Limit 8 nibbles after 1011, [SH] section 20.2.
+3. One nibble changes 90 ns after the rising AUDCK (second wrong time: the protocol has no check value). Limit at most 40 ns, [SH] table 27.17, tBTDD; 50 ns beyond, about the most that a cycle of 100 ns
+   allows. It counts only if one context measures it (error 25 ns); with two contexts the error is as large as the fault, and it is then reported as not caught.
+   A change at 90 ns leaves 10 ns before the next rising AUDCK. The manual gives no set-up limit for the branch trace (table 27.17 has only the delay of at most 40 ns and the hold of at least 0 ns), so
+   no second limit is broken. The fault counts as caught only if Check logs it for the late data.
+
+== flexray | order 12 | at most 14 h
+COVERED
+One static frame of channel A with 2 bytes of payload at 2.5 Mbit/s: TSS, FSS, a byte start sequence before each byte, the 5 header bytes with the header CRC, the payload, the 24-bit frame CRC, FES,
+and the idle time after it. One wire, the logic side of the transceiver.
+Drive plays the sender. Check listens and must calculate the frame CRC itself on the chip: a comparison with a stored frame does not count. We expect that this may not fit.
+Not covered: 5 and 10 Mbit/s (10 is the usual one; it would be 4 of our clocks for each bit), the dynamic segment, the second channel, the time schedule, start-up.
+LIMITS
+a bit is 400 ns; source: [FRR] table 1-3
+FSS is 1 bit, a byte start sequence is 1 then 0, FES is 0 then 1; source: [FRT] section 2.4.3, and [FRS] cdFSS, cdBSS, cdFES
+TSS is a low time that the network sets, here 15 bits; source: the 2.5 Mbit/s network of "Automatic Parameter Identification in FlexRay", ETFA 2006, table III
+idle for 11 bits after the frame; source: [FRS] cChannelIdleDelimiter
+header CRC x^11 + x^9 + x^8 + x^7 + x^2 + 1, start 0x01A, over the sync and start-up bits, frame ID and length; source: [FRT] section 2.4.1.8 and [FRS] cHCrcPolynomial, cHCrcInit
+frame CRC 0x5D6DCB with 24 bits, start 0xFEDCBA for channel A, over header and payload; source: [FRT] section 2.4.2 and [FRS] cCrcPolynomial, cCrcInitA
+fast end and slow end: the bit time 0.15 % short and long; source: none, our choice (we could not read the specification's clock limit)
+speeds not covered: 5 and 10 Mbit/s; source: [FRR] table 1-3
+FAULTS
+Base: 2.5 Mbit/s exactly, payload 0xA5 0x3C.
+1. The low bit of the byte start sequence before the first payload byte lasts 600 ns; the next bit is a 1, so its end is an edge. Limit 400 ns, [FRR] table 1-3; 200 ns beyond.
+   WEAKER: the tolerance around the 400 ns is our choice.
+2. The byte start sequence before the second payload byte is left out: the byte follows directly. Limit 1 then 0 before each byte, [FRT] section 2.4.3.
+3. The lowest bit of the frame CRC is wrong. Limit the CRC of the frame, [FRT] section 2.4.2.
