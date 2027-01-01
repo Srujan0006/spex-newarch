@@ -13,3 +13,32 @@ xfp PASS 3 of 3 faults (10 us between STOP and START, number of bytes left out, 
 morse PASS 3 of 3 faults (a dash of 40 ms, ..-- , a word space of 100 ms). Faults 1 and 3 are WEAKER: speed and tolerance are our own choice. Drive right for the model and for sigrok: "ET A" with a dot of 20 ms, and every letter and figure with a dot of 0.4 ms. Check silent on "ET A" at 20 ms with every length exact, 20 % short and 20 % long (2 phases each), and right for every letter and figure at 0.4 ms; of the 62 sequences of up to five elements and 3 longer ones it logs exactly those that are no letter or figure. So accents and the signs of section 1.1.3 are logged as no characters. First runs failed because the test kit loaded the spec as owner of the whole memory, and the chip then refuses the host's table; corrected in the kit, the spec kept. At most 0.7 h of 8 h, most of it simulation.
 aud PARTIAL 2 of 3 faults: one AUDCK cycle of 200 ns and 7 nibbles instead of 8 are caught, the nibble that changes 90 ns after AUDCK is NOT caught (no entry at any phase). A mistake in the plan: 90 ns is 50 ns beyond the limit, but only 10 ns from the next rising AUDCK, where new data is allowed again. We sample every 25 ns, so at most 10 of 25 starting moments show the change as late at all, and no spec on this chip can catch it at every one (shown by a test in d_aud.ml). Ours does not catch it at those either: its layout has no edge left for it. Drive right for the trace model at 10 MHz, the host gives it one byte for each AUDCK cycle; Check silent and right with data 0, 20 and 40 ns after AUDCK, with a duty of 40 to 60 %, and up to 10.5 MHz; at 11.1 MHz it is wrong at 10 of 25 phases. Not reached: 11 to 20 MHz. sigrok's aud decoder reads both addresses that Drive sends. At most 0.4 h of 8 h.
 flexray PASS 3 of 3 faults. Fault 1 is WEAKER: the tolerance around the 400 ns is our choice. Check calculates the 24-bit frame CRC on the chip, one bit at a time, and every one of the 80 bits of the frame, wrong on its own, gives an entry (simulated at one phase). Correct traffic is silent at 2.5 Mbit/s and with bits 0.15 % short and long, two frames with the least idle time between them. Drive sends two frames at exactly 2.5 Mbit/s, not at the two ends; the host calculates both CRCs for it, and sigrok's flexray decoder finds the header and frame CRC of both right. Not checked by the chip: the header CRC on its own (the host gets the bytes), and edges between two samples of a byte. Not reached: 5 and 10 Mbit/s. At most 0.3 h of 14 h.
+
+Total: 11 PASS, 1 PARTIAL (aud), 0 FAIL. Planted faults caught: 35 of 36, of which 6 rest on a limit we chose or that is only recommended (rc_encode 1 and 3, morse 1 and 3, flexray 1,
+mrf24j40 3). By group: own 5 PASS and 1 PARTIAL, layer 6 PASS.
+
+LIMITS OF plans.txt THAT CHECK DOES NOT CHECK (2027-01-01)
+Found by reading each Check spec against the plan; each line marked * was then broken once in a simulation (unchecked.ml), and Check logged nothing at any of 5 phases. Those marked "new" were
+not named in the lines above before. Limits that are not listed here have an edge or a time limit in the spec, as read; only the planted faults show that it works. Every time is checked to
+about 25 ns, one sample of the chip.
+nes_gamepad   the order of the 8 buttons: nothing on the wires shows it. (The clock's 3 MHz follows from the two checked pulse widths.)
+adns5020      * SDIO valid 120 ns before the last bit of a write's data and of a read's address; also for the sensor's own data bits
+              * SCLK at most 1 MHz, for the period that ends at those same two bits
+              * SCLK duty of 50 %: only the high time is checked, at least 500 ns
+rc_encode     * that the 4 code words of a frame are equal: the host gets all four and can compare them
+t55xx         none
+mrf24j40      none
+nrf24l01      * CSN high for at least 50 ns, between two NOPs inside one CE pulse
+mlx90614      * SCL at most 100 kHz
+              * SCL at least 10 kHz (new): only each low time (27 ms) and each high time (45 us) is checked
+iec           none
+xfp           * SCL at most 400 kHz (new): the low and the high time are checked, and together they allow 526 kHz
+              * Mod_DeSel low until 10 us after the last STOP, if that STOP ends a write
+morse         none
+aud           * data and AUDSYNC 0 to 40 ns after AUDCK: the fault 3
+              * AUDCK duty 40 to 60 %
+              * AUDCK cycle at most 100 ns, while idle: one of 200 ns passes (new); inside an address it is checked
+              AUDCK cycle at least 50 ns: the chip samples every 25 ns and the spec needs 4 samples in a cycle
+              * the idle value 0011 (new: it was named only in the spec), and the commands 1000 and 1001, which are left alone
+flexray       * the length of the bits inside a byte (new as a limit): each bit is sampled once; edges are timed only at a byte start sequence, FSS, TSS and FES
+              * the header CRC on its own: if only it is wrong the frame CRC shows it, but not if the sender made the frame CRC over the wrong header
