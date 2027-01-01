@@ -126,8 +126,8 @@ type driven =
 
 (** One run in the Drive role; [device] sees the chip's pins each cycle and gives the levels on the wires. [tx]: the bytes a host pushes as the FIFO takes them,
     each with its end-of-frame mark. [stop]: ends the run early. *)
-let drive ?(stop = fun (_ : Fast.t) -> false) ?(idle = 0xFF) ~device ~tx ~cycles (l : Fast.loaded) =
-  Fast.run l ~role:Layout.Role.drive ~idle (fun t ->
+let drive ?recover ?(stop = fun (_ : Fast.t) -> false) ?(idle = 0xFF) ~device ~tx ~cycles (l : Fast.loaded) =
+  Fast.run l ~role:Layout.Role.drive ?recover ~idle (fun t ->
     let t0 = t.o.timestamp in
     let tx = ref tx and rx = ref [] and log = ref [] and levels = ref [] and c = ref 0 in
     let h = t.h.i.host in
