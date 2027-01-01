@@ -58,7 +58,7 @@ that Verilog is stage 1's, byte for byte.
 | `off_equiv.sh`, `SELF=3` | a host that never gets the store port sees the same 56 outputs in every cycle as one that does: all but `pkt_busy`, `pkt_rdata` and `host_err` with its cause; the other accesses to the store are the same too. Its control, a `stop` that waits for the host's request, differs in frame 4 | signal correspondence, 3 min |
 | S1 to S8, L1 to L10 | host port and lanes | as before |
 
-`off_equiv.sh` against version 3's cores cannot be used here: their record is another one. That a spec behaves as on version 3 except for the entry time is tested, not proved (`scripts/padded.py`).
+`off_equiv.sh` against version 3's cores cannot be used here: their record is another one. That a spec behaves as on version 3 except for the entry time was tested at stage 1 (commit e298c24, `scripts/padded.py`), not proved, and not since: on the final design the script reports 19 of 491 tests that its list does not accept (BUGS 104).
 
 **Each limit is exact where a proof says so:** the same group one clock tighter must fail, and does for every P34, P40 and P41 limit except the ones listed here.
 - Not proved, but searched: P34j2 (a host request with two contexts that both restart; S6 shows it cannot occur on the chip) and P41_21_3 (the host's 39 clocks, two contexts, two lanes): undecided then, proved in stage 3. `formal/port/port_search.sh` visits every state of the port

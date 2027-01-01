@@ -9,7 +9,9 @@ Method
 3. For each file that still differs, find the cause by hand and prove it by undoing exactly that cause (list B): shift the pins by the shorter load, start at version
    3's cycle, leave out the values the record cannot hold. Then the output must be version 3's again. A cause that is only plausible does not count.
 
-The padded run is now a permanent test: scripts/padded.py runs every test of version 3 with SPEX_PAD=1 and compares it with version 3's own file.
+2027-01-01: the list below was not kept up after stage 1. On the final design 19 of 491 tests differ in ways it does not accept; section E says why.
+
+The padded run was meant as a permanent test: scripts/padded.py runs every test of version 3 with SPEX_PAD=1 and compares it with version 3's own file.
 scripts/padded_accepted.txt lists the tests that may differ, each with the digest of the one accepted output and its cause. In that run the engine
 also makes version 3's four reads per entry, so the store port is as busy as on version 3.
 
@@ -44,3 +46,13 @@ D. The padded run of the finished stage 1 chip (2026-12-27, before the list was 
    table in random runs, and the pairs of test_two_random, the same way: equal (300 runs of 3,000 clocks; 120 pairs of 3,000 clocks). The two-context runs
                            of test_lockstep are not comparable: version 3 ran both contexts on the same records, which version 4 refuses (F1.4)
    The least counts of the random tests (how often a case came up) belong to version 4's entry time and are not checked in the padded run.
+
+E. The padded run of the final design (2027-01-01, src and test as in b405f4d). 19 tests differ that the list does not accept. Causes found by reading each output and the test's
+   history; unlike in A to D they were not proved by undoing them, so the list stays as it was and the script still fails.
+   drops (2), i2c_target, match       the FIFOs hold 16 bytes, not 32 (F2)
+   csr_decode (2), images, loader (1), batch4, spi_host   new registers, and a header of 84 bytes in the image (F2, F3): a longer load, so later times
+   loader (packet regions), entry     the tests print more cases than version 3's
+   packet (2), port_corners, two      numbers of records written for 32-byte records without overflow. Padded, each location takes two records: in port_corners
+                                      the packet area then lies inside the spec region, every byte is refused, as it should be, and the test ends in a timeout
+   lockstep (2)                       random input over settings that version 3 does not have
+   speed_table                        the scan starts 2 to 4 settings lower since stage 1 and ends before the padded engine's limit
