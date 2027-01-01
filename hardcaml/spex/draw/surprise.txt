@@ -1,0 +1,234 @@
+36 surprise faults, three for each of the 12 picks in plans.txt. Written 2027-01-01 by an independent author.
+Read: the brief, plans.txt, and parts of the texts in documents/ (the sections that hold the limits used here). For PT2262 and the NES controller there is no text
+beyond the 4021's, so the plan's words were used. No spec, test, result, repository or web page was read.
+Rules: each fault breaks one limit or sequence that the plan writes down, in a way the plan's own faults do not; one thing changes; the rest of the traffic is legal; the value is beyond
+the limit by clearly more than 25 ns. WEAKER marks a limit, or its tolerance, that is the plan's own choice or only recommended.
+
+How to read it
+Base      The plan's "Base" of that pick, with the details added here. It runs first without the fault, and Check must log nothing there.
+          Short names in brackets are the plan's documents.
+Change    The only difference from the base. Later times: "shifted" means that every later edge keeps its distance to the edge before it; "not shifted" means that it keeps its
+          absolute time.
+Catch     The entry must name the limit or element given, at the moment given. An entry for anything else, or a later consequence alone, does not count.
+
+== nes_gamepad
+Base details: clock rests high, each clock pulse is low and then high. Buttons A and Start pressed, the others not. A second, legal report follows 20 us after the last clock edge.
+S1. The first clock comes too early after the latch.
+   Base for this fault: the plan's fast end, latch 200 ns, 300 ns from the latch's fall to the clock's first fall, clock low and high 200 ns each.
+   Change: in the first report the clock falls 25 ns after the latch falls, and so rises 225 ns after it. Clock low stays 200 ns. Later edges are shifted, 275 ns earlier.
+   Limit: latch end to the first clock at least 280 ns, [4021] removal time. 255 ns beyond to the first edge, and still 55 ns beyond to the first rising edge, so it is illegal in both
+   readings.
+   Catch: an entry for the time from latch end to the first clock, at the first falling or first rising clock edge of that report.
+S2. A clock high time that is too short.
+   Change: in the first report the clock is high for 100 ns between the 4th and the 5th low pulse, instead of 500 ns. Both low pulses stay 500 ns. Later edges are shifted, 400 ns
+   earlier.
+   Limit: clock high at least 180 ns, [4021] clock pulse width. 80 ns beyond. The period there is 600 ns, so the 3 MHz limit is kept.
+   Catch: an entry for the clock high time (or clock pulse width), at the 5th falling clock edge.
+S3. Nine clock pulses in one report.
+   Change: after the 8th pulse of the first report and its 500 ns high, a 9th low pulse of 500 ns follows. The data line keeps the level it has after the 8th pulse. The second report is
+   shifted 1 us later: its latch again comes 20 us after the last clock edge.
+   Limit: a latch pulse, then 8 clock pulses, 8 buttons in a report, [NESDEV] report.
+   Catch: an entry for too many clocks (or a wrong number of buttons), from the 9th falling clock edge up to the rise of the next latch.
+
+== adns5020
+Base details: SCLK rests high, the sender changes SDIO at the falling SCLK. A write of Mouse_Control is address byte 0x8D (write bit 1, address 0x0D), data 0x01. A read of it is address
+byte 0x0D.
+S1. NCS goes high too early after a write.
+   Base for this fault: the write of Mouse_Control in its own NCS frame, NCS high 30 us after the last rising SCLK, NCS low again for the next read 60 us after that SCLK edge.
+   Change: NCS rises 5 us after the last rising SCLK of the write. Only this edge moves; all later times are not shifted, NCS is just high for 55 us instead of 30 us.
+   Limit: last rising SCLK to NCS high at least 20 us for a write, [ADNS] page 9, tSCLK-NCS. 15 us beyond. The next read's last address bit is later than 60 us, so tSWR is kept.
+   Catch: an entry for the time from the last SCLK to NCS high after a write, at that rising NCS.
+S2. A read that follows a write too early.
+   Base for this fault: SCLK 1 MHz; the write of Mouse_Control and then its read in one NCS frame; 30 us from the rising SCLK of the last data bit of the write to that of the last
+   address bit of the read, so the first address bit of the read rises after 23 us. The clock rests high in between. tSRAD stays 5 us.
+   Change: the first address bit of the read rises 5 us, and its last one 12 us, after the last rising SCLK of the write. SCLK stays 1 MHz. Later edges are shifted, 18 us earlier.
+   Limit: write to read at least 20 us, to the last address bit, [ADNS] page 9, tSWR. 8 us beyond.
+   Catch: an entry for the write to read time, at the rising SCLK of the last address bit of the read.
+S3. SDIO is valid too late before a rising SCLK.
+   Change: in the address byte 0x8D (1000 1101) of the write, the 5th bit is the first 1 after three 0. SDIO rises for it only 40 ns before the 5th rising SCLK, instead of at the falling
+   SCLK 1 us before. Until then it stays 0. The bit at the rising edge is still 1, the byte is still 0x8D. All other times are not shifted.
+   Limit: SDIO valid 120 ns before the rising SCLK, [ADNS] page 9, tsetup. 80 ns beyond.
+   Catch: an entry for the SDIO set-up time, at the 5th rising SCLK of that byte.
+
+== rc_encode
+Base details: each code word holds the bits 0 1 f 0 1 f 0 0 1 1 f 0, in the order of sending; 32a = 800 us for each bit. The wire is low before the frame and after it.
+S1. The four code words are not equal.
+   Change: in the 3rd code word the 5th bit is sent as a 0 (high 4a, low 12a, twice) instead of a 1 (high 12a, low 4a, twice). Each bit lasts 32a, so later times are not shifted.
+   Limit: a frame is 4 equal code words, plan "COVERED" and [PT] page 6, code frame. Each word alone is legal; only the repetition is broken.
+   Catch: an entry that the code words differ, from the 5th bit of the 3rd word up to the end of the frame.
+S2. A bit that is none of the three kinds.
+   Change: the 8th bit, a 0, is sent as high 12a, low 4a, high 4a, low 12a: its first pulse has the shape of a 1 and its second that of a 0. This is done in all 4 words, so that they
+   stay equal. Every length is 4a or 12a exactly, and the bit still lasts 32a. Later times are not shifted.
+   Limit: a bit is 0, 1 or f, [PT] page 4, address/data bit waveform. Long then short is f turned round, and no bit has that shape.
+   Catch: an entry for an invalid bit, at the 8th bit of any one of the 4 words, from the rise of its second pulse up to the rise of the 9th bit.
+S3. The high part of a sync bit is too short. WEAKER: the tolerance is the plan's own choice.
+   Change: the sync bit after the 3rd code word is high for 1.6a = 40 us instead of 4a = 100 us. Its low part stays 124a = 3100 us. Later edges are shifted, 60 us earlier.
+   Limit: sync bit 4a high, [PT] page 5, with the plan's 20 %: from 80 us. 40 us beyond. The whole sync bit is 3140 us and stays within 20 % of 128a = 3200 us.
+   Catch: an entry for the length of that high pulse or for the sync bit's high part, from the fall of that pulse up to the end of the sync bit.
+
+== t55xx
+Base details: opcode 10, lock bit 0, data 0x5AC396F0 with the highest bit first, address 101. After the last gap the field stays on for at least 2 ms.
+S1. The start gap is too long.
+   Change: the start gap lasts 60 TC = 480 us instead of 15 TC = 120 us. Later edges are shifted, 360 us later.
+   Limit: start gap 8 to 50 TC, [T5577] table 4-5, Sgap. 10 TC = 80 us beyond.
+   Catch: an entry for the start gap, from 50 TC after its fall (the limit has passed) up to its rise, or at the first bit.
+S2. A command with 39 bits.
+   Change: after the last address bit and its gap comes one more bit 0 (field on for 24 TC) and one more write gap of 10 TC. Then the field stays on as in the base, shifted 34 TC = 272
+   us later.
+   Limit: a standard write has 38 bits, [T5577] table 5-1. No command of that table in this protocol has 39 bits.
+   Catch: an entry for the number of bits, from the fall of the gap that ends the 39th bit up to the end of the command (64 TC without a gap, and the time Check needs to see it).
+S3. A bit that is too short for a 0.
+   Change: the lock bit, the 3rd bit, has the field on for 8 TC = 64 us between its two gaps instead of 24 TC. Both gaps stay 10 TC. Later edges are shifted, 16 TC = 128 us earlier.
+   Limit: bit 0 from 16 TC, [T5577] table 4-5, d0. 8 TC = 64 us beyond.
+   Catch: an entry for the length of that bit, at the fall of the gap that ends it.
+
+== mrf24j40
+Base details: SCK rests low, SDI changes at the falling SCK, and its first bit is there before CS falls. 500 ns from CS low to the first rising SCK, and from the last falling SCK to CS
+high.
+S1. A long write with 23 clocks.
+   Change: the long write RFCON0 (0x200) = 0x03 ends after 23 of its 24 clocks: the last data bit is left out. CS rises 500 ns after the falling edge of the 23rd clock. Later edges are
+   shifted, 1 us earlier.
+   Limit: a long access has 24 clocks, [MRF] section 2.14.2.
+   Catch: an entry for the number of clocks or an incomplete access, at the rise of CS of that write.
+S2. CS goes high together with the last SCK edge.
+   Change: in the short write PACON2 (0x18) = 0x98, CS rises at the same instant as the falling edge of the 16th clock, 0 ns after it. All 16 clocks are complete. Later edges are
+   shifted, 500 ns earlier.
+   Limit: last SCK to CS high at least 50 ns, [MRF] table 5-5, parameter 83 (from SCK low). 50 ns beyond; to tell it from a legal time it needs the 25 ns error of one context.
+   Catch: an entry for the time from the last SCK to CS high, at that rise of CS.
+S3. The first clock comes together with CS low.
+   Change: in the short read of PACON2, CS falls at the same instant as the first rising SCK, 0 ns before it. The access keeps its 16 clocks, each 500 ns high and 500 ns low. Later edges
+   are shifted, 500 ns earlier.
+   Limit: CS low to SCK at least 50 ns, [MRF] table 5-5, parameter 70. 50 ns beyond; to tell it from a legal time it needs the 25 ns error of one context.
+   Catch: an entry for the time from CS low to the first SCK, at that first clock. An entry only for a missing clock does not count.
+
+== nrf24l01
+Base details: SCK rests low. CSN low 250 ns before the first rising SCK, CSN high 250 ns after the last falling SCK. Payload 0x11 0x22 0x33 0x44.
+Note: the limits Tcwh, Tch and Tcl are so short that a value clearly more than 25 ns beyond them is not possible, and the plan's faults use both CE times. So these three break the
+commands.
+S1. NOP with a data byte.
+   Change: after the command byte 0xFF, CSN stays low for 8 more clocks with MOSI 0. MISO stays 0 in these clocks. The NOP still starts 6 us after CE rises; it now ends 14.25 us after
+   that, and CE still falls at 15 us. Later times are not shifted.
+   Limit: NOP has 0 data bytes, [NRF] table 20.
+   Catch: an entry for the length of the NOP or an unexpected byte, from the 9th rising SCK up to the rise of CSN.
+S2. A command that does not exist.
+   Change: the last bit of the NOP's command byte is 0 instead of 1, so the byte is 0xFE = 1111 1110. Still 8 clocks, no data byte, the same place in the CE pulse. Nothing is shifted.
+   Limit: the command words of [NRF] table 20. 1111 1110 is not among them.
+   Catch: an entry for an unknown command, from the 8th rising SCK of that byte up to the rise of CSN.
+S3. A payload that ends inside a byte.
+   Change: in W_TX_PAYLOAD the 4th payload byte ends after 5 of its 8 bits: CSN rises 250 ns after the falling edge of the 37th clock of the command. Later edges are shifted, 1.5 us
+   earlier.
+   Limit: a command is followed by whole data bytes, here 4 of 8 bits each, [NRF] table 20 and section 8.3.1.
+   Catch: an entry for an incomplete byte or a wrong number of bits, at that rise of CSN.
+
+== mlx90614
+Base details: SCL low 10 us and high 10 us, SDA changes in the middle of SCL low. Bytes 0xB4, 0x07, repeated START, 0xB5, 0xD2, 0x3A, PEC 0x30.
+S1. SCL is high for too long.
+   Change: the 4th clock of the command byte 0x07 is high for 60 us instead of 10 us. SDA stays steady. The low times stay 10 us. Later edges are shifted, 50 us later.
+   Limit: SCL high for not more than 45 us, [MLX] figure 11, Timeout_H. 15 us beyond. The cycle is 70 us, which is inside the 10 to 100 us of the clock limit.
+   Catch: an entry for the SCL high time, from 45 us after that rise up to the next falling SCL.
+S2. The clock is too fast during one byte.
+   Change: the 9 clocks of the command byte 0x07 run at 125 kHz: each high time and each low time between them is 4 us instead of 10 us. SDA changes 2 us after the falling SCL, the
+   acknowledge included. The low time before the first and after the ninth clock stays 10 us. Later edges are shifted, 102 us earlier.
+   Limit: SCL 10 to 100 kHz, [MLX] table 5, FSMBus. The cycle is 8 us instead of at least 10 us; 2 us beyond.
+   Catch: an entry for the SCL frequency or cycle, at any SCL edge from the 2nd rising edge of that byte up to the falling edge of its 9th clock.
+S3. The PEC byte is left out.
+   Change: after the second data byte 0x3A the host gives a NACK instead of an ACK, so that the sensor leaves SDA free, and sends STOP at once. The 9 clocks of the PEC are missing. The
+   NACK belongs to the change: with an ACK the sensor would hold SDA low and no STOP would be possible. The STOP has its usual form and comes 9 clocks = 180 us earlier.
+   Limit: a read word has two data bytes and then the PEC, [MLX] section 4.1.4.3.7.
+   Catch: an entry for a missing PEC or a transfer that ends too early, from that NACK up to the STOP.
+
+== iec
+Base details: low is "true". At the start ATN and CLK fall together, and the listener pulls DATA low 100 us later. The controller releases CLK (ready to send) 200 us after that fall of
+DATA. The listener releases DATA (ready for data) 50 us after CLK, and CLK falls 40 us after DATA. ATN rises 40 us after the acknowledge of 0x28. The data bytes are 0x41 and 0x42. With
+EOI the listener pulls DATA low 250 us after ready for data, holds it for 100 us, and CLK falls 40 us after DATA is released.
+S1. The listener answers ATN too late.
+   Change: DATA falls 1500 us after ATN falls instead of 100 us. The controller waits for it: it releases CLK 200 us after the fall of DATA, as in the base. Later edges are shifted, 1400
+   us later.
+   Limit: a listener answers ATN within 1000 us, [IEC] page 11, TAT. 500 us beyond.
+   Catch: an entry for the answer to ATN, from 1000 us after the fall of ATN up to the fall of DATA.
+S2. The EOI answer is too short.
+   Change: before the second data byte the listener holds DATA low for 40 us instead of 100 us. It still starts 250 us after ready for data, and CLK falls 40 us after its end. Later
+   edges are shifted, 60 us earlier.
+   Limit: the listener holds DATA low for at least 80 us, [IEC] page 11, TEI with note 5. 40 us beyond. It is also under the 60 us that the table has without the note.
+   Catch: an entry for the hold time of the EOI answer, at the rise of DATA that ends it.
+S3. ATN is released too early.
+   Change: ATN rises 5 us after the fall of DATA that acknowledges the byte 0x28, instead of 40 us. Only this edge moves. The next ready to send still comes 150 us after that
+   acknowledge; later times are not shifted.
+   Limit: last acknowledge to the release of ATN at least 20 us, [IEC] page 11, TR. 15 us beyond.
+   Catch: an entry for the time from the acknowledge to the release of ATN, at the rise of ATN.
+
+== xfp
+Base details: SCL low 5 us and high 5 us; START hold, START set-up and STOP set-up 5 us each. Mod_DeSel falls 2.5 ms before the first START and rises 20 us after the last STOP. 45 ms
+between the STOP of the write of byte 118 and the next START. Both reads: 0xA0, 0x80, 0x02, repeated START, 0xA1, 0x06, 0x00, CRC-8 0x99 (over 80 02 06 00).
+S1. The module is deselected too early.
+   Change: Mod_DeSel rises 3 us after the STOP of the last read instead of 20 us. SCL and SDA stay high. Nothing else moves.
+   Limit: Mod_DeSel low until at least 10 us after the last STOP, [XFP] table 26, Host_select_hold. 7 us beyond.
+   Catch: an entry for the time from STOP to Mod_DeSel high, at the rise of Mod_DeSel.
+S2. The hold time of a repeated START is too short.
+   Change: in the first read with the check byte, SCL falls 0.2 us after SDA falls for the repeated START, instead of 5 us. The set-up before it stays 5 us, so SCL is high for 5.2 us.
+   Later edges are shifted, 4.8 us earlier.
+   Limit: START hold at least 0.6 us, [XFP] table 26, tHD,STA. 0.4 us beyond.
+   Catch: an entry for the START hold time, at that falling SCL.
+S3. The host does not wait for the end of the write.
+   Change: the START after the write of byte 118 comes 15 ms after its STOP instead of 45 ms. The model of the module answers as in the base, with every acknowledge, so that only the
+   time is wrong. Mod_DeSel stays low. Later edges are shifted, 30 ms earlier.
+   Limit: after the write the host waits 40 ms before the next START, [XFP] table 27, tWR. 25 ms beyond.
+   Catch: an entry for the wait after the write, at that START.
+
+== morse
+Base details: the wire is off before the text and for at least 20 dots = 400 ms after it.
+S1. The space within a letter is too long. WEAKER: speed and tolerance are the plan's own choice.
+   Base for this fault: the text "ET A".
+   Change: in the A (dot, dash) the space between the dot and the dash lasts 2 dots = 40 ms instead of 20 ms. Later edges are shifted, 20 ms later.
+   Limit: 1 dot within a letter, or 3 dots between letters, [ITU] sections 2.2 and 2.3, with the plan's 20 %: up to 24 ms, or from 48 ms. 8 ms beyond the nearer one, so it is not "E T"
+   either.
+   Catch: an entry for the length of that space, from 24 ms after its start up to the end of the dash that follows.
+S2. A letter with one dash too many.
+   Base for this fault: the text "O" (three dashes), every length exact.
+   Change: after the third dash come a space of 20 ms and a fourth dash of 60 ms. The off time at the end is shifted, 80 ms later.
+   Limit: the characters, [ITU] sections 1.1.1 and 1.1.2. Four dashes are no letter and no figure, and not one of the signs of section 1.1.3 either.
+   Catch: an entry for an unknown character, from the start of the fourth dash until the off time after it has been seen as the end of the letter.
+S3. A dot that is too short. WEAKER: speed and tolerance are the plan's own choice.
+   Base for this fault: the text "ET A".
+   Change: the only dot of the E lasts 0.4 dots = 8 ms instead of 20 ms. The space after it stays 60 ms. Later edges are shifted, 12 ms earlier.
+   Limit: a dot of 20 ms, source: the plan's own choice, with its 20 %: from 16 ms. 8 ms beyond.
+   Catch: an entry for the length of that element, from its end up to the start of the T.
+
+== aud
+Base details: the first address is 0x12345678, sent as 1011 and the nibbles 8 7 6 5 4 3 2 1; the second is 0x12349ABC, sent as 1010 and C B A 9. AUDSYNC is high during 1011 and 1010 and
+low during the nibbles. At least 4 clocks of 0011 with AUDSYNC high before, between and after the two.
+S1. A 16-bit address with five nibbles.
+   Change: after the 4th nibble of the second address (9) comes a 5th nibble, 4, for one more AUDCK cycle, and AUDSYNC stays low for it. AUDSYNC goes high and 0011 follows one clock
+   later than in the base; later data and AUDSYNC edges are shifted, 100 ns later. AUDCK runs on unchanged.
+   Limit: 4 nibbles after 1010, [SH] section 20.2, pin functions in branch trace mode.
+   Catch: an entry for the number of nibbles, from the AUDCK cycle of the 5th nibble up to the first rising AUDCK at which AUDSYNC is high again.
+S2. AUDSYNC falls too late.
+   Change: for the first address, AUDSYNC falls 90 ns after the rising AUDCK that starts the first nibble (8), instead of 20 ns. The nibble itself still comes after 20 ns. All else is
+   not shifted.
+   Limit: AUDSYNC changes 0 to 40 ns after the rising AUDCK, [SH] table 27.17, tBTSD. 50 ns beyond, and 10 ns before the next rising AUDCK, where it is low as in the base.
+   As the plan says for its own fault 3: the manual has no set-up limit there, so no second limit is broken, and one context must measure it (error 25 ns).
+   Catch: an entry for the late AUDSYNC (its delay after AUDCK), from that edge up to the end of the next AUDCK cycle.
+S3. An address without its command.
+   Change: in the clock before the second address the data stays 0011 instead of 1010. AUDSYNC then goes low as in the base and the nibbles C B A 9 follow. Nothing is shifted.
+   Limit: 10xx, here 1010, in the last clock before AUDSYNC goes low, [SH] section 20.2 and figure 20.2. 0011 is the idle value and no command.
+   Catch: an entry for a missing or wrong command, from the fall of AUDSYNC up to its next rise.
+
+== flexray
+Base details: the five indicator bits are 0 0 1 0 0 (only the null frame indicator is 1), frame ID 5, length 1 word, cycle 0. Header CRC 0x2CE, frame CRC 0x9F18C8. Bytes: 20 05 02 B3 80
+A5 3C 9F 18 C8. TSS 15 bits, FSS 1, ten bytes with 10 bits each, FES 2: 118 bits = 47.2 us. After the high bit of the FES the line stays high for 20 idle bits; then the same frame is
+sent once more, and then the line stays high. All faults are in the first frame or directly after it.
+S1. A wrong header CRC inside a correct frame CRC.
+   Change: the highest bit of the header CRC is 1 instead of 0, so the field is 0x6CE instead of 0x2CE. The frame CRC covers the header and is calculated over the wrong bit as well:
+   0xD86480.
+   Bytes: 20 05 03 B3 80 A5 3C D8 64 80. So the frame CRC is correct and only the header CRC is wrong. Nothing is shifted.
+   Limit: the header CRC over the sync and start-up bits, frame ID and length, [FRT] section 2.4.1.8.
+   Catch: an entry for the header CRC, from its last bit (the 2nd data bit of the 5th byte) up to the end of the 11 idle bits. An entry for the frame CRC does not count.
+S2. The low bit of the FES is left out.
+   Change: the last bit of the frame CRC (a 0) is followed at once by the high bit of the FES. The line is low for the last 3 bits of the byte C8 and then rises, 1 bit earlier than in
+   the base. Later edges are shifted, 400 ns earlier.
+   Limit: FES is 0 then 1, [FRT] section 2.4.3 and [FRS] cdFES.
+   Catch: an entry for the FES, from the bit after the last CRC bit up to the end of the 11 idle bits.
+S3. The idle time is too short.
+   Change: after the high bit of the FES only 5 idle bits = 2 us follow instead of 20; then the TSS of the second frame starts. Later edges are shifted, 15 bits = 6 us earlier.
+   Limit: idle for 11 bits after the frame, [FRS] cChannelIdleDelimiter. 6 bits = 2.4 us beyond, and still 5 bits = 2 us beyond if the high bit of the FES is counted as idle.
+   Catch: an entry for the idle time, from the falling edge that starts the second frame up to the end of its TSS.

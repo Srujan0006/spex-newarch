@@ -64,3 +64,38 @@ Limits: the unused edges lead to error ends (a device that does not answer) or t
 each step of its clock, so long windows are mostly used near their start, and morse, whose clock is slow, practically always fires at once. flexray: its bits may differ by 0.15 %, less than one cycle, so only the idle
 time between frames is stressed. Two windows start later than the plan allows, because the spec gets there late: adns5020 after a read (8 cycles instead of 5), xfp after a START (36 instead of 12).
 aud is left out because it is PARTIAL.
+
+SURPRISE FAULTS: 36 more, chosen by someone who had not seen the specs (2027-01-01, an extra: it changes no PASS or PARTIAL)
+A fresh AI session wrote three new faults for each pick into surprise.txt. It read only plans.txt and the protocol documents, not the specs, tests or results, which its transcript confirms. The
+list was pushed before any of them was run (commit 9dcc069, GitHub push time 2027-01-01 08:44:02 UTC). No spec was changed, before or after. What counts as caught was written into surprise.ml
+before the first run: at every phase the first log entry must have the kind, the location and the moment that the list asks for. Each fault ran against a base of correct traffic that logs nothing
+and gives the right bytes. The one who wrote surprise.ml knew the specs, and decided there which location stands for which limit.
+
+Caught: 29 of 36. Of the 3 that the list marks as weaker, all 3. Missed: 7, of which 4 break a limit that was already listed above as not checked, and 3 show a gap that was not listed.
+               S1      S2      S3
+nes_gamepad    caught  caught  caught
+adns5020       caught  caught  caught
+rc_encode      MISSED  caught  caught (weaker)
+t55xx          caught  caught  caught
+mrf24j40       caught  caught  caught
+nrf24l01       caught  caught  caught
+mlx90614       caught  MISSED  MISSED
+iec            caught  caught  caught
+xfp            caught  caught  caught
+morse          caught (weaker)  caught  caught (weaker)
+aud            MISSED  MISSED  MISSED
+flexray        MISSED  caught  caught
+
+The misses, and whether the limit was listed as not checked before the run:
+rc_encode S1   the 3rd code word differs from the others. Listed. No entry.
+mlx90614 S2    one byte at 125 kHz. Listed. No entry.
+mlx90614 S3    the PEC left out. NOT LISTED. There is an entry at the right moment, but it says "not acknowledged", as for a sensor that does not answer. It does not say that the PEC is missing.
+aud S1         five nibbles instead of four. NOT LISTED. There is an entry at the right moment, a timeout at the end of the address, but one AUDCK cycle that is too long gives the same entry.
+aud S2         AUDSYNC falls 90 ns after AUDCK. Listed (the fault 3 of the plan). At 3 of 5 phases an entry for something else, at 2 none.
+aud S3         an address without its command. NOT LISTED: the list had the idle value and the commands 1000 and 1001, but not that AUDSYNC may fall without any command. No entry.
+flexray S1     a wrong header CRC under a right frame CRC. Listed. No entry.
+
+Two of the caught ones need the pins in the log entry and not only its location: mrf24j40 S2 and S3, where CS and SCK change at the same instant. The entry is in the location before the last clock
+(S2) or in idle (S3), and the levels of CS and SCK in it say that the two came together.
+So the list of limits above was not complete: the sentence that every other limit has an edge or a time limit in the spec does not hold for these three.
+Simulated on the model, and each cycle replayed on the RTL: 13 tests, 216 runs, 433,766,377 cycles, no difference (replay.sh surprise).
