@@ -56,7 +56,7 @@ NAME = re.compile(
 BASES = ("", "hardcaml/spex", "hardcaml/spex/harden")
 
 CURRENT = ("README.md", "hardcaml/spex/harden/info.md", "hardcaml/spex/harden/info.yaml",
-           "docs/WRITEUP.md", "docs/SPEC_GUIDE.md", "docs/CLAIMS.md")  # a missing one is skipped
+           "docs/WRITEUP.md", "docs/ISA.md", "docs/JUDGES.md", "docs/SPEC_GUIDE.md", "docs/CLAIMS.md")  # a missing one is skipped
 
 # fact -> patterns whose group is the stated value
 PATTERNS = {

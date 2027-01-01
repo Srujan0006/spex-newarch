@@ -33,6 +33,8 @@ This loads a spec into the simulated chip and sends `hello` at 115,200 baud. `py
 | | |
 |---|---|
 | [docs/WRITEUP.md](docs/WRITEUP.md) | the idea, flexibility, verification, use of AI, limits |
+| [docs/JUDGES.md](docs/JUDGES.md) | one page: questions, short answers, commands to check them |
+| [docs/ISA.md](docs/ISA.md) | the instruction set on two pages |
 | [docs/SPEC_GUIDE.md](docs/SPEC_GUIDE.md) | how to write a spec |
 | [docs/info.md](docs/info.md) | datasheet: protocols, pins, registers, wiring |
 | [docs/ENGINE.md](docs/ENGINE.md) | the engine's exact rules |

@@ -13,8 +13,8 @@ high for 250 to 550 ns". It is a set of states, clocks and time windows. Compute
 automaton**.
 
 SPEX executes the timed automaton directly. You write down the states, what may happen in each, and when. The chip then plays one
-side of the protocol, or watches a bus and reports whatever breaks the rules. Both come from the same kind of description, because
-the timing windows are in it and are not hidden in instruction counts.
+side of the protocol, or watches a bus and reports whatever breaks the rules. The timing windows
+are in the description, not hidden in instruction counts.
 
 SPEX has **51 protocol families** (124 named specs) running in simulation, from UART, SPI and I2C to CAN, low-speed USB
 and 10BASE-T Ethernet. One chip can run two specs at once, so it can check a bus while it takes part in it. It is an entry for Tiny Tapeout, 8x4 tiles on IHP SG13CMOS5L, designed in Hardcaml. The layout is finished and
@@ -36,8 +36,8 @@ location's third and fourth edge.
 
 Four things were added after the first version of the chip:
 
-- **Two contexts.** Two specs, A and B, take turns clock by clock. Each has its own location, clocks and registers, and each pin and
-  part has one owner. With two contexts each spec runs at half the clock.
+- **Two contexts.** Two specs, A and B, take turns clock by clock. Each pin and part has one owner, and
+  each spec runs at half the clock.
 - **A data table.** Up to 2 kB of the store that the spec reads and writes itself, so the chip can act as an I2C EEPROM or an SPI flash with no host.
 - **Compute records.** A location can do up to 7 operations on bytes (add, subtract, compare, and, xor, move, shift) and branch on the result:
   a checksum, or a length that comes from the data.
@@ -94,7 +94,7 @@ The engine runs a spec in one of four ways:
 
 Drive and Check normally use two specs, one that sends and one that listens, in the same language. With two contexts both run on one
 chip at the same time: in simulation, a checker beside an I2C controller logs a late acknowledge, a clock pulse that is too short or data
-that changes at the wrong time, exactly as a separately written monitor of the pads does. Stress is a setting on an edge's time window, and Cover needs nothing extra.
+that changes at the wrong time, exactly as a separately written monitor of the pads does.
 
 Here is one simulated run of the checker for WS2812 LED data, where a bit's value is the width of its pulse. The test bench sends 32 bits
 with varying but legal timing, except one: a 0 held high for 600 ns, when 550 is the most allowed.
@@ -103,6 +103,22 @@ with varying but legal timing, except one: a 0 held high for 600 ns, when 550 is
 
 The chip logs that one fault and nothing else, 50 ns after it happens: two cycles, which is the input synchroniser. The same run's coverage says how close
 the *good* bits came to the limits. A tester that only says pass or fail cannot tell you that.
+
+**Compared with PIO and PRU.** The usual answers to this problem are small processors: the PIO of Raspberry Pi's chips and TI's PRU.
+
+| | PIO ([RP2040](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf), chapter 3) | PRU ([TI guide](https://www.ti.com/lit/pdf/sprace9)) | SPEX |
+|---|---|---|---|
+| Runs | programs; 32 instructions shared by 4 state machines | programs, on 32-bit cores | specs of up to 64 locations |
+| Speed | 1 instruction a cycle, 133 to 200 MHz | 1 instruction a cycle, 200 MHz | up to 4 guards a cycle, 3 cycles to move on, 40 MHz |
+| A time limit is | instructions and delays to count | instructions to count | a number in the edge |
+| A signal outside it | needs code that looks for it | needs code that looks for it | is logged with cycle, place and pins |
+
+Both are faster, both exist in silicon, and the PRU calculates far more. For only sending a fast signal they are the better choice. SPEX is for the question whether a
+signal kept its limits. This compares documents; nothing was measured side by side.
+
+**Debugging and reverse engineering.** When a device misbehaves, the log names the moment and the rule's place in the spec. For a bus nobody has described, trace mode records
+256 pin changes with exact times, and a tool turns a recording into a checker and a player. In simulation the checker passed two good devices and flagged 4 of 5 planted faults. It learns
+timing, not meaning, and it missed a frame that ended early.
 
 ## 5. Does it handle protocols it was not designed for?
 
@@ -114,7 +130,7 @@ were written afterwards. A limit found was written down, not fixed on the spot.
 | 1 | I chose; the AI session that had built the engine wrote them | 25, from DALI and SD cards to ARINC 429 and Modbus | all expressed as driver and checker, one 16 minutes over its 2-hour limit |
 | 2 | a fresh AI session, sealed | SSI, RC servo PPM, KNX, MIDI | all four; 17 of 18 bus faults caught |
 | 3 | a fresh AI session, sealed | SpaceWire, SAE J1850, USB Power Delivery, IEEE 488 (GPIB) | three at frame level, GPIB only in part; 33 of 40 bus faults caught |
-| 4 | a public random number; an AI session that knew the engine | 12 of sigrok's decoders, below | 11 passed, 1 in part; 35 of 36 bus faults caught |
+| 4 | a public random number; an AI session that knew the engine | 12 of sigrok's decoders, below | 11 passed, 1 in part; 35 of 36 bus faults caught, of which 6 rest on a limit we chose or that is only recommended |
 
 "Sealed" means that the session picked its protocols and committed a hash of the list before it opened any engine document.
 Round 1 was easier, since its author knew the engine, and its limits led to changes in the chip. Rounds 2 and 3 are the fairer test.
@@ -140,20 +156,21 @@ traffic and log all three faults, in the right place and for the right reason.
 
 | Pick | Result | Faults caught | Not reached or not checked |
 |---|---|---|---|
-| nes_gamepad, game controller | pass | 3 of 3 | |
-| adns5020, mouse sensor | pass | 3 of 3 | set-up time of one bit, clock duty |
-| rc_encode, remote control | pass | 3 of 3, 2 weaker | |
+| nes_gamepad, game controller | pass | 3 of 3 | button order, which no wire shows |
+| adns5020, mouse sensor | pass | 3 of 3 | set-up time and length of one bit, clock duty |
+| rc_encode, remote control | pass | 3 of 3, 2 weaker | that its four words are equal |
 | t55xx, RFID tag commands | pass | 3 of 3 | sigrok cannot read its legal gaps |
 | mrf24j40, radio | pass | 3 of 3, 1 weaker | SPI above 3.33 MHz; the radio allows 10 |
 | nrf24l01, radio | pass | 3 of 3 | the same, and a pause inside a pulse |
-| mlx90614, thermometer | pass | 3 of 3 | the highest clock rate |
+| mlx90614, thermometer | pass | 3 of 3 | highest and lowest clock rate |
 | iec, Commodore serial bus | pass | 3 of 3 | one data hold time, the last pause |
-| xfp, optical module | pass | 3 of 3 | one 10 µs wait |
+| xfp, optical module | pass | 3 of 3 | highest clock rate, one 10 µs wait |
 | morse | pass | 3 of 3, 2 weaker | accents and signs |
-| aud, Renesas branch trace | **part** | **2 of 3** | above 10.5 MHz; the manual allows 20 |
-| flexray, static frame | pass | 3 of 3, 1 weaker | 5 and 10 Mbit/s, where 10 is usual |
+| aud, Renesas branch trace | **part** | **2 of 3** | above 10.5 MHz, the manual allows 20; clock duty, idle values |
+| flexray, static frame | pass | 3 of 3, 1 weaker | 5 and 10 Mbit/s, where 10 is usual; bit length inside a byte, header CRC alone |
 
-"Weaker" faults break a limit that we had to choose, or that the source only recommends. The fault missed in `aud` is data that changes 90 ns after the clock edge, when 40 is allowed. New data is
+"Weaker" faults break a limit that we had to choose, or that the source only recommends. 16 of the gaps in the last
+column were tried in simulation, and the log stayed empty. The fault missed in `aud` is data that changes 90 ns after the clock edge, when 40 is allowed. New data is
 allowed again at 100 ns, and the chip samples every 25 ns, so no spec can see it every time. The plan should have said so. A pass covers only the part in the plan: one FlexRay frame
 at the lowest bit rate is not FlexRay. The [full results](../hardcaml/spex/draw/results.txt) name everything that was left out.
 
@@ -185,8 +202,7 @@ A separate proof shows that the finished netlist is the same logic as the RTL.
 ## 7. How AI was used, and what it got wrong
 
 Claude (mostly Claude Code) wrote most of the code, tests, proofs and documents, this one included. I chose the architecture, decided every change to the
-rules, approved every hardening run and every push, and reviewed the results. That setup needs checks that do not trust the author, which is why the last
-section looks the way it does.
+rules, approved every hardening run and every push, and reviewed the results.
 
 The mistakes were real. The most useful ones to know about:
 
@@ -216,12 +232,13 @@ The AI made mistakes in the design too, and the checks found them. The first thr
 ## 9. What the specs taught the chip
 
 The first version gave every location room for four edges. Across the 175 specs of the test suite the average is 1.71, and 84.6 % of the locations have one or
-two (`python3 scripts/count_specs.py`, from `hardcaml/spex`). So the record was cut in half, and a location with more edges takes a second one. Entering a
+two. So the record was cut in half, and a location with more edges takes a second one. Entering a
 location went from 5 cycles to 3, and the store has room for two specs or a table.
 
-What is missing most now is a real chip or board to run on. In simulation, the last test is the fairest answer to the question in section 5: of 12 protocols drawn by a public random
-number, 11 passed and one worked in part, with 35 of 36 planted faults caught, on a chip that was frozen before the draw.
+What is missing most now is a real chip or board to run on. The last test is the fairest answer to section 5: in simulation, of 12 protocols drawn by a public random
+number, 11 passed and one worked in part, with 35 of 36 planted faults caught, of which 6 rest on a limit we chose or that is only recommended,
+on a chip that was frozen before the draw.
 
 ---
 
-Evidence for each number: [CLAIMS.md](CLAIMS.md). Pins, registers and wiring: [the datasheet](info.md).
+Evidence for each number: [CLAIMS.md](CLAIMS.md). Pins, registers and wiring: [the datasheet](info.md). The instruction set: [ISA.md](ISA.md).
