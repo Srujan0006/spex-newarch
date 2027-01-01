@@ -91,6 +91,8 @@ let load ?host ?(setup = ignore) (spec : Spec.t) =
 type t =
   { h : H.t
   ; ins : Hardcaml.Bits.t ref array
+  ; seen : Hardcaml.Bits.t array (** the ports that [mi] was made from *)
+  ; mutable mi : Model.inputs
   ; mutable o : Model.outputs
   ; mutable cycle : int
   ; rtl : (recorder * Stdlib.out_channel) option
@@ -102,8 +104,14 @@ let step t ~pins =
   let old = !(i.pins_in) in
   if H.get i.pins_hn <> Hardcaml.Bits.to_int old then i.pins_hn := old;
   if Hardcaml.Bits.to_int old <> pins then H.set i.pins_in pins;
-  Model.step t.h.model (H.model_inputs t.h);
-  t.o <- Model.outputs t.h.model (H.model_inputs t.h);
+  let fresh = ref false in
+  for k = 0 to Array.length t.ins - 1 do
+    let v = !(Array.unsafe_get t.ins k) in
+    if not (phys_equal v (Array.unsafe_get t.seen k)) then (t.seen.(k) <- v; fresh := true)
+  done;
+  if !fresh then t.mi <- H.model_inputs t.h;
+  Model.step t.h.model t.mi;
+  t.o <- Model.outputs t.h.model t.mi;
   t.cycle <- t.cycle + 1;
   Option.iter t.rtl ~f:(fun (r, _) -> note r t.ins t.o)
 ;;
@@ -124,7 +132,7 @@ let run (l : loaded) ~role ?(recover = 0) ~idle f =
       Array.iteri watched_get ~f:(fun k f -> r.last_out.(k) <- f o);
       r, c)
   in
-  let t = { h; ins; o = Model.outputs h.model (H.model_inputs h); cycle = 0; rtl; names = l.names } in
+  let t = { h; ins; seen = Array.map ins ~f:( ! ); mi = H.model_inputs h; o = Model.outputs h.model (H.model_inputs h); cycle = 0; rtl; names = l.names } in
   for _ = 1 to 10 do step t ~pins:idle done;
   H.set h.i.host.role role;
   H.set h.i.host.recover_loc recover;
@@ -142,7 +150,7 @@ let run (l : loaded) ~role ?(recover = 0) ~idle f =
 ;;
 
 (** [f] on each of [l], in up to [jobs] processes at a time. *)
-let pmap ?(jobs = 5) l ~f =
+let pmap (type a b) ?(jobs = 10) (l : a list) ~(f : a -> b) : b list =
   Stdlib.flush_all ();
   List.chunks_of l ~length:jobs
   |> List.concat_map ~f:(fun group ->
@@ -151,14 +159,14 @@ let pmap ?(jobs = 5) l ~f =
       match Unix.fork () with
       | 0 ->
         Unix.close rd;
-        let r = try Ok (f x) with e -> Error (Exn.to_string e) in
+        let r : (b, string) Result.t = try Ok (f x) with e -> Error (Exn.to_string e) in
         let c = Unix.out_channel_of_descr wr in
         Stdlib.Marshal.to_channel c r [];
         Stdlib.flush c;
         Unix._exit 0
       | pid -> Unix.close wr; pid, Unix.in_channel_of_descr rd)
     |> List.map ~f:(fun (pid, c) ->
-      let r : (_, string) Result.t = try Stdlib.Marshal.from_channel c with Stdlib.End_of_file -> Error "a child process died" in
+      let r : (b, string) Result.t = try Stdlib.Marshal.from_channel c with Stdlib.End_of_file -> Error "a child process died" in
       Stdlib.close_in c;
       ignore (Unix.waitpid [] pid : int * Unix.process_status);
       match r with Ok v -> v | Error e -> failwith e))
