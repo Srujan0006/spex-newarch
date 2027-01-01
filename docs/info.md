@@ -408,8 +408,14 @@ arbitration, and samples the ACK there. A transceiver has separate TXD and RXD. 
 node sends a dominant bit, RXD pulls the pin low, TXD follows, the transceiver drives the bus dominant itself, and RXD never
 rises again.
 What fits the specs is a short bus without transceivers: one wire with a pull-up to 3.3 V, the chip's pin and each other
-controller's RXD on the wire, and each other controller's TXD through a Schottky diode with its cathode at TXD. For a real CAN bus the
-specs need a version that sends and receives on two pins; it does not exist yet.
+controller's RXD on the wire, and each other controller's TXD through a Schottky diode with its cathode at TXD.
+
+For a transceiver there is one spec with separate TXD and RXD, in `draw/can_node2.ml`: a CAN 2.0A node that sends with arbitration,
+receives and acknowledges. **It was tested in simulation only**; no transceiver or CAN controller was ever connected. Against a node written from
+the Bosch specification it sends and receives at 250, 500 and 1000 kbit/s, there with up to 425 ns from TXD to RXD (ISO 11898-2 allows 255). At
+500 kbit/s it was right for every length from 0 to 8 bytes, in 96 of 96 random pairs of frames that started together, and with the other
+clock 0.6 % off; each of 125 single wrong bits lost the frame and was logged. It does not do error, overload, remote or extended frames, and the host must send a lost
+frame again. It is not among the ready images: build it from the source.
 
 **USB low speed.** The pins are ordinary logic outputs, not USB drivers: edge rate, output impedance and crossover are not controlled.
 A bench link needs a series resistor in each line (22 to 33 Ohm) and, for a device, 1.5 kOhm from D- to 3.3 V. `usb_ls_tx` drives both lines all

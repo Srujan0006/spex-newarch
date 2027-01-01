@@ -1991,3 +1991,5 @@
 {"name": "test_ws2812.ml::WS2812 spec sizes and compiler warnings", "status": "PASSES", "seen": "", "secs": 0, "tree": "67dbb47b77165b29", "at": "2026-12-30 05:09"}
 {"name": "generated files: a fresh build", "status": "PASSES", "seen": "70 generated files compared with a fresh build, 0 differ\n", "secs": 1, "tree": "fb78eb454b8a0dd0", "at": "2026-12-30 06:57"}
 {"name": "generated files: the recorded vectors", "status": "PASSES", "seen": "3 generated files compared with a fresh build, 0 differ\n", "secs": 242, "tree": "fb78eb454b8a0dd0", "at": "2026-12-30 07:01"}
+{"name": "generated files: a fresh build", "status": "PASSES", "seen": "70 generated files compared with a fresh build, 0 differ\n", "secs": 3, "tree": "207717b25b42c8fe", "at": "2027-01-01 09:58"}
+{"name": "generated files: the recorded vectors", "status": "PASSES", "seen": "3 generated files compared with a fresh build, 0 differ\n", "secs": 564, "tree": "207717b25b42c8fe", "at": "2027-01-01 10:08"}

@@ -1,46 +1,44 @@
 # For the judges: one page
 
-SPEX executes the *specification* of a protocol: states, clocks and time windows. From one language it plays a side of the protocol, or watches a bus and names each broken rule.
-It is a finished Tiny Tapeout layout (8x4, IHP SG13CMOS5L, 40 MHz), written in Hardcaml. **Everything here is simulation or proof; no chip exists yet.**
+**The idea.** SPEX speaks protocols it was not designed for, and tests whether other devices follow them. It executes the *specification* of a protocol: states, clocks and time windows.
+**Everything here is simulation or proof. No chip exists yet, and nothing ran on an FPGA or a board.**
 
-## If you have five minutes
+**The best evidence.** After the chip was frozen, a public random number drew 12 protocols: 11 passed, 1 in part. 35 of 36 planned faults were caught, of which 6 rest on a limit we
+chose or that is only recommended. Counted apart, 29 of 36 surprise faults were caught, chosen by an AI session that had not seen the specs; `aud` missed all three of its own, 3 of
+the 7 misses showed gaps we had not listed, and no spec was changed afterwards. [Rules](../hardcaml/spex/draw/draw.py), [plans](../hardcaml/spex/draw/plans.txt), [results](../hardcaml/spex/draw/results.txt).
 
-Read sections 1, 4 and 5 of the [write-up](WRITEUP.md): the idea, the four roles, and the test with protocols that were drawn by a public random number.
+**One command to try**, from the root, about 6 minutes (OCaml 5.2, Hardcaml v0.17, Python 3, Icarus Verilog 12, cocotb). It builds the RTL from source, checks that it is the RTL of the
+layout, and replays 194,231 cycles at the chip's pins:
 
-## Questions you may have
+```bash
+hardcaml/spex/scripts/judge.sh
+```
 
-| Question | Short answer | Where to look |
+## The competition page, point by point
+
+| Asked for | Where SPEX meets it | Gap |
 |---|---|---|
-| Can it do a protocol you did not plan for? | 12 picks by a public random number after the chip was frozen: 11 passed, 1 in part. 35 of 36 planted faults caught, of which 6 rest on a limit we chose or that is only recommended | [rules](../hardcaml/spex/draw/draw.py), [plans](../hardcaml/spex/draw/plans.txt), [results](../hardcaml/spex/draw/results.txt) |
-| How do I program it? | states and edges in OCaml, 32 bytes each | [two-page reference](ISA.md), [guide](SPEC_GUIDE.md) |
-| Why not PIO or a PRU? | they are faster; SPEX knows the limits and reports what breaks them | write-up, section 4 |
-| Is the design right? | a reference model compared in every cycle, 160 groups of proofs for any spec, 780 planted bugs | write-up, section 6; [claims](CLAIMS.md) |
-| Is the layout clean? | no violation in any corner, no exception; hold slack is thin, 0.051 ns | [datasheet](info.md), Timing |
-| What did AI do, and get wrong? | most of the code; its worst mistakes were in the checks | write-up, section 7; [AI_USE](AI_USE.md), [BUGS](BUGS.md) |
-| What does not work? | 8 pins a spec, about 5 MHz for a clock the engine makes, half speed with two specs | write-up, section 8 |
+| New protocols after fabrication | [write-up](WRITEUP.md), section 5 | 8 pins a spec; about 5 MHz for a clock the engine makes |
+| UART, SPI, I2C | [examples](../hardcaml/spex/examples/); SPI modes 0-3, I2C at 100 and 400 kHz, both roles | simulation only, as everything here |
+| Stretch: low-speed USB | [example](../hardcaml/spex/examples/usb_ls/example.py): send and receive, CRC on the chip | no USB drivers on the pins; full speed is out of reach |
+| Stretch: 10 Mbit Ethernet | [datasheet](info.md): `eth10_tx` sends, `eth10_rx_v2` finds the frame start and checks the FCS on the chip | the host must read each frame in time, and with the older `eth10_rx`, which the example uses, it also does framing and FCS; no line driver |
+| JTAG, SWD, PS/2, CAN | [examples](../hardcaml/spex/examples/), [datasheet](info.md) | CAN with a transceiver needs the two-pin spec, tested in simulation only |
+| What you would do differently from PIO and PRU | write-up, section 4 | they are faster |
+| Something nobody thought of | Check, Stress and Cover roles: write-up, section 4 | |
+| Tiny Tapeout, IHP CMOS5L, 8x4 tiles | [info.yaml](../info.yaml), [gds workflow](../.github/workflows/gds.yaml) | hold slack is thin, 0.051 ns |
+| Public repository, RTL, tests, passing GDS and precheck | [src](../src/), [test](../test/), [runs](https://github.com/Srujan0006/spex-newarch/actions); gate-level test too | |
+| Open source | [Apache-2.0](../LICENSE) | |
+| Architecture and instruction set | [ISA.md](ISA.md), two pages; [ENGINE.md](ENGINE.md), every rule | |
+| Assembler or toolchain, example programs | [SPEC_GUIDE.md](SPEC_GUIDE.md), [examples](../hardcaml/spex/examples/); specs are written in OCaml | |
+| Documented way to load a program, and external parts | [datasheet](info.md): host SPI, wiring | the board script ran against stand-ins only |
+| Verification write-up | write-up, section 6; [CLAIMS.md](CLAIMS.md) | model and RTL were written by the same AI from one document |
+| How AI was used | write-up, section 7; [AI_USE.md](AI_USE.md), [BUGS.md](BUGS.md) | |
+| Optional: FPGA test, video | | no hardware run, no video yet |
 
-## Check it yourself
-
-From the root, with OCaml 5.2, Hardcaml v0.17, Python 3, Icarus Verilog 12 and cocotb:
-
-| Command | What it shows |
-|---|---|
-| `hardcaml/spex/scripts/judge.sh` | builds the RTL from source, checks that it is the RTL of the layout, and replays 194,231 cycles at the chip's pins (about 6 minutes) |
-| `cd hardcaml/spex; dune build host/bridge/bridge.exe; python3 host/spex_run.py run uart --sim` | loads a spec into the simulated chip and sends `hello` |
-| `hardcaml/spex/draw/replay.sh` | runs all 12 drawn protocols, each cycle repeated on the RTL (needs Verilator) |
-
-**The order of the draw.** Rules, then number, then plans, then specs: each step is a commit on the public branch `drawn`, and a script reads the order from the history:
+**The order of the draw** (rules, number, plans, specs) is in the history of the public branch `drawn`, and a script checks it:
 
 ```bash
 git clone -o newarch -b drawn https://github.com/Srujan0006/spex-newarch drawn && cd drawn && python3 hardcaml/spex/draw/gate.py --final
 ```
 
-On `main` the same script also lists four files. They were changed on 30 December, before the draw, and hold no logic: a comment in `protocols.ml`, the author's name in
-`info.yaml` and its source, and the text of the datasheet. The chip's hash is the same.
-
-## Please keep in mind
-
-- The same AI wrote specs, models and tests. sigrok's decoders and the makers' documents are the outside opinion, and there is no outside opinion on the hardware.
-- A pass covers the part named in the plan, not the whole protocol.
-- The [results](../hardcaml/spex/draw/results.txt) list the limits in the plans that the checkers do not check. 36 more faults, chosen by a session that had not seen the specs,
-  were then run: 29 were caught, and three of the seven misses were not on that list.
+On `main` it also lists four files that hold no logic: a comment in `protocols.ml`, the author's name in `info.yaml` and its source, and the text of the datasheet. The chip's hash is the same.
