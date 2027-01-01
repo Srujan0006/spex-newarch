@@ -2,3 +2,4 @@ Results of the 12 picks, in the order of plans.txt. Rules: draw.py. The same AI 
 reference model with each cycle replayed on the chip's RTL (replay.sh). Hours are the AI's working time, without the shared test kit (fast.ml, dkit.ml, replay: below).
 
 nes_gamepad PASS 3 of 3 faults (clock low, 7 clocks, latch pulse); Drive right for the 4021 model at 400 ns, 1 us and 12 us a clock, and for sigrok; Check silent at the same three. At most 0.2 h of 4 h.
+adns5020 PASS 3 of 3 faults (tSRAD 2 us, 7 data clocks, second write after 20 us); Drive right for the sensor model and for sigrok at 1 MHz and 100 kHz; Check silent at 1 MHz, 500 and 100 kHz. Not checked by Check: set-up and period of the bit before tSWW and tSWR, SCLK duty. At most 0.3 h of 5 h.
