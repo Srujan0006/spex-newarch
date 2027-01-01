@@ -163,11 +163,11 @@ traffic and log all three faults, in the right place and for the right reason.
 | t55xx, RFID tag commands | pass | 3 of 3 | sigrok cannot read its legal gaps |
 | mrf24j40, radio | pass | 3 of 3, 1 weaker | SPI above 3.33 MHz; the radio allows 10 |
 | nrf24l01, radio | pass | 3 of 3 | the same, and a pause inside a pulse |
-| mlx90614, thermometer | pass | 3 of 3 | highest and lowest clock rate |
+| mlx90614, thermometer | pass | 3 of 3 | highest and lowest clock rate; a missing check byte is logged under another name |
 | iec, Commodore serial bus | pass | 3 of 3 | one data hold time, the last pause |
 | xfp, optical module | pass | 3 of 3 | highest clock rate, one 10 µs wait |
 | morse | pass | 3 of 3, 2 weaker | accents and signs |
-| aud, Renesas branch trace | **part** | **2 of 3** | above 10.5 MHz, the manual allows 20; clock duty, idle values |
+| aud, Renesas branch trace | **part** | **2 of 3** | above 10.5 MHz, the manual allows 20; clock duty, idle values, a fifth nibble, a missing command |
 | flexray, static frame | pass | 3 of 3, 1 weaker | 5 and 10 Mbit/s, where 10 is usual; bit length inside a byte, header CRC alone |
 
 "Weaker" faults break a limit that we had to choose, or that the source only recommends. 16 of the gaps in the last
@@ -175,6 +175,10 @@ column were tried in simulation, and the log stayed empty. The fault missed in `
 allowed again at 100 ns, and the chip samples every 25 ns, so no spec can see it every time. The plan should have said so. A pass covers only the part in the plan: one FlexRay frame
 at the lowest bit rate is not FlexRay. The [full results](../hardcaml/spex/draw/results.txt) name everything that was left out.
 The 11 passing Drive specs were also run in the Stress role, at the earliest, latest and random legal moments, and stayed right.
+
+**36 surprise faults.** One AI session had written both the specs and their faults, so a fresh one chose three more for each pick. It read only the plans and the protocol
+documents, and [its list](../hardcaml/spex/draw/surprise.txt) was public before the first run. With the specs unchanged, 29 of 36 were caught. Of the seven misses, four break a limit
+that was already listed as not checked. Three show gaps that were not: in `aud` a fifth nibble and a missing command, in `mlx90614` a missing check byte. This changes no result above.
 
 ## 6. How it was verified
 

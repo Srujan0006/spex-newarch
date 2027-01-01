@@ -42,4 +42,5 @@ On `main` the same script also lists four files. They were changed on 30 Decembe
 
 - The same AI wrote specs, models and tests. sigrok's decoders and the makers' documents are the outside opinion, and there is no outside opinion on the hardware.
 - A pass covers the part named in the plan, not the whole protocol.
-- The [results](../hardcaml/spex/draw/results.txt) end with a list of every limit in the plans that the checkers do not check.
+- The [results](../hardcaml/spex/draw/results.txt) list the limits in the plans that the checkers do not check. 36 more faults, chosen by a session that had not seen the specs,
+  were then run: 29 were caught, and three of the seven misses were not on that list.
