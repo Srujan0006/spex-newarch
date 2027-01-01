@@ -1,0 +1,4 @@
+Results of the 12 picks, in the order of plans.txt. Rules: draw.py. The same AI wrote specs, models and tests, and all of it is simulation: every run is on the
+reference model with each cycle replayed on the chip's RTL (replay.sh). Hours are the AI's working time, without the shared test kit (fast.ml, dkit.ml, replay: below).
+
+nes_gamepad PASS 3 of 3 faults (clock low, 7 clocks, latch pulse); Drive right for the 4021 model at 400 ns, 1 us and 12 us a clock, and for sigrok; Check silent at the same three. At most 0.2 h of 4 h.

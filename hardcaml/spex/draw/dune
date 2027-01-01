@@ -1,14 +1,17 @@
 (library
  (name spex_draw)
- (modules :standard \ try_tools)
- (libraries base stdio hardcaml spex spex_test)
- (inline_tests)
+ (modules :standard \ try_tools replay_gen)
+ (libraries base stdio unix hardcaml spex spex_test)
+ (inline_tests
+  (deps
+   (env_var SPEX_REPLAY_BIN)
+   (env_var SPEX_REPLAY_LOG)))
  (preprocess
   (pps ppx_jane ppx_expect)))
 
-(executable
- (name try_tools)
- (modules try_tools)
- (libraries base stdio spex_draw)
+(executables
+ (names try_tools replay_gen)
+ (modules try_tools replay_gen)
+ (libraries base stdio hardcaml spex spex_draw)
  (preprocess
   (pps ppx_jane)))
